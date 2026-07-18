@@ -110,6 +110,7 @@
 ! In the following section, calculate 3-d divergence and the first three
 ! (defor11, defor22, defor33) of six deformation terms.
 
+!$acc data create( hat, hatavg, tmp1, mm )
     ktes1   = kte-1
     ktes2   = kte-2
 
@@ -125,6 +126,7 @@
 
 ! Square the map scale factor.
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       mm(i,j) = msftx(i,j) * msfty(i,j)
@@ -136,6 +138,7 @@
 
 ! Apply a coordinate transformation to zonal velocity, u.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end+1
@@ -146,6 +149,7 @@
 
 ! Average in x and z.
 
+!$acc parallel loop gang vector collapse(3)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
@@ -158,6 +162,7 @@
 
 ! Extrapolate to top and bottom of domain (to w levels).
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       hatavg(i,1,j)   =  0.5 * (  &
@@ -179,6 +184,7 @@
     ! => tmp1 = m^2 * (partial du^/dX + partial dpsi/dx * partial du^/dpsi)
     ! tmpzx = averaged value of dpsi/dx (=zx)
 
+!$acc parallel loop gang vector collapse(3) private( tmpzx )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -191,6 +197,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -209,6 +216,7 @@
 ! Eqn 13a: D11=defor11= 2 m^2 * (partial du^/dX + partial dpsi/dx * partial du^/dpsi)
 !                     = 2*tmp1
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -223,6 +231,7 @@
 !-----------------------------------------------------------------------
 ! Calculate zonal divergence (du/dx) and add it to the divergence array.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -239,6 +248,7 @@
 
 ! Apply a coordinate transformation to meridional velocity, v.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end+1
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -256,6 +266,7 @@
 
 ! Account for the slope in y of eta surfaces.
 
+!$acc parallel loop gang vector collapse(3)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
@@ -268,6 +279,7 @@
 
 ! Extrapolate to top and bottom of domain (to w levels).
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       hatavg(i,1,j)   =  0.5 * (  &
@@ -289,6 +301,7 @@
     ! => tmp1 = m^2 * (partial dv^/dY + partial dpsi/dy * partial dv^/dpsi)
     ! tmpzy = averaged value of dpsi/dy (=zy)
 
+!$acc parallel loop gang vector collapse(3) private( tmpzy )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -301,6 +314,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -319,6 +333,7 @@
 ! Eqn 13b: D22=defor22= 2 m^2 * (partial dv^/dY + partial dpsi/dy * partial dv^/dpsi)
 !                     = 2*tmp1
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -334,6 +349,7 @@
 ! Calculate meridional divergence (dv/dy) and add it to the divergence
 ! array.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -353,6 +369,7 @@
 
 ! Calculate dw/dz.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -367,6 +384,7 @@
 !-----------------------------------------------------------------------
 ! Calculate defor33 (2*dw/dz).
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -382,6 +400,7 @@
 ! Calculate vertical divergence (dw/dz) and add it to the divergence
 ! array.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -436,6 +455,7 @@
 ! dv/dx => need v map scale factor in y (which is defined at v points)
 ! averaged over i and i-1
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       mm(i,j) = 0.25 * ( msfux(i,j-1) + msfux(i,j) ) * ( msfvy(i-1,j) + msfvy(i,j) )
@@ -444,6 +464,7 @@
 
 ! Apply a coordinate transformation to zonal velocity, u.
 
+!$acc parallel loop gang vector collapse(3)
     DO j =j_start-1, j_end
     DO k =kts, ktf
     DO i =i_start, i_end
@@ -456,6 +477,7 @@
 
 ! Average in y and z.
 
+!$acc parallel loop gang vector collapse(3)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
@@ -468,6 +490,7 @@
 
 ! Extrapolate to top and bottom of domain (to w levels).
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       hatavg(i,1,j)   =  0.5 * (  &
@@ -485,6 +508,7 @@
 
     ! tmpzy = averaged value of dpsi/dy (=zy) on vorticity grid
     ! tmp1  = partial dpsi/dy * partial du^/dpsi
+!$acc parallel loop gang vector collapse(3) private( tmpzy )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -512,6 +536,7 @@
 ! Still need to add v^ terms:
 !   m^2 * (partial dv^/dX + partial dpsi/dx * partial dv^/dpsi)
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -529,6 +554,7 @@
 
 ! Apply a coordinate transformation to meridional velocity, v.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start-1, i_end
@@ -539,6 +565,7 @@
 
 ! Account for the slope in x of eta surfaces.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -551,6 +578,7 @@
 
 ! Extrapolate to top and bottom of domain (to w levels).
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
        hatavg(i,1,j)   =  0.5 * (  &
@@ -574,6 +602,7 @@
     !
     ! tmpzx = averaged value of dpsi/dx (=zx) on vorticity grid
     ! tmp1  = partial dpsi/dx * partial dv^/dpsi
+!$acc parallel loop gang vector collapse(3) private( tmpzx )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -614,6 +643,7 @@
 !_______________________________________________________________________
 
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -636,6 +666,7 @@
 ! Update the boundary for defor12 (might need to change later).
 
     IF ( .NOT. config_flags%periodic_x .AND. i_start .EQ. ids+1 ) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor12(ids,k,j) = defor12(ids+1,k,j)
@@ -654,6 +685,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_x .AND. i_end .EQ. ide-1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor12(ide,k,j) = defor12(ide-1,k,j)
@@ -673,6 +705,7 @@
 
   ELSE ! NOT NBA--------------------------------------------------------
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -690,6 +723,7 @@
 ! Update the boundary for defor12 (might need to change later).
 
     IF ( .NOT. config_flags%periodic_x .AND. i_start .EQ. ids+1 ) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor12(ids,k,j) = defor12(ids+1,k,j)
@@ -706,6 +740,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_x .AND. i_end .EQ. ide-1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor12(ide,k,j) = defor12(ide-1,k,j)
@@ -751,6 +786,7 @@
 
 ! Square the mapscale factor.
 
+!$acc parallel loop gang vector collapse(2)
     DO j = jts, jte
     DO i = its, ite
       mm(i,j) = msfux(i,j) * msfuy(i,j)
@@ -760,6 +796,7 @@
 ! Apply a coordinate transformation to vertical velocity, w.  This is for both
 ! defor13 and defor23.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, kte
     DO i = i_start, i_end
@@ -769,6 +806,7 @@
     END DO
 
     i = i_start-1
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, MIN( jte, jde-1 )
     DO k = kts, kte
       hat(i,k,j) = w(i,k,j) / msfty(i,j)
@@ -784,6 +822,7 @@
 
 ! QUESTION: What is this for?
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -798,6 +837,7 @@
 
 ! Calculate dw/dx.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -814,6 +854,7 @@
 ! Add the first term (dw/dx) to defor13 (dw/dx+du/dz) at vorticity
 ! points.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -823,6 +864,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       defor13(i,kts,j  ) = 0.0
@@ -838,6 +880,7 @@
 
     IF ( config_flags%mix_full_fields ) THEN
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -849,6 +892,7 @@
 
     ELSE
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -878,6 +922,7 @@
 !         = tmp1  -  ______defor13______
 !_______________________________________________________________________
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -887,6 +932,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end !change for different surface B. C.
     DO i = i_start, i_end
       nba_rij(i,kts  ,j,P_r13) = 0.0
@@ -896,6 +942,7 @@
 
   ELSE ! NOT NBA--------------------------------------------------------
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -927,6 +974,7 @@
 
 ! Square mapscale factor.
 
+!$acc parallel loop gang vector collapse(2)
     DO j = jts, jte
     DO i = its, ite
       mm(i,j) = msfvx(i,j) * msfvy(i,j)
@@ -935,6 +983,7 @@
 
 ! Apply a coordinate transformation to vertical velocity, w.  Added by CW 7/19/07
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, kte
     DO i = i_start, i_end
@@ -944,6 +993,7 @@
     END DO
 
     i = i_start-1
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, MIN( jte, jde-1 )
     DO k = kts, kte
       hat(i,k,j) = w(i,k,j) / msftx(i,j)
@@ -959,6 +1009,7 @@
 
 ! QUESTION: What is this for?
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -973,6 +1024,7 @@
 
 ! Calculate dw/dy and store in tmp1.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -989,6 +1041,7 @@
 ! Add the first term (dw/dy) to defor23 (dw/dy+dv/dz) at vorticity
 ! points.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -998,6 +1051,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       defor23(i,kts,j  ) = 0.0
@@ -1013,6 +1067,7 @@
 
     IF ( config_flags%mix_full_fields ) THEN
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -1024,6 +1079,7 @@
 
     ELSE
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -1056,6 +1112,7 @@
 
 ! Add tmp1 to defor23.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -1065,6 +1122,7 @@
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
       DO i = i_start, i_end
         nba_rij(i,kts  ,j,P_r23) = 0.0
@@ -1080,6 +1138,7 @@
 ! later).
 
     IF ( .NOT. config_flags%periodic_x .AND. i_start .EQ. ids+1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor13(ids,k,j) = defor13(ids+1,k,j)
@@ -1102,6 +1161,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_x .AND. i_end .EQ. ide-1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor13(ide,k,j) = defor13(ide-1,k,j)
@@ -1127,6 +1187,7 @@
 
 ! Add tmp1 to defor23.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -1143,6 +1204,7 @@
 ! later).
 
     IF ( .NOT. config_flags%periodic_x .AND. i_start .EQ. ids+1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor13(ids,k,j) = defor13(ids+1,k,j)
@@ -1161,6 +1223,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_x .AND. i_end .EQ. ide-1) THEN
+!$acc parallel loop gang vector collapse(2)
       DO j = jts, jte
       DO k = kts, kte
         defor13(ide,k,j) = defor13(ide-1,k,j)
@@ -1187,6 +1250,7 @@
 ! are now calculated at vorticity points.
 !=======================================================================
 
+!$acc end data
     END SUBROUTINE cal_deform_and_div
 
 !=======================================================================
@@ -1541,6 +1605,7 @@ END SUBROUTINE cal_dampkm
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( tmp1, qvs, qctmp, tmp1sfc, tmp1top )
     qc_cr   = 0.00001  ! in Kg/Kg
 
     ktf     = MIN( kte, kde-1 )
@@ -1564,6 +1629,7 @@ END SUBROUTINE cal_dampkm
       IF ( config_flags%periodic_x ) i_end = MIN( ite, ide-1 )
 
     IF ( P_QC .GT. PARAM_FIRST_SCALAR) THEN
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -1572,6 +1638,7 @@ END SUBROUTINE cal_dampkm
       END DO
       END DO
     ELSE
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -1581,6 +1648,7 @@ END SUBROUTINE cal_dampkm
       END DO
     END IF
 
+!$acc parallel loop gang vector collapse(3)
     DO j = jts, jte
     DO k = kts, kte
     DO i = its, ite
@@ -1589,6 +1657,7 @@ END SUBROUTINE cal_dampkm
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = jts,jte
     DO i = its,ite
       tmp1sfc(i,j) = 0.0
@@ -1598,6 +1667,7 @@ END SUBROUTINE cal_dampkm
 
     DO ispe = PARAM_FIRST_SCALAR, n_moist
       IF ( ispe .EQ. P_QV .OR. ispe .EQ. P_QC .OR. ispe .EQ. P_QI) THEN
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
@@ -1606,6 +1676,7 @@ END SUBROUTINE cal_dampkm
         END DO
         END DO
 
+!$acc parallel loop gang vector collapse(2)
         DO j = j_start, j_end
         DO i = i_start, i_end
           tmp1sfc(i,j) = tmp1sfc(i,j) +  &
@@ -1623,6 +1694,7 @@ END SUBROUTINE cal_dampkm
 
 ! Calculate saturation mixing ratio.
 
+!$acc parallel loop gang vector collapse(3) private( tc, es )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -1633,6 +1705,7 @@ END SUBROUTINE cal_dampkm
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3) private( tmpdz, xlvqv, coefa, thetaep1, thetaem1 )
     DO j = j_start, j_end
     DO k = kts+1, ktf-1
     DO i = i_start, i_end
@@ -1660,6 +1733,7 @@ END SUBROUTINE cal_dampkm
     END DO
 
     k = kts
+!$acc parallel loop gang vector collapse(2) private( tmpdz, thetasfc, qvsfc, xlvqv, coefa, thetaep1, thetaesfc )
     DO j = j_start, j_end
     DO i = i_start, i_end
       tmpdz     = 1.0 / rdz(i,k+1,j) + 0.5 / rdzw(i,k,j)
@@ -1703,6 +1777,7 @@ END SUBROUTINE cal_dampkm
 
 
 !...... MARTA: change in computation of BN2 at the top, WCS 040331
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
        BN2(i,ktf,j)=BN2(i,ktf-1,j)
@@ -1710,6 +1785,7 @@ END SUBROUTINE cal_dampkm
     END DO
 ! end of MARTA/WCS change
 
+!$acc end data
     END SUBROUTINE calculate_N2
 
 !=======================================================================
@@ -2138,6 +2214,7 @@ END SUBROUTINE smag2d_km
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( dthrdn, l_scale )
     ktf     = MIN( kte, kde-1 )
     i_start = its
     i_end   = MIN( ite, ide-1 )
@@ -2173,6 +2250,7 @@ END SUBROUTINE smag2d_km
       ENDIF
     ENDIF
 
+!$acc parallel loop gang vector collapse(3) private( tmpdz )
     DO j = j_start, j_end
     DO k = kts+1, ktf-1
     DO i = i_start, i_end
@@ -2183,6 +2261,7 @@ END SUBROUTINE smag2d_km
     END DO
 
     k = kts
+!$acc parallel loop gang vector collapse(2) private( tmpdz, thetasfc )
     DO j = j_start, j_end
     DO i = i_start, i_end
       tmpdz         = 1.0 / rdzw(i,k+1,j) + 1.0 / rdzw(i,k,j)
@@ -2192,6 +2271,7 @@ END SUBROUTINE smag2d_km
     END DO
 
     k = ktf
+!$acc parallel loop gang vector collapse(2) private( tmpdz, thetatop )
     DO j = j_start, j_end
     DO i = i_start, i_end
       tmpdz         = 1.0 / rdz(i,k,j) + 0.5 / rdzw(i,k,j)
@@ -2201,6 +2281,7 @@ END SUBROUTINE smag2d_km
     END DO
 
     IF ( config_flags%km_opt .EQ. 2 .and. isotropic .EQ. 0 ) THEN  !XZ
+!$acc parallel loop gang vector collapse(3) private( mlen_h, tmp, deltas, mlen_v, mlen_s, pr_inv_h, pr_inv_v )
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -2232,6 +2313,7 @@ END SUBROUTINE smag2d_km
                          ids, ide, jds, jde, kds, kde,         &
                          ims, ime, jms, jme, kms, kme,         &
                          its, ite, jts, jte, kts, kte          )
+!$acc parallel loop gang vector collapse(3) private( tmp, deltas, pr_inv )
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -2256,6 +2338,7 @@ END SUBROUTINE smag2d_km
        pr=prandtl
        c_s = config_flags%c_s
  
+!$acc parallel loop gang vector collapse(3) private( tmp )
        DO j=j_start,j_end
        DO k=kts,ktf
        DO i=i_start,i_end
@@ -2267,6 +2350,7 @@ END SUBROUTINE smag2d_km
        ENDDO
        ENDDO
 
+!$acc parallel loop gang vector collapse(3) private( mlen_h, tmp, dxm, dym, tmpzx, tmpzy, alpha, def_limit )
        DO j = j_start, j_end
        DO k = kts, ktf
        DO i = i_start, i_end
@@ -2294,6 +2378,7 @@ END SUBROUTINE smag2d_km
        ENDDO
 
 !! difusivity based on TKE
+!$acc parallel loop gang vector collapse(3) private( mlen_h, tmp, deltas, mlen_v, mlen_s, delxy, pth1, pu1, xkmh_t, xkmv_les, pr_inv_h, pr_inv_v_les, pr_inv_v_meso, xkhh_t )
        DO j = j_start, j_end
        DO k = kts, ktf
        DO i = i_start, i_end
@@ -2333,6 +2418,7 @@ END SUBROUTINE smag2d_km
 
     ENDIF
 !!!
+!$acc end data
     END SUBROUTINE tke_km
 
 !=======================================================================
@@ -2386,6 +2472,7 @@ END SUBROUTINE smag2d_km
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc parallel loop gang vector collapse(3) private( deltas, tmp )
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -3194,6 +3281,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_u, zy_at_u )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3259,6 +3347,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
 ! titau1avg = titau11avg
 ! titau2avg = titau12avg
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
@@ -3284,6 +3373,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 !
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end
       titau1avg(i,kts,j)=0.
@@ -3297,6 +3387,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 !
+!$acc parallel loop gang vector collapse(3) private( mrdx, mrdy, tmpdz )
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
@@ -3315,6 +3406,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc end data
 END SUBROUTINE horizontal_diffusion_u_2
 
 !=======================================================================
@@ -3395,6 +3487,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_v, zy_at_v )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3457,6 +3550,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
                             ims, ime, jms, jme, kms, kme,   &
                             its, ite, jts, jte, kts, kte    )
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
@@ -3480,6 +3574,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end
       titau1avg(i,kts,j)=0.
@@ -3493,6 +3588,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 !
+!$acc parallel loop gang vector collapse(3) private( mrdx, mrdy, tmpdz )
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
@@ -3511,6 +3607,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc end data
 END SUBROUTINE horizontal_diffusion_v_2
 
 !=======================================================================
@@ -3591,6 +3688,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_w, zy_at_w )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3655,6 +3753,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
 ! titau1avg = titau31avg * zx * zeta_z = titau13avg * zx * zeta_z
 ! titau2avg = titau32avg * zy * zeta_z = titau23avg * zy * zeta_z
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
@@ -3678,6 +3777,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end
       titau1avg(i,ktf+1,j)=0.
@@ -3685,6 +3785,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3) private( mrdx, mrdy )
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
@@ -3703,6 +3804,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ENDDO
    ENDDO
 
+!$acc end data
 END SUBROUTINE horizontal_diffusion_w_2
 
 !=======================================================================
@@ -3784,6 +3886,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( H1, H2, H1avg, H2avg, xkxavg, zx_at_m, zy_at_m, tmptendf )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3826,6 +3929,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! diffusion of the TKE needs mutiple 2
 
    IF ( doing_tke ) THEN
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
@@ -3837,6 +3941,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 
 ! H1 = partial var over partial x
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end + 1
@@ -3845,6 +3950,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1, ktf
    DO i = i_start, i_end + 1
@@ -3854,6 +3960,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end + 1
       H1avg(i,kts  ,j)=0.5*(cf1*var(i  ,1,j)+cf2*var(i  ,2,j)+ &
@@ -3866,6 +3973,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3) private( tmpzx, rdzu )
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end + 1
@@ -3886,6 +3994,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 
 ! H2 = partial var over partial y
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end + 1
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -3894,6 +4003,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end + 1
    DO k = kts+1,   ktf
    DO i = i_start, i_end
@@ -3903,6 +4013,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end + 1
    DO i = i_start, i_end
       H2avg(i,kts  ,j)=0.5*(cf1*var(i,1,j  )+cf2*var(i  ,2,j)+ &
@@ -3915,6 +4026,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3) private( tmpzy, rdzv )
    DO j = j_start, j_end + 1
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -3933,6 +4045,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1, ktf
    DO i = i_start, i_end
@@ -3956,6 +4069,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end
       H1avg(i,kts  ,j)=0.
@@ -3968,6 +4082,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3) private( mrdx, mrdy )
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
@@ -3986,6 +4101,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDDO
 
    IF ( doing_tke ) THEN
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
@@ -3996,6 +4112,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
       ENDDO
    ENDIF
 
+!$acc end data
 END SUBROUTINE horizontal_diffusion_s
 
 !=======================================================================
@@ -4513,6 +4630,7 @@ SUBROUTINE vertical_diffusion_u_2( tendency, config_flags,                &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau3 )
    ktf=MIN(kte,kde-1)
 
    i_start = its
@@ -4544,6 +4662,7 @@ SUBROUTINE vertical_diffusion_u_2( tendency, config_flags,                &
                          ims, ime, jms, jme, kms, kme,    &
                          its, ite, jts, jte, kts, kte     )
 !
+!$acc parallel loop gang vector collapse(3) private( rdzu )
       DO j = j_start, j_end
       DO k=kts+1,ktf
       DO i = i_start, i_end
@@ -4558,6 +4677,7 @@ SUBROUTINE vertical_diffusion_u_2( tendency, config_flags,                &
 ! ******** MODIF...
 !  we will pick up the surface drag (titau3(i,kts,j)) later
 !
+!$acc parallel loop gang private( rdzu )
        DO j = j_start, j_end
        k=kts
        DO i = i_start, i_end
@@ -4568,6 +4688,7 @@ SUBROUTINE vertical_diffusion_u_2( tendency, config_flags,                &
        ENDDO
 ! ******** MODIF...
 
+!$acc end data
 END SUBROUTINE vertical_diffusion_u_2
 
 !=======================================================================
@@ -4624,6 +4745,7 @@ SUBROUTINE vertical_diffusion_v_2( tendency, config_flags,                &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau3 )
    ktf=MIN(kte,kde-1)
 
    i_start = its
@@ -4655,6 +4777,7 @@ SUBROUTINE vertical_diffusion_v_2( tendency, config_flags,                &
                          ims, ime, jms, jme, kms, kme,    &
                          its, ite, jts, jte, kts, kte     )
 
+!$acc parallel loop gang vector collapse(3) private( rdzv )
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
@@ -4669,6 +4792,7 @@ SUBROUTINE vertical_diffusion_v_2( tendency, config_flags,                &
 ! ******** MODIF...
 !  we will pick up the surface drag (titau3(i,kts,j)) later
 !
+!$acc parallel loop gang private( rdzv )
        DO j = j_start, j_end
        k=kts
        DO i = i_start, i_end
@@ -4680,6 +4804,7 @@ SUBROUTINE vertical_diffusion_v_2( tendency, config_flags,                &
        ENDDO
 ! ******** MODIF...
 
+!$acc end data
 END SUBROUTINE vertical_diffusion_v_2
 
 !=======================================================================
@@ -4734,6 +4859,7 @@ SUBROUTINE vertical_diffusion_w_2(tendency, config_flags,                 &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( titau3 )
    ktf=MIN(kte,kde-1)
 
    i_start = its
@@ -4773,6 +4899,7 @@ SUBROUTINE vertical_diffusion_w_2(tendency, config_flags,                 &
 !   ENDDO
 !   ENDDO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1, ktf
    DO i = i_start, i_end
@@ -4781,6 +4908,7 @@ SUBROUTINE vertical_diffusion_w_2(tendency, config_flags,                 &
    ENDDO
    ENDDO
 
+!$acc end data
 END SUBROUTINE vertical_diffusion_w_2
 
 !=======================================================================
@@ -4835,6 +4963,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( H3, xkxavg, tmptendf )
    ktf=MIN(kte,kde-1)
 
    i_start = its
@@ -4854,6 +4983,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
       IF ( config_flags%periodic_x ) i_end = MIN(ite,ide-1)
 
    IF (doing_tke) THEN
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
@@ -4867,6 +4997,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
 
    xkxavg = 0.
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
@@ -4877,6 +5008,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(2)
    DO j = j_start, j_end
    DO i = i_start, i_end
       H3(i,kts,j)=0.
@@ -4884,6 +5016,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
    ENDDO
    ENDDO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
@@ -4894,6 +5027,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
    ENDDO
 
    IF (doing_tke) THEN
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
@@ -4904,6 +5038,7 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
       ENDDO
    ENDIF
 
+!$acc end data
 END SUBROUTINE vertical_diffusion_s
 
 !=======================================================================
@@ -5407,6 +5542,7 @@ END SUBROUTINE nonlocal_flux
 
     IF ( config_flags%sfs_opt .GT. 0 ) THEN ! USE NBA MODEL SFS STRESSES
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -5421,6 +5557,7 @@ END SUBROUTINE nonlocal_flux
 
       IF ( config_flags%m_opt .EQ. 1 ) THEN ! ASSIGN STRESS TO MTAU FOR OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
@@ -5434,6 +5571,7 @@ END SUBROUTINE nonlocal_flux
 
       ELSE !NO STRESS OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
@@ -5510,6 +5648,7 @@ END SUBROUTINE nonlocal_flux
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( xkxavg, rhoavg )
     ktf = MIN( kte, kde-1 )
 
 ! Needs one more point in the x and y directions.
@@ -5535,6 +5674,7 @@ END SUBROUTINE nonlocal_flux
     j_start = j_start - js_ext
     j_end   = j_end   + je_ext
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -5551,6 +5691,7 @@ END SUBROUTINE nonlocal_flux
 
     IF ( config_flags%sfs_opt .GT. 0 ) THEN ! USE NBA MODEL SFS STRESSES
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -5565,6 +5706,7 @@ END SUBROUTINE nonlocal_flux
 
       IF ( config_flags%m_opt .EQ. 1 ) THEN ! ASSIGN STRESS TO MTAU FOR OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
@@ -5577,6 +5719,7 @@ END SUBROUTINE nonlocal_flux
 
       ELSE ! NO STRESS OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
@@ -5591,6 +5734,7 @@ END SUBROUTINE nonlocal_flux
 
     ENDIF
 
+!$acc end data
     END SUBROUTINE cal_titau_12_21
 
 !=======================================================================
@@ -5656,6 +5800,7 @@ END SUBROUTINE nonlocal_flux
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( xkxavg, rhoavg )
     ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -5681,6 +5826,7 @@ END SUBROUTINE nonlocal_flux
     j_start = j_start - js_ext
     j_end   = j_end   + je_ext
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -5695,6 +5841,7 @@ END SUBROUTINE nonlocal_flux
 
     IF ( config_flags%sfs_opt .GT. 0 ) THEN ! USE NBA MODEL SFS STRESSES
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -5707,6 +5854,7 @@ END SUBROUTINE nonlocal_flux
 
       IF ( config_flags%m_opt .EQ. 1 ) THEN ! ASSIGN STRESS TO MTAU FOR OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts+1, ktf
         DO i = i_start, i_end
@@ -5720,6 +5868,7 @@ END SUBROUTINE nonlocal_flux
 
       ELSE ! NO STRESS OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts+1, ktf
         DO i = i_start, i_end
@@ -5734,6 +5883,7 @@ END SUBROUTINE nonlocal_flux
 
     ENDIF
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       titau(i,kts  ,j) = 0.0
@@ -5741,6 +5891,7 @@ END SUBROUTINE nonlocal_flux
     ENDDO
     ENDDO
 
+!$acc end data
     END SUBROUTINE cal_titau_13_31
 
 !=======================================================================
@@ -5806,6 +5957,7 @@ END SUBROUTINE nonlocal_flux
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( xkxavg, rhoavg )
      ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -5831,6 +5983,7 @@ END SUBROUTINE nonlocal_flux
     j_start = j_start - js_ext
     j_end   = j_end   + je_ext
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -5845,6 +5998,7 @@ END SUBROUTINE nonlocal_flux
 
     IF ( config_flags%sfs_opt .GT. 0 ) THEN ! USE NBA MODEL SFS STRESSES
 
+!$acc parallel loop gang vector collapse(3)
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
@@ -5859,6 +6013,7 @@ END SUBROUTINE nonlocal_flux
 
       IF ( config_flags%m_opt .EQ. 1 ) THEN ! ASSIGN STRESS TO MTAU FOR OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts+1, ktf
         DO i = i_start, i_end
@@ -5872,6 +6027,7 @@ END SUBROUTINE nonlocal_flux
 
       ELSE ! NO STRESS OUTPUT
 
+!$acc parallel loop gang vector collapse(3)
         DO j = j_start, j_end
         DO k = kts+1, ktf
         DO i = i_start, i_end
@@ -5886,6 +6042,7 @@ END SUBROUTINE nonlocal_flux
 
     ENDIF
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end
       titau(i,kts  ,j) = 0.0
@@ -5893,6 +6050,7 @@ END SUBROUTINE nonlocal_flux
     END DO
     END DO
 
+!$acc end data
     END SUBROUTINE cal_titau_23_32
 
 !=======================================================================
@@ -6218,6 +6376,7 @@ END SUBROUTINE phy_bc
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN( ite, ide-1 )
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6313,6 +6472,7 @@ END SUBROUTINE phy_bc
 
 !XZ
     IF(config_flags%km_opt.eq.5) THEN
+!$acc parallel loop gang vector collapse(3)
        DO j = j_start, j_end
        DO k = kts+1, ktf
        DO i = i_start, i_end
@@ -6322,6 +6482,7 @@ END SUBROUTINE phy_bc
        END DO
        END DO
     ELSE
+!$acc parallel loop gang vector collapse(3)
        DO j = j_start, j_end
        DO k = kts+1, ktf
        DO i = i_start, i_end
@@ -6344,6 +6505,7 @@ END SUBROUTINE phy_bc
 ! LES mods
    K=KTS
 
+!$acc parallel loop gang vector collapse(2) private( heat_flux )
    DO j = j_start, j_end
    DO i = i_start, i_end
       heat_flux = heat_flux0
@@ -6356,6 +6518,7 @@ END SUBROUTINE phy_bc
   CASE (1) ! use surface heat flux computed from surface routine
    K=KTS
 
+!$acc parallel loop gang vector collapse(2) private( cpm, heat_flux )
    DO j = j_start, j_end
    DO i = i_start, i_end
       cpm = cp * (1. + 0.8*qv(i,k,j))
@@ -6635,6 +6798,7 @@ END SUBROUTINE phy_bc
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( tmp2, avg, zxavg, zyavg )
     ktf    = MIN( kte, kde-1 )
     ktes1  = kte-1
     ktes2  = kte-2
@@ -6655,6 +6819,7 @@ END SUBROUTINE phy_bc
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN( ite, ide-1 )
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6675,6 +6840,7 @@ END SUBROUTINE phy_bc
 
 ! For defor11.
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -6686,6 +6852,7 @@ END SUBROUTINE phy_bc
 
 ! For defor22.
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -6697,6 +6864,7 @@ END SUBROUTINE phy_bc
 
 ! For defor33.
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -6708,6 +6876,7 @@ END SUBROUTINE phy_bc
 
 ! For defor12.
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -6718,6 +6887,7 @@ END SUBROUTINE phy_bc
    END DO
    END DO
 
+!$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end
@@ -6728,6 +6898,7 @@ END SUBROUTINE phy_bc
 
 ! For defor13.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end+1
@@ -6736,6 +6907,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end
     DO i = i_start, i_end+1
       tmp2(i,kts  ,j) = 0.0
@@ -6743,6 +6915,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6753,6 +6926,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6769,6 +6943,7 @@ END SUBROUTINE phy_bc
 
     cd0 = config_flags%tke_drag_coefficient  ! drag coefficient set
                                              ! in namelist.input
+!$acc parallel loop gang vector collapse(2) private( absU, Cd )
     DO j = j_start, j_end
     DO i = i_start, i_end
 
@@ -6783,6 +6958,7 @@ END SUBROUTINE phy_bc
 
   CASE (1,2) ! ustar computed from surface routine
 
+!$acc parallel loop gang vector collapse(2) private( absU, Cd )
     DO j = j_start, j_end
     DO i = i_start, i_end
 
@@ -6802,6 +6978,7 @@ END SUBROUTINE phy_bc
 
 ! For defor23.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end+1
     DO k = kts+1, ktf
     DO i = i_start, i_end
@@ -6810,6 +6987,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(2)
     DO j = j_start, j_end+1
     DO i = i_start, i_end
       tmp2(i,kts,  j) = 0.0
@@ -6817,6 +6995,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6827,6 +7006,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
@@ -6843,6 +7023,7 @@ END SUBROUTINE phy_bc
 
     cd0 = config_flags%tke_drag_coefficient   ! constant drag coefficient
                                               ! set in namelist.input
+!$acc parallel loop gang vector collapse(2) private( absU, Cd )
     DO j = j_start, j_end
     DO i = i_start, i_end
 
@@ -6857,6 +7038,7 @@ END SUBROUTINE phy_bc
 
   CASE (1,2) ! ustar computed from surface routine
 
+!$acc parallel loop gang vector collapse(2) private( absU, Cd )
     DO j = j_start, j_end
     DO i = i_start, i_end
 
@@ -6874,6 +7056,7 @@ END SUBROUTINE phy_bc
   END SELECT vflux
 ! end of MARTA/WCS change
 
+!$acc end data
     END SUBROUTINE tke_shear
 
 !=======================================================================
@@ -6919,6 +7102,7 @@ END SUBROUTINE phy_bc
 ! End declarations.
 !-----------------------------------------------------------------------
 
+!$acc data create( z_at_w )
     ktf = MIN( kte, kde-1 )
 
 ! Bug fix, WCS, 22 april 2002.
@@ -6930,6 +7114,7 @@ END SUBROUTINE phy_bc
 
 ! Begin with dz computations.
 
+!$acc parallel loop gang
     DO j = j_start, j_end
 
       IF ( ( j_start >= jts ) .AND. ( j_end <= MIN( jte, jde-1 ) ) ) THEN
@@ -6982,6 +7167,7 @@ END SUBROUTINE phy_bc
     j_start = jts
     j_end   = MIN( jte, jde-1 )
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = 1, kte
     DO i = MAX( ids+1, its ), i_end
@@ -6990,6 +7176,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
     DO k = 1, kte
     DO i = MAX( ids+1, its ), i_end
@@ -6998,6 +7185,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = MAX( jds+1, jts ), j_end
     DO k = 1, kte
     DO i = i_start, i_end
@@ -7006,6 +7194,7 @@ END SUBROUTINE phy_bc
     END DO
     END DO
 
+!$acc parallel loop gang vector collapse(3)
     DO j = MAX( jds+1, jts ), j_end
     DO k = 1, kte
     DO i = i_start, i_end
@@ -7019,6 +7208,7 @@ END SUBROUTINE phy_bc
     IF ( .NOT. config_flags%periodic_x ) THEN
 
       IF ( ite == ide ) THEN
+!$acc parallel loop gang vector collapse(2)
         DO j = j_start, j_end
         DO k = 1, ktf
           zx(ide,k,j) = 0.0
@@ -7027,6 +7217,7 @@ END SUBROUTINE phy_bc
       END IF
 
       IF ( its == ids ) THEN
+!$acc parallel loop gang vector collapse(2)
         DO j = j_start, j_end
         DO k = 1, ktf
           zx(ids,k,j) = 0.0
@@ -7037,12 +7228,14 @@ END SUBROUTINE phy_bc
     ELSE
 
       IF ( ite == ide ) THEN
+!$acc parallel loop gang vector collapse(2)
         DO j=j_start,j_end
         DO k=1,ktf
          zx(ide,k,j) = rdx * ( phb(ide,k,j) - phb(ide-1,k,j) ) / g
         END DO
         END DO
 
+!$acc parallel loop gang vector collapse(2)
         DO j = j_start, j_end
         DO k = 1, ktf
           zx(ide,k,j) = zx(ide,k,j) + rdx * ( ph(ide,k,j) - ph(ide-1,k,j) ) / g
@@ -7051,12 +7244,14 @@ END SUBROUTINE phy_bc
       END IF
 
       IF ( its == ids ) THEN
+!$acc parallel loop gang vector collapse(2)
         DO j = j_start, j_end
         DO k = 1, ktf
           zx(ids,k,j) = rdx * ( phb(ids,k,j) - phb(ids-1,k,j) ) / g
         END DO
         END DO
 
+!$acc parallel loop gang vector collapse(2)
         DO j =j_start,j_end
         DO k =1,ktf
           zx(ids,k,j) = zx(ids,k,j) + rdx * ( ph(ids,k,j) - ph(ids-1,k,j) ) / g
@@ -7118,6 +7313,7 @@ END SUBROUTINE phy_bc
 
 ! Calculate z at p points.
 
+!$acc parallel loop gang vector collapse(3)
     DO j = j_start, j_end
       DO k = 1, ktf
       DO i = i_start, i_end
@@ -7127,6 +7323,7 @@ END SUBROUTINE phy_bc
       END DO
     END DO
 
+!$acc end data
     END SUBROUTINE compute_diff_metrics
 
     SUBROUTINE cal_helicity ( config_flags, u, v, w, uh, up_heli_max,&
