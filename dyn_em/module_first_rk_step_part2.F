@@ -443,12 +443,16 @@ BENCH_START(comp_diff_metrics_tim)
 BENCH_END(comp_diff_metrics_tim)
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%rdz, grid%rdzw, grid%u_2, grid%ust, grid%ustm, &
+!$acc   grid%v_2, grid%z, grid%zx, grid%zy)
 #  include "HALO_EM_TKE_C.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%rdz, grid%rdzw, grid%u_2, grid%ust, grid%ustm, &
+!$acc   grid%v_2, grid%z, grid%zx, grid%zy)
+!$acc update host(grid%rdz, grid%rdzw, grid%ust, grid%ustm, grid%z, &
+!$acc   grid%zx, grid%zy)
 #  include "PERIOD_BDY_EM_A1.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%rdz, grid%rdzw, grid%ust, grid%ustm, grid%z, &
+!$acc   grid%zx, grid%zy)
 #endif
 
 BENCH_START(tke_diff_bc_tim)
@@ -572,9 +576,11 @@ BENCH_END(helicity_tim)
        ENDIF
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%defor33, grid%div)
 #     include "HALO_EM_TKE_D.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%defor33, grid%div)
 #endif
 
 ! calculate tke, kmh, and kmv
@@ -647,17 +653,27 @@ BENCH_START(calc_tke_tim)
 BENCH_END(calc_tke_tim)
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%bn2, grid%gamu, grid%gamv, grid%rho, grid%xkhh, &
+!$acc   grid%xkhv, grid%xkmh, grid%xkmv, grid%xkmv_meso)
 #     include "HALO_EM_TKE_E.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%bn2, grid%gamu, grid%gamv, grid%rho, grid%xkhh, &
+!$acc   grid%xkhv, grid%xkmh, grid%xkmv, grid%xkmv_meso)
 #endif
 
        ENDIF
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%defor33, grid%div, grid%gamu, grid%gamv, grid%rho, &
+!$acc   grid%rublten, grid%rucuten, grid%rushten, grid%rvblten, grid%rvcuten, &
+!$acc   grid%rvshten, grid%tke_2, grid%xkhh, grid%xkhv, grid%xkmh, &
+!$acc   grid%xkmv, grid%xkmv_meso)
 #      include "PERIOD_BDY_EM_PHY_BC.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%defor33, grid%div, grid%gamu, grid%gamv, grid%rho, &
+!$acc   grid%rublten, grid%rucuten, grid%rushten, grid%rvblten, grid%rvcuten, &
+!$acc   grid%rvshten, grid%tke_2, grid%xkhh, grid%xkhv, grid%xkmh, &
+!$acc   grid%xkmv, grid%xkmv_meso)
        IF ( config_flags%grid_fdda .eq. 1) THEN
 #      include "PERIOD_BDY_EM_FDDA_BC.inc"
        ENDIF
@@ -766,19 +782,23 @@ ENDIF
 #      include "HALO_EM_FDDA.inc"
        ENDIF
        IF ( config_flags%diff_opt .ge. 1 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%div, grid%tke_1, grid%tke_2, grid%xkhh, grid%xkhv, &
+!$acc   grid%xkmh, grid%xkmv)
 #      include "HALO_EM_PHYS_DIFFUSION.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%defor11, grid%defor12, grid%defor13, grid%defor22, grid%defor23, &
+!$acc   grid%div, grid%tke_1, grid%tke_2, grid%xkhh, grid%xkhv, &
+!$acc   grid%xkmh, grid%xkmv)
        ENDIF
 
        IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #       include "HALO_EM_TKE_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
        ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #       include "HALO_EM_TKE_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
        ELSE
          WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
          CALL wrf_error_fatal(TRIM(wrf_err_message))

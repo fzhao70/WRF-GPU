@@ -541,12 +541,12 @@ SUBROUTINE solve_em ( grid , config_flags  &
      !  and period boundaries.
 
 #if ( defined( DM_PARALLEL ) && ( ! defined( STUBMPI ) ) )
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #  include "HALO_EM_MOIST_OLD_E_7.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
+      ! (no dynamic payload to sync)
 #  include "PERIOD_BDY_EM_MOIST_OLD.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
 #endif
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij )
@@ -718,18 +718,26 @@ BENCH_END(step_prep_tim)
 !  muv    x
 !  mut    x
 !--------------------------------------------------------------
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%alt, grid%mut, grid%muu, grid%muv, &
+!$acc   grid%p, grid%php, grid%rho, grid%ru, grid%rv, &
+!$acc   grid%rw, grid%ww)
 #    include "HALO_EM_A.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%alt, grid%mut, grid%muu, grid%muv, &
+!$acc   grid%p, grid%php, grid%rho, grid%ru, grid%rv, &
+!$acc   grid%rw, grid%ww)
 #endif
 
 ! set boundary conditions on variables 
 ! from big_step_prep for use in big_step_proc
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%alt, grid%mut, grid%muu, grid%muv, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%rho, grid%ru, &
+!$acc   grid%rv, grid%rw, grid%ww)
 #  include "PERIOD_BDY_EM_A.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%alt, grid%mut, grid%muu, grid%muv, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%rho, grid%ru, &
+!$acc   grid%rv, grid%rw, grid%ww)
 #endif
 
 BENCH_START(set_phys_bc_tim)
@@ -1190,12 +1198,20 @@ BENCH_END(small_step_prep_tim)
 !  alt       x
 !  pb        x
 !--------------------------------------------------------------
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%t_1, grid%t_save, &
+!$acc   grid%u_save, grid%v_save)
 #      include "HALO_EM_B.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%t_1, grid%t_save, &
+!$acc   grid%u_save, grid%v_save)
+!$acc update host(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%ru_tend, grid%rv_tend, &
+!$acc   grid%t_1, grid%t_save, grid%u_save, grid%v_save)
 #      include "PERIOD_BDY_EM_B.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%ru_tend, grid%rv_tend, &
+!$acc   grid%t_1, grid%t_save, grid%u_save, grid%v_save)
 #endif
 
 BENCH_START(set_phys_bc2_tim)
@@ -1288,9 +1304,13 @@ BENCH_END(set_phys_bc2_tim)
 
        ! Boundary condition time (or communication time).  
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%ru_tend, grid%rv_tend, &
+!$acc   grid%t_1, grid%t_save, grid%u_save, grid%v_save)
 #      include "PERIOD_BDY_EM_B.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%alt, grid%mu_1, grid%mu_2, grid%mudf, &
+!$acc   grid%p, grid%ph_2, grid%php, grid%ru_tend, grid%rv_tend, &
+!$acc   grid%t_1, grid%t_save, grid%u_save, grid%v_save)
 #endif
 
        !$OMP PARALLEL DO   &
@@ -1402,9 +1422,9 @@ BENCH_END(spec_bdy_uv_tim)
 !  u_2               x
 !  v_2                          x
 !
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%u_2, grid%v_2)
 #     include "HALO_EM_C.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%u_2, grid%v_2)
 #endif
 
        !$OMP PARALLEL DO   &
@@ -1681,12 +1701,16 @@ BENCH_END(cald_p_rho_tim)
 !  muts   x
 !  mudf   x
 
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%mu_2, grid%mudf, grid%muts, grid%p, &
+!$acc   grid%ph_2)
 #      include "HALO_EM_C2.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%al, grid%mu_2, grid%mudf, grid%muts, grid%p, &
+!$acc   grid%ph_2)
+!$acc update host(grid%al, grid%mu_2, grid%mudf, grid%muts, grid%p, &
+!$acc   grid%ph_2)
 #      include "PERIOD_BDY_EM_B3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%mu_2, grid%mudf, grid%muts, grid%p, &
+!$acc   grid%ph_2)
 #endif
 
 BENCH_START(phys_bc_tim)
@@ -1910,13 +1934,13 @@ BENCH_END(small_step_finish_tim)
 #ifdef DM_PARALLEL
        IF (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) THEN
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #     include "HALO_EM_MOIST_OLD_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #     include "HALO_EM_MOIST_OLD_E_7.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
          ELSE
            WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
            CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -1925,9 +1949,9 @@ BENCH_END(small_step_finish_tim)
 #endif
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #  include "PERIOD_BDY_EM_MOIST_OLD.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
 #endif
 
        !$OMP PARALLEL DO   &
@@ -2177,13 +2201,13 @@ BENCH_END(small_step_finish_tim)
 #ifdef DM_PARALLEL
          IF (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) THEN
            IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1)
 #     include "HALO_EM_TKE_OLD_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1)
            ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1)
 #     include "HALO_EM_TKE_OLD_E_7.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1)
            ELSE
              WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
              CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -2229,13 +2253,13 @@ BENCH_END(small_step_finish_tim)
 !
 !--------------------------------------------------------------
 
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #  include "HALO_EM_D.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 ! WCS addition 11/19/08
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #  include "PERIOD_EM_DA.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #endif
 
 !<DESCRIPTION>
@@ -2577,13 +2601,13 @@ BENCH_START(tke_adv_tim)
        TKE_advance: IF (config_flags%km_opt .eq. 2.or.config_flags%km_opt.eq.5) then ! XZ
 #ifdef DM_PARALLEL
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_2)
 #       include "HALO_EM_TKE_ADVECT_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_2)
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_2)
 #       include "HALO_EM_TKE_ADVECT_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_2)
          ELSE
           WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
           CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -3442,28 +3466,34 @@ BENCH_END(calc_p_rho_tim)
 
 #ifdef DM_PARALLEL
        IF      ( config_flags%h_mom_adv_order <= 4 .and. config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, &
+!$acc   grid%u_2, grid%v_2, grid%w_2)
 #    include "HALO_EM_D2_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, &
+!$acc   grid%u_2, grid%v_2, grid%w_2)
        ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%al, grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, &
+!$acc   grid%u_2, grid%v_2, grid%w_2)
 #    include "HALO_EM_D2_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%al, grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, &
+!$acc   grid%u_2, grid%v_2, grid%w_2)
        ELSE 
          WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
          CALL wrf_error_fatal(TRIM(wrf_err_message))
        ENDIF
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, grid%u_2, &
+!$acc   grid%v_2, grid%w_2)
 #  include "PERIOD_BDY_EM_D.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mu_2, grid%ph_2, grid%t_2, grid%tke_2, grid%u_2, &
+!$acc   grid%v_2, grid%w_2)
 #  include "PERIOD_BDY_EM_MOIST2.inc"
 #  include "PERIOD_BDY_EM_CHEM2.inc"
 #  include "PERIOD_BDY_EM_TRACER2.inc"
 #  include "PERIOD_BDY_EM_SCALAR2.inc"
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_2)
 #  include "PERIOD_BDY_EM_TKE.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_2)
 #endif
 
 BENCH_START(bc_end_tim)
@@ -3588,23 +3618,23 @@ BENCH_END(bc_end_tim)
 
        IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
          IF ( (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #         include "HALO_EM_TKE_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
          ELSE
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #         include "HALO_EM_TKE_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
          ENDIF
        ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
          IF ( (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #         include "HALO_EM_TKE_7.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
          ELSE
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%tke_1, grid%tke_2)
 #         include "HALO_EM_TKE_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%tke_1, grid%tke_2)
          ENDIF
        ELSE
          WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
@@ -3614,21 +3644,21 @@ BENCH_END(bc_end_tim)
        IF ( num_moist .GE. PARAM_FIRST_SCALAR ) THEN
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
            IF ( (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #        include "HALO_EM_MOIST_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
            ELSE
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #        include "HALO_EM_MOIST_E_3.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
            END IF
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
            IF ( (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
 #        include "HALO_EM_MOIST_E_7.inc"
            ELSE
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #        include "HALO_EM_MOIST_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
            END IF
          ELSE
            WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
@@ -3706,23 +3736,23 @@ BENCH_END(bc_end_tim)
 #if ( WRFPLUS != 1 )
    IF      ( config_flags%traj_opt .EQ. UM_TRAJECTORY ) THEN
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%muus, grid%muvs)
 #    include "HALO_EM_F_1.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%muus, grid%muvs)
+!$acc update host(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #    include "HALO_EM_D.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #    include "HALO_EM_INIT_4.inc"
      IF( config_flags%periodic_x ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
 #    include "PERIOD_EM_DA.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%mut, grid%muts, grid%ru_m, grid%rv_m, grid%ww_m)
+!$acc update host(grid%muus, grid%muvs)
 #    include "PERIOD_EM_F.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%muus, grid%muvs)
+      ! (no dynamic payload to sync)
 #    include "PERIOD_EM_G.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
      ENDIF
 #endif
      !$OMP PARALLEL DO   &
@@ -4694,24 +4724,36 @@ BENCH_END(moist_phys_end_tim)
 
 #ifdef DM_PARALLEL
    IF      ( config_flags%h_mom_adv_order <= 4 .and. config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
 #    include "HALO_EM_D3_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
    ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
 #    include "HALO_EM_D3_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
    ELSE 
       WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
       CALL wrf_error_fatal(TRIM(wrf_err_message))
    ENDIF
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
 #  include "PERIOD_BDY_EM_D3.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
+      ! (no dynamic payload to sync)
 #  include "PERIOD_BDY_EM_MOIST.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
 #  include "PERIOD_BDY_EM_CHEM.inc"
 #  include "PERIOD_BDY_EM_TRACER.inc"
 #  include "PERIOD_BDY_EM_SCALAR.inc"
@@ -4995,12 +5037,12 @@ BENCH_END(bc_2d_tim)
 ! reset surface w for consistency
 
 #ifdef DM_PARALLEL
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%u_2, grid%v_2)
 #  include "HALO_EM_C.inc"
-      CALL gpu_sync_to_device ( grid )
-      CALL gpu_sync_to_host ( grid )
+!$acc update device(grid%u_2, grid%v_2)
+!$acc update host(grid%u_2, grid%v_2)
 #  include "PERIOD_BDY_EM_E.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%u_2, grid%v_2)
 #endif
 
    CALL wrf_debug ( 10 , ' call set_w_surface' )
@@ -5080,13 +5122,21 @@ BENCH_END(bc_2d_tim)
 !--------------------------------------------------------------
    CALL wrf_debug ( 200 , ' call HALO_RK_E' )
    IF      ( config_flags%h_mom_adv_order <= 4  .and. config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
 #    include "HALO_EM_E_3.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
    ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+!$acc update host(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
 #    include "HALO_EM_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+!$acc update device(grid%mu_1, grid%mu_2, grid%ph_1, grid%ph_2, grid%t_1, &
+!$acc   grid%t_2, grid%tke_1, grid%tke_2, grid%u_1, grid%u_2, &
+!$acc   grid%v_1, grid%v_2, grid%w_1, grid%w_2)
    ELSE
      WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
@@ -5101,13 +5151,13 @@ BENCH_END(bc_2d_tim)
 !--------------------------------------------------------------
      CALL wrf_debug ( 200 , ' call HALO_RK_MOIST' )
      IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #      include "HALO_EM_MOIST_E_3.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
      ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
-      CALL gpu_sync_to_host ( grid )
+      ! (no dynamic payload to sync)
 #      include "HALO_EM_MOIST_E_5.inc"
-      CALL gpu_sync_to_device ( grid )
+      ! (no dynamic payload to sync)
      ELSE
        WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
        CALL wrf_error_fatal(TRIM(wrf_err_message))
