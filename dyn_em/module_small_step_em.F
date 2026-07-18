@@ -127,6 +127,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     IF ((rk_step == 1) ) THEN
 
+      !$acc parallel loop collapse(2)
       DO j=j_start, j_end
       DO i=i_start, i_end
         MU_1(i,j)=MU_2(i,j)
@@ -136,6 +137,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+      !$acc parallel loop collapse(3)
       DO j=j_start, j_end
       DO k=k_start, k_end
       DO i=i_start, i_endu
@@ -144,6 +146,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+      !$acc parallel loop collapse(3)
       DO j=j_start, j_endv
       DO k=k_start, k_end
       DO i=i_start, i_end
@@ -152,6 +155,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+      !$acc parallel loop collapse(3)
       DO j=j_start, j_end
       DO k=k_start, k_end
       DO i=i_start, i_end
@@ -160,6 +164,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+      !$acc parallel loop collapse(3)
       DO j=j_start, j_end
       DO k=k_start, min(kde,kte)
       DO i=i_start, i_end
@@ -169,21 +174,26 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+    !$acc parallel loop gang
     DO j=j_start, j_end
+      !$acc loop vector
       DO i=i_start, i_end
         MUTS(i,j)=MUB(i,j)+MU_2(i,j)
       ENDDO
+      !$acc loop vector
       DO i=i_start, i_endu
         MUUS(i,j) = MUU(i,j)
       ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(2)
     DO j=j_start, j_endv
     DO i=i_start, i_end
         MUVS(i,j) = MUV(i,j)
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(2)
     DO j=j_start, j_end
       DO i=i_start, i_end
         MU_SAVE(i,j)=MU_2(i,j)
@@ -193,21 +203,26 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     ELSE
 
+    !$acc parallel loop gang
     DO j=j_start, j_end
+      !$acc loop vector
       DO i=i_start, i_end
         MUTS(i,j)=MUB(i,j)+MU_1(i,j)
       ENDDO
+      !$acc loop vector
       DO i=i_start, i_endu
         MUUS(i,j)=0.5*(MUB(i,j)+MU_1(i,j)+MUB(i-1,j)+MU_1(i-1,j))
       ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(2)
     DO j=j_start, j_endv
     DO i=i_start, i_end
       MUVS(i,j)=0.5*(MUB(i,j)+MU_1(i,j)+MUB(i,j-1)+MU_1(i,j-1))
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(2)
     DO j=j_start, j_end
       DO i=i_start, i_end
         MU_SAVE(i,j)=MU_2(i,j)
@@ -220,6 +235,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     ! set up the small timestep variables
 
+      !$acc parallel loop collapse(2)
       DO j=j_start, j_end
       DO i=i_start, i_end
         ww_save(i,kde,j) = 0.
@@ -227,6 +243,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+    !$acc parallel loop collapse(3)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -235,6 +252,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(3)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_endu
@@ -245,6 +263,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(3)
     DO j=j_start, j_endv
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -256,6 +275,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(3)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -265,6 +285,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
+    !$acc parallel loop collapse(3)
     DO j=j_start, j_end
 !    DO k=k_start, min(kde,kte)
     DO k=k_start, kde
@@ -278,6 +299,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
+      !$acc parallel loop collapse(3)
       DO j=j_start, j_end
 !      DO k=k_start, min(kde,kte)
       DO k=k_start, kde
@@ -376,6 +398,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
 
 !    addition of time level t back into variables
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_endv
   DO k = kds, kde-1
   DO i = i_start, i_end
@@ -385,6 +408,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
   ENDDO
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kds, kde-1
   DO i = i_start, i_endu
@@ -394,6 +418,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
   ENDDO
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kds, kde
   DO i = i_start, i_end
@@ -406,6 +431,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
 
   IF ( rk_step < rk_order ) THEN
+    !$acc parallel loop collapse(3)
     DO j = j_start, j_end
     DO k = kds, kde-1
     DO i = i_start, i_end
@@ -415,6 +441,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
     ENDDO
   ELSE
 
+    !$acc parallel loop collapse(3)
     DO j = j_start, j_end
     DO k = kds, kde-1
     DO i = i_start, i_end
@@ -425,6 +452,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
     ENDDO
   ENDIF
 
+  !$acc parallel loop collapse(2)
   DO j = j_start, j_end
   DO i = i_start, i_end
     mu_2(i,j) = mu_2(i,j) + mu_save(i,j)
@@ -513,6 +541,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
    k_end = min(kte,kde-1)
 
    IF (non_hydrostatic) THEN
+     !$acc parallel loop collapse(3)
      DO j=j_start, j_end
      DO k=k_start, k_end
      DO i=i_start, i_end
@@ -547,6 +576,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
    END IF
 !  divergence damping setup
      IF (step == 0) then   ! we're initializing small timesteps
+       !$acc parallel loop collapse(3)
        DO j=j_start, j_end
        DO k=k_start, k_end
        DO i=i_start, i_end
@@ -555,6 +585,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
        ENDDO
        ENDDO
      ELSE                     ! we're in the small timesteps 
+       !$acc parallel loop collapse(3) private(ptmp)
        DO j=j_start, j_end    ! and adding div damping component
        DO k=k_start, k_end
        DO i=i_start, i_end
@@ -618,8 +649,10 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
       k_end   = kte-1
       lid_flag=1
       IF(top_lid)lid_flag=0
+     !$acc parallel loop gang private(cof)
      outer_j_loop:  DO j = j_start, j_end
         k = kde-1
+        !$acc loop vector
         DO i = i_start, i_end
           cof(i)  = (.5*dts*g*(1.+epssm))**2
           a(i, 2 ,j) = 0.
@@ -628,11 +661,13 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
         ENDDO
         DO kk=3,kde-1
         k=kk-1
+        !$acc loop vector
         DO i=i_start, i_end
           a(i,kk,j) =   -cqw(i,kk,j)*cof(i)*rdn(kk)* rdnw(kk-1)*c2a(i,kk-1,j)/((c1h(k)*MUT(i,j)+c2h(k))*(c1f(k)*MUT(i,j)+c2f(k)))
         ENDDO
         ENDDO
         DO k=2,kde-1
+        !$acc loop vector private(b,c)
         DO i=i_start, i_end
           b = 1.+cqw(i,k,j)*cof(i)*rdn(k)*(rdnw(k  )*c2a(i,k,  j)/((c1h(k)*MUT(i,j)+c2h(k))*(c1f(k)*MUT(i,j)+c2f(k)))  &
                                           +rdnw(k-1)*c2a(i,k-1,j)/((c1h(k-1)*MUT(i,j)+c2h(k-1))*(c1f(k)*MUT(i,j)+c2f(k))) )
@@ -642,6 +677,7 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
         ENDDO
         ENDDO
         k=kde
+        !$acc loop vector private(b,c)
         DO i=i_start, i_end
           b = 1.+2.*cof(i)*rdnw(kde-1)**2*c2a(i,kde-1,j)/((c1h(k-1)*MUT(i,j)+c2h(k-1))*(c1f(k)*MUT(i,j)+c2f(k)))
           c = 0.
@@ -799,15 +835,19 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
    dy = 1./rdy
 !  start real calculations.
 !  first, u
+  !$acc parallel loop gang private(dpn,dpxy,mudf_xy)
   u_outer_j_loop: DO j = j_start, j_end
+   !$acc loop vector collapse(2)
    DO k = k_start, k_end
    DO i = i_start_u_tend, i_end_u_tend
      u(i,k,j) = u(i,k,j) + dts*ru_tend(i,k,j)
    ENDDO
    ENDDO
+   !$acc loop vector
    DO i = i_start_up, i_end_up
      MUDF_XY(i)= -emdiv*dx*(MUDF(i,j)-MUDF(i-1,j))/msfuy(i,j)
    ENDDO
+   !$acc loop vector collapse(2)
    DO k = k_start, k_end
    DO i = i_start_up, i_end_up
 !     Comments on map scale factors:   
@@ -832,6 +872,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
    ENDDO
    ENDDO
    IF (non_hydrostatic) THEN
+     !$acc loop vector
      DO i = i_start_up, i_end_up
        dpn(i,1) = .5*( cf1*(p(i,1,j)+p(i-1,1,j))  &
                       +cf2*(p(i,2,j)+p(i-1,2,j))  &
@@ -839,12 +880,14 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
        dpn(i,kde) = 0.
      ENDDO
      IF (top_lid) THEN
+       !$acc loop vector
        DO i = i_start_up, i_end_up
          dpn(i,kde) =.5*( cf1*(p(i-1,kde-1,j)+p(i,kde-1,j))   &
                          +cf2*(p(i-1,kde-2,j)+p(i,kde-2,j))   &
                          +cf3*(p(i-1,kde-3,j)+p(i,kde-3,j))  )
        ENDDO
      ENDIF
+     !$acc loop vector collapse(2)
      DO k = k_start+1, k_end
        DO i = i_start_up, i_end_up
          dpn(i,k) = .5*( fnm(k)*(p(i,k  ,j)+p(i-1,k  ,j))   &
@@ -856,6 +899,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
 !    php, dpn, mu not coupled
 !    since we want tendency to fit ADT eqn 44 (coupled) we need to
 !    multiply by (mx/my):
+     !$acc loop vector collapse(2)
      DO k = k_start, k_end
        DO i = i_start_up, i_end_up
          dpxy(i,k)=dpxy(i,k) + (msfux(i,j)/msfuy(i,j))*rdx*(php(i,k,j)-php(i-1,k,j))*        &
@@ -863,6 +907,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
        ENDDO
      ENDDO
    END IF
+   !$acc loop vector collapse(2)
    DO k = k_start, k_end
      DO i = i_start_up, i_end_up
        u(i,k,j)=u(i,k,j)-dts*cqu(i,k,j)*dpxy(i,k)+(c1h(k)*mudf_xy(i))
@@ -870,17 +915,21 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
    ENDDO
    ENDDO u_outer_j_loop
 ! now v
+  !$acc parallel loop gang private(dpn,dpxy,mudf_xy)
   v_outer_j_loop: DO j = j_start_v_tend, j_end_v_tend
+   !$acc loop vector collapse(2)
    DO k = k_start, k_end
    DO i = i_start, i_end
      v(i,k,j) = v(i,k,j) + dts*rv_tend(i,k,j)
    ENDDO
    ENDDO
+   !$acc loop vector
    DO i = i_start, i_end
      MUDF_XY(i)= -emdiv*dy*(MUDF(i,j)-MUDF(i,j-1))*msfvx_inv(i,j)
    ENDDO
      IF (     ( j >= j_start_vp)  &
        .and.( j <= j_end_vp  ) )  THEN
+         !$acc loop vector collapse(2)
          DO k = k_start, k_end
   DO i = i_start, i_end
 !      Comments on map scale factors:
@@ -906,6 +955,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
      ENDDO
      ENDDO
      IF (non_hydrostatic) THEN
+       !$acc loop vector
        DO i = i_start, i_end     
          dpn(i,1) = .5*( cf1*(p(i,1,j)+p(i,1,j-1))  &
                         +cf2*(p(i,2,j)+p(i,2,j-1))  &
@@ -913,12 +963,14 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
          dpn(i,kde) = 0.
        ENDDO
      IF (top_lid) THEN
+       !$acc loop vector
        DO i = i_start, i_end
          dpn(i,kde) =.5*( cf1*(p(i,kde-1,j-1)+p(i,kde-1,j))   &
                          +cf2*(p(i,kde-2,j-1)+p(i,kde-2,j))   &
                          +cf3*(p(i,kde-3,j-1)+p(i,kde-3,j))  )
        ENDDO
      ENDIF
+       !$acc loop vector collapse(2)
        DO k = k_start+1, k_end
          DO i = i_start, i_end
            dpn(i,k) = .5*( fnm(k)*(p(i,k  ,j)+p(i,k  ,j-1))  &
@@ -930,6 +982,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
 !      php, dpn, mu not coupled
 !      since we want tendency to fit ADT eqn 45 (coupled) we need to
 !      multiply by (my/mx):
+       !$acc loop vector collapse(2)
        DO k = k_start, k_end
          DO i = i_start, i_end
            dpxy(i,k)=dpxy(i,k) + (msfvy(i,j)/msfvx(i,j))*rdy*(php(i,k,j)-php(i,k,j-1))*    &
@@ -937,6 +990,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
          ENDDO
        ENDDO
      END IF
+     !$acc loop vector collapse(2)
      DO k = k_start, k_end
        DO i = i_start, i_end
          v(i,k,j)=v(i,k,j)-dts*cqv(i,k,j)*dpxy(i,k)+(c1h(k)*mudf_xy(i))
@@ -1064,7 +1118,9 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
   i_endu = ite
   j_endv = jte
 !        CALCULATION OF WW (dETA/dt)
+   !$acc parallel loop gang private(dvdxi,dmdt)
    DO j = j_start, j_end
+     !$acc loop vector
      DO i=i_start, i_end
             DMDT(i) = 0.
      ENDDO
@@ -1090,6 +1146,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 !  [don't divide the below by msfty until find ww, since dmdt is used in
 !   the meantime]
      DO k=k_start, k_end
+     !$acc loop vector
      DO i=i_start, i_end
          dvdxi(i,k) = msftx(i,j)*msfty(i,j)*(                                      &
                      rdy*( (v(i,k,j+1)+(c1h(k)*muv(i,j+1)+c2h(k))*v_1(i,k,j+1)*msfvx_inv(i,j+1))   &
@@ -1099,6 +1156,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
         DMDT(i)    = DMDT(i) + dnw(k)*dvdxi(i,k)
      ENDDO
      ENDDO
+     !$acc loop vector
      DO i=i_start, i_end
        MUAVE(i,j) = MU(i,j)
        MU(i,j) = MU(i,j)+dts*(DMDT(i)+MU_TEND(i,j))
@@ -1108,12 +1166,14 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      ENDDO
      DO kk=2,k_end
      k=kk-1
+     !$acc loop vector
      DO i=i_start, i_end
        ww(i,kk,j)=ww(i,kk-1,j)-dnw(kk-1)*((c1h(k)*dmdt(i))+dvdxi(i,kk-1)+(c1h(k)*mu_tend(i,j)))/msfty(i,j)
      ENDDO
      END DO
 !  NOTE:  ww_1 (large timestep ww) is already coupled with the
 !         map scale factor
+     !$acc loop vector collapse(2)
      DO k=1,k_end
      DO i=i_start, i_end
        ww(i,k,j)=ww(i,k,j)-ww_1(i,k,j)
@@ -1135,6 +1195,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 ! adding previous tendency contribution which was map scale factor coupled
 ! (had been divided by msfty)
 ! need to uncouple before updating uncoupled Theta (by adding)
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
      DO k=1,k_end
      DO i=i_start, i_end
@@ -1143,11 +1204,14 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      END DO
      END DO
    ENDDO   
+   !$acc parallel loop gang private(wdtn)
    DO j=j_start, j_end
+     !$acc loop vector
      DO i=i_start, i_end
        wdtn(i,1  )=0.
        wdtn(i,kde)=0.
      ENDDO
+     !$acc loop vector collapse(2)
      DO k=2,k_end
      DO i=i_start, i_end
         ! for scalar eqn RHS term 3
@@ -1156,6 +1220,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      ENDDO
 ! scalar eqn, RHS terms 1, 2 and 3
 ! multiply by msfty to uncouple result for Theta from map scale factor
+     !$acc loop vector collapse(2)
      DO k=1,k_end
      DO i=i_start, i_end
        ! multiplication by msfty uncouples result for Theta
@@ -1305,10 +1370,17 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     DO i=i_start, i_end
       rhs(i,1) = 0.
     ENDDO
+  !$acc parallel loop gang private(rhs,wdwn,msft_inv,dampwt)
   j_loop_w:  DO j = j_start, j_end
+    !$acc loop vector
+    DO i=i_start, i_end
+      rhs(i,1) = 0.
+    ENDDO
+    !$acc loop vector
     DO i=i_start, i_end
        msft_inv(i) = 1./msfty(i,j)
     ENDDO
+    !$acc loop vector collapse(2)
     DO k=1, k_end
     DO i=i_start, i_end
       t_2ave(i,k,j)=.5*((1.+epssm)*t_2(i,k,j)       &
@@ -1325,12 +1397,14 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       !  First get staggered partial d/dnu(phi) and then multiply with omega
       !  to avoid double staggering of omega
 
+      !$acc loop vector collapse(2)
       DO k=1, k_end
       DO i=i_start, i_end
          wdwn(i,k+1)=rdnw(k)*(ph_1(i,k+1,j)-ph_1(i,k,j)+phb(i,k+1,j)-phb(i,k,j))
       ENDDO
       ENDDO
 
+      !$acc loop vector collapse(2)
       DO k=2,k_end
       DO i=i_start, i_end
          rhs(i,k) = rhs(i,k)-dts*ww(i,k,j)*( fnm(k)*wdwn(i,k+1)  &
@@ -1340,6 +1414,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     ELSE
       !  First destagger omega and multiply with partial d/dnu(phi), then stagger the product
 
+      !$acc loop vector collapse(2)
       DO k=1, k_end
       DO i=i_start, i_end
          wdwn(i,k+1)=.5*(ww(i,k+1,j)+ww(i,k,j))*rdnw(k)    &
@@ -1347,6 +1422,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       ENDDO
       ENDDO
 
+      !$acc loop vector collapse(2)
       DO k=2,k_end
       DO i=i_start, i_end
          rhs(i,k) = rhs(i,k)-dts*( fnm(k)*wdwn(i,k+1)  &
@@ -1363,6 +1439,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 !                                                      partial d phi/dz]
 !            = ph_previous + (msft*delta t/mu)*[ph_tend + ~g*w/2 - ~ww *
 !                                                         partial d phi/dz]
+    !$acc loop vector collapse(2)
     DO k=2,k_end+1
     DO i=i_start, i_end
       rhs(i,k) = ph(i,k,j) + msfty(i,j)*rhs(i,k)/(c1f(k)*mut(i,j)+c2f(k))
@@ -1380,6 +1457,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 !    gridpoints, and dz/dy is the change between y gridpoints]
 !   [cf1, cf2 and cf3 do vertical weighting of u or v values nearest
 !    the surface]
+    !$acc loop vector
     DO i=i_start, i_end
        w(i,1,j)=                                           &
                 msfty(i,j)*.5*rdy*(                        &
@@ -1399,6 +1477,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 ! (left a blank line where the other two k/i-loops were)
 !
 !   above surface, begin by adding delta t * previous (coupled) w tendency
+    !$acc loop vector collapse(2)
     DO k=2,k_end
       DO i=i_start, i_end
         
@@ -1418,6 +1497,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       ENDDO
     ENDDO
     K=k_end+1
+    !$acc loop vector
     DO i=i_start, i_end
        w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
            +msft_inv(i)*(                                        &
@@ -1431,12 +1511,14 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     ENDDO
 
     DO k=2,k_end+1
+    !$acc loop vector
     DO i=i_start, i_end
        w(i,k,j)=(w(i,k,j)-a(i,k,j)*w(i,k-1,j))*alpha(i,k,j)
     ENDDO
     ENDDO
 
     DO k=k_end,2,-1
+    !$acc loop vector
     DO i=i_start, i_end
        w (i,k,j)=w (i,k,j)-gamma(i,k,j)*w(i,k+1,j)
     ENDDO
@@ -1457,6 +1539,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       ENDDO
     ENDIF
 
+    !$acc loop vector collapse(2)
     DO k=k_end+1,2,-1
     DO i=i_start, i_end
        ph(i,k,j) = rhs(i,k)+msfty(i,j)*.5*dts*g*(1.+epssm) &
@@ -1526,6 +1609,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 !</DESCRIPTION>
 
     IF (iteration == 1 )THEN
+      !$acc parallel loop collapse(3)
       DO  j = jts, jte
       DO  k = kts, kte
       DO  i = its, ite
@@ -1542,6 +1626,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
   mink = min(kde-1,kte)
 
 
+    !$acc parallel loop collapse(3)
     DO  j = jts, minj
     DO  k = kts, mink
     DO  i = its, mini
@@ -1553,6 +1638,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
     ENDDO
 
     IF (ite .GT. mini) THEN
+      !$acc parallel loop collapse(3)
       DO  j = jts, minj
       DO  k = kts, mink
       DO  i = mini+1, ite
@@ -1562,6 +1648,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF (jte .GT. minj) THEN
+      !$acc parallel loop collapse(3)
       DO  j = minj+1, jte
       DO  k = kts, mink
       DO  i = its, mini
@@ -1571,6 +1658,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF ( kte .GT. mink) THEN
+      !$acc parallel loop collapse(3)
       DO  j = jts, minj
       DO  k = mink+1, kte
       DO  i = its, mini
@@ -1582,6 +1670,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 
   IF (iteration == number_of_small_timesteps) THEN
 
+    !$acc parallel loop collapse(3)
     DO  j = jts, minj
     DO  k = kts, mink
     DO  i = its, mini
@@ -1597,6 +1686,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 
 
     IF (ite .GT. mini) THEN
+      !$acc parallel loop collapse(3)
       DO  j = jts, minj
       DO  k = kts, mink
       DO  i = mini+1, ite
@@ -1607,6 +1697,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF (jte .GT. minj) THEN
+      !$acc parallel loop collapse(3)
       DO  j = minj+1, jte
       DO  k = kts, mink
       DO  i = its, mini
@@ -1617,6 +1708,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF ( kte .GT. mink) THEN
+      !$acc parallel loop collapse(3)
       DO  j = jts, minj
       DO  k = mink+1, kte
       DO  i = its, mini

@@ -186,7 +186,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
 
    REAL,  DIMENSION( its-1:ite+1, kts:kte ) :: fqx
-   REAL,  DIMENSION( its:ite, kts:kte, 2) :: fqy
+   REAL,  DIMENSION( its:ite, kts:kte, jms:jme) :: fqy
    
    LOGICAL :: degrade_xs, degrade_ys
    LOGICAL :: degrade_xe, degrade_ye
@@ -227,6 +227,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
 !  begin with horizontal flux divergence
 
+   !$acc data create(fqy)
    horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -546,18 +547,18 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
       IF(config_flags%polar) j_end = MIN(jte,jde-1)
 
 !  compute fluxes, 5th or 6th order
-
-     jp1 = 2
-     jp0 = 1
-
-     j_loop_y_flux_5 : DO j = j_start, j_end+1
+!  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
+     ! Pass 1 - fluxes at faces
+      !$acc parallel loop gang private(vel)
+      DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN  ! use full stencil
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start, i_end
           vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
-          fqy( i, k, jp1 ) = vel*flux5(               &
+          fqy( i, k, j ) = vel*flux5(               &
                   u(i,k,j-3), u(i,k,j-2), u(i,k,j-1),       &
                   u(i,k,j  ), u(i,k,j+1), u(i,k,j+2),  vel )
         ENDDO
@@ -567,38 +568,42 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
+              fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
                                      *(u(i,k,j)+u(i,k,j-1))
             ENDDO
             ENDDO
 
      ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
-              fqy( i, k, jp1 ) = vel*flux3(      &
+              fqy( i, k, j ) = vel*flux3(      &
                    u(i,k,j-2),u(i,k,j-1), u(i,k,j),u(i,k,j+1),vel )
             ENDDO
             ENDDO
 
      ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
+              fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
                      *(u(i,k,j)+u(i,k,j-1))
             ENDDO
             ENDDO
 
      ELSE IF ( j == jde-2 ) THEN  ! 3rd order flux 2 in from north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
-              fqy( i, k, jp1 ) = vel*flux3(     &
+              fqy( i, k, j ) = vel*flux3(     &
                    u(i,k,j-2),u(i,k,j-1),    &
                    u(i,k,j),u(i,k,j+1),vel )
             ENDDO
@@ -606,32 +611,39 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
       END IF
 
+     ENDDO
+     ! Pass 2 - y flux-divergence
+     !$acc parallel loop gang private(mrdy)
+     DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
         ! (j > j_start) will miss the u(,,jds) tendency
         IF ( config_flags%polar .AND. (j == jds+1) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
           END DO
           END DO
         ! This would be seen by (j > j_start) but we need to zero out the NP tendency
         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
+            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
           END DO
           END DO
         ELSE  ! normal code
 
         IF(j > j_start) THEN
 
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
           ENDDO
           ENDDO
 
@@ -640,11 +652,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
         END IF
 
 
-        jtmp = jp1
-        jp1 = jp0
-        jp0 = jtmp
-
-   ENDDO j_loop_y_flux_5
+     ENDDO
 
 !  next, x - flux divergence
 
@@ -672,10 +680,12 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
 !  compute fluxes
 
+      !$acc parallel loop gang private(fqx,vel,mrdx,ub)
       DO j = j_start, j_end
 
 !  5th or 6th order flux
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start_f, i_end_f
           vel = 0.5*(ru(i,k,j)+ru(i-1,k,j))
@@ -693,6 +703,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
           IF( i_start == ids+1 ) THEN ! second order flux next to the boundary
             i = ids+1
+            !$acc loop vector
             DO k=kts,ktf
               ub = u(i-1,k,j)
               IF (specified .AND. u(i,k,j) .LT. 0.)ub = u(i,k,j)
@@ -702,6 +713,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
           END IF
 
           i = ids+2
+          !$acc loop vector
           DO k=kts,ktf
             vel = 0.5*(ru(i,k,j)+ru(i-1,k,j))
             fqx( i, k  ) = vel*flux3( u(i-2,k,j), u(i-1,k,j),  &
@@ -715,6 +727,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
           IF( i_end == ide-1 ) THEN ! second order flux next to the boundary
             i = ide
+            !$acc loop vector
             DO k=kts,ktf
               ub = u(i,k,j)
               IF (specified .AND. u(i-1,k,j) .GT. 0.)ub = u(i-1,k,j)
@@ -723,6 +736,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
             ENDDO
           ENDIF
 
+          !$acc loop vector
           DO k=kts,ktf
           i = ide-1
           vel = 0.5*(ru(i,k,j)+ru(i-1,k,j))
@@ -735,6 +749,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
 !  x flux-divergence into tendency
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
           DO i = i_start, i_end
             mrdx=msfux(i,j)*rdx ! ADT eqn 44, 1st term on RHS
@@ -1469,8 +1484,15 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
     ELSE IF (vert_order == 3) THEN    
 
+      !$acc parallel loop gang private(vflux,vel)
       DO j = j_start, j_end
+         !$acc loop vector
+         DO i = i_start, i_end
+           vflux(i,kts) = 0.
+           vflux(i,ktf+1) = 0.
+         ENDDO
 
+         !$acc loop vector collapse(2)
          DO k=kts+2,ktf-1
          DO i = i_start, i_end
            vel=0.5*(rom(i-1,k,j)+rom(i,k,j))
@@ -1480,6 +1502,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
          ENDDO
          ENDDO
 
+         !$acc loop vector private(k)
          DO i = i_start, i_end
 
            k=kts+1
@@ -1490,6 +1513,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
                                    *(fzm(k)*u(i,k,j)+fzp(k)*u(i,k-1,j))
 
          ENDDO
+         !$acc loop vector collapse(2)
          DO k=kts,ktf
          DO i = i_start, i_end
             tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(vflux(i,k+1)-vflux(i,k))
@@ -1523,6 +1547,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
    ENDIF vert_order_test
 
+   !$acc end data
 END SUBROUTINE advect_u
 
 !-------------------------------------------------------------------------------
@@ -1588,7 +1613,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
 
    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
-   REAL,  DIMENSION( its:ite, kts:kte, 2 ) :: fqy
+   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
 
    INTEGER :: horz_order
    INTEGER :: vert_order
@@ -1637,6 +1662,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 !  here is the choice of flux operators
 
 
+   !$acc data create(fqy)
    horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -1957,18 +1983,18 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
       ENDIF
 
 !  compute fluxes, 5th or 6th order
-
-     jp1 = 2
-     jp0 = 1
-
-     j_loop_y_flux_5 : DO j = j_start, j_end+1
+!  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
+     ! Pass 1 - fluxes at faces
+      !$acc parallel loop gang private(vel,vb)
+      DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start, i_end
           vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
-          fqy( i, k, jp1 ) = vel*flux5(               &
+          fqy( i, k, j ) = vel*flux5(               &
                   v(i,k,j-3), v(i,k,j-2), v(i,k,j-1),       &
                   v(i,k,j  ), v(i,k,j+1), v(i,k,j+2),  vel )
         ENDDO
@@ -1979,21 +2005,23 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
                 vb = v(i,k,j-1)
                 IF (specified .AND. v(i,k,j) .LT. 0.)vb = v(i,k,j)
-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
+                fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
                                  *(v(i,k,j)+vb)
             ENDDO
             ENDDO
 
      ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
-              fqy( i, k, jp1 ) = vel*flux3(      &
+              fqy( i, k, j ) = vel*flux3(      &
                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
             ENDDO
             ENDDO
@@ -2001,27 +2029,33 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
      ELSE IF ( j == jde ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
                 vb = v(i,k,j)
                 IF (specified .AND. v(i,k,j-1) .GT. 0.)vb = v(i,k,j-1)
-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
+                fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
                                  *(vb+v(i,k,j-1))
             ENDDO
             ENDDO
 
      ELSE IF ( j == jde-1 ) THEN  ! 3rd or 4th order flux 2 in from north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
-              fqy( i, k, jp1 ) = vel*flux3(     &
+              fqy( i, k, j ) = vel*flux3(     &
                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
             ENDDO
             ENDDO
 
       END IF
 
+     ENDDO
+     ! Pass 2 - y flux-divergence
+     !$acc parallel loop gang private(mrdy)
+     DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
         ! Comments on polar boundary conditions
@@ -2029,6 +2063,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
         ! to jde [N pole], i.e., on v grid) must be zero at poles
         ! [tendency(jds) and tendency(jde)=0]
         IF ( config_flags%polar .AND. (j == jds+1) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             tendency(i,k,j-1) = 0.
@@ -2039,6 +2074,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
         ! we want the tendency to be zero anyway, not looping to jde+1
         ! will produce the same effect.
         ELSE IF( config_flags%polar .AND. (j == jde+1) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             tendency(i,k,j-1) = 0.
@@ -2048,10 +2084,11 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
         IF(j > j_start) THEN
 
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msfvy(i,j-1)*rdy    ! ADT eqn 45, 2nd term on RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
           ENDDO
           ENDDO
 
@@ -2059,11 +2096,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
         END IF
 
-        jtmp = jp1
-        jp1 = jp0
-        jp0 = jtmp
-
-   ENDDO j_loop_y_flux_5
+     ENDDO
 
 !  next, x - flux divergence
 
@@ -2095,10 +2128,12 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
 !  compute fluxes
 
+      !$acc parallel loop gang private(fqx,vel,mrdx)
       DO j = j_start, j_end
 
 !  5th or 6th order flux
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start_f, i_end_f
           vel = 0.5*(ru(i,k,j)+ru(i,k,j-1))
@@ -2116,6 +2151,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
           DO i=i_start,i_start_f-1
 
             IF(i == ids+1) THEN ! second order
+              !$acc loop vector
               DO k=kts,ktf
                 fqx(i,k) = 0.25*(ru(i,k,j)+ru(i,k,j-1)) &
                                 *(v(i,k,j)+v(i-1,k,j))
@@ -2123,6 +2159,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
             ENDIF
 
             IF(i == ids+2) THEN  ! third order
+              !$acc loop vector
               DO k=kts,ktf
                 vel = 0.5*(ru(i,k,j)+ru(i,k,j-1))
                 fqx( i,k ) = vel*flux3( v(i-2,k,j), v(i-1,k,j),  &
@@ -2140,6 +2177,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
           DO i = i_end_f+1, i_end+1
 
             IF( i == ide-1 ) THEN ! second order flux next to the boundary
+              !$acc loop vector
               DO k=kts,ktf
                 fqx(i,k) = 0.25*(ru(i_end+1,k,j)+ru(i_end+1,k,j-1))      &
                                 *(v(i_end+1,k,j)+v(i_end,k,j))
@@ -2147,6 +2185,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
             ENDIF
 
             IF( i == ide-2 ) THEN ! third order flux one in from the boundary
+              !$acc loop vector
               DO k=kts,ktf
                 vel = 0.5*(ru(i,k,j)+ru(i,k,j-1))
                 fqx( i,k ) = vel*flux3( v(i-2,k,j), v(i-1,k,j),  &
@@ -2161,6 +2200,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
 !  x flux-divergence into tendency
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
           DO i = i_start, i_end
             mrdx=msfvy(i,j)*rdx      ! ADT eqn 45, 1st term on RHS
@@ -2960,9 +3000,16 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
     ELSE IF (vert_order == 3) THEN    
 
+      !$acc parallel loop gang private(vflux,vel)
       DO j = j_start, j_end
+         !$acc loop vector
+         DO i = i_start, i_end
+           vflux(i,kts) = 0.
+           vflux(i,ktf+1) = 0.
+         ENDDO
 
 
+         !$acc loop vector collapse(2)
          DO k=kts+2,ktf-1
          DO i = i_start, i_end
            vel=0.5*(rom(i,k,j)+rom(i,k,j-1))
@@ -2972,6 +3019,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
          ENDDO
          ENDDO
 
+         !$acc loop vector private(k)
          DO i = i_start, i_end
            k=kts+1
            vflux(i,k)=0.5*(rom(i,k,j)+rom(i,k,j-1))  &
@@ -2983,6 +3031,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
          ENDDO
 
 
+         !$acc loop vector collapse(2)
          DO k=kts,ktf
          DO i = i_start, i_end
             ! We are calculating vertical fluxes on v points,
@@ -3021,6 +3070,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
    ENDIF vert_order_test
 
+   !$acc end data
 END SUBROUTINE advect_v
 
 !-------------------------------------------------------------------
@@ -3087,7 +3137,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
 
    REAL,  DIMENSION( its:ite+1, kts:kte  ) :: fqx
-   REAL,  DIMENSION( its:ite, kts:kte, 2 ) :: fqy
+   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
 
    INTEGER :: horz_order, vert_order
    
@@ -3134,6 +3184,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 !  here is the choice of flux operators
 
 
+  !$acc data create(fqy)
   horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -3445,18 +3496,18 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
       IF(config_flags%polar) j_end = MIN(jte,jde-1)
 
 !  compute fluxes, 5th or 6th order
-
-     jp1 = 2
-     jp0 = 1
-
-     j_loop_y_flux_5 : DO j = j_start, j_end+1
+!  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
+     ! Pass 1 - fluxes at faces
+      !$acc parallel loop gang private(vel)
+      DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start, i_end
           vel = rv(i,k,j)
-          fqy( i, k, jp1 ) = vel*flux5(                                &
+          fqy( i, k, j ) = vel*flux5(                                &
                   field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
                   field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
         ENDDO
@@ -3465,9 +3516,10 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
-              fqy(i,k, jp1) = 0.5*rv(i,k,j)*          &
+              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
                      (field(i,k,j)+field(i,k,j-1))
 
             ENDDO
@@ -3475,29 +3527,32 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
      ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = rv(i,k,j)
-              fqy( i, k, jp1 ) = vel*flux3(              &
+              fqy( i, k, j ) = vel*flux3(              &
                    field(i,k,j-2),field(i,k,j-1),field(i,k,j),field(i,k,j+1),vel )
             ENDDO
             ENDDO
 
      ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.5*rv(i,k,j)*      &
+              fqy(i, k, j) = 0.5*rv(i,k,j)*      &
                      (field(i,k,j)+field(i,k,j-1))
             ENDDO
             ENDDO
 
      ELSE IF ( j == jde-2 ) THEN  ! 3rd or 4th order flux 2 in from north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts,ktf
             DO i = i_start, i_end
               vel = rv(i,k,j)
-              fqy( i, k, jp1) = vel*flux3(             &
+              fqy( i, k, j) = vel*flux3(             &
                    field(i,k,j-2),field(i,k,j-1),    &
                    field(i,k,j),field(i,k,j+1),vel )
             ENDDO
@@ -3505,6 +3560,10 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
      ENDIF
 
+     ENDDO
+     ! Pass 2 - y flux-divergence
+     !$acc parallel loop gang private(mrdy)
+     DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
         ! Comments on polar boundary conditions
@@ -3512,27 +3571,30 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
         ! (latitudes are as for u grid, longitudes are displaced)
         ! Therefore: flow is only from one side for points next to poles
         IF ( config_flags%polar .AND. (j == jds+1) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
           END DO
           END DO
         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
+            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
           END DO
           END DO
         ELSE  ! normal code
 
         IF(j > j_start) THEN
 
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
           ENDDO
           ENDDO
 
@@ -3540,11 +3602,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
         END IF
 
-        jtmp = jp1
-        jp1 = jp0
-        jp0 = jtmp
-
-      ENDDO j_loop_y_flux_5
+     ENDDO
 
 !  next, x - flux divergence
 
@@ -3573,10 +3631,12 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
+      !$acc parallel loop gang private(fqx,vel,mrdx)
       DO j = j_start, j_end
 
 !  5th or 6th order flux
 
+        !$acc loop vector collapse(2)
         DO k=kts,ktf
         DO i = i_start_f, i_end_f
           vel = ru(i,k,j)
@@ -3594,6 +3654,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
           DO i=i_start,i_start_f-1
 
             IF(i == ids+1) THEN ! second order
+              !$acc loop vector
               DO k=kts,ktf
                 fqx(i,k) = 0.5*(ru(i,k,j)) &
                        *(field(i,k,j)+field(i-1,k,j))
@@ -3601,6 +3662,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
             ENDIF
 
             IF(i == ids+2) THEN  ! third order
+              !$acc loop vector
               DO k=kts,ktf
                 vel = ru(i,k,j)
                 fqx( i,k ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
@@ -3618,6 +3680,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
           DO i = i_end_f+1, i_end+1
 
             IF( i == ide-1 ) THEN ! second order flux next to the boundary
+              !$acc loop vector
               DO k=kts,ktf
                 fqx(i,k) = 0.5*(ru(i,k,j))      &
                        *(field(i,k,j)+field(i-1,k,j))
@@ -3625,6 +3688,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
            ENDIF
 
            IF( i == ide-2 ) THEN ! third order flux one in from the boundary
+              !$acc loop vector
              DO k=kts,ktf
                vel = ru(i,k,j)
                fqx( i,k ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
@@ -3639,6 +3703,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
 !  x flux-divergence into tendency
 
+          !$acc loop vector collapse(2)
           DO k=kts,ktf
           DO i = i_start, i_end
             mrdx=msftx(i,j)*rdx      ! see ADT eqn 48 [rho->rho*q] dividing by my, 1st term RHS
@@ -4305,8 +4370,15 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    ELSE IF (vert_order == 3) THEN    
 
+      !$acc parallel loop gang private(vflux,vel)
       DO j = j_start, j_end
+         !$acc loop vector
+         DO i = i_start, i_end
+           vflux(i,kts) = 0.
+           vflux(i,ktf+1) = 0.
+         ENDDO
 
+         !$acc loop vector collapse(2)
          DO k=kts+2,ktf-1
          DO i = i_start, i_end
            vel=rom(i,k,j)
@@ -4316,6 +4388,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
          ENDDO
          ENDDO
 
+         !$acc loop vector private(k)
          DO i = i_start, i_end
 
            k=kts+1
@@ -4324,6 +4397,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
            vflux(i,k)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
          ENDDO
 
+         !$acc loop vector collapse(2)
          DO k=kts,ktf
          DO i = i_start, i_end
             tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(vflux(i,k+1)-vflux(i,k))
@@ -4356,6 +4430,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    ENDIF vert_order_test
 
+   !$acc end data
 END SUBROUTINE advect_scalar
 #ifndef ADVECT_KERNEL
 
@@ -4423,7 +4498,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
    INTEGER :: horz_order, vert_order
 
    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
-   REAL,  DIMENSION( its:ite, kts:kte, 2 ) :: fqy
+   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
    
    LOGICAL :: degrade_xs, degrade_ys
    LOGICAL :: degrade_xe, degrade_ye
@@ -4467,6 +4542,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
 
 !  begin with horizontal flux divergence
 
+  !$acc data create(fqy)
   horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -4834,99 +4910,112 @@ ELSE IF (horz_order == 5 ) THEN
       IF(config_flags%polar) j_end = MIN(jte,jde-1)
 
 !  compute fluxes, 5th or 6th order
-
-     jp1 = 2
-     jp0 = 1
-
-     j_loop_y_flux_5 : DO j = j_start, j_end+1
+!  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
+     ! Pass 1 - fluxes at faces
+      !$acc parallel loop gang private(vel)
+      DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN
 
+        !$acc loop vector collapse(2)
         DO k=kts+1,ktf
         DO i = i_start, i_end
           vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
-          fqy( i, k, jp1 ) = vel*flux5(                     &
+          fqy( i, k, j ) = vel*flux5(                     &
                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
         ENDDO
         ENDDO
 
         k = ktf+1
+        !$acc loop vector
         DO i = i_start, i_end
           vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
-          fqy( i, k, jp1 ) = vel*flux5(                     &
+          fqy( i, k, j ) = vel*flux5(                     &
                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
         ENDDO
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts+1,ktf
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
+              fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
                      (w(i,k,j)+w(i,k,j-1))
             ENDDO
             ENDDO
 
             k = ktf+1
+            !$acc loop vector
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
+              fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
                      (w(i,k,j)+w(i,k,j-1))
             ENDDO
 
      ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts+1,ktf
             DO i = i_start, i_end
               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
-              fqy( i, k, jp1 ) = vel*flux3(              &
+              fqy( i, k, j ) = vel*flux3(              &
                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
             ENDDO
             ENDDO
 
             k = ktf+1
+            !$acc loop vector
             DO i = i_start, i_end
               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
-              fqy( i, k, jp1 ) = vel*flux3(              &
+              fqy( i, k, j ) = vel*flux3(              &
                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
             ENDDO
 
      ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts+1,ktf
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
+              fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
                      (w(i,k,j)+w(i,k,j-1))
             ENDDO
             ENDDO
 
             k = ktf+1
+            !$acc loop vector
             DO i = i_start, i_end
-              fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
+              fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
                      (w(i,k,j)+w(i,k,j-1))
             ENDDO
 
      ELSE IF ( j == jde-2 ) THEN  ! 3rd or 4th order flux 2 in from north boundary
 
+            !$acc loop vector collapse(2)
             DO k=kts+1,ktf
             DO i = i_start, i_end
               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
-              fqy( i, k, jp1 ) = vel*flux3(             &
+              fqy( i, k, j ) = vel*flux3(             &
                    w(i,k,j-2),w(i,k,j-1),    &
                    w(i,k,j),w(i,k,j+1),vel )
             ENDDO
             ENDDO
 
             k = ktf+1
+            !$acc loop vector
             DO i = i_start, i_end
               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
-              fqy( i, k, jp1 ) = vel*flux3(             &
+              fqy( i, k, j ) = vel*flux3(             &
                    w(i,k,j-2),w(i,k,j-1),    &
                    w(i,k,j),w(i,k,j+1),vel )
             ENDDO
 
      ENDIF
 
+     ENDDO
+     ! Pass 2 - y flux-divergence
+     !$acc parallel loop gang private(mrdy)
+     DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
         ! Comments for polar boundary conditions
@@ -4934,27 +5023,30 @@ ELSE IF (horz_order == 5 ) THEN
         ! (latitudes are as for u grid, longitudes are displaced)
         ! Therefore: flow is only from one side for points next to poles
         IF ( config_flags%polar .AND. (j == jds+1) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts+1,ktf+1
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
           END DO
           END DO
         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+          !$acc loop vector collapse(2)
           DO k=kts+1,ktf+1
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
+            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
           END DO
           END DO
         ELSE  ! normal code
 
         IF(j > j_start) THEN
 
+          !$acc loop vector collapse(2)
           DO k=kts+1,ktf+1
           DO i = i_start, i_end
             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
+            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
           ENDDO
           ENDDO
 
@@ -4962,11 +5054,7 @@ ELSE IF (horz_order == 5 ) THEN
 
         END IF
 
-        jtmp = jp1
-        jp1 = jp0
-        jp0 = jtmp
-
-      ENDDO j_loop_y_flux_5
+     ENDDO
 
 !  next, x - flux divergence
 
@@ -4995,10 +5083,12 @@ ELSE IF (horz_order == 5 ) THEN
 
 !  compute fluxes
 
+      !$acc parallel loop gang private(fqx,vel,mrdx)
       DO j = j_start, j_end
 
 !  5th or 6th order flux
 
+        !$acc loop vector collapse(2)
         DO k=kts+1,ktf
         DO i = i_start_f, i_end_f
           vel = fzm(k)*ru(i,k,j)+fzp(k)*ru(i,k-1,j)
@@ -5010,6 +5100,7 @@ ELSE IF (horz_order == 5 ) THEN
         ENDDO
 
         k = ktf+1
+        !$acc loop vector
         DO i = i_start_f, i_end_f
           vel = (2.-fzm(k-1))*ru(i,k-1,j)-fzp(k-1)*ru(i,k-2,j)
           fqx( i,k ) = vel*flux5( w(i-3,k,j), w(i-2,k,j),  &
@@ -5025,6 +5116,7 @@ ELSE IF (horz_order == 5 ) THEN
           DO i=i_start,i_start_f-1
 
             IF(i == ids+1) THEN ! second order
+              !$acc loop vector
               DO k=kts+1,ktf
                 fqx(i,k) = 0.5*(fzm(k)*ru(i,k,j)+fzp(k)*ru(i,k-1,j)) &
                                 *(w(i,k,j)+w(i-1,k,j))
@@ -5035,6 +5127,7 @@ ELSE IF (horz_order == 5 ) THEN
             ENDIF
 
             IF(i == ids+2) THEN  ! third order
+              !$acc loop vector
               DO k=kts+1,ktf
                 vel = fzm(k)*ru(i,k,j)+fzp(k)*ru(i,k-1,j)
                 fqx( i,k ) = vel*flux3( w(i-2,k,j), w(i-1,k,j),  &
@@ -5057,6 +5150,7 @@ ELSE IF (horz_order == 5 ) THEN
           DO i = i_end_f+1, i_end+1
 
             IF( i == ide-1 ) THEN ! second order flux next to the boundary
+              !$acc loop vector
               DO k=kts+1,ktf
                 fqx(i,k) = 0.5*(fzm(k)*ru(i,k,j)+fzp(k)*ru(i,k-1,j))      &
                                   *(w(i,k,j)+w(i-1,k,j))
@@ -5067,6 +5161,7 @@ ELSE IF (horz_order == 5 ) THEN
             ENDIF
 
             IF( i == ide-2 ) THEN ! third order flux one in from the boundary
+              !$acc loop vector
               DO k=kts+1,ktf
                 vel = fzm(k)*ru(i,k,j)+fzp(k)*ru(i,k-1,j)
                 fqx( i,k ) = vel*flux3( w(i-2,k,j), w(i-1,k,j),  &
@@ -5086,6 +5181,7 @@ ELSE IF (horz_order == 5 ) THEN
 
 !  x flux-divergence into tendency
 
+        !$acc loop vector collapse(2)
         DO k=kts+1,ktf+1
           DO i = i_start, i_end
             mrdx=msftx(i,j)*rdx      ! see ADT eqn 46 dividing by my, 1st term RHS
@@ -5995,8 +6091,10 @@ ELSE IF (horz_order == 2 ) THEN
 
  ELSE IF (vert_order == 3) THEN    
 
+      !$acc parallel loop gang private(vflux,vel)
       DO j = j_start, j_end
 
+         !$acc loop vector collapse(2)
          DO k=kts+2,ktf
 !DEC$ vector always
          DO i = i_start, i_end
@@ -6007,6 +6105,7 @@ ELSE IF (horz_order == 2 ) THEN
          ENDDO
          ENDDO
 
+         !$acc loop vector private(k)
          DO i = i_start, i_end
 
            k=kts+1
@@ -6016,6 +6115,7 @@ ELSE IF (horz_order == 2 ) THEN
 
          ENDDO
 
+         !$acc loop vector collapse(2)
          DO k=kts+1,ktf
          DO i = i_start, i_end
             tendency(i,k,j)=tendency(i,k,j)-rdzu(k)*(vflux(i,k+1)-vflux(i,k))
@@ -6024,6 +6124,7 @@ ELSE IF (horz_order == 2 ) THEN
 
 ! pick up flux contribution for w at the lid, wcs. 13 march 2004
          k = ktf+1
+         !$acc loop vector
          DO i = i_start, i_end
            tendency(i,k,j)=tendency(i,k,j)+2.*rdzu(k-1)*(vflux(i,k))
          ENDDO
@@ -6061,6 +6162,7 @@ ELSE IF (horz_order == 2 ) THEN
 
    ENDIF vert_order_test
 
+   !$acc end data
 END SUBROUTINE advect_w
 
 !----------------------------------------------------------------

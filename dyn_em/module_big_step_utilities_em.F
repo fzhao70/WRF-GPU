@@ -59,12 +59,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
       jtf=MIN(jte,jde-1)
 
       IF      ( ( its .NE. ids ) .AND. ( ite .NE. ide ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf
          DO i=its,itf
             MUU(i,j) = 0.5*(MU(i,j)+MU(i-1,j)+MUB(i,j)+MUB(i-1,j))
          ENDDO
          ENDDO
       ELSE IF ( ( its .EQ. ids ) .AND. ( ite .NE. ide ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf
          DO i=its+1,itf
             MUU(i,j) = 0.5*(MU(i,j)+MU(i-1,j)+MUB(i,j)+MUB(i-1,j))
@@ -73,12 +75,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          i=its
          im = its
          if(config_flags%periodic_x) im = its-1
+         !$acc parallel loop
          DO j=jts,jtf
 !            MUU(i,j) =      MU(i,j)          +MUB(i,j)
 !  fix for periodic b.c., 13 march 2004, wcs
             MUU(i,j) = 0.5*(MU(i,j)+MU(im,j)+MUB(i,j)+MUB(im,j))
          ENDDO
       ELSE IF ( ( its .NE. ids ) .AND. ( ite .EQ. ide ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf
          DO i=its,itf-1
             MUU(i,j) = 0.5*(MU(i,j)+MU(i-1,j)+MUB(i,j)+MUB(i-1,j))
@@ -87,12 +91,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          i=ite
          im = ite-1
          if(config_flags%periodic_x) im = ite
+         !$acc parallel loop
          DO j=jts,jtf
 !            MUU(i,j) =      MU(i-1,j)        +MUB(i-1,j)
 !  fix for periodic b.c., 13 march 2004, wcs
             MUU(i,j) = 0.5*(MU(i-1,j)+MU(im,j)+MUB(i-1,j)+MUB(im,j))
          ENDDO
       ELSE IF ( ( its .EQ. ids ) .AND. ( ite .EQ. ide ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf
          DO i=its+1,itf-1
             MUU(i,j) = 0.5*(MU(i,j)+MU(i-1,j)+MUB(i,j)+MUB(i-1,j))
@@ -101,6 +107,7 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          i=its
          im = its
          if(config_flags%periodic_x) im = its-1
+         !$acc parallel loop
          DO j=jts,jtf
 !            MUU(i,j) =      MU(i,j)          +MUB(i,j)
 !  fix for periodic b.c., 13 march 2004, wcs
@@ -109,6 +116,7 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          i=ite
          im = ite-1
          if(config_flags%periodic_x) im = ite
+         !$acc parallel loop
          DO j=jts,jtf
 !            MUU(i,j) =      MU(i-1,j)        +MUB(i-1,j)
 !  fix for periodic b.c., 13 march 2004, wcs
@@ -120,12 +128,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
       jtf=jte
 
       IF      ( ( jts .NE. jds ) .AND. ( jte .NE. jde ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf
          DO i=its,itf
              MUV(i,j) = 0.5*(MU(i,j)+MU(i,j-1)+MUB(i,j)+MUB(i,j-1))
          ENDDO
          ENDDO
       ELSE IF ( ( jts .EQ. jds ) .AND. ( jte .NE. jde ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts+1,jtf
          DO i=its,itf
              MUV(i,j) = 0.5*(MU(i,j)+MU(i,j-1)+MUB(i,j)+MUB(i,j-1))
@@ -134,12 +144,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          j=jts
          jm = jts
          if(config_flags%periodic_y) jm = jts-1
+         !$acc parallel loop
          DO i=its,itf
 !             MUV(i,j) =      MU(i,j)          +MUB(i,j)
 !  fix for periodic b.c., 13 march 2004, wcs
              MUV(i,j) = 0.5*(MU(i,j)+MU(i,jm)+MUB(i,j)+MUB(i,jm))
          ENDDO
       ELSE IF ( ( jts .NE. jds ) .AND. ( jte .EQ. jde ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts,jtf-1
          DO i=its,itf
              MUV(i,j) = 0.5*(MU(i,j)+MU(i,j-1)+MUB(i,j)+MUB(i,j-1))
@@ -148,12 +160,14 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          j=jte
          jm = jte-1
          if(config_flags%periodic_y) jm = jte
+         !$acc parallel loop
          DO i=its,itf
 !            MUV(i,j) =      MU(i,j-1)        +MUB(i,j-1)
 !  fix for periodic b.c., 13 march 2004, wcs
              MUV(i,j) = 0.5*(MU(i,j-1)+MU(i,jm)+MUB(i,j-1)+MUB(i,jm))
          ENDDO
       ELSE IF ( ( jts .EQ. jds ) .AND. ( jte .EQ. jde ) ) THEN
+         !$acc parallel loop collapse(2)
          DO j=jts+1,jtf-1
          DO i=its,itf
              MUV(i,j) = 0.5*(MU(i,j)+MU(i,j-1)+MUB(i,j)+MUB(i,j-1))
@@ -162,6 +176,7 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          j=jts
          jm = jts
          if(config_flags%periodic_y) jm = jts-1
+         !$acc parallel loop
          DO i=its,itf
 !             MUV(i,j) =      MU(i,j)          +MUB(i,j)
 !  fix for periodic b.c., 13 march 2004, wcs
@@ -170,6 +185,7 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          j=jte
          jm = jte-1
          if(config_flags%periodic_y) jm = jte
+         !$acc parallel loop
          DO i=its,itf
 !             MUV(i,j) =      MU(i,j-1)        +MUB(i,j-1)
 !  fix for periodic b.c., 13 march 2004, wcs
@@ -366,6 +382,7 @@ SUBROUTINE couple_momentum ( muu, ru, u, msfu,              &
       itf=ite
       jtf=MIN(jte,jde-1)
 
+      !$acc parallel loop collapse(3)
       DO j=jts,jtf
       DO k=kts,ktf
       DO i=its,itf
@@ -377,6 +394,7 @@ SUBROUTINE couple_momentum ( muu, ru, u, msfu,              &
       itf=MIN(ite,ide-1)
       jtf=jte
 
+      !$acc parallel loop collapse(3)
       DO j=jts,jtf
       DO k=kts,ktf
       DO i=its,itf
@@ -388,6 +406,7 @@ SUBROUTINE couple_momentum ( muu, ru, u, msfu,              &
       itf=MIN(ite,ide-1)
       jtf=MIN(jte,jde-1)
 
+      !$acc parallel loop collapse(3)
       DO j=jts,jtf
       DO k=kts,kte
       DO i=its,itf
@@ -695,20 +714,25 @@ SUBROUTINE calc_ww_cp ( u, v, mup, mub, c1h, c2h, ww,    &
 
 !  mu coupled with the appropriate map factor
 
+      !$acc data create(muu,muv)
+      !$acc parallel loop collapse(2)
       DO j=jts,jtf
       DO i=its,min(ite+1,ide)
         MUU(i,j) = 0.5*(MUP(i,j)+MUB(i,j)+MUP(i-1,j)+MUB(i-1,j))
       ENDDO
       ENDDO
 
+      !$acc parallel loop collapse(2)
       DO j=jts,min(jte+1,jde)
       DO i=its,itf
         MUV(i,j) = 0.5*(MUP(i,j)+MUB(i,j)+MUP(i,j-1)+MUB(i,j-1))
       ENDDO
       ENDDO
 
+      !$acc parallel loop gang private(dmdt,divv)
       DO j=jts,jtf
 
+        !$acc loop vector
         DO i=its,ite
           dmdt(i) = 0.
           ww(i,1,j) = 0.
@@ -742,6 +766,7 @@ SUBROUTINE calc_ww_cp ( u, v, mup, mub, c1h, c2h, ww,    &
 !         divv=mx*[partial d/dx(mu u/my) + partial d/dy(mu v/mx)]*delta nu
 
         DO k=kts,ktf
+        !$acc loop vector
         DO i=its,itf
 
           divv(i,k) = msftx(i,j)*dnw(k)*( rdx*((c1h(k)*muu(i+1,j)+c2h(k))*u(i+1,k,j)/msfuy(i+1,j)-(c1h(k)*muu(i,j)+c2h(k))*u(i,k,j)/msfuy(i,j))  &
@@ -765,6 +790,7 @@ SUBROUTINE calc_ww_cp ( u, v, mup, mub, c1h, c2h, ww,    &
 !                = ww [k] -dmdt * dnw[k] - divv[k]
 
         DO k=2,ktf
+        !$acc loop vector
         DO i=its,itf
 
 !           ww(i,k,j)=ww(i,k-1,j)                                       &
@@ -779,6 +805,7 @@ SUBROUTINE calc_ww_cp ( u, v, mup, mub, c1h, c2h, ww,    &
      ENDDO
 
 
+!$acc end data
 END SUBROUTINE calc_ww_cp
 
 
@@ -823,14 +850,17 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=ite
         jtf=MIN(jte,jde-1)
+        !$acc parallel loop gang private(qtot)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
             DO ispe=PARAM_FIRST_SCALAR,n_moist
+              !$acc loop vector
               DO i=its,itf
                 qtot(i) = qtot(i) + moist(i,k,j,ispe) + moist(i-1,k,j,ispe)
               ENDDO
             ENDDO
+            !$acc loop vector
             DO i=its,itf
               cqu(i,k,j) = 1./(1.+0.5*qtot(i))
             ENDDO
@@ -839,14 +869,17 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
+        !$acc parallel loop gang private(qtot)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
             DO ispe=PARAM_FIRST_SCALAR,n_moist
+              !$acc loop vector
               DO i=its,itf
                 qtot(i) = qtot(i) + moist(i,k,j,ispe) + moist(i,k,j-1,ispe)
               ENDDO
             ENDDO
+            !$acc loop vector
             DO i = its,itf
                cqv(i,k,j) = 1./(1.+0.5*qtot(i))
             ENDDO
@@ -855,14 +888,17 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
+        !$acc parallel loop gang private(qtot)
         DO j=jts,jtf
           DO k=kts+1,ktf
             qtot = 0.
             DO ispe=PARAM_FIRST_SCALAR,n_moist
+              !$acc loop vector
               DO i=its,itf
                 qtot(i) = qtot(i) + moist(i,k,j,ispe) + moist(i,k-1,j,ispe)
               ENDDO
             ENDDO
+            !$acc loop vector
             DO i = its,itf
               cqw(i,k,j) = 0.5*qtot(i)
             ENDDO
@@ -873,6 +909,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=ite
         jtf=MIN(jte,jde-1)
+        !$acc parallel loop collapse(3)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -883,6 +920,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
+        !$acc parallel loop collapse(3)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -893,6 +931,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
+        !$acc parallel loop collapse(3)
         DO j=jts,jtf
         DO k=kts+1,ktf
         DO i=its,itf
@@ -937,6 +976,7 @@ SUBROUTINE calc_alt ( alt, al, alb,                  &
       jtf=MIN(jte,jde-1)
       ktf=MIN(kte,kde-1)
 
+      !$acc parallel loop collapse(3)
       DO j=jts,jtf
       DO k=kts,ktf
       DO i=its,itf
@@ -1023,6 +1063,7 @@ SUBROUTINE calc_p_rho_phi ( moist, n_moist, hypsometric_opt,      &
   nonhydro : IF (non_hydrostatic) THEN
 
       hypso_nonhydro : IF (hypsometric_opt == 1) THEN
+        !$acc parallel loop collapse(3)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -1039,6 +1080,7 @@ SUBROUTINE calc_p_rho_phi ( moist, n_moist, hypsometric_opt,      &
         ! Therefore, p*dLOG(p) is always larger than dp and the difference is
         ! in proportion to dp/p. TKW, 02/16/2010
 
+        !$acc parallel loop collapse(3) private(pfu,pfd,phm)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -1053,32 +1095,27 @@ SUBROUTINE calc_p_rho_phi ( moist, n_moist, hypsometric_opt,      &
         CALL wrf_error_fatal ( 'calc_p_rho_phi: hypsometric_opt should be 1 or 2' )
       END IF hypso_nonhydro
 
-      moist_nonhydro : IF (n_moist >= PARAM_FIRST_SCALAR ) THEN  
+      moist_nonhydro : IF (n_moist >= PARAM_FIRST_SCALAR ) THEN
 
+! GPU: VPOW/VPOWX (libmassv, CPU-only) inlined to p0*(...)**cpovcv (bit-identical to the
+! dry-branch form below); temp(i)/cpovcv_v scratch no longer needed.
+        !$acc parallel loop collapse(3) private(qvf)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
         IF ( use_theta_m .EQ. 1 ) THEN
-          temp(i)=(r_d*(t0+t(i,k,j)))/(p0*(al(i,k,j)+alb(i,k,j)))
+          p(i,k,j)=p0*( (r_d*(t0+t(i,k,j)))/(p0*(al(i,k,j)+alb(i,k,j))) )**cpovcv - pb(i,k,j)
         ELSE
           qvf = 1.+rvovrd*moist(i,k,j,P_QV)
-          temp(i)=(r_d*(t0+t(i,k,j))*qvf)/(p0*(al(i,k,j)+alb(i,k,j)))
+          p(i,k,j)=p0*( (r_d*(t0+t(i,k,j))*qvf)/(p0*(al(i,k,j)+alb(i,k,j))) )**cpovcv - pb(i,k,j)
         ENDIF
         ENDDO
-#ifdef INTELMKL
-        CALL VPOWX ( itf-its+1, temp(its), cpovcv, p(its,k,j) )
-#else
-! use vector version from libmassv or from compat lib in frame/libmassv.F
-        CALL VPOW  ( p(its,k,j), temp(its), cpovcv_v(its), itf-its+1 )
-#endif
-        DO i=its,itf
-           p(i,k,j)= p(i,k,j)*p0-pb(i,k,j)
-        ENDDO
         ENDDO
         ENDDO
 
-      ELSE moist_nonhydro           
+      ELSE moist_nonhydro
 
+        !$acc parallel loop collapse(3)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -1255,6 +1292,7 @@ SUBROUTINE calc_php ( php, ph, phb,                  &
       jtf=MIN(jte,jde-1)
       ktf=MIN(kte,kde-1)
 
+      !$acc parallel loop collapse(3)
       DO j=jts,jtf
       DO k=kts,ktf
       DO i=its,itf
@@ -2471,9 +2509,11 @@ SUBROUTINE pg_buoy_w( rw_tend, p, cqw, muf, mubf,     &
    itf=MIN(ite,ide-1)
    jtf=MIN(jte,jde-1)
 
+   !$acc parallel loop gang
    DO j = jts,jtf
 
      k=kde
+     !$acc loop vector private(cq1,cq2)
      DO i=its,itf
        cq1 = 1./(1.+cqw(i,k-1,j))
        cq2 = cqw(i,k-1,j)*cq1
@@ -2482,6 +2522,7 @@ SUBROUTINE pg_buoy_w( rw_tend, p, cqw, muf, mubf,     &
                         -(c1f(k)*muf(i,j))-cq2*(c1f(k)*mubf(i,j)+c2f(k))            )
      END DO
 
+     !$acc loop vector collapse(2) private(cq1,cq2)
      DO k = 2, kde-1
      DO i = its,itf
       cq1 = 1./(1.+cqw(i,k,j))
@@ -3625,6 +3666,7 @@ SUBROUTINE calculate_full ( rfield, rfieldb, rfieldp,     &
    i_start=its-1
    j_start=jts-1
 
+   !$acc parallel loop collapse(3)
    DO j=j_start,jtf
    DO k=kts,ktf
    DO i=i_start,itf
@@ -3718,6 +3760,7 @@ SUBROUTINE coriolis ( ru, rv, rw, ru_tend, rv_tend, rw_tend, &
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = ite
 
+   !$acc parallel loop collapse(3)
    DO j = jts, MIN(jte,jde-1)
 
    DO k=kts,ktf
@@ -3793,6 +3836,7 @@ SUBROUTINE coriolis ( ru, rv, rw, ru_tend, rv_tend, rw_tend, &
 
 !  ENDIF
 
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
    DO k=kts,ktf
    DO i=its,MIN(ide-1,ite)
@@ -3832,6 +3876,7 @@ SUBROUTINE coriolis ( ru, rv, rw, ru_tend, rv_tend, rw_tend, &
 ! ru = mu u / my ; ru = mu v / mx
 !  => terms are: e ru + ???
 
+   !$acc parallel loop collapse(3)
    DO j=jts,MIN(jte, jde-1)
    DO k=kts+1,ktf
    DO i=its,MIN(ite, ide-1)
@@ -4270,6 +4315,8 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       IF ( config_flags%periodic_x ) i_start = its-1
       IF ( config_flags%periodic_x ) i_end = ite
 
+   !$acc data create(vxgm)
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
    DO k=kts,ktf
    DO i=i_start, i_end
@@ -4377,6 +4424,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    ELSE  ! normal code
 
 
+      !$acc parallel loop collapse(3)
       DO j=jts,MIN(jde-1,jte)
       DO k=kts,ktf
       DO i=i_start,i_end
@@ -4430,6 +4478,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
 
    ELSE  ! normal code
 
+      !$acc parallel loop collapse(3)
       DO j=j_start,j_end
       DO k=kts,ktf
       DO i=its,MIN(ite,ide-1)
@@ -4452,6 +4501,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
 !  ru = mu u / my ; rw = mu w / my ; rv = mu v / mx
 !  terms are: u ru / a + (mx/my)v rv / a
 
+   !$acc parallel loop collapse(3)
    DO j=jts,MIN(jte,jde-1)
    DO k=MAX(2,kts),ktf
    DO i=its,MIN(ite,ide-1)
@@ -4466,6 +4516,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    ENDDO
    ENDDO
 
+!$acc end data
 END SUBROUTINE curvature
 
 #if 0
@@ -4596,6 +4647,7 @@ SUBROUTINE zero_tend ( tendency,                     &
 !
 !</DESCRIPTION>
 
+      !$acc parallel loop collapse(3)
       DO j = jts, jte
       DO k = kts, kte
       DO i = its, ite

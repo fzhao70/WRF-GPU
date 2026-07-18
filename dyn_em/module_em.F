@@ -714,6 +714,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
      
    ENDIF  ! IEVA
 
+   ! the pressure-gradient term; result read by device rk_addtend_dry. Sync both ways.
    CALL horizontal_pressure_gradient( ru_tend,rv_tend,                 &
                                        ph,alt,p,pb,al,php,cqu,cqv,     &
                                        muu,muv,mu,c1h,c2h,fnm,fnp,rdnw,&
@@ -1034,6 +1035,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
 ! For scalars we need the final tendency to include an inverse msf (msfty)
 ! advection tendency is OK, physics/bc tendency needs to be divided by msf
 
+   !$acc parallel loop collapse(3)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte-1
    DO i = its,ite
@@ -1045,6 +1047,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+   !$acc parallel loop collapse(3)
    DO j = jts,jte
    DO k = kts,kte-1
    DO i = its,MIN(ite,ide-1)
@@ -1056,6 +1059,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+   !$acc parallel loop collapse(3)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte
    DO i = its,MIN(ite,ide-1)
@@ -1070,6 +1074,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+   !$acc parallel loop collapse(3)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte-1
    DO i = its,MIN(ite,ide-1)
@@ -1082,6 +1087,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+   !$acc parallel loop collapse(2)
    DO j = jts,MIN(jte,jde-1)
    DO i = its,MIN(ite,ide-1)
 ! mu tendencies not coupled with 1/msf
@@ -2635,6 +2641,7 @@ SUBROUTINE bound_tke ( tke, tke_upper_bound,       &
 !
 !</DESCRIPTION>
 
+  !$acc parallel loop collapse(3)
   DO j=jts,min(jte,jde-1)
   DO k=kts,kte-1
   DO i=its,min(ite,ide-1)
