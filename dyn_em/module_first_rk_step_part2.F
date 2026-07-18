@@ -54,7 +54,7 @@ CONTAINS
                                     tke_rhs, cal_helicity, &
                                     nonlocal_flux,meso_length_scale,free_atmos_length, &
                                     vertical_diffusion_implicit !XZ 
-    USE module_em, ONLY : calculate_phy_tend
+    USE module_em, ONLY : calculate_phy_tend, gpu_sync_to_host, gpu_sync_to_device
     USE module_fddaobs_driver, ONLY : fddaobs_driver
     USE module_bc, ONLY : set_physical_bc3d, set_physical_bc2d
     USE module_physics_addtendc, ONLY : update_phy_ten
@@ -443,8 +443,12 @@ BENCH_START(comp_diff_metrics_tim)
 BENCH_END(comp_diff_metrics_tim)
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #  include "HALO_EM_TKE_C.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_A1.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 BENCH_START(tke_diff_bc_tim)
@@ -568,7 +572,9 @@ BENCH_END(helicity_tim)
        ENDIF
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_TKE_D.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 ! calculate tke, kmh, and kmv
@@ -641,13 +647,17 @@ BENCH_START(calc_tke_tim)
 BENCH_END(calc_tke_tim)
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_TKE_E.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
        ENDIF
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #      include "PERIOD_BDY_EM_PHY_BC.inc"
+      CALL gpu_sync_to_device ( grid )
        IF ( config_flags%grid_fdda .eq. 1) THEN
 #      include "PERIOD_BDY_EM_FDDA_BC.inc"
        ENDIF
@@ -756,13 +766,19 @@ ENDIF
 #      include "HALO_EM_FDDA.inc"
        ENDIF
        IF ( config_flags%diff_opt .ge. 1 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #      include "HALO_EM_PHYS_DIFFUSION.inc"
+      CALL gpu_sync_to_device ( grid )
        ENDIF
 
        IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #       include "HALO_EM_TKE_3.inc"
+      CALL gpu_sync_to_device ( grid )
        ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #       include "HALO_EM_TKE_5.inc"
+      CALL gpu_sync_to_device ( grid )
        ELSE
          WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
          CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -1056,6 +1072,9 @@ BENCH_END(tke_rhs_tim)
          ELSE  ! original explicit 
 
 BENCH_START(vert_diff_tim)
+           ! Phase-3b: vertical_diffusion_2 is a host holdout reading resident u_2,v_2,rho,tke,
+           ! t_2,moist (writes only local *_tendf). Pull current state to host before it runs.
+           CALL gpu_sync_to_host ( grid )
            !$OMP PARALLEL DO   &
            !$OMP PRIVATE ( ij )
            DO ij = 1 , grid%num_tiles

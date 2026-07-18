@@ -32,6 +32,98 @@ MODULE module_em
 
 CONTAINS
 
+!====================================================================================
+!  Phase-3b GPU device-residency helpers. Placed in module_em (compiled WITH -acc, unlike
+!  frame/module_domain.F which is -O0/no-acc so its !$acc directives are ignored).
+!  Single-domain LES: no grid%id guard.
+!====================================================================================
+   SUBROUTINE gpu_state_upload ( grid )
+      IMPLICIT NONE
+      TYPE(domain) :: grid
+      LOGICAL, SAVE :: done = .FALSE.
+      IF ( done ) RETURN
+      done = .TRUE.
+#if defined(WRF_OPENACC)
+!$acc enter data copyin( &
+!$acc   grid%u_2, grid%v_2, grid%w_2, grid%t_2, &
+!$acc   grid%ph_2, grid%tke_2, grid%u_1, grid%v_1, &
+!$acc   grid%w_1, grid%t_1, grid%ph_1, grid%tke_1, &
+!$acc   grid%mu_2, grid%mu_1, grid%moist, grid%ru_tend, &
+!$acc   grid%rv_tend, grid%ru, grid%rv, grid%rw, &
+!$acc   grid%ww, grid%ru_m, grid%rv_m, grid%ww_m, &
+!$acc   grid%al, grid%alt, grid%p, grid%php, &
+!$acc   grid%div, grid%defor11, grid%defor22, grid%defor33, &
+!$acc   grid%defor12, grid%defor13, grid%defor23, grid%bn2, &
+!$acc   grid%xkmh, grid%xkmv, grid%xkhh, grid%xkhv, &
+!$acc   grid%xkmv_meso, grid%rho, grid%z, grid%rdz, &
+!$acc   grid%rdzw, grid%zx, grid%zy, grid%dlk, &
+!$acc   grid%l_diss, grid%nlflux, grid%u_save, grid%v_save, &
+!$acc   grid%t_save, grid%muu, grid%muv, grid%mut, &
+!$acc   grid%muts, grid%muus, grid%muvs, grid%mudf, &
+!$acc   grid%gamu, grid%gamv, grid%ust, grid%phb, &
+!$acc   grid%pb, grid%alb, grid%h_diabatic, grid%msfux, &
+!$acc   grid%msfuy, grid%msfvx, grid%msfvx_inv, grid%msfvy, &
+!$acc   grid%msftx, grid%msfty, grid%mub, grid%ht, &
+!$acc   grid%f, grid%e, grid%sina, grid%cosa, &
+!$acc   grid%hfx, grid%qfx, grid%ustm, grid%pblh, &
+!$acc   grid%fnm, grid%fnp, grid%dn, grid%dnw, &
+!$acc   grid%rdn, grid%rdnw, grid%znu, grid%znw, &
+!$acc   grid%c1h, grid%c2h, grid%c1f, grid%c2f, &
+!$acc   grid%c3h, grid%c4h, grid%c3f, grid%c4f, &
+!$acc   grid%u_base, grid%v_base )
+#endif
+   END SUBROUTINE gpu_state_upload
+
+   SUBROUTINE gpu_sync_to_host ( grid )
+      IMPLICIT NONE
+      TYPE(domain) :: grid
+#if defined(WRF_OPENACC)
+!$acc update host( &
+!$acc   grid%u_2, grid%v_2, grid%w_2, grid%t_2, &
+!$acc   grid%ph_2, grid%tke_2, grid%u_1, grid%v_1, &
+!$acc   grid%w_1, grid%t_1, grid%ph_1, grid%tke_1, &
+!$acc   grid%mu_2, grid%mu_1, grid%moist, grid%ru_tend, &
+!$acc   grid%rv_tend, grid%ru, grid%rv, grid%rw, &
+!$acc   grid%ww, grid%ru_m, grid%rv_m, grid%ww_m, &
+!$acc   grid%al, grid%alt, grid%p, grid%php, &
+!$acc   grid%div, grid%defor11, grid%defor22, grid%defor33, &
+!$acc   grid%defor12, grid%defor13, grid%defor23, grid%bn2, &
+!$acc   grid%xkmh, grid%xkmv, grid%xkhh, grid%xkhv, &
+!$acc   grid%xkmv_meso, grid%rho, grid%z, grid%rdz, &
+!$acc   grid%rdzw, grid%zx, grid%zy, grid%dlk, &
+!$acc   grid%l_diss, grid%nlflux, grid%u_save, grid%v_save, &
+!$acc   grid%t_save, grid%muu, grid%muv, grid%mut, &
+!$acc   grid%muts, grid%muus, grid%muvs, grid%mudf, &
+!$acc   grid%gamu, grid%gamv, grid%ust, grid%hfx, &
+!$acc   grid%qfx, grid%ustm, grid%pblh )
+#endif
+   END SUBROUTINE gpu_sync_to_host
+
+   SUBROUTINE gpu_sync_to_device ( grid )
+      IMPLICIT NONE
+      TYPE(domain) :: grid
+#if defined(WRF_OPENACC)
+!$acc update device( &
+!$acc   grid%u_2, grid%v_2, grid%w_2, grid%t_2, &
+!$acc   grid%ph_2, grid%tke_2, grid%u_1, grid%v_1, &
+!$acc   grid%w_1, grid%t_1, grid%ph_1, grid%tke_1, &
+!$acc   grid%mu_2, grid%mu_1, grid%moist, grid%ru_tend, &
+!$acc   grid%rv_tend, grid%ru, grid%rv, grid%rw, &
+!$acc   grid%ww, grid%ru_m, grid%rv_m, grid%ww_m, &
+!$acc   grid%al, grid%alt, grid%p, grid%php, &
+!$acc   grid%div, grid%defor11, grid%defor22, grid%defor33, &
+!$acc   grid%defor12, grid%defor13, grid%defor23, grid%bn2, &
+!$acc   grid%xkmh, grid%xkmv, grid%xkhh, grid%xkhv, &
+!$acc   grid%xkmv_meso, grid%rho, grid%z, grid%rdz, &
+!$acc   grid%rdzw, grid%zx, grid%zy, grid%dlk, &
+!$acc   grid%l_diss, grid%nlflux, grid%u_save, grid%v_save, &
+!$acc   grid%t_save, grid%muu, grid%muv, grid%mut, &
+!$acc   grid%muts, grid%muus, grid%muvs, grid%mudf, &
+!$acc   grid%gamu, grid%gamv, grid%ust, grid%hfx, &
+!$acc   grid%qfx, grid%ustm, grid%pblh )
+#endif
+   END SUBROUTINE gpu_sync_to_device
+
 !------------------------------------------------------------------------
 
 SUBROUTINE rk_step_prep  ( config_flags, rk_step,           &
@@ -435,6 +527,8 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                         
 ! Code for splitting vertical velocity into ex/im parts
 
+   ! Phase-3b: host holdout (reads resident u,v,ww,mut; writes local wwE/wwI).
+!$acc update host(u,v,ww,mut)
    CALL WW_SPLIT(wwE, wwI,                         &
                  u,  v,  ww,                       &
                  mut, rdnw, msfty,                 &
@@ -665,6 +759,8 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 
    END IF
 
+   ! Phase-3b: host holdout (reads resident u,v,ph,w,mut,muu,muv; writes local ph_tend).
+!$acc update host(u,v,ph,w,mut,muu,muv)
    CALL rhs_ph( ph_tend, u, v, wwE, ph, ph, phb, w, &
                 mut, muu, muv,                     &
                 c1f, c2f,                          &
@@ -714,7 +810,8 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
      
    ENDIF  ! IEVA
 
-   ! the pressure-gradient term; result read by device rk_addtend_dry. Sync both ways.
+   ! Phase-3b: horizontal_pressure_gradient is now GPU-PORTED (device kernel) — reads/writes
+   ! resident ru_tend/rv_tend directly on device; no host sync needed.
    CALL horizontal_pressure_gradient( ru_tend,rv_tend,                 &
                                        ph,alt,p,pb,al,php,cqu,cqv,     &
                                        muu,muv,mu,c1h,c2h,fnm,fnp,rdnw,&
@@ -736,6 +833,8 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                         its, ite, jts, jte, kts, kte   )
    ENDIF
 
+   ! Phase-3b: host holdout (reads resident u,v,ww,w,mut; writes local rw_tend + CFL reductions).
+!$acc update host(u,v,ww,w,mut)
    CALL w_damp   ( rw_tend, max_vert_cfl,             &
                     max_horiz_cfl,                    &
                     u, v, ww, w, mut, c1f, c2f, rdnw, &
@@ -1270,6 +1369,8 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
 
       IF( (rk_step == rk_order) .and. (adv_opt == POSITIVEDEF) ) THEN
 
+        ! Phase-3b: host holdout (positive-definite scalar advection). Reads resident ru,rv,ww.
+!$acc update host(ru,rv,ww)
         CALL advect_scalar_pd       ( scalar(ims,kms,jms,im),             &
                                       scalar_old(ims,kms,jms,im),         &
                                       advect_tend(ims,kms,jms),           &

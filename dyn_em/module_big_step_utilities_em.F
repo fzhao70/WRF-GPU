@@ -2314,12 +2314,14 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
    IF ( (config_flags%open_ye .or. specified .or. &
          config_flags%nested .or. config_flags%polar ) .and. jte == jde ) jtf = jtf-1
 
+   !$acc parallel loop gang private(dpn)
    DO j = j_start, jtf
 
      IF ( non_hydrostatic )  THEN
 
         k=1
 
+        !$acc loop vector
         DO i = i_start, itf
           dpn(i,k) = .5*( cf1*(p(i,k  ,j-1)+p(i,k  ,j))   &
                          +cf2*(p(i,k+1,j-1)+p(i,k+1,j))   &
@@ -2327,12 +2329,14 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
           dpn(i,kde) = 0.
         ENDDO
         IF (top_lid) THEN
+          !$acc loop vector
           DO i = i_start, itf
             dpn(i,kde) = .5*( cfn *(p(i,kde-1,j-1)+p(i,kde-1,j))   &
                              +cfn1*(p(i,kde-2,j-1)+p(i,kde-2,j)) )
           ENDDO
         ENDIF
                
+        !$acc loop vector collapse(2)
         DO k=2,ktf
           DO i = i_start, itf
             dpn(i,k) = .5*( fnm(k)*(p(i,k  ,j-1)+p(i,k  ,j))  &
@@ -2342,6 +2346,7 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
 
 !       ADT eqn 45: -mu*(my/mx)*(1/rho)*partial dp/dy
 !       [alt, al are 1/rho terms; muv, mu are NOT coupled]
+        !$acc loop vector collapse(2) private(dpy)
         DO K=1,ktf
           DO i = i_start, itf
             ! Here are mu dp/dy terms 1-3
@@ -2360,6 +2365,7 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
 
 !       ADT eqn 45: -mu*(my/mx)*(1/rho)*partial dp/dy
 !       [alt, al are 1/rho terms; muv, mu are NOT coupled]
+        !$acc loop vector collapse(2) private(dpy)
         DO K=1,ktf
           DO i = i_start, itf
             ! Here are mu dp/dy terms 1-3; term 4 not needed if hydrostatic
@@ -2389,12 +2395,14 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
    IF ( config_flags%periodic_x ) i_start = its
    IF ( config_flags%periodic_x ) itf=ite
 
+   !$acc parallel loop gang private(dpn)
    DO j = j_start, jtf
 
      IF ( non_hydrostatic )  THEN
 
         k=1
 
+        !$acc loop vector
         DO i = i_start, itf
           dpn(i,k) = .5*( cf1*(p(i-1,k  ,j)+p(i,k  ,j))   &
                          +cf2*(p(i-1,k+1,j)+p(i,k+1,j))   &
@@ -2402,12 +2410,14 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
           dpn(i,kde) = 0.
         ENDDO
         IF (top_lid) THEN
+          !$acc loop vector
           DO i = i_start, itf
             dpn(i,kde) = .5*( cfn *(p(i-1,kde-1,j)+p(i,kde-1,j))   &
                              +cfn1*(p(i-1,kde-2,j)+p(i,kde-2,j)) )
           ENDDO
         ENDIF
                
+        !$acc loop vector collapse(2)
         DO k=2,ktf
           DO i = i_start, itf
             dpn(i,k) = .5*( fnm(k)*(p(i-1,k  ,j)+p(i,k  ,j))  &
@@ -2417,6 +2427,7 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
 
 ! ADT eqn 44: -mu*(mx/my)*(1/rho)*partial dp/dx
 ! [alt, al are 1/rho terms; muu, mu are NOT coupled]
+        !$acc loop vector collapse(2) private(dpx)
         DO K=1,ktf
           DO i = i_start, itf
             ! Here are mu dp/dy terms 1-3
@@ -2435,6 +2446,7 @@ SUBROUTINE horizontal_pressure_gradient( ru_tend,rv_tend,                &
 
 !       ADT eqn 44: -mu*(mx/my)*(1/rho)*partial dp/dx
 !       [alt, al are 1/rho terms; muu, mu are NOT coupled]
+        !$acc loop vector collapse(2) private(dpx)
         DO K=1,ktf
           DO i = i_start, itf
             ! Here are mu dp/dy terms 1-3; term 4 not needed if hydrostatic

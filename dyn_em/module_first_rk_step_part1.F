@@ -48,7 +48,7 @@ CONTAINS
     USE module_pbl_driver, ONLY : pbl_driver
     USE module_fr_fire_driver_wrf, ONLY : fire_driver_em_step
     USE module_fddagd_driver, ONLY : fddagd_driver
-    USE module_em, ONLY : init_zero_tendency
+    USE module_em, ONLY : init_zero_tendency, gpu_sync_to_host, gpu_sync_to_device
     USE module_force_scm
     USE module_convtrans_prep
     USE module_big_step_utilities_em, ONLY : phy_prep
@@ -209,6 +209,9 @@ BENCH_END(init_zero_tend_tim)
 #     include "HALO_EM_PHYS_A.inc"
 #endif
 
+      ! Phase-3b: phy_prep is a host holdout that writes resident rho,z (read by device
+      ! diffusion). Sync the resident state around the whole tile loop (outside OMP).
+      CALL gpu_sync_to_host ( grid )
       !$OMP PARALLEL DO   &
       !$OMP PRIVATE ( ij )
       DO ij = 1 , grid%num_tiles
@@ -231,6 +234,7 @@ BENCH_END(init_zero_tend_tim)
                         k_start, k_end                                   )
       ENDDO
       !$OMP END PARALLEL DO
+      CALL gpu_sync_to_device ( grid )
 
 BENCH_END(phy_prep_tim)
 
@@ -600,6 +604,9 @@ BENCH_START(surf_driver_tim)
 
 
 
+      ! Phase-3b: surface_driver is a HOST scheme (sf_sfclay_physics=1) writing surface
+      ! fluxes the device diffusion reads. Sync host state in, device fluxes out.
+      CALL gpu_sync_to_host ( grid )
       CALL surface_driver(                                                &
      &        HYDRO_dt=HYDRO_dt,  sfcheadrt=grid%sfcheadrt,               &
      &        INFXSRT=grid%INFXSRT,  soldrain=grid%soldrain,              &
@@ -1140,6 +1147,8 @@ BENCH_START(surf_driver_tim)
      &        ,pert_noah_smois=config_flags%pert_noah_smois                          &
      &        ,pert_noah_tslb=config_flags%pert_noah_tslb                            &
      &                                                           )
+      ! Phase-3b: push surface_driver's host outputs (hfx,qfx,ustm,pblh,ust,...) to device.
+      CALL gpu_sync_to_device ( grid )
 
 #ifdef WRF_HYDRO
         if(HYDRO_dt .gt. 1 ) call wrf_drv_HYDRO(HYDRO_dt, grid,  &

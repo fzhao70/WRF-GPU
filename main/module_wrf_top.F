@@ -412,6 +412,8 @@ CONTAINS
 
  IF ( domain_active_this_task(1) ) THEN
    CALL med_initialdata_input( head_grid , config_flags )
+   ! Phase-3b: device residency is established on the first solve_em call (gpu_state_upload),
+   ! which lives in module_em (compiled with -acc); see dyn_em/solve_em.F.
 
    IF ( config_flags%write_restart_at_0h ) THEN
       CALL med_restart_out ( head_grid, config_flags )

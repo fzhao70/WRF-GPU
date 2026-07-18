@@ -448,6 +448,10 @@ SUBROUTINE solve_em ( grid , config_flags  &
 
    rk_order = config_flags%rk_ord
 
+   ! Phase-3b: establish GPU device residency ONCE, before ANY seam/kernel in solve_em
+   ! (the first wrapped halo is ~40 lines below). gpu_state_upload self-guards to run once.
+   CALL gpu_state_upload ( grid )
+
    IF ( grid%time_step_sound == 0 ) THEN
 ! This function will give 4 for 6*dx and 6 for 10*dx and returns even numbers only
      spacing = min(grid%dx, grid%dy)
@@ -537,8 +541,12 @@ SUBROUTINE solve_em ( grid , config_flags  &
      !  and period boundaries.
 
 #if ( defined( DM_PARALLEL ) && ( ! defined( STUBMPI ) ) )
+      CALL gpu_sync_to_host ( grid )
 #  include "HALO_EM_MOIST_OLD_E_7.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_MOIST_OLD.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij )
@@ -710,14 +718,18 @@ BENCH_END(step_prep_tim)
 !  muv    x
 !  mut    x
 !--------------------------------------------------------------
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_A.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 ! set boundary conditions on variables 
 ! from big_step_prep for use in big_step_proc
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_A.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 BENCH_START(set_phys_bc_tim)
@@ -1178,8 +1190,12 @@ BENCH_END(small_step_prep_tim)
 !  alt       x
 !  pb        x
 !--------------------------------------------------------------
+      CALL gpu_sync_to_host ( grid )
 #      include "HALO_EM_B.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #      include "PERIOD_BDY_EM_B.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 BENCH_START(set_phys_bc2_tim)
@@ -1272,7 +1288,9 @@ BENCH_END(set_phys_bc2_tim)
 
        ! Boundary condition time (or communication time).  
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #      include "PERIOD_BDY_EM_B.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
        !$OMP PARALLEL DO   &
@@ -1384,7 +1402,9 @@ BENCH_END(spec_bdy_uv_tim)
 !  u_2               x
 !  v_2                          x
 !
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_C.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
        !$OMP PARALLEL DO   &
@@ -1661,8 +1681,12 @@ BENCH_END(cald_p_rho_tim)
 !  muts   x
 !  mudf   x
 
+      CALL gpu_sync_to_host ( grid )
 #      include "HALO_EM_C2.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #      include "PERIOD_BDY_EM_B3.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 BENCH_START(phys_bc_tim)
@@ -1734,6 +1758,9 @@ BENCH_END(phys_bc_tim)
       ! first get updated mu at u and v points
 
 BENCH_START(calc_mu_uv_tim)
+       ! Phase-3b: host holdout — reads resident muts, writes resident muus/muvs (read next
+       ! by device small_step_finish). Sync both ways.
+!$acc update host(grid%muts)
        CALL calc_mu_uv_1 ( config_flags,                     &
                            grid%muts, grid%muus, grid%muvs,  &
                            ids, ide, jds, jde, kds, kde,     &
@@ -1741,6 +1768,7 @@ BENCH_START(calc_mu_uv_tim)
                            grid%i_start(ij), grid%i_end(ij), &
                            grid%j_start(ij), grid%j_end(ij), &
                            k_start    , k_end               )
+!$acc update device(grid%muus,grid%muvs)
 BENCH_END(calc_mu_uv_tim)
 BENCH_START(small_step_finish_tim)
        CALL small_step_finish( grid%u_2, grid%u_1, grid%v_2, grid%v_1, grid%w_2, grid%w_1,     &
@@ -1860,6 +1888,7 @@ BENCH_END(small_step_finish_tim)
        DO ij = 1 , grid%num_tiles
          CALL wrf_debug ( 200 , ' call rk_update_scalar_pd' )
          DO im = PARAM_FIRST_SCALAR, num_3d_m
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar_pd( im, im,                                   &
                                      moist_old(ims,kms,jms,im),                &
                                      moist_tend(ims,kms,jms,im),               &
@@ -1872,6 +1901,7 @@ BENCH_END(small_step_finish_tim)
                                      grid%i_start(ij), grid%i_end(ij),         &
                                      grid%j_start(ij), grid%j_end(ij),         &
                                      k_start    , k_end                       )
+           CALL gpu_sync_to_device ( grid )
          ENDDO
        END DO
        !$OMP END PARALLEL DO
@@ -1880,9 +1910,13 @@ BENCH_END(small_step_finish_tim)
 #ifdef DM_PARALLEL
        IF (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) THEN
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_MOIST_OLD_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_MOIST_OLD_E_7.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE
            WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
            CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -1891,7 +1925,9 @@ BENCH_END(small_step_finish_tim)
 #endif
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_MOIST_OLD.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
        !$OMP PARALLEL DO   &
@@ -1923,6 +1959,7 @@ BENCH_END(small_step_finish_tim)
        DO ij = 1 , grid%num_tiles
          CALL wrf_debug ( 200 , ' call rk_update_scalar_pd' )
          DO im = PARAM_FIRST_SCALAR, num_3d_s
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar_pd( im, im,                                  &
                                      scalar_old(ims,kms,jms,im),              &
                                      scalar_tend(ims,kms,jms,im),             &
@@ -1935,6 +1972,7 @@ BENCH_END(small_step_finish_tim)
                                      grid%i_start(ij), grid%i_end(ij),        &
                                      grid%j_start(ij), grid%j_end(ij),        &
                                      k_start    , k_end                      )
+           CALL gpu_sync_to_device ( grid )
          ENDDO
        ENDDO
        !$OMP END PARALLEL DO
@@ -1990,6 +2028,7 @@ BENCH_END(small_step_finish_tim)
          DO ij = 1 , grid%num_tiles
            CALL wrf_debug ( 200 , ' call rk_update_scalar_pd' )
            DO im = PARAM_FIRST_SCALAR, num_3d_c
+             CALL gpu_sync_to_host ( grid )
              CALL rk_update_scalar_pd( im, im,                                  &
                                        chem_old(ims,kms,jms,im),                &
                                        chem_tend(ims,kms,jms,im),               &
@@ -2002,6 +2041,7 @@ BENCH_END(small_step_finish_tim)
                                        grid%i_start(ij), grid%i_end(ij),        &
                                        grid%j_start(ij), grid%j_end(ij),        &
                                        k_start    , k_end                      )
+             CALL gpu_sync_to_device ( grid )
            ENDDO
          END DO
          !$OMP END PARALLEL DO
@@ -2052,6 +2092,7 @@ BENCH_END(small_step_finish_tim)
          DO ij = 1 , grid%num_tiles
            CALL wrf_debug ( 200 , ' call rk_update_scalar_pd' )
            DO im = PARAM_FIRST_SCALAR, num_tracer
+             CALL gpu_sync_to_host ( grid )
              CALL rk_update_scalar_pd( im, im,                                  &
                                        tracer_old(ims,kms,jms,im),                &
                                        tracer_tend(ims,kms,jms,im),               &
@@ -2064,6 +2105,7 @@ BENCH_END(small_step_finish_tim)
                                        grid%i_start(ij), grid%i_end(ij),        &
                                        grid%j_start(ij), grid%j_end(ij),        &
                                        k_start    , k_end                      )
+             CALL gpu_sync_to_device ( grid )
            ENDDO
          END DO
          !$OMP END PARALLEL DO
@@ -2114,6 +2156,7 @@ BENCH_END(small_step_finish_tim)
          !$OMP PRIVATE ( ij )
          DO ij = 1 , grid%num_tiles
            CALL wrf_debug ( 200 , ' call rk_update_scalar_pd' )
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar_pd( 1, 1,                                    &
                                      grid%tke_1,                              &
                                      tke_tend(ims,kms,jms),                   &
@@ -2126,6 +2169,7 @@ BENCH_END(small_step_finish_tim)
                                      grid%i_start(ij), grid%i_end(ij),        &
                                      grid%j_start(ij), grid%j_end(ij),        &
                                      k_start    , k_end                       )
+           CALL gpu_sync_to_device ( grid )
          ENDDO
          !$OMP END PARALLEL DO
 
@@ -2133,9 +2177,13 @@ BENCH_END(small_step_finish_tim)
 #ifdef DM_PARALLEL
          IF (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) THEN
            IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_TKE_OLD_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
            ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #     include "HALO_EM_TKE_OLD_E_7.inc"
+      CALL gpu_sync_to_device ( grid )
            ELSE
              WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
              CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -2181,9 +2229,13 @@ BENCH_END(small_step_finish_tim)
 !
 !--------------------------------------------------------------
 
+      CALL gpu_sync_to_host ( grid )
 #  include "HALO_EM_D.inc"
+      CALL gpu_sync_to_device ( grid )
 ! WCS addition 11/19/08
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_EM_DA.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 !<DESCRIPTION>
@@ -2364,11 +2416,13 @@ BENCH_END(rlx_bdy_scalar_tim)
 #endif
 
 BENCH_START(update_scal_tim)
+               CALL gpu_sync_to_host ( grid )
                CALL rk_update_scalar( scs=im, sce=im,                                  &
                                scalar_1=moist_old(ims,kms,jms,im),                     &
                                scalar_2=moist(ims,kms,jms,im),                         &
                                sc_tend=moist_tend(ims,kms,jms,im),                     &
 #ifdef CORDEXDIAG
+               CALL gpu_sync_to_device ( grid )
 #ifdef CDXWRF
 #if CDXWRF>=4
                                advh_t=advh_t(ims:ime,kms:kme,jms:jme,1),               &
@@ -2523,9 +2577,13 @@ BENCH_START(tke_adv_tim)
        TKE_advance: IF (config_flags%km_opt .eq. 2.or.config_flags%km_opt.eq.5) then ! XZ
 #ifdef DM_PARALLEL
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #       include "HALO_EM_TKE_ADVECT_3.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #       include "HALO_EM_TKE_ADVECT_5.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE
           WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
           CALL wrf_error_fatal(TRIM(wrf_err_message))
@@ -2573,6 +2631,7 @@ BENCH_START(tke_adv_tim)
 
            CALL wrf_debug ( 200 , ' call rk_update_scalar' )
            tenddec = .false.
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar( scs=1,  sce=1,                                          &
                                   scalar_1=grid%tke_1,                                    &
                                   scalar_2=grid%tke_2,                                    &
@@ -2589,6 +2648,7 @@ BENCH_START(tke_adv_tim)
                                   its=grid%i_start(ij), ite=grid%i_end(ij),               &
                                   jts=grid%j_start(ij), jte=grid%j_end(ij),               &
                                   kts=k_start    , kte=k_end                              )
+           CALL gpu_sync_to_device ( grid )
 
 ! bound the tke (greater than 0, less than tke_upper_bound)
 
@@ -2712,6 +2772,7 @@ end if
            CALL wrf_debug ( 200 , ' call rk_update_scalar' )
            tenddec = (( config_flags%chemdiag == USECHEMDIAG ) .and. &
                       ( adv_ct_indices(ic) >= PARAM_FIRST_SCALAR ))
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar( scs=ic, sce=ic,                                         &
                                   scalar_1=chem_old(ims,kms,jms,ic),                      &
                                   scalar_2=chem(ims,kms,jms,ic),                          &
@@ -2730,6 +2791,7 @@ end if
                                   its=grid%i_start(ij), ite=grid%i_end(ij),               &
                                   jts=grid%j_start(ij), jte=grid%j_end(ij),               &
                                   kts=k_start    , kte=k_end                              )
+           CALL gpu_sync_to_device ( grid )
 
            IF( config_flags%specified  ) THEN
 
@@ -2867,6 +2929,7 @@ BENCH_START(tracer_adv_tim)
 
            CALL wrf_debug ( 200 , ' call rk_update_scalar' )
            tenddec = .false.
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar( scs=ic, sce=ic,                                         &
                                   scalar_1=tracer_old(ims,kms,jms,ic),                    &
                                   scalar_2=tracer(ims,kms,jms,ic),                        &
@@ -2885,6 +2948,7 @@ BENCH_START(tracer_adv_tim)
                                   its=grid%i_start(ij), ite=grid%i_end(ij),               &
                                   jts=grid%j_start(ij), jte=grid%j_end(ij),               &
                                   kts=k_start    , kte=k_end                              )
+           CALL gpu_sync_to_device ( grid )
 
            IF( config_flags%specified  ) THEN
 #if (WRF_CHEM == 1)
@@ -3009,6 +3073,7 @@ BENCH_END(tracer_adv_tim)
 
            CALL wrf_debug ( 200 , ' call rk_update_scalar' )
            tenddec = .false.
+           CALL gpu_sync_to_host ( grid )
            CALL rk_update_scalar( scs=is, sce=is,                                         &
                                   scalar_1=scalar_old(ims,kms,jms,is),                    &
                                   scalar_2=scalar(ims,kms,jms,is),                        &
@@ -3027,6 +3092,7 @@ BENCH_END(tracer_adv_tim)
                                   its=grid%i_start(ij), ite=grid%i_end(ij),               &
                                   jts=grid%j_start(ij), jte=grid%j_end(ij),               &
                                   kts=k_start    , kte=k_end                              )
+           CALL gpu_sync_to_device ( grid )
 
 ! bound the aerosol fields (greater than 0) when using first guess aerosol
 ! as fields may be highly heterogeneous compared to climatology
@@ -3376,20 +3442,28 @@ BENCH_END(calc_p_rho_tim)
 
 #ifdef DM_PARALLEL
        IF      ( config_flags%h_mom_adv_order <= 4 .and. config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_D2_3.inc"
+      CALL gpu_sync_to_device ( grid )
        ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_D2_5.inc"
+      CALL gpu_sync_to_device ( grid )
        ELSE 
          WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
          CALL wrf_error_fatal(TRIM(wrf_err_message))
        ENDIF
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_D.inc"
+      CALL gpu_sync_to_device ( grid )
 #  include "PERIOD_BDY_EM_MOIST2.inc"
 #  include "PERIOD_BDY_EM_CHEM2.inc"
 #  include "PERIOD_BDY_EM_TRACER2.inc"
 #  include "PERIOD_BDY_EM_SCALAR2.inc"
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_TKE.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
 BENCH_START(bc_end_tim)
@@ -3514,15 +3588,23 @@ BENCH_END(bc_end_tim)
 
        IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
          IF ( (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
+      CALL gpu_sync_to_host ( grid )
 #         include "HALO_EM_TKE_5.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE
+      CALL gpu_sync_to_host ( grid )
 #         include "HALO_EM_TKE_3.inc"
+      CALL gpu_sync_to_device ( grid )
          ENDIF
        ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
          IF ( (config_flags%tke_adv_opt /= ORIGINAL .and. config_flags%tke_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
+      CALL gpu_sync_to_host ( grid )
 #         include "HALO_EM_TKE_7.inc"
+      CALL gpu_sync_to_device ( grid )
          ELSE
+      CALL gpu_sync_to_host ( grid )
 #         include "HALO_EM_TKE_5.inc"
+      CALL gpu_sync_to_device ( grid )
          ENDIF
        ELSE
          WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
@@ -3532,15 +3614,21 @@ BENCH_END(bc_end_tim)
        IF ( num_moist .GE. PARAM_FIRST_SCALAR ) THEN
          IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
            IF ( (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
+      CALL gpu_sync_to_host ( grid )
 #        include "HALO_EM_MOIST_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
            ELSE
+      CALL gpu_sync_to_host ( grid )
 #        include "HALO_EM_MOIST_E_3.inc"
+      CALL gpu_sync_to_device ( grid )
            END IF
          ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
            IF ( (config_flags%moist_adv_opt /= ORIGINAL .and. config_flags%moist_adv_opt /= WENO_SCALAR) .and. (rk_step == rk_order-1) ) THEN
 #        include "HALO_EM_MOIST_E_7.inc"
            ELSE
+      CALL gpu_sync_to_host ( grid )
 #        include "HALO_EM_MOIST_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
            END IF
          ELSE
            WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
@@ -3618,13 +3706,23 @@ BENCH_END(bc_end_tim)
 #if ( WRFPLUS != 1 )
    IF      ( config_flags%traj_opt .EQ. UM_TRAJECTORY ) THEN
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_F_1.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_D.inc"
+      CALL gpu_sync_to_device ( grid )
 #    include "HALO_EM_INIT_4.inc"
      IF( config_flags%periodic_x ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "PERIOD_EM_DA.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #    include "PERIOD_EM_F.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #    include "PERIOD_EM_G.inc"
+      CALL gpu_sync_to_device ( grid )
      ENDIF
 #endif
      !$OMP PARALLEL DO   &
@@ -4596,16 +4694,24 @@ BENCH_END(moist_phys_end_tim)
 
 #ifdef DM_PARALLEL
    IF      ( config_flags%h_mom_adv_order <= 4 .and. config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_D3_3.inc"
+      CALL gpu_sync_to_device ( grid )
    ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_D3_5.inc"
+      CALL gpu_sync_to_device ( grid )
    ELSE 
       WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
       CALL wrf_error_fatal(TRIM(wrf_err_message))
    ENDIF
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_D3.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_MOIST.inc"
+      CALL gpu_sync_to_device ( grid )
 #  include "PERIOD_BDY_EM_CHEM.inc"
 #  include "PERIOD_BDY_EM_TRACER.inc"
 #  include "PERIOD_BDY_EM_SCALAR.inc"
@@ -4889,8 +4995,12 @@ BENCH_END(bc_2d_tim)
 ! reset surface w for consistency
 
 #ifdef DM_PARALLEL
+      CALL gpu_sync_to_host ( grid )
 #  include "HALO_EM_C.inc"
+      CALL gpu_sync_to_device ( grid )
+      CALL gpu_sync_to_host ( grid )
 #  include "PERIOD_BDY_EM_E.inc"
+      CALL gpu_sync_to_device ( grid )
 #endif
 
    CALL wrf_debug ( 10 , ' call set_w_surface' )
@@ -4970,9 +5080,13 @@ BENCH_END(bc_2d_tim)
 !--------------------------------------------------------------
    CALL wrf_debug ( 200 , ' call HALO_RK_E' )
    IF      ( config_flags%h_mom_adv_order <= 4  .and. config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_E_3.inc"
+      CALL gpu_sync_to_device ( grid )
    ELSE IF ( config_flags%h_mom_adv_order <= 6 .and. config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #    include "HALO_EM_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
    ELSE
      WRITE(wrf_err_message,*)'solve_em: invalid h_mom_adv_order or h_sca_adv_order = ', &
                config_flags%h_mom_adv_order, config_flags%h_sca_adv_order
@@ -4987,9 +5101,13 @@ BENCH_END(bc_2d_tim)
 !--------------------------------------------------------------
      CALL wrf_debug ( 200 , ' call HALO_RK_MOIST' )
      IF      ( config_flags%h_sca_adv_order <= 4 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #      include "HALO_EM_MOIST_E_3.inc"
+      CALL gpu_sync_to_device ( grid )
      ELSE IF ( config_flags%h_sca_adv_order <= 6 ) THEN
+      CALL gpu_sync_to_host ( grid )
 #      include "HALO_EM_MOIST_E_5.inc"
+      CALL gpu_sync_to_device ( grid )
      ELSE
        WRITE(wrf_err_message,*)'solve_em: invalid h_sca_adv_order = ',config_flags%h_sca_adv_order
        CALL wrf_error_fatal(TRIM(wrf_err_message))

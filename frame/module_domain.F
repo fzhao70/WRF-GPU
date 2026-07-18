@@ -1375,6 +1375,10 @@ CONTAINS
 
       grid%allocated=.TRUE.
 
+      ! Phase-3b: device residency is established later, at gpu_state_upload (after the initial
+      ! condition is read), via `enter data copyin` on the final head_grid — tying it to the
+      ! exact array instance the time loop uses (avoids alloc-time id/address issues).
+
    END SUBROUTINE alloc_space_field
 
    ! Ensure_space_field allocates a grid's arrays if they are not yet
@@ -1646,9 +1650,16 @@ CONTAINS
 
       TYPE(domain)              , POINTER :: grid
 
+      ! Phase-3b: device residency for the head grid is released at process exit (GPU frees
+      ! its memory then). No explicit gpu_state_exit here — deallocs.inc opens with an
+      ! INTERFACE block, so a CALL before it would violate statement ordering; and the head
+      ! grid is only deallocated at shutdown. (gpu_state_exit is kept for multi-domain use.)
+
 # include "deallocs.inc"
 
    END SUBROUTINE dealloc_space_field
+
+
 
 !
 !
