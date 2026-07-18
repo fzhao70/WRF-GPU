@@ -434,6 +434,19 @@ $(LIBTARGET) :
 
 include ../configure.wrf
 
+# --- WRF-GPU OpenACC port: isolate broken upstream ACC scheme from -acc ---
+# The Grell-Freitas cumulus family (module_cu_gfl_deep + module_cu_gfl_sh) ships native
+# !$acc directives that are structurally broken under nvfortran 25.9 + WRF external cpp:
+#   deep: undeclared symbol in `declare create`, unmatched ACC LOOP / END KERNELS;
+#   sh:   calls get_cloud_bc (defined in deep) inside acc regions -> needs acc routine info.
+# The two are interdependent, so they must be isolated together (isolating deep alone
+# strips the acc-routine metadata sh relies on). Neither is in the LES target
+# (cu_physics=0). Compile both WITHOUT -acc so their !$acc lines revert to inert comments
+# (the clean CPU path). Override drops the acc flags via FCOPTIM
+# (FCFLAGS = $(FCOPTIM) $(FCBASEOPTS)); -O2 kept. (gfl_common/gfl_wrf have no !$acc.)
+# See gpu_implement.md §3 Stage 5.
+module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2
+
 non_nmm : $(MODULES) $(FIRE_MODULES) $(OBJS) $(DIAGNOSTIC_MODULES_EM) $(NOAHMP_MODULES)
 
 submodules :
