@@ -94,18 +94,24 @@ CONTAINS
 ! outer J loop for entire microphysics, outer i loop for sedimentation
 !-----------------------------------------------------------------------------
 
-  microphysics_outer_j_loop: DO j = jts, jte
+! GPU port: Kessler is column-local (no horizontal coupling), so parallelize over
+! (i,j) as one thread per column. Phase 1 (terminal fall) keeps k serial per column
+! because the flux-upstream sedimentation is a k->k+1 recurrence with a per-column
+! time-split (DO WHILE nfall). Phase 2 (production/evaporation) is point-local
+! (collapse(3)). The `prod` scratch carries the post-fall rain from phase 1 to phase 2,
+! so it lives in an explicit device data region. All arithmetic is unchanged.
+!$acc data create(prod)
 
+!------------------------------------------------------------------------------
+! Phase 1 - terminal velocity / sedimentation (one thread per (i,j) column)
+!------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2) present(prod)                       &
+!$acc   private(vt,prodk,vtden,rdzk,rhok,factor,rdzw,                           &
+!$acc           k,crmax,nfall,nfall_new,dtfall,time_sediment,ppt,qrr)
+  microphysics_outer_j_loop: DO j = jts, jte
   sedimentation_outer_i_loop: DO i = its,ite
 
-!   vtmax = 0.
    crmax = 0.
-
-
-!------------------------------------------------------------------------------
-! Terminal velocity calculation and advection, set up coefficients and
-! compute stable timestep
-!------------------------------------------------------------------------------
 
    DO k = 1, kte
      prodk(k)   = qr(i,k,j)
@@ -113,7 +119,6 @@ CONTAINS
      qrr = amax1(0.,qr(i,k,j)*0.001*rhok(k))
      vtden(k) = sqrt(rhok(1)/rhok(k))
      vt(k) = 36.34*(qrr**0.1364) * vtden(k)
-!     vtmax = amax1(vt(k), vtmax)
      rdzw(k) = 1./dz8w(i,k,j)
      crmax = amax1(vt(k)*dt*rdzw(k),crmax)
    ENDDO
@@ -125,11 +130,6 @@ CONTAINS
    nfall = max(1,nint(0.5+crmax/max_cr_sedimentation))  ! courant number for big timestep.
    dtfall = dt / float(nfall)                           ! splitting so courant number for sedimentation
    time_sediment = dt                                   ! is stable
-
-!------------------------------------------------------------------------------
-! Terminal velocity calculation and advection
-! Do a time split loop on this for stability.
-!------------------------------------------------------------------------------
 
    column_sedimentation: DO WHILE ( nfall > 0 )
 
@@ -145,10 +145,6 @@ CONTAINS
       ppt=rhok(k)*prodk(k)*vt(k)*dtfall/rhowater
       RAINNCV(i,j)=ppt*1000.
       RAINNC(i,j)=RAINNC(i,j)+ppt*1000.  ! unit = mm
- 
-!------------------------------------------------------------------------------
-! Time split loop, Fallout done with flux upstream
-!------------------------------------------------------------------------------
 
       DO k = kts, kte-1
         prodk(k) = prodk(k) - factor(k)           &
@@ -159,19 +155,13 @@ CONTAINS
       k = kte
       prodk(k) = prodk(k) - factor(k)*prodk(k)*vt(k)
 
-!------------------------------------------------------------------------------
-! compute new sedimentation velocity, and check/recompute new 
-! sedimentation timestep if this isn't the last split step.
-!------------------------------------------------------------------------------
-
       IF( nfall > 1 ) THEN ! this wasn't the last split sedimentation timestep
 
         nfall = nfall - 1
         crmax = 0.
-        DO k = kts, kte 
+        DO k = kts, kte
           qrr = amax1(0.,prodk(k)*0.001*rhok(k))
           vt(k) = 36.34*(qrr**0.1364) * vtden(k)
-!          vtmax = amax1(vt(k), vtmax)
           crmax = amax1(vt(k)*time_sediment*rdzw(k),crmax)
         ENDDO
 
@@ -193,18 +183,19 @@ CONTAINS
    ENDDO column_sedimentation
 
    ENDDO sedimentation_outer_i_loop
+   ENDDO microphysics_outer_j_loop
 
 !------------------------------------------------------------------------------
-! Production of rain and deletion of qc
-! Production of qc from supersaturation
-! Evaporation of QR
+! Phase 2 - production of rain / condensation / evaporation of QR (point-local)
 !------------------------------------------------------------------------------
-
+!$acc parallel loop gang vector collapse(3) present(prod)                       &
+!$acc   private(factorn,qrprod,rcgs,temp,pressure,gam,es,qvs,ern,product)
+  production_outer_j_loop: DO j = jts, jte
      DO k = kts, kte
      DO i = its, ite
        factorn = 1.0 / (1.+c3*dt*amax1(0.,qr(i,k,j))**c4)
        qrprod = qc(i,k,j) * (1.0 - factorn)           &
-             + factorn*c1*dt*amax1(qc(i,k,j)-c2,0.)      
+             + factorn*c1*dt*amax1(qc(i,k,j)-c2,0.)
        rcgs = 0.001*rho(i,k,j)
 
        qc(i,k,j) = amax1(qc(i,k,j) - qrprod,0.)
@@ -214,10 +205,8 @@ CONTAINS
        temp      = pii(i,k,j)*t(i,k,j)
        pressure = 1.000e+05 * (pii(i,k,j)**(1004./287.))
        gam = 2.5e+06/(1004.*pii(i,k,j))
-!      qvs       = 380.*exp(17.27*(temp-273.)/(temp- 36.))/pressure
        es        = 1000.*svp1*exp(svp2*(temp-svpt0)/(temp-svp3))
        qvs       = ep2*es/(pressure-es)
-!      prod(i,k,j) = (qv(i,k,j)-qvs) / (1.+qvs*f5/(temp-36.)**2)
        prod(i,k,j) = (qv(i,k,j)-qvs) / (1.+pressure/(pressure-es)*qvs*f5/(temp-svp3)**2)
        ern  = amin1(dt*(((1.6+124.9*(rcgs*qr(i,k,j))**.2046)   &
           *(rcgs*qr(i,k,j))**.525)/(2.55e8/(pressure*qvs)       &
@@ -234,8 +223,8 @@ CONTAINS
 
      ENDDO
      ENDDO
-
-  ENDDO  microphysics_outer_j_loop
+  ENDDO production_outer_j_loop
+!$acc end data
 
   RETURN
 
