@@ -1758,9 +1758,7 @@ BENCH_END(phys_bc_tim)
       ! first get updated mu at u and v points
 
 BENCH_START(calc_mu_uv_tim)
-       ! Phase-3b: host holdout — reads resident muts, writes resident muus/muvs (read next
-       ! by device small_step_finish). Sync both ways.
-!$acc update host(grid%muts)
+       ! Phase-5: calc_mu_uv_1 is GPU-ported (device kernel) — no host sync needed.
        CALL calc_mu_uv_1 ( config_flags,                     &
                            grid%muts, grid%muus, grid%muvs,  &
                            ids, ide, jds, jde, kds, kde,     &
@@ -1768,7 +1766,6 @@ BENCH_START(calc_mu_uv_tim)
                            grid%i_start(ij), grid%i_end(ij), &
                            grid%j_start(ij), grid%j_end(ij), &
                            k_start    , k_end               )
-!$acc update device(grid%muus,grid%muvs)
 BENCH_END(calc_mu_uv_tim)
 BENCH_START(small_step_finish_tim)
        CALL small_step_finish( grid%u_2, grid%u_1, grid%v_2, grid%v_1, grid%w_2, grid%w_1,     &

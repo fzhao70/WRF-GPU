@@ -1072,9 +1072,7 @@ BENCH_END(tke_rhs_tim)
          ELSE  ! original explicit 
 
 BENCH_START(vert_diff_tim)
-           ! Phase-3b: vertical_diffusion_2 is a host holdout reading resident u_2,v_2,rho,tke,
-           ! t_2,moist (writes only local *_tendf). Pull current state to host before it runs.
-           CALL gpu_sync_to_host ( grid )
+           ! Phase-5: vertical_diffusion_2 is GPU-ported (device kernels) — no host sync needed.
            !$OMP PARALLEL DO   &
            !$OMP PRIVATE ( ij )
            DO ij = 1 , grid%num_tiles

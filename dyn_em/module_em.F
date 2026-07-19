@@ -527,8 +527,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                         
 ! Code for splitting vertical velocity into ex/im parts
 
-   ! Phase-3b: host holdout (reads resident u,v,ww,mut; writes local wwE/wwI).
-!$acc update host(u,v,ww,mut)
+   ! Phase-5: WW_SPLIT is GPU-ported (device kernel) — no host sync needed.
    CALL WW_SPLIT(wwE, wwI,                         &
                  u,  v,  ww,                       &
                  mut, rdnw, msfty,                 &
@@ -759,8 +758,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 
    END IF
 
-   ! Phase-3b: host holdout (reads resident u,v,ph,w,mut,muu,muv; writes local ph_tend).
-!$acc update host(u,v,ph,w,mut,muu,muv)
+   ! Phase-5: rhs_ph is GPU-ported (device kernel) — no host sync needed.
    CALL rhs_ph( ph_tend, u, v, wwE, ph, ph, phb, w, &
                 mut, muu, muv,                     &
                 c1f, c2f,                          &

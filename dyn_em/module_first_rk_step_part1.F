@@ -209,9 +209,7 @@ BENCH_END(init_zero_tend_tim)
 #     include "HALO_EM_PHYS_A.inc"
 #endif
 
-      ! Phase-3b: phy_prep is a host holdout that writes resident rho,z (read by device
-      ! diffusion). Sync the resident state around the whole tile loop (outside OMP).
-      CALL gpu_sync_to_host ( grid )
+      ! Phase-5: phy_prep is GPU-ported (device kernels) — no host sync needed.
       !$OMP PARALLEL DO   &
       !$OMP PRIVATE ( ij )
       DO ij = 1 , grid%num_tiles
@@ -234,7 +232,6 @@ BENCH_END(init_zero_tend_tim)
                         k_start, k_end                                   )
       ENDDO
       !$OMP END PARALLEL DO
-      CALL gpu_sync_to_device ( grid )
 
 BENCH_END(phy_prep_tim)
 
