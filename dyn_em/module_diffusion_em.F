@@ -4281,7 +4281,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
                                              ! set in namelist.input
 !
 !calcolo del modulo della velocita
+    !$acc parallel loop gang
     DO j = j_start, j_end
+    !$acc loop vector private(V0_u,tao_xz)
     DO i = i_start, ite
        V0_u=0.
        tao_xz=0.
@@ -4299,7 +4301,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
     ENDDO
     ENDDO
 !
+    !$acc parallel loop gang
     DO j = j_start, jte
+    !$acc loop vector private(V0_v,tao_yz)
     DO i = i_start, i_end
        V0_v=0.
        tao_yz=0.
@@ -4318,7 +4322,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
     ENDDO
 
   CASE (1,2) ! ustar computed from surface routine
+    !$acc parallel loop gang
     DO j = j_start, j_end
+    !$acc loop vector private(V0_u,tao_xz,ustar)
     DO i = i_start, ite
        V0_u=0.
        tao_xz=0.
@@ -4337,7 +4343,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
     ENDDO
     ENDDO
 
+    !$acc parallel loop gang
     DO j = j_start, jte
+    !$acc loop vector private(V0_v,tao_yz,ustar)
     DO i = i_start, i_end
        V0_v=0.
        tao_yz=0.
@@ -4367,7 +4375,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
 
    IF ( config_flags%mix_full_fields ) THEN
 
+     !$acc parallel loop gang
      DO j=jts,min(jte,jde-1)
+     !$acc loop vector collapse(2)
      DO k=kts,kte-1
      DO i=its,min(ite,ide-1)
        var_mix(i,k,j) = thp(i,k,j)
@@ -4377,7 +4387,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
 
    ELSE
 
+     !$acc parallel loop gang
      DO j=jts,min(jte,jde-1)
+     !$acc loop vector collapse(2)
      DO k=kts,kte-1
      DO i=its,min(ite,ide-1)
        var_mix(i,k,j) = thp(i,k,j) - t_base(k)
@@ -4404,7 +4416,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
   CASE (0,2) ! with fixed surface heat flux given in the namelist
     heat_flux = config_flags%tke_heat_flux  ! constant heat flux value
                                             ! set in namelist.input
+    !$acc parallel loop gang
     DO j = j_start, j_end
+    !$acc loop vector private(cpm)
     DO i = i_start, i_end
        cpm = cp * (1. + 0.8 * moist(i,kts,j,P_QV))
        hfx(i,j)=heat_flux*cpm*rho(i,kts,j)         ! provided for output only
@@ -4420,7 +4434,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
     ENDDO
 
   CASE (1) ! use surface heat flux computed from surface routine
+    !$acc parallel loop gang
     DO j = j_start, j_end
+    !$acc loop vector private(cpm,heat_flux)
     DO i = i_start, i_end
 
        cpm = cp * (1. + 0.8 * moist(i,kts,j,P_QV))
@@ -4463,7 +4479,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
 
        IF ( (.not. config_flags%mix_full_fields) .and. (im == P_QV) ) THEN
 
+         !$acc parallel loop gang
          DO j=jts,min(jte,jde-1)
+         !$acc loop vector collapse(2)
          DO k=kts,kte-1
          DO i=its,min(ite,ide-1)
           var_mix(i,k,j) = moist(i,k,j,im) - qv_base(k)
@@ -4473,7 +4491,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
 
        ELSE
 
+         !$acc parallel loop gang
          DO j=jts,min(jte,jde-1)
+         !$acc loop vector collapse(2)
          DO k=kts,kte-1
          DO i=its,min(ite,ide-1)
           var_mix(i,k,j) = moist(i,k,j,im)
@@ -4503,7 +4523,9 @@ SUBROUTINE vertical_diffusion_2   ( ru_tendf, rv_tendf, rw_tendf, rt_tendf,   &
 ! do nothing
   CASE (1,2) ! with surface moisture flux
     IF ( im == P_QV ) THEN
+       !$acc parallel loop gang
        DO j = j_start, j_end
+       !$acc loop vector private(moist_flux)
        DO i = i_start, i_end
           moist_flux = qfx(i,j)
           moist_tendf(i,kts,j,im)=moist_tendf(i,kts,j,im)  &

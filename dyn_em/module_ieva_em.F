@@ -166,7 +166,9 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 !
 !=========================================================================
 
+     !$acc parallel loop gang
      DO j = j_start, j_end
+       !$acc loop vector collapse(2)
        DO k = kts+1, ktf-1
          DO i = i_start, i_end
            wwE(i,k,j) = 0.
@@ -177,9 +179,11 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 
 ! Set upper and lower boundary values to be explicit advection
 
+     !$acc parallel loop gang
      DO j = j_start, j_end
+       !$acc loop vector
        DO i = i_start,i_end
-       
+
          wwE(i,1,j) = ww(i,    1,j)
          wwI(i,1,j) = 0.0
          
@@ -189,12 +193,14 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
        ENDDO
      ENDDO
        
+     !$acc parallel loop gang
      DO j = j_start, j_end
-       
+
+       !$acc loop vector collapse(2) private(cr,cx,cy,cw_max,cw_max2,cw_min,cw,cff,wfrac)
        DO k = 2, ktf-1
 
          DO i = i_start,i_end
-         
+
 !===================================================================================================
 !      
 ! Translating Shchepetkin (2015, hereafter S2015), all the volumes and surface areas cancel out (not obvious 
@@ -293,7 +299,9 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
      
    ELSE  ! NOT doing IEVA, pure explicit advection
 
+     !$acc parallel loop gang
      DO j = j_start, j_end
+       !$acc loop vector collapse(2)
        DO k = kts, ktf
          DO i = i_start,i_end
            wwE(i,k,j) = ww(i,k,j)
@@ -301,7 +309,7 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
          ENDDO
        ENDDO
      ENDDO
-   
+
    ENDIF
 
 !=========================================================================
