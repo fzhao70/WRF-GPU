@@ -63,6 +63,20 @@
 #  include "mpi.h"
 #endif
 
+/* Phase 4 (GPU-aware halos): the MPI staging buffers live in DEVICE memory so the
+   pack/unpack kernels (f_pack.F90) fill/drain them on the GPU and MPI (CUDA-aware
+   UCX) sends them device-to-device -- no host round-trip for the field data.
+   acc_malloc returns explicit device memory (valid even under -gpu=mem:managed);
+   its symbol resolves at the final -acc link of wrf.exe. */
+#ifdef WRF_OPENACC
+#  include <openacc.h>
+#  define RSL_BUF_ALLOC(n)  ((char *) acc_malloc( (size_t)(n) ))
+#  define RSL_BUF_FREE(p)   acc_free( (p) )
+#else
+#  define RSL_BUF_ALLOC(n)  RSL_MALLOC( char, (n) )
+#  define RSL_BUF_FREE(p)   RSL_FREE( (p) )
+#endif
+
 typedef struct bufdesc {
   char * buf ;
   int size ;
@@ -121,12 +135,12 @@ buffer_for_proc( P, size, code )
   if ( code == RSL_FREEBUF )
   {
 /* fprintf(stderr,"buffer_for_proc freeing buffer %d\n",P) ; */
-    if ( buftab[0][P].buf != NULL ) RSL_FREE( buftab[0][P].buf ) ;
-    if ( buftab[1][P].buf != NULL ) RSL_FREE( buftab[1][P].buf ) ;
-    buftab[0][P].buf  = NULL ;    
-    buftab[1][P].buf  = NULL ;    
-    buftab[0][P].size = 0 ;    
-    buftab[1][P].size = 0 ;    
+    if ( buftab[0][P].buf != NULL ) RSL_BUF_FREE( buftab[0][P].buf ) ;
+    if ( buftab[1][P].buf != NULL ) RSL_BUF_FREE( buftab[1][P].buf ) ;
+    buftab[0][P].buf  = NULL ;
+    buftab[1][P].buf  = NULL ;
+    buftab[0][P].size = 0 ;
+    buftab[1][P].size = 0 ;
 /* show_tot_size() ; */
   }
   else if ( code == RSL_SENDBUF || code == RSL_RECVBUF )
@@ -138,8 +152,8 @@ fprintf(stderr,"buffer_for_proc %s %d : was %d, increasing to %d\n",
          (code == RSL_SENDBUF)?"RSL_SENDBUF":"RSL_RECVBUF",
 	 P,buftab[code][P].size, size+512) ;
 #endif
-      if ( buftab[code][P].buf != NULL ) RSL_FREE( buftab[code][P].buf ) ;
-      buftab[code][P].buf = RSL_MALLOC(char,size+512) ;
+      if ( buftab[code][P].buf != NULL ) RSL_BUF_FREE( buftab[code][P].buf ) ;
+      buftab[code][P].buf = RSL_BUF_ALLOC(size+512) ;
       buftab[code][P].size = size+512 ;
 /* show_tot_size() ; */
     }

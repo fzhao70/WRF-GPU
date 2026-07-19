@@ -142,11 +142,24 @@
         INTEGER js, je, ks, ke, is, ie, curs
         ! Local
         INTEGER i,j,k,p
-!$OMP PARALLEL PRIVATE (i,j,k,p) 
+#ifdef WRF_OPENACC
+! Phase 4: pack on the GPU into a device-resident MPI buffer (outbuf = acc_malloc).
+! Each element computes its own linear index p -> identical buffer layout to the
+! host (OpenMP) path below, so the exchange is bit-identical.
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+        DO j = js, je
+          DO k = ks, ke
+            DO i = is, ie
+              outbuf( (j-js)*(ke-ks+1)*(ie-is+1) + (k-ks)*(ie-is+1) + (i-is) + 1 ) = inbuf(i,k,j)
+            ENDDO
+          ENDDO
+        ENDDO
+#else
+!$OMP PARALLEL PRIVATE (i,j,k,p)
 #ifndef _OPENMP
         p = 1
 #endif
-!$OMP DO SCHEDULE(RUNTIME) 
+!$OMP DO SCHEDULE(RUNTIME)
         DO j = js, je
 #ifdef _OPENMP
         p = (j-js)*(ie-is+1)*(ke-ks+1)+1
@@ -160,6 +173,7 @@
         ENDDO
 !$OMP END DO
 !$OMP END PARALLEL
+#endif
 
         curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
         RETURN
@@ -203,11 +217,23 @@
         INTEGER js, je, ks, ke, is, ie, curs
         ! Local
         INTEGER i,j,k,p
-!$OMP PARALLEL PRIVATE (i,j,k,p) 
+#ifdef WRF_OPENACC
+! Phase 4: unpack on the GPU from a device-resident MPI buffer (inbuf = acc_malloc)
+! straight into the device-resident field. Same linear index as the host path.
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+        DO j = js, je
+          DO k = ks, ke
+            DO i = is, ie
+              outbuf(i,k,j) = inbuf( (j-js)*(ke-ks+1)*(ie-is+1) + (k-ks)*(ie-is+1) + (i-is) + 1 )
+            ENDDO
+          ENDDO
+        ENDDO
+#else
+!$OMP PARALLEL PRIVATE (i,j,k,p)
 #ifndef _OPENMP
         p = 1
 #endif
-!$OMP DO SCHEDULE(RUNTIME) 
+!$OMP DO SCHEDULE(RUNTIME)
         DO j = js, je
 #ifdef _OPENMP
         p = (j-js)*(ie-is+1)*(ke-ks+1)+1
@@ -221,6 +247,7 @@
         ENDDO
 !$OMP END DO
 !$OMP END PARALLEL
+#endif
         curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
         RETURN
       END SUBROUTINE f_unpack_int_ikj
@@ -385,11 +412,22 @@
         INTEGER js, je, ks, ke, is, ie, curs
         ! Local
         INTEGER i,j,k,p
-!$OMP PARALLEL PRIVATE (i,j,k,p) 
+#ifdef WRF_OPENACC
+! Phase 4: GPU pack (XYZ order; 2D fields use this with a single k-level).
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+        DO k = ks, ke
+          DO j = js, je
+            DO i = is, ie
+              outbuf( (k-ks)*(je-js+1)*(ie-is+1) + (j-js)*(ie-is+1) + (i-is) + 1 ) = inbuf(i,j,k)
+            ENDDO
+          ENDDO
+        ENDDO
+#else
+!$OMP PARALLEL PRIVATE (i,j,k,p)
 #ifndef _OPENMP
         p = 1
 #endif
-!$OMP DO SCHEDULE(RUNTIME) 
+!$OMP DO SCHEDULE(RUNTIME)
         DO k = ks, ke
 #ifdef _OPENMP
         p = (k-ks)*(je-js+1)*(ie-is+1)+1
@@ -403,6 +441,7 @@
         ENDDO
 !$OMP END DO
 !$OMP END PARALLEL
+#endif
         curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
         RETURN
       END SUBROUTINE f_pack_int_ijk
@@ -445,11 +484,22 @@
         INTEGER js, je, ks, ke, is, ie, curs
         ! Local
         INTEGER i,j,k,p
-!$OMP PARALLEL PRIVATE (i,j,k,p) 
+#ifdef WRF_OPENACC
+! Phase 4: GPU unpack (XYZ order; 2D fields use this with a single k-level).
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+        DO k = ks, ke
+          DO j = js, je
+            DO i = is, ie
+              outbuf(i,j,k) = inbuf( (k-ks)*(je-js+1)*(ie-is+1) + (j-js)*(ie-is+1) + (i-is) + 1 )
+            ENDDO
+          ENDDO
+        ENDDO
+#else
+!$OMP PARALLEL PRIVATE (i,j,k,p)
 #ifndef _OPENMP
         p = 1
 #endif
-!$OMP DO SCHEDULE(RUNTIME) 
+!$OMP DO SCHEDULE(RUNTIME)
         DO k = ks, ke
 #ifdef _OPENMP
         p = (k-ks)*(je-js+1)*(ie-is+1)+1
@@ -463,6 +513,7 @@
         ENDDO
 !$OMP END DO
 !$OMP END PARALLEL
+#endif
         curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
         RETURN
       END SUBROUTINE f_unpack_int_ijk
