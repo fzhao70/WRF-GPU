@@ -522,8 +522,14 @@ SUBROUTINE solve_em ( grid , config_flags  &
        !  towards the end of the RK loop.  For the first time in the RK loop, we need
        !  a reasonable value for moist_old.
 
-       CALL initialize_moist_old ( moist_old(:,:,:,P_Qv),              &
-                          moist(:,:,:,P_Qv) ,                          &
+       !  Passed by sequence association (moist_old(ims,kms,jms,P_Qv)) rather than as the
+       !  array section moist_old(:,:,:,P_Qv), which is the idiom used for every other call
+       !  in this file.  A section actual against an explicit-shape dummy invites the compiler
+       !  to materialise a contiguous temporary on the host, which would both defeat the
+       !  OpenACC nest inside initialize_moist_old and pull moist back off the device.
+
+       CALL initialize_moist_old ( moist_old(ims,kms,jms,P_Qv),        &
+                          moist(ims,kms,jms,P_Qv) ,                    &
                           ids,ide, jds,jde, kds,kde,                   &
                           ims,ime, jms,jme, kms,kme,                   &
                           grid%i_start(ij), grid%i_end(ij),            &

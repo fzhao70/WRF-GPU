@@ -6883,6 +6883,19 @@ SUBROUTINE initialize_moist_old ( moist_old , moist , &
 
    INTEGER :: i , j , k
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25).  This nest is a contiguous copy in i, so nvfortran collapsed it into a
+! call to __c_mcopy4_avx2 and the routine's own symbol never appeared in the fault table -- the
+! faults were charged to the memcpy helper instead.  Identifying it took the address join in
+! phase0/fault_attrib.py: the pages __c_mcopy4_avx2 faulted are the ones
+! module_diffusion_em_calculate_n2_1671_gpu then re-faults, and that kernel reads moist.
+!
+! Measured at 400^3 on 4xV100 (nsysprof/rkfix2_400_rank0.sqlite, 16-step steady window):
+!     __c_mcopy4_avx2   1258 GPU UM page faults/step, 19.1% of all 6589/step
+!                        111 host UM page faults/step, 17.3% of all host-side faults
+!     of which 852/step are paid by calculate_n2_1671.
+! ---------------------------------------------------------------------------------------
+   !$acc parallel loop collapse(3)
    DO j = jts , MIN(jte,jde-1)
       DO k = kts , kte-1
          DO i = its , MIN(ite,ide-1)
