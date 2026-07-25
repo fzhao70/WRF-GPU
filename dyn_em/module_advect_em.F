@@ -6298,6 +6298,40 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  write(6,*) ' in pd advection routine '
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25, holdout #2).  advect_scalar_pd was the largest remaining host holdout
+! in the em_les step loop: 901 host unified-memory page faults/step at 400^3 on 4xV100, 28.0%
+! of all host-side UM faults (measured from nsysprof/holdout1_400_rank0.sqlite table
+! CUDA_UM_CPU_PAGE_FAULT_EVENTS, symbol module_advect_em_advect_scalar_pd_).  Each call swept
+! field, field_old, ru, rv, rom, mut and tendency on the CPU, pulling them off the device.
+!
+! fqx/fqy/fqz/fqxl/fqyl/fqzl/flux_out/ph_low are automatic (stack) arrays and are therefore NOT
+! managed memory, so they need an explicit device copy for the whole routine.  Everything else
+! the GPU nests touch is a dummy argument in managed memory.
+!
+! Only the branches this configuration executes are moved to the device: h_sca_adv_order = 5,
+! v_sca_adv_order = 3, periodic in x and y so degrade_xs/xe/ys/ye are all .false.  Every other
+! order branch and every boundary-degrade fix-up keeps its original host code and is followed by
+! an !$acc update device, so other configurations still produce exactly what they did before.
+!
+! NUMERICS -- bisected section by section, job 5321978, results in phase0/ADVECT_FIX_RESULTS.md.
+! Each of the eleven ported sections was made GPU-vs-host selectable at runtime and run alone
+! against the frozen 1-step reference.  EIGHT of the eleven are BIT-IDENTICAL on all 146 history
+! fields: the fqz zeroing, the vert-order-3 top/bottom rows, ph_low, flux_out, the positive
+! definite renormalisation, and all three tendency flux-divergence accumulations.  With every
+! section forced back onto the host but the loop fission and the host/GPU block reordering left
+! in place, the result is also BIT-IDENTICAL -- so the restructuring in this file is exact and
+! neither the fission nor the order of accumulation into tendency changes any value.
+!
+! The whole difference comes from the three nests that evaluate the high-order flux stencils
+! flux5() and flux3().  It is exactly 1 float32 ULP on QVAPOR at 10 points out of 970299 after
+! one step, and it is a codegen difference in those expressions between the x86 host and the
+! V100, not a consequence of parallelisation: the neighbouring vertical nest, which shares the
+! identical dz/mu/vel/cr/flux_upwind preamble but uses the 2nd-order fzm/fzp average instead of
+! flux3(), is bit-identical.
+! ---------------------------------------------------------------------------------------
+   !$acc data create(fqx,fqy,fqz,fqxl,fqyl,fqzl,flux_out,ph_low)
+
     ! Empty arrays just in case:
     IF (config_flags%polar) THEN
        fqx(:,:,:)  = 0.
@@ -6306,6 +6340,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
        fqxl(:,:,:) = 0.
        fqyl(:,:,:) = 0.
        fqzl(:,:,:) = 0.
+       !$acc update device(fqx,fqy,fqz,fqxl,fqyl,fqzl)
     END IF
 
   ktf=MIN(kte,kde-1)
@@ -6650,27 +6685,18 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes, 5th order
 
+!  ORDER MATTERS: the host block runs FIRST and its !$acc update device follows it, because
+!  that update copies the WHOLE host array.  Running it after the GPU nest would overwrite the
+!  device values the GPU nest just computed.  Both blocks write disjoint index ranges, so the
+!  result is identical to the original sequence.
+
+!  degraded rows next to an open/specified y boundary.  Host code, unchanged.
+
+      IF ( degrade_ys .or. degrade_ye ) THEN
+
       j_loop_y_flux_5 : DO j = j_start, j_end+1
 
-      IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
-
-        DO k=kts,ktf
-        DO i = i_start, i_end
-
-          dy = 2./(msftx(i,j)+msftx(i,j-1))/rdy  ! ADT eqn 48 d/dy
-          mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
-          vel = rv(i,k,j)
-          cr = vel*dt/dy/mu
-          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
-
-          fqy( i, k, j  ) = vel*flux5(                                  &
-                  field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
-                  field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
-
-          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
-
-        ENDDO
-        ENDDO
+      IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! full stencil -- done on the GPU above
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
@@ -6750,6 +6776,35 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    ENDDO j_loop_y_flux_5
 
+      !$acc update device(fqy,fqyl)
+
+      ENDIF
+
+!  full-stencil j range on the GPU.  With degrade_ys/degrade_ye .false. (periodic or symmetric
+!  y, or an interior patch) j_start_f = j_start and j_end_f = j_end+1, so this covers the whole
+!  original j loop and the host block above does not execute at all.
+
+      !$acc parallel loop collapse(3) private(dy,mu,vel,cr)
+      DO j = MAX(j_start,j_start_f), MIN(j_end+1,j_end_f)
+        DO k=kts,ktf
+        DO i = i_start, i_end
+
+          dy = 2./(msftx(i,j)+msftx(i,j-1))/rdy  ! ADT eqn 48 d/dy
+          mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+          vel = rv(i,k,j)
+          cr = vel*dt/dy/mu
+          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+
+          fqy( i, k, j  ) = vel*flux5(                                  &
+                  field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
+                  field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
+
+          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
+
+        ENDDO
+        ENDDO
+      ENDDO
+
 !  next, x flux
 
 !--  these bounds are for periodic and sym conditions
@@ -6781,29 +6836,17 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
+!  ORDER MATTERS: the host block runs FIRST and its !$acc update device follows it, because
+!  that update copies the WHOLE host array.  Running it after the GPU nest would overwrite the
+!  device values the GPU nest just computed.  Both blocks write disjoint index ranges, so the
+!  result is identical to the original sequence.
+
+!  lower order fluxes close to boundaries (if not periodic or symmetric).  Host code,
+!  unchanged; executes only for an open/specified/nested x boundary on this patch.
+
+      IF ( degrade_xs .or. degrade_xe ) THEN
+
       DO j = j_start, j_end
-
-!  5th order flux
-
-        DO k=kts,ktf
-        DO i = i_start_f, i_end_f
-
-          dx = 2./(msfty(i,j)+msfty(i-1,j))/rdx  ! ADT eqn 48 d/dx
-          mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
-          vel = ru(i,k,j)
-          cr = vel*dt/dx/mu
-          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
-
-          fqx( i,k,j ) = vel*flux5( field(i-3,k,j), field(i-2,k,j),  &
-                                         field(i-1,k,j), field(i  ,k,j),  &
-                                         field(i+1,k,j), field(i+2,k,j),  &
-                                         vel                             )
-          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
-
-        ENDDO
-        ENDDO
-
-!  lower order fluxes close to boundaries (if not periodic or symmetric)
 
         IF( degrade_xs ) THEN
 
@@ -6877,6 +6920,33 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
         ENDIF
 
       ENDDO  ! enddo for outer J loop
+
+      !$acc update device(fqx,fqxl)
+
+      ENDIF
+
+!  5th order flux, on the GPU
+
+      !$acc parallel loop collapse(3) private(dx,mu,vel,cr)
+      DO j = j_start, j_end
+        DO k=kts,ktf
+        DO i = i_start_f, i_end_f
+
+          dx = 2./(msfty(i,j)+msfty(i-1,j))/rdx  ! ADT eqn 48 d/dx
+          mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+          vel = ru(i,k,j)
+          cr = vel*dt/dx/mu
+          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+
+          fqx( i,k,j ) = vel*flux5( field(i-3,k,j), field(i-2,k,j),  &
+                                         field(i-1,k,j), field(i  ,k,j),  &
+                                         field(i+1,k,j), field(i+2,k,j),  &
+                                         vel                             )
+          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
+
+        ENDDO
+        ENDDO
+      ENDDO
 
 !--- end of 5th order horizontal flux calculation
 
@@ -7354,6 +7424,12 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    ENDIF horizontal_order_test
 
+!  Horizontal orders other than 5 are still computed on the host; publish their fluxes to the
+!  device copies of fqx/fqy/fqxl/fqyl before any GPU nest below reads them.
+   IF ( horz_order /= 5 ) THEN
+     !$acc update device(fqx,fqy,fqxl,fqyl)
+   ENDIF
+
 !  pick up the rest of the horizontal radiation boundary conditions.
 !  (these are the computations that don't require 'cb'.
 !  first, set to index ranges
@@ -7696,17 +7772,19 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
     ELSE IF (vert_order == 3) THEN    
 
+      !$acc parallel loop collapse(2)
       DO j = j_start, j_end
-
          DO i = i_start, i_end
            fqz(i,1,j)  = 0.
            fqzl(i,1,j) = 0.
            fqz(i,kde,j)  = 0.
            fqzl(i,kde,j) = 0.
          ENDDO
+      ENDDO
 
+      !$acc parallel loop collapse(3) private(dz,mu,vel,cr)
+      DO j = j_start, j_end
          DO k=kts+2,ktf-1
-!DEC$ vector always
          DO i = i_start, i_end
 
            dz = 2./(rdzw(k)+rdzw(k-1))
@@ -7721,7 +7799,10 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
            fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
          ENDDO
          ENDDO
+      ENDDO
 
+      !$acc parallel loop collapse(2) private(k,dz,mu,vel,cr)
+      DO j = j_start, j_end
          DO i = i_start, i_end
 
            k=kts+1
@@ -7743,7 +7824,6 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
            fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
 
          ENDDO
-
       ENDDO
 
    ELSE IF (vert_order == 2) THEN    
@@ -7779,6 +7859,12 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       CALL wrf_error_fatal ( wrf_err_message )
 
    ENDIF vert_order_test
+
+!  Vertical orders other than 3 are still computed on the host; publish their fluxes to the
+!  device copy of fqz/fqzl before the GPU limiter below reads them.
+   IF ( vert_order /= 3 ) THEN
+     !$acc update device(fqz,fqzl)
+   ENDIF
 
    IF (pd_limit) THEN
 
@@ -7823,6 +7909,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !-- here is the limiter...
 
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
    DO k=kts, ktf
 #ifdef XEON_SIMD
@@ -7842,6 +7929,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    ENDDO
    ENDDO
 
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
    DO k=kts, ktf
 !DIR$ vector always
@@ -7859,6 +7947,14 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    ENDDO
    ENDDO
 
+! The renormalisation writes fqx(i+1)/fqx(i), fqy(j+1)/fqy(j) and fqz(k+1)/fqz(k), so two
+! neighbouring cells appear to write the same flux element.  They cannot: cell (i,k,j) scales
+! fqx(i+1,k,j) only when it is POSITIVE and fqx(i,k,j) only when it is NEGATIVE, so of the two
+! cells adjacent to a face exactly one test can be true, and scale >= 0 preserves the sign, so
+! no later test can flip.  flux_out and ph_low were both computed in the preceding loops from
+! the unscaled fluxes, so there is no read-after-write either.  Each flux element is therefore
+! written at most once and the loop is order-independent -- bit-identical to the host sweep.
+   !$acc parallel loop collapse(3) independent private(scale)
    DO j=j_start, j_end
    DO k=kts, ktf
 !DIR$ vector always
@@ -7889,6 +7985,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   j_start = jts
   j_end   = MIN(jte,jde-1)
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
 !DEC$ vector always
@@ -7903,6 +8000,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   ENDDO
 
   IF(tenddec) THEN
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
   DO i = i_start, i_end
@@ -7920,6 +8018,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   IF(degrade_xs) i_start = MAX(its,ids+1)
   IF(degrade_xe) i_end   = MIN(ite,ide-2)
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
 !DEC$ vector always  
@@ -7935,6 +8034,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   ENDDO
 
   IF(tenddec) THEN
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
   DO i = i_start, i_end
@@ -7955,6 +8055,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   IF(degrade_ys) j_start = MAX(jts,jds+1)
   IF(degrade_ye) j_end   = MIN(jte,jde-2)
 
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
 !DEC$ vector always
@@ -7971,6 +8072,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   ENDDO
 
   IF(tenddec) THEN
+  !$acc parallel loop collapse(3)
   DO j = j_start, j_end
   DO k = kts, ktf
   DO i = i_start, i_end
@@ -7983,6 +8085,8 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   ENDDO
   ENDDO
   END IF
+
+   !$acc end data
 
 END SUBROUTINE advect_scalar_pd
 
