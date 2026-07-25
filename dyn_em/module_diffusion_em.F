@@ -6672,12 +6672,52 @@ END SUBROUTINE phy_bc
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN( ite, ide-1 )
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25, holdout #2).  tke_dissip ran on the CPU every RK stage: 222 host
+! unified-memory page faults/step at 400^3 on 4xV100, 6.9% of all host-side UM faults
+! (nsysprof/holdout1_400_rank0.sqlite, symbol module_diffusion_em_tke_dissip_).
+!
+! l_scale is an automatic (stack) array, so it is not managed memory; calc_l_scale is already
+! an OpenACC kernel and was paying an implicit copyout of it on every call.  The data region
+! below keeps l_scale resident for the whole routine, which removes that copy as well.
+!
+! The km_opt == 5 branch keeps the original host loop unchanged: it calls the function pu(),
+! which has no !$acc routine directive.  It is followed by an !$acc update self(l_scale) so
+! that path reads the values calc_l_scale computed on the device.
+      !$acc data create(l_scale)
+
       CALL calc_l_scale( config_flags, tke, BN2, l_scale,      &
                          i_start, i_end, ktf, j_start, j_end,  &
                          dx, dy, rdzw, msftx, msfty,           &
                          ids, ide, jds, jde, kds, kde,         &
                          ims, ime, jms, jme, kms, kme,         &
                          its, ite, jts, jte, kts, kte          )
+
+      IF ( config_flags%km_opt .eq. 5 ) THEN
+
+      !$acc update self(l_scale)
+      DO j = j_start, j_end
+      DO k = kts, ktf
+      DO i = i_start, i_end
+        deltas  = ( dx/msftx(i,j) * dy/msfty(i,j) / rdzw(i,k,j) )**0.33333333
+
+        IF ( k .eq. kts .or. k .eq. ktf ) then
+          coefc = 3.9
+        ELSE
+          coefc = ce1 + ce2 * l_scale(i,k,j) / deltas
+        END IF
+
+        delxy = SQRT(dx/msftx(i,j)*dy/msfty(i,j))
+        pu1 = pu(delxy,hpbl(i,j))
+        coefc_m = 0.3
+        l_diss(i,k,j) = (1.0-pu1)*l_scale(i,k,j)/coefc + pu1*dlk(i,k,j)/coefc_m
+      END DO
+      END DO
+      END DO
+
+      ELSE
+
+      !$acc parallel loop collapse(3) private(deltas,tketmp,coefc)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -6693,19 +6733,15 @@ END SUBROUTINE phy_bc
           coefc = ce1 + ce2 * l_scale(i,k,j) / deltas
         END IF
 
-! XZ
-        IF(config_flags%km_opt.eq.5) THEN 
-          delxy = SQRT(dx/msftx(i,j)*dy/msfty(i,j))
-          pu1 = pu(delxy,hpbl(i,j))
-          coefc_m = 0.3 !  
-          l_diss(i,k,j) = (1.0-pu1)*l_scale(i,k,j)/coefc + pu1*dlk(i,k,j)/coefc_m
-        ELSE 
-          tendency(i,k,j) = tendency(i,k,j) - &
-                           (c1(k)*mu(i,j)+c2(k)) * coefc * tketmp**1.5 / l_scale(i,k,j)
-        ENDIF !
+        tendency(i,k,j) = tendency(i,k,j) - &
+                         (c1(k)*mu(i,j)+c2(k)) * coefc * tketmp**1.5 / l_scale(i,k,j)
       END DO
       END DO
       END DO
+
+      ENDIF
+
+      !$acc end data
     END SUBROUTINE tke_dissip
 
 !=======================================================================
