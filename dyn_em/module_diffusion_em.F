@@ -5017,7 +5017,24 @@ SUBROUTINE vertical_diffusion_s( tendency, config_flags, var, xkhv,       &
 
 ! H3
 
-   xkxavg = 0.
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25).  `xkxavg = 0.` was a HOST whole-array assignment, emitted as a call
+! to nvfortran's __c_mset16_avx.  xkxavg is an automatic array, therefore heap-allocated and
+! therefore managed, so zeroing it on the host migrated the entire array off the device on
+! every call -- and the very next kernel (below) had to fault all of it back.  Measured on
+! HEAD (b938d24) at 400^3 on 4xV100, phase0/fault_rank.py over the 16-step steady window of
+! nsysprof/rkbase_400_rank0.sqlite: pages whose host fault resolves to __c_mset16_avx account
+! for 1903 GPU unified-memory page faults/step, 15.7% of all of them, of which 1419/step land
+! in the kernel immediately below.  Same loop nest, same value, on the device.
+! ---------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(3)
+   DO j = jts, jte
+   DO k = kts, kte
+   DO i = its, ite
+      xkxavg(i,k,j) = 0.
+   ENDDO
+   ENDDO
+   ENDDO
 
 !$acc parallel loop gang vector collapse(3)
    DO j = j_start, j_end
