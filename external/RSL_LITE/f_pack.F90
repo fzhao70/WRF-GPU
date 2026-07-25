@@ -146,7 +146,11 @@
 ! Phase 4: pack on the GPU into a device-resident MPI buffer (outbuf = acc_malloc).
 ! Each element computes its own linear index p -> identical buffer layout to the
 ! host (OpenMP) path below, so the exchange is bit-identical.
-!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+! B1 (2026-07-25): async(1).  Consecutive RSL_LITE_PACK calls in a pack phase were each
+! costing an implicit device sync -- 87.7 us of gap between two ~4 us kernels, 226 ms/step
+! at 400^3.  The matching acc_wait(1) is at the top of RSL_LITE_EXCH_{X,Y} and
+! RSL_LITE_EXCH_PERIOD_{X,Y}, i.e. before MPI touches the send buffer.
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf) async(1)
         DO j = js, je
           DO k = ks, ke
             DO i = is, ie
@@ -414,7 +418,8 @@
         INTEGER i,j,k,p
 #ifdef WRF_OPENACC
 ! Phase 4: GPU pack (XYZ order; 2D fields use this with a single k-level).
-!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+! B1 (2026-07-25): async(1); see f_pack_int_ikj above.  Waited for in RSL_LITE_EXCH_*.
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf) async(1)
         DO k = ks, ke
           DO j = js, je
             DO i = is, ie

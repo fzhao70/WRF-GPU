@@ -29,6 +29,10 @@
 #  include "mpi.h"
 #endif
 #include "rsl_lite.h"
+#ifdef WRF_OPENACC
+#include <openacc.h>
+#endif
+
 
 #define F_PACK
 
@@ -1003,6 +1007,12 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
 {
   int me, np, np_x, np_y ;
   int yp, ym, xp, xm, ierr ;
+#ifdef WRF_OPENACC
+  /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
+     MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
+     per-kernel implicit syncs a step was paying. */
+  acc_wait(1) ;
+#endif
 #ifndef STUBMPI
   MPI_Status stat ;
   MPI_Comm comm, *comm0, dummy_comm ;
@@ -1041,6 +1051,12 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
 {
   int me, np, np_x, np_y ;
   int yp, ym, xp, xm ;
+#ifdef WRF_OPENACC
+  /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
+     MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
+     per-kernel implicit syncs a step was paying. */
+  acc_wait(1) ;
+#endif
 #ifndef STUBMPI
   MPI_Status stat ;
   MPI_Comm comm, *comm0, dummy_comm ;
