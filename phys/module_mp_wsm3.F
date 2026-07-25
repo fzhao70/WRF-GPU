@@ -45,19 +45,6 @@ MODULE module_mp_wsm3
              rsloper2max,rslopes2max,rslopeg2max,     &
              rsloper3max,rslopes3max,rslopeg3max
 !
-!--- GPU port (OpenACC): the SAVE block above is set once in wsm3init and read by
-!    every microphysics kernel; give it a device-resident shadow.
-!$acc declare create(qc0,qck1,pidnc,bvtr1,bvtr2,bvtr3,bvtr4,g1pbr,             &
-!$acc                g3pbr,g4pbr,g5pbro2,pvtr,eacrr,pacrr,                     &
-!$acc                precr1,precr2,xmmax,roqimax,bvts1,                        &
-!$acc                bvts2,bvts3,bvts4,g1pbs,g3pbs,g4pbs,                      &
-!$acc                g5pbso2,pvts,pacrs,precs1,precs2,pidn0r,                  &
-!$acc                pidn0s,xlv1,pi,                                           &
-!$acc                rslopermax,rslopesmax,rslopegmax,                         &
-!$acc                rsloperbmax,rslopesbmax,rslopegbmax,                      &
-!$acc                rsloper2max,rslopes2max,rslopeg2max,                      &
-!$acc                rsloper3max,rslopes3max,rslopeg3max)
-!
 ! Specifies code-inlining of fpvs function in WSM32D below. JM 20040507
 !
 CONTAINS
@@ -134,19 +121,8 @@ CONTAINS
                                                                       re_snow
 
 ! LOCAL VAR
-  INTEGER ::                                                        i,j,k,ic
-  INTEGER ::                                    ni,nk,njchunk,ncol,jstart,jend
-  LOGICAL ::                                                  l_snow,l_sr
-
-!--- GPU port: target number of (column x level) points per wsm32D call.  The
-!    (i,j) plane is flattened into one column index so the scheme runs as a few
-!    large device kernels instead of one small kernel per j-slab; chunking in j
-!    bounds the slab scratch inside wsm32D.
-  INTEGER, PARAMETER :: nck_target = 2000000
-
-  REAL, ALLOCATABLE, DIMENSION(:,:) :: t_hv,q_hv,qci_hv,qrs_hv
-  REAL, ALLOCATABLE, DIMENSION(:,:) :: w_hv,den_hv,p_hv,delz_hv
-  REAL, ALLOCATABLE, DIMENSION(:)   :: rain_hv,rainncv_hv,snow_hv,snowncv_hv,sr_hv
+  REAL, DIMENSION( its:ite , kts:kte ) ::                                   t
+  INTEGER ::                                                            i,j,k
 
 ! to calculate effective radius for radiation
   REAL, DIMENSION( kts:kte ) :: t1d
@@ -157,99 +133,35 @@ CONTAINS
   REAL, DIMENSION( kts:kte ) :: re_qc, re_qi, re_qs
 
 !-------------------------------------------------------------------
-      l_snow = PRESENT(snow) .AND. PRESENT(snowncv)
-      l_sr   = PRESENT(sr)
-
-      ni = ite-its+1
-      nk = kte-kts+1
-      njchunk = max(1,nck_target/max(ni*nk,1))
-      njchunk = min(njchunk,jte-jts+1)
-
-      j_chunk_loop: DO jstart = jts,jte,njchunk
-
-      jend = min(jstart+njchunk-1,jte)
-      ncol = ni*(jend-jstart+1)
-
-      ALLOCATE(t_hv(ncol,kts:kte),q_hv(ncol,kts:kte),qci_hv(ncol,kts:kte),     &
-               qrs_hv(ncol,kts:kte),w_hv(ncol,kts:kte),den_hv(ncol,kts:kte),   &
-               p_hv(ncol,kts:kte),delz_hv(ncol,kts:kte))
-      ALLOCATE(rain_hv(ncol),rainncv_hv(ncol),snow_hv(ncol),snowncv_hv(ncol),  &
-               sr_hv(ncol))
-
-!--- pack (i,j) -> flat column index, on the device:
-!$acc parallel loop gang vector collapse(3) private(ic)
-      DO j=jstart,jend
+      DO j=jts,jte
          DO k=kts,kte
          DO i=its,ite
-            ic = (j-jstart)*ni + (i-its+1)
-            t_hv(ic,k)   = th(i,k,j)*pii(i,k,j)
-            q_hv(ic,k)   = q(i,k,j)
-            qci_hv(ic,k) = qci(i,k,j)
-            qrs_hv(ic,k) = qrs(i,k,j)
-            w_hv(ic,k)   = w(i,k,j)
-            den_hv(ic,k) = den(i,k,j)
-            p_hv(ic,k)   = p(i,k,j)
-            delz_hv(ic,k)= delz(i,k,j)
+            t(i,k)=th(i,k,j)*pii(i,k,j)
          ENDDO
          ENDDO
-      ENDDO
-!$acc parallel loop gang vector collapse(2) private(ic)
-      DO j=jstart,jend
-         DO i=its,ite
-            ic = (j-jstart)*ni + (i-its+1)
-            rain_hv(ic) = rain(i,j)
-            if(l_snow) snow_hv(ic) = snow(i,j)
-         ENDDO
-      ENDDO
-
-         CALL wsm32D(t_hv, q_hv, qci_hv                                        &
-                    ,qrs_hv,w_hv, den_hv                                       &
-                    ,p_hv, delz_hv                                             &
+         CALL wsm32D(t, q(ims,kms,j), qci(ims,kms,j)                           &
+                    ,qrs(ims,kms,j),w(ims,kms,j), den(ims,kms,j)               &
+                    ,p(ims,kms,j), delz(ims,kms,j)                             &
                     ,delt,g, cpd, cpv, rd, rv, t0c                             &
                     ,ep1, ep2, qmin                                            &
                     ,XLS, XLV0, XLF0, den0, denr                               &
                     ,cliq,cice,psat                                            &
-                    ,jstart                                                    &
-                    ,rain_hv, rainncv_hv                                       &
-                    ,snow_hv,snowncv_hv                                        &
-                    ,sr_hv                                                     &
+                    ,j                                                         &
+                    ,rain(ims,j), rainncv(ims,j)                               &
+                    ,snow(ims,j),snowncv(ims,j)                                &
+                    ,sr(ims,j)                                                 &
                     ,ids,ide, jds,jde, kds,kde                                 &
-                    ,1,ncol, jms,jme, kts,kte                                  &
-                    ,1,ncol, jts,jte, kts,kte                                  &
+                    ,ims,ime, jms,jme, kms,kme                                 &
+                    ,its,ite, jts,jte, kts,kte                                 &
                                                                                )
-
-!$acc parallel loop gang vector collapse(3) private(ic)
-      DO j=jstart,jend
          DO K=kts,kte
          DO I=its,ite
-            ic = (j-jstart)*ni + (i-its+1)
-            th(i,k,j) = t_hv(ic,k)/pii(i,k,j)
-            q(i,k,j)  = q_hv(ic,k)
-            qci(i,k,j)= qci_hv(ic,k)
-            qrs(i,k,j)= qrs_hv(ic,k)
+            th(i,k,j)=t(i,k)/pii(i,k,j)
          ENDDO
          ENDDO
-      ENDDO
-!$acc parallel loop gang vector collapse(2) private(ic)
-      DO j=jstart,jend
-         DO i=its,ite
-            ic = (j-jstart)*ni + (i-its+1)
-            rain(i,j)    = rain_hv(ic)
-            rainncv(i,j) = rainncv_hv(ic)
-            if(l_snow) then
-               snow(i,j)    = snow_hv(ic)
-               snowncv(i,j) = snowncv_hv(ic)
-            endif
-            if(l_sr) sr(i,j) = sr_hv(ic)
-         ENDDO
-      ENDDO
 
-!--- effective radii for radiation: host-side, off the prognostic path and only
-!    active when the radiation driver asks for it (has_req*/=0).
         if (has_reqc.ne.0 .and. has_reqi.ne.0 .and. has_reqs.ne.0) then
-          do j=jstart,jend
           do i=its,ite
-            ic = (j-jstart)*ni + (i-its+1)
             do k=kts,kte
               re_qc(k) = RE_QC_BG
               re_qi(k) = RE_QI_BG
@@ -257,7 +169,7 @@ CONTAINS
 
               t1d(k)  = th(i,k,j)*pii(i,k,j)
               den1d(k)= den(i,k,j)
-              if(t_hv(ic,k).ge.t0c) then
+              if(t(i,k).ge.t0c) then
                 qc1d(k) = qci(i,k,j)
                 qi1d(k) = 0.0
                 qs1d(k) = 0.0
@@ -276,13 +188,9 @@ CONTAINS
               re_snow(i,k,j)  = MAX(RE_QS_BG, MIN(re_qs(k), 999.E-6))
             enddo
           enddo
-          enddo
         endif     ! has_reqc, etc...
 
-      DEALLOCATE(t_hv,q_hv,qci_hv,qrs_hv,w_hv,den_hv,p_hv,delz_hv)
-      DEALLOCATE(rain_hv,rainncv_hv,snow_hv,snowncv_hv,sr_hv)
-
-      ENDDO j_chunk_loop
+      ENDDO
   END SUBROUTINE wsm3
 !===================================================================
 !
@@ -433,9 +341,6 @@ CONTAINS
   REAL  :: dldti, xb, xai, tr, xbi, xa, hvap, cvap, hsub, dldt, ttp
 ! variables for optimization
   REAL, DIMENSION( its:ite )    :: tvec1
-!--- GPU port: presence of the optional dummies is resolved on the host; present()
-!    cannot be evaluated inside a device kernel.
-  LOGICAL :: l_snow
 !
 !=================================================================
 !   compute internal functions
@@ -458,12 +363,9 @@ CONTAINS
       idim = ite-its+1
       kdim = kte-kts+1
 !
-      l_snow = PRESENT(snowncv) .AND. PRESENT(snow)
-!
 !----------------------------------------------------------------
 !     paddint 0 for negative values generated by dynamics
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           qci(i,k) = max(qci(i,k),0.0)
@@ -476,14 +378,12 @@ CONTAINS
 !     changes during microphysical process calculation
 !     emanuel(1994)
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           cpm(i,k) = cpmcal(q(i,k))
           xl(i,k) = xlcal(t(i,k))
         enddo
       enddo
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           delz_tmp(i,k) = delz(i,k)
@@ -494,10 +394,9 @@ CONTAINS
 !----------------------------------------------------------------
 !    initialize the surface rain, snow
 !
-!$acc parallel loop gang vector
       do i = its, ite
         rainncv(i) = 0.
-        if(l_snow) snowncv(i) = 0.
+        if(PRESENT (snowncv) .AND. PRESENT (snow)) snowncv(i) = 0.
         sr(i) = 0.
 ! new local array to catch step snow
         tstepsnow(i) = 0.
@@ -515,17 +414,16 @@ CONTAINS
 !----------------------------------------------------------------
 !     initialize the large scale variables
 !
-!$acc parallel loop gang vector
       do i = its, ite
         flgcld(i) = .true.
       enddo
 !
-! GPU port: VREC/VSQRT inlined; same operation order (reciprocal, scale, sqrt).
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
+        CALL VREC( tvec1(its), den(its,k), ite-its+1)
         do i = its, ite
-          denfac(i,k) = sqrt((1.0/den(i,k))*den0)
+          tvec1(i) = tvec1(i)*den0
         enddo
+        CALL VSQRT( denfac(its,k), tvec1(its), ite-its+1)
       enddo
 !
 ! Inline expansion for fpvs
@@ -541,7 +439,6 @@ CONTAINS
       dldti=cvap-cice
       xai=-dldti/rv
       xbi=xai+hsub/(rv*ttp)
-!$acc parallel loop gang vector collapse(2) private(tr)
       do k = kts, kte
         do i = its, ite
           tr=ttp/t(i,k)
@@ -563,7 +460,6 @@ CONTAINS
 !     initialize the variables for microphysical physics
 !
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           pres(i,k) = 0.
@@ -582,7 +478,6 @@ CONTAINS
 !-------------------------------------------------------------
 ! Ni: ice crystal number concentraiton   [HDC 5c]
 !-------------------------------------------------------------
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           xni(i,k) = min(max(5.38e7                                            &
@@ -594,7 +489,6 @@ CONTAINS
 !     compute the fallout term:
 !     first, vertical terminal velosity for minor loops
 !---------------------------------------------------------------
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           qrs_tmp(i,k) = qrs(i,k)
@@ -606,7 +500,6 @@ CONTAINS
 !
 !  forward semi-laglangian scheme (JH), PCM (piecewise constant),  (linear)
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kte, kts, -1
         do i = its, ite
           denqrs(i,k) = den(i,k)*qrs(i,k)
@@ -614,21 +507,18 @@ CONTAINS
       enddo
       call nislfv_rain_plm(idim,kdim,den_tmp,denfac,t,delz_tmp,work1,denqrs,   &
                            delqrs,dtcld,1,1)
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           qrs(i,k) = max(denqrs(i,k)/den(i,k),0.)
           fall(i,k) = denqrs(i,k)*work1(i,k)/delz(i,k)
         enddo
       enddo
-!$acc parallel loop gang vector
       do i = its, ite
         fall(i,1) = delqrs(i)/delz(i,1)/dtcld
       enddo
 !---------------------------------------------------------------
 ! Vice [ms-1] : fallout of ice crystal [HDC 5a]
 !---------------------------------------------------------------
-!$acc parallel loop gang vector collapse(2) private(xmi,diameter)
       do k = kte, kts, -1
         do i = its, ite
           if(t(i,k).lt.t0c.and.qci(i,k).gt.0.) then
@@ -643,7 +533,6 @@ CONTAINS
 !
 !  forward semi-laglangian scheme (JH), PCM (piecewise constant),  (linear)
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kte, kts, -1
         do i = its, ite
           denqci(i,k) = den(i,k)*qci(i,k)
@@ -651,13 +540,11 @@ CONTAINS
       enddo
       call nislfv_rain_plm(idim,kdim,den_tmp,denfac,t,delz_tmp,work1c,denqci,  &
                            delqi,dtcld,1,0)
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           qci(i,k) = max(denqci(i,k)/den(i,k),0.)
         enddo
       enddo
-!$acc parallel loop gang vector
       do i = its, ite
         fallc(i,1) = delqi(i)/delz(i,1)/dtcld
       enddo
@@ -666,19 +553,18 @@ CONTAINS
 !     compute the freezing/melting term. [D89 B16-B17]
 !     freezing occurs one layer above the melting level
 !
-! GPU port: the "highest k with t>=t0c" search is a per-column sequential scan;
-! parallelise over columns and keep k serial (was a k-outer/i-inner double loop).
-!$acc parallel loop gang vector private(k)
       do i = its, ite
         mstep(i) = 0
-        do k = kts, kte
+      enddo
+      do k = kts, kte
+!
+        do i = its, ite
           if(t(i,k).ge.t0c) then
             mstep(i) = k
           endif
         enddo
       enddo
 !
-!$acc parallel loop gang vector
       do i = its, ite
         kwork2(i) = mstep(i)
         kwork1(i) = mstep(i)
@@ -689,7 +575,6 @@ CONTAINS
         endif
       enddo
 !
-!$acc parallel loop gang vector private(k,kk,qrsci,frzmlt,snomlt)
       do i = its, ite
         k  = kwork1(i)
         kk = kwork2(i)
@@ -713,7 +598,6 @@ CONTAINS
 !----------------------------------------------------------------
 !      rain (unit is mm/sec;kgm-2s-1: /1000*delt ===> m)==> mm for wrf
 !
-!$acc parallel loop gang vector private(fallsum,fallsum_qsi)
       do i = its, ite
         fallsum = fall(i,1)
         fallsum_qsi = 0.
@@ -728,12 +612,12 @@ CONTAINS
         if(fallsum_qsi.gt.0.) then
           tstepsnow(i)   = fallsum_qsi*delz(i,kts)/denr*dtcld*1000.            &
                            +tstepsnow(i)
-        IF ( l_snow ) THEN
+        IF ( PRESENT (snowncv) .AND. PRESENT (snow)) THEN
           snowncv(i) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000. + snowncv(i)
           snow(i) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000. + snow(i)
         ENDIF
         endif
-        IF ( l_snow ) THEN
+        IF ( PRESENT (snowncv) ) THEN
           if(fallsum.gt.0.) sr(i) = snowncv(i)/(rainncv(i)+1.e-12)
         ELSE
           if(fallsum.gt.0.) sr(i) = tstepsnow(i)/(rainncv(i)+1.e-12)
@@ -743,7 +627,6 @@ CONTAINS
 !----------------------------------------------------------------
 !     update the slope parameters for microphysics computation 
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           qrs_tmp(i,k) = qrs(i,k)
@@ -756,7 +639,6 @@ CONTAINS
 !             heat conduction and vapor diffusion
 !     work2: parameter associated with the ventilation effects(y93)
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           if(t(i,k).ge.t0c) then
@@ -768,9 +650,6 @@ CONTAINS
         enddo
       enddo
 !
-!$acc parallel loop gang vector collapse(2) &
-!$acc   private(supsat,satdt,coeres,supcol,ifsat,eacrs,xmi,diameter,           &
-!$acc           vt2i,vt2s,acrfac,supice,xni0,roqi0,qimax)
       do k = kts, kte
         do i = its, ite
           supsat = max(q(i,k),qmin)-qs(i,k)
@@ -914,7 +793,6 @@ CONTAINS
 !     check mass conservation of generation terms and feedback to the
 !     large scale
 !
-!$acc parallel loop gang vector collapse(2) private(qciik,delqci,facqci,qik,delq,facq)
       do k = kts, kte
         do i = its, ite
           qciik = max(qmin,qci(i,k))
@@ -957,7 +835,6 @@ CONTAINS
       dldti=cvap-cice
       xai=-dldti/rv
       xbi=xai+hsub/(rv*ttp)
-!$acc parallel loop gang vector collapse(2) private(tr)
       do k = kts, kte
         do i = its, ite
           tr=ttp/t(i,k)
@@ -974,7 +851,6 @@ CONTAINS
 !     if there exists additional water vapor condensated/if
 !     evaporation of cloud water is not enough to remove subsaturation
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           work1(i,k) = conden(t(i,k),q(i,k),qs(i,k),xl(i,k),cpm(i,k))
@@ -991,7 +867,6 @@ CONTAINS
 !----------------------------------------------------------------
 !     padding for small values
 !
-!$acc parallel loop gang vector collapse(2)
       do k = kts, kte
         do i = its, ite
           if(qci(i,k).le.qmin) qci(i,k) = 0.0
@@ -1103,18 +978,6 @@ CONTAINS
    rsloper3max = rsloper2max * rslopermax
    rslopes3max = rslopes2max * rslopesmax
 !
-!--- GPU port: publish the constants computed above to the device.
-!$acc update device(qc0,qck1,pidnc,bvtr1,bvtr2,bvtr3,bvtr4,g1pbr,              &
-!$acc               g3pbr,g4pbr,g5pbro2,pvtr,eacrr,pacrr,                      &
-!$acc               precr1,precr2,roqimax,bvts1,                               &
-!$acc               bvts2,bvts3,bvts4,g1pbs,g3pbs,g4pbs,                       &
-!$acc               g5pbso2,pvts,pacrs,precs1,precs2,pidn0r,                   &
-!$acc               pidn0s,xlv1,pi,                                            &
-!$acc               rslopermax,rslopesmax,                                     &
-!$acc               rsloperbmax,rslopesbmax,                                   &
-!$acc               rsloper2max,rslopes2max,                                   &
-!$acc               rsloper3max,rslopes3max)
-!
   END SUBROUTINE wsm3init
 !
       subroutine slope_wsm3(qrs,den,denfac,t,rslope,rslopeb,rslope2,rslope3,vt,its,ite,kts,kte)
@@ -1131,8 +994,8 @@ CONTAINS
                                                                       rslope3, &
                                                                            vt
   REAL, PARAMETER  :: t0c = 273.15
-!--- GPU port: n0sfac is read only at the point where it is written -> scalar.
-  REAL       ::  n0sfac_l
+  REAL, DIMENSION( its:ite , kts:kte ) ::                                      &
+                                                                       n0sfac
   REAL       ::  lamdar,lamdas,x, y, z, supcol, pvt
   integer :: i, j, k
 !----------------------------------------------------------------
@@ -1142,7 +1005,6 @@ CONTAINS
       lamdar(x,y)=   sqrt(sqrt(pidn0r/(x*y)))      ! (pidn0r/(x*y))**.25
       lamdas(x,y,z)= sqrt(sqrt(pidn0s*z/(x*y)))    ! (pidn0s*z/(x*y))**.25
 !
-!$acc parallel loop gang vector collapse(2) private(pvt,supcol,n0sfac_l)
       do k = kts, kte
         do i = its, ite
           if(t(i,k).ge.t0c) then
@@ -1160,7 +1022,7 @@ CONTAINS
             endif
           else
             supcol = t0c-t(i,k)
-            n0sfac_l = max(min(exp(alpha*supcol),n0smax/n0s),1.)
+            n0sfac(i,k) = max(min(exp(alpha*supcol),n0smax/n0s),1.)
             pvt = pvts
             if(qrs(i,k).le.qcrmin)then
               rslope(i,k) = rslopesmax
@@ -1168,7 +1030,7 @@ CONTAINS
               rslope2(i,k) = rslopes2max
               rslope3(i,k) = rslopes3max
             else
-              rslope(i,k) = 1./lamdas(qrs(i,k),den(i,k),n0sfac_l)
+              rslope(i,k) = 1./lamdas(qrs(i,k),den(i,k),n0sfac(i,k))
               rslopeb(i,k) = exp(log(rslope(i,k))*(bvts))
               rslope2(i,k) = rslope(i,k)*rslope(i,k)
               rslope3(i,k) = rslope2(i,k)*rslope(i,k)
@@ -1412,38 +1274,27 @@ CONTAINS
       real  dz(km), ww(km), qq(km), wd(km), wa(km), was(km)
       real  den(km), denfac(km), tk(km)
       real  wi(km+1), zi(km+1), za(km+1)
-      real  qn(km), qr(km)
+      real  qn(km), qr(km),tmp(km),tmp1(km),tmp2(km),tmp3(km)
       real  dza(km+1), qa(km+1), qmi(km+1), qpi(km+1)
-      real  rslope_l,rslopeb_l,supcol_l,n0sfac_l,pvt_l
 !
-! GPU port (OpenACC): the column loop is the parallel loop -- one thread per
-! column, all column scratch thread-private, k recurrences sequential.  The
-! "cycle i_loop" dry-column skip became a guard, the "go to 100" terminal-velocity
-! iteration became a bounded do n=1,iter+1 loop with an exit, and slope_wsm3 (it
-! was called with im=1 on the column arrays) is inlined.  Arithmetic unchanged.
+      precip(:) = 0.0
 !
-!$acc parallel loop gang vector                                                &
-!$acc   private(dz,ww,qq,wd,wa,was,den,denfac,tk,qn,qr,wi,zi,za,dza,qa,qmi,qpi)&
-!$acc   private(k,n,m,kk,kb,kt,tl,tl2,qql,dql,qqd,th,th2,qqh,dqh,              &
-!$acc           zsum,qsum,dim,dip,con1,fa1,fa2,allold,decfl,                   &
-!$acc           rslope_l,rslopeb_l,supcol_l,n0sfac_l,pvt_l)
       i_loop : do i=1,im
 ! -----------------------------------
-      precip(i) = 0.0
-      do k=1,km
-        dz(k) = dzl(i,k)
-        qq(k) = rql(i,k)
-        ww(k) = wwl(i,k)
-        den(k) = denl(i,k)
-        denfac(k) = denfacl(i,k)
-        tk(k) = tkl(i,k)
-      enddo
+      dz(:) = dzl(i,:)
+      qq(:) = rql(i,:)
+      ww(:) = wwl(i,:)
+      den(:) = denl(i,:)
+      denfac(:) = denfacl(i,:)
+      tk(:) = tkl(i,:)
 ! skip for no precipitation for all layers
       allold = 0.0
       do k=1,km
         allold = allold + qq(k)
       enddo
-      active_column: if(allold.gt.0.0) then
+      if(allold.le.0.0) then
+        cycle i_loop
+      endif
 !
 ! compute interface values
       zi(1)=0.0
@@ -1452,10 +1303,9 @@ CONTAINS
       enddo
 !
 ! save departure wind
-      do k=1,km
-        wd(k) = ww(k)
-      enddo
-      vel_iter: do n=1,iter+1
+      wd(:) = ww(:)
+      n=1
+ 100  continue
 ! plm is 2nd order, we can use 2nd order wi or 3rd order wi
 ! 2nd order interpolation to get wi
       wi(1) = ww(1)
@@ -1507,42 +1357,20 @@ CONTAINS
 !
 ! compute arrival terminal velocity, and estimate mean terminal velocity
 ! then back to use mean terminal velocity
-      if( n.gt.iter ) exit vel_iter
-! --- inlined slope_wsm3(qr,den,denfac,tk,...) -> wa
+      if( n.le.iter ) then
+        call slope_wsm3(qr,den,denfac,tk,tmp,tmp1,tmp2,tmp3,wa,1,1,1,km)
+        if( n.ge.2 ) wa(1:km)=0.5*(wa(1:km)+was(1:km))
         do k=1,km
-          if(tk(k).ge.273.15) then
-            pvt_l = pvtr
-            if(qr(k).le.qcrmin)then
-              rslopeb_l = rsloperbmax
-            else
-              rslope_l = 1./sqrt(sqrt(pidn0r/(qr(k)*den(k))))
-              rslopeb_l = exp(log(rslope_l)*(bvtr))
-            endif
-          else
-            supcol_l = 273.15-tk(k)
-            n0sfac_l = max(min(exp(alpha*supcol_l),n0smax/n0s),1.)
-            pvt_l = pvts
-            if(qr(k).le.qcrmin)then
-              rslopeb_l = rslopesbmax
-            else
-              rslope_l = 1./sqrt(sqrt(pidn0s*n0sfac_l/(qr(k)*den(k))))
-              rslopeb_l = exp(log(rslope_l)*(bvts))
-            endif
-          endif
-          wa(k) = pvt_l*rslopeb_l*denfac(k)
-          if(qr(k).le.0.0) wa(k) = 0.0
-        enddo
-        if( n.ge.2 ) then
-          do k=1,km
-            wa(k)=0.5*(wa(k)+was(k))
-          enddo
-        endif
-        do k=1,km
+!#ifdef DEBUG
+!        print*,' slope_wsm3 ',qr(k)*1000.,den(k),denfac(k),tk(k),tmp(k),tmp1(k),tmp2(k),ww(k),wa(k)
+!#endif
 ! mean wind is average of departure and new arrival winds
           ww(k) = 0.5* ( wd(k)+wa(k) )
-          was(k) = wa(k)
         enddo
-      enddo vel_iter
+        was(:) = wa(:)
+        n=n+1
+        go to 100
+      endif
 !
 ! estimate values at arrival cell interface with monotone
       do k=2,km
@@ -1566,9 +1394,7 @@ CONTAINS
       qpi(km+1)=qa(km+1)
 !
 ! interpolation to regular point
-      do k=1,km
-        qn(k) = 0.0
-      enddo
+      qn = 0.0
       kb=1
       kt=1
       intp : do k=1,km
@@ -1645,10 +1471,7 @@ CONTAINS
       enddo sum_precip
 !
 ! replace the new values
-      do k=1,km
-        rql(i,k) = qn(k)
-      enddo
-      endif active_column
+      rql(i,:) = qn(:)
 !
 ! ----------------------------------
       enddo i_loop
