@@ -1863,6 +1863,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
 
    INTEGER :: i,j,k,im
    REAL    :: sc_middle, msfsq
+   REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
    REAL, DIMENSION(its:ite) :: muold, munew
 
    REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
@@ -1873,7 +1874,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
 !<DESCRIPTION>
 !
 !  rk_scalar_update advances the scalar equation given the time t value
-!  of the scalar and the scalar tendency.  
+!  of the scalar and the scalar tendency.
 !
 !</DESCRIPTION>
 
@@ -1904,8 +1905,27 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
       k_end   = min( kte, kde-1 )
     ENDIF
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25).  rk_update_scalar_pd was the largest *tractable* remaining source of
+! unified-memory traffic in the em_les step loop.  Measured on HEAD (b938d24) at 400^3 on
+! 4xV100 over the 16-step steady window of nsysprof/rkbase_400_rank0.sqlite:
+!   * 219 host UM page faults/step (18.0% of all host-side faults), symbol
+!     module_em_rk_update_scalar_pd_ in CUDA_UM_CPU_PAGE_FAULT_EVENTS;
+!   * and, matching GPU fault addresses to the host symbol that faulted the same page,
+!     2194 GPU UM page faults/step (18.1% of the total 12106/step) land on pages this routine
+!     had pulled to the host.  1713/step of those are taken by the kernel at module_em.f90
+!     line 1780 -- the `tendency = tendency + sc_tend` nest in rk_update_scalar -- i.e. the two
+!     routines were ping-ponging sc_tend across the interconnect six times per timestep.
+!
+! `tendency` is an automatic (stack-declared) array; it is given an explicit device copy for
+! symmetry with rk_update_scalar.  The muold/munew 1-D staging arrays are removed and their
+! two expressions inlined at the point of use -- identical single-precision arithmetic, and it
+! lets the (j,k,i) nest collapse fully instead of splitting at the j level.
+! ---------------------------------------------------------------------------------------
+      !$acc data create(tendency)
       DO  im = scs, sce
 
+       !$acc parallel loop collapse(3)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1913,7 +1933,8 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+       !$acc parallel loop collapse(3)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1923,23 +1944,22 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
        ENDDO
        ENDDO
 
+      !$acc parallel loop collapse(3) private(muold_i,munew_i)
       DO  j = jts, min(jte,jde-1)
-
-      DO  i = its, min(ite,ide-1)
-        MUOLD(i) = MU_OLD(i,j) + MU_BASE(i,j)
-        MUNEW(i) = MU_NEW(i,j) + MU_BASE(i,j)
-      ENDDO
-
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
 
-        scalar(i,k,j,im) = ((c1(k)*muold(i)+c2(k))*scalar(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew(i)+c2(k))
+        muold_i = MU_OLD(i,j) + MU_BASE(i,j)
+        munew_i = MU_NEW(i,j) + MU_BASE(i,j)
+
+        scalar(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar(i,k,j,im)   &
+                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
       ENDDO
       ENDDO
       ENDDO
 
       ENDDO
+      !$acc end data
 
 END SUBROUTINE rk_update_scalar_pd
 
