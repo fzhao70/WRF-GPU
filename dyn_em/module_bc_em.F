@@ -1258,10 +1258,15 @@ CONTAINS
        jp1_limit = jde
      ENDIF
 
+! GPU port (2026-07-25, holdout #2).  set_w_surface ran on the CPU: 161 host unified-memory
+!  page faults/step at 400^3, 5.0% of all host-side UM faults.  Both nests are pointwise.  The
+!  jm1/jp1 assignments are moved inside the i loop so the nest is tight enough to collapse;
+!  they depend only on j, so the values used are identical.
+     !$acc parallel loop collapse(2) private(im1,ip1,jm1,jp1)
      DO j = jts,min(jte,jde-1)
+     DO i = its,min(ite,ide-1)
        jm1 = max(j-1, jm1_limit)
        jp1 = min(j+1, jp1_limit)
-     DO i = its,min(ite,ide-1)
        im1 = max(i-1, im1_limit)
        ip1 = min(i+1, ip1_limit)
 
@@ -1283,6 +1288,7 @@ CONTAINS
 
 ! Fill the atmospheric w field with smoothly decaying values
       IF (fill_w_flag) THEN
+        !$acc parallel loop collapse(3)
         DO j = jts,min(jte,jde-1)
         DO k = kts+1,kte
         DO i = its,min(ite,ide-1)
