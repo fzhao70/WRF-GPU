@@ -2644,6 +2644,7 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 
    integer :: total
    REAL :: msfuxt , msfxffl
+   REAL :: max_cfl_diag        ! separate accumulator for the serial diagnostic pass (GPU path)
    
    REAL    :: w_damp_on
    REAL    :: w_crit_cfl    = 2.0
@@ -2727,6 +2728,85 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 
 #endif
 
+#if defined(WRF_OPENACC) && !defined(OPTIMIZE_CFL_TEST)
+! ---------------------------------------------------------------------------------------
+! GPU path.  w_damp is called UNCONDITIONALLY from rk_tendency (module_em.F:739), once per
+! RK stage, and on the host it sweeps the full 3-D volume reading ww, w, u and v.  Under
+! -gpu=mem:managed that dragged those four grid arrays back to the CPU three times per
+! timestep; measured on the 400^3 4xV100 profile, host holdouts of this kind account for
+! ~59,000 GPU page faults/step (~700 MB of managed memory migrating every step) and
+! ~218 ms/step of page-fault stall inside kernel time.  See phase0/FUSION_RESULTS.md.
+!
+! Numerics: with config_flags%w_damping == 0 (the Registry default,
+! Registry.EM_COMMON:2887, and the setting in every case in phase0/) the rw_tend update
+! below never fires, so this routine writes NOTHING to the model state -- it only produces
+! the max_vert_cfl / max_horiz_cfl diagnostics.  In that configuration this change cannot
+! perturb any prognostic field.
+!
+! max/min reductions are exact and order-independent, so max_vert_cfl and max_horiz_cfl are
+! reproduced exactly provided vert_cfl/horiz_cfl are; those are FMA-contractable
+! expressions, so treat them as FMA-level, not bit-level, identical to the host path.
+!
+! The per-point diagnostics (maxi/maxj/maxk/maxdub/maxdeta and the internal WRITE for every
+! point with vert_cfl > 2) are NOT computed here: they are inherently serial and are only
+! ever printed when some1 > 0, i.e. when the run is already near blow-up.  The original host
+! loop is re-run below in that case, so the emitted diagnostics are unchanged.
+!$acc parallel loop collapse(3) private(vert_cfl,horiz_cfl,msfuxt) &
+!$acc          reduction(max:max_vert_cfl,max_horiz_cfl) reduction(+:some1)
+   DO j = jts,jtf
+     DO k = 2,kde-1
+       DO i = its,itf
+
+         vert_cfl = abs(ww(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))*rdnw(k)*dt)
+
+         IF(config_flags%polar ) THEN
+            msfuxt = MIN(msfux(i,j), msfxffl)
+         ELSE
+            msfuxt = msfux(i,j)
+         ENDIF
+
+         max_vert_cfl = MAX( max_vert_cfl, vert_cfl )
+
+         horiz_cfl = max( abs(u(i,k,j) * rdx * msfuxt     * dt),    &
+                          abs(v(i,k,j) * rdy * msfvy(i,j) * dt) )
+
+         max_horiz_cfl = MAX( max_horiz_cfl, horiz_cfl )
+
+         IF (vert_cfl .gt. 2.) some1 = some1 + 1
+
+         IF ((vert_cfl .gt. w_damp_on) .and. (config_flags%w_damping == 1) ) THEN
+
+           rw_tend(i,k,j) = rw_tend(i,k,j)-sign(1.,w(i,k,j))*w_alpha*(vert_cfl-w_crit_cfl)*(c1f(k)*mut(i,j)+c2f(k))
+
+         ENDIF
+
+       ENDDO
+     ENDDO
+   ENDDO
+
+! Serial diagnostic pass -- only when the run is already in trouble.  Recovers maxi/maxj/maxk/
+! maxdub/maxdeta and emits the identical per-point wrf_debug messages.  Deliberately does NOT
+! touch rw_tend, max_vert_cfl, max_horiz_cfl or some1, which the GPU loop above already set.
+   IF ( some1 .GT. 0 ) THEN
+     max_cfl_diag = 0.
+     DO j = jts,jtf
+       DO k = 2,kde-1
+         DO i = its,itf
+           vert_cfl = abs(ww(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))*rdnw(k)*dt)
+           IF ( vert_cfl > max_cfl_diag ) THEN
+              max_cfl_diag = vert_cfl ; maxi = i ; maxj = j ; maxk = k
+              maxdub = w(i,k,j) ; maxdeta = -1./rdnw(k)
+           ENDIF
+           IF (vert_cfl .gt. 2.) THEN
+             WRITE(temp,FMT="(3(1x,i5,1x),'w-crit_cfl: ',f7.4,2x,'w-cfl: ',f7.4,2x,'dETA: ',f7.4)") &
+                                           i,j,k,vert_cfl,w(i,k,j),-1./rdnw(k)
+             CALL wrf_debug ( 100 , TRIM(temp) )
+           ENDIF
+         ENDDO
+       ENDDO
+     ENDDO
+   ENDIF
+#else
    DO j = jts,jtf
      DO k = 2,kde-1
        DO i = its,itf
@@ -2788,6 +2868,7 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
        ENDDO   ! end i-loop
      ENDDO   ! end k-loop
    ENDDO   ! end j-loop
+#endif
 
    IF ( some1 .GT. 0 ) THEN
      CALL get_current_time_string( time_str )
@@ -4045,7 +4126,17 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
       IF ( config_flags%periodic_x ) i_end = ite
 
 !  compute perturbation mu*v for use in u momentum equation
+!
+! GPU port (2026-07-25).  perturbation_coriolis is ACTIVE here (pert_coriolis=.true.) and ran
+! entirely on the CPU, sweeping ~11 3-D arrays three times per timestep.  Under
+! -gpu=mem:managed that is a host<->device page ping-pong of the grid state on every RK stage.
+! All nine loop nests are pointwise; only the local ru/rv staging arrays carry a dependence,
+! and each is fully written by an earlier kernel before any later kernel reads it.
+! The open_xs/open_xe/open_ys/open_ye boundary fix-ups are left on the host: they are
+! O(boundary), inactive in a periodic LES, and touch index ranges disjoint from the main nests.
 
+   !$acc data create(ru,rv)
+   !$acc parallel loop collapse(3) private(z_at_v,wkp1,wkm1,wk)
    DO j = jts, MIN(jte,jde-1)+1
    DO k=kts+1,ktf-1
    DO i = i_start-1, i_end
@@ -4067,6 +4158,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 !  pick up top and bottom v
 
+   !$acc parallel loop collapse(2) private(k,z_at_v,wkp1,wkm1,wk)
    DO j = jts, MIN(jte,jde-1)+1
    DO i = i_start-1, i_end
 
@@ -4099,8 +4191,8 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 !  Map scale factors: see comments above for Coriolis
 
+   !$acc parallel loop collapse(3)
    DO j = jts, MIN(jte,jde-1)
-
    DO k=kts,ktf
      DO i = i_start, i_end
        ru_tend(i,k,j)=ru_tend(i,k,j) + (msfux(i,j)/msfuy(i,j))*0.5*(f(i,j)+f(i-1,j)) &
@@ -4109,10 +4201,13 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
          *0.25*(rw(i-1,k+1,j)+rw(i-1,k,j)+rw(i,k+1,j)+rw(i,k,j))
      ENDDO
    ENDDO
+   ENDDO
 
 ! boundary loops for perturbation coriolis is needed for open bdy  (20110225 JD)
    IF ( (config_flags%open_xs) .and. (its == ids) ) THEN
+     !$acc update self(rv)
 
+     DO j = jts, MIN(jte,jde-1)
      DO k=kts,ktf
    
        ru_tend(its,k,j)=ru_tend(its,k,j) + (msfux(its,j)/msfuy(its,j))*0.5*(f(its,j)+f(its,j))   &
@@ -4121,11 +4216,14 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
          *0.25*(rw(its,k+1,j)+rw(its,k,j)+rw(its,k+1,j)+rw(its,k,j))
 
      ENDDO
+     ENDDO
 
    ENDIF
 
    IF ( (config_flags%open_xe) .and. (ite == ide) ) THEN
+     !$acc update self(rv)
 
+     DO j = jts, MIN(jte,jde-1)
      DO k=kts,ktf
    
        ru_tend(ite,k,j)=ru_tend(ite,k,j) + (msfux(ite,j)/msfuy(ite,j))*0.5*(f(ite-1,j)+f(ite-1,j)) &
@@ -4134,10 +4232,9 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
          *0.25*(rw(ite-1,k+1,j)+rw(ite-1,k,j)+rw(ite-1,k+1,j)+rw(ite-1,k,j))
 
      ENDDO
+     ENDDO
 
    ENDIF
-
-   ENDDO
 
 !  coriolis term for v-momentum equation
 !  Map scale factors: see comments above for Coriolis
@@ -4152,6 +4249,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 !  compute perturbation mu*u for use in v momentum equation
 
+   !$acc parallel loop collapse(3) private(z_at_u,wkp1,wkm1,wk)
    DO j = j_start-1,j_end
    DO k=kts+1,ktf-1
    DO i = its, MIN(ite,ide-1)+1
@@ -4172,6 +4270,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 !  pick up top and bottom u
 
+   !$acc parallel loop collapse(2) private(k,z_at_u,wkp1,wkm1,wk)
    DO j = j_start-1,j_end
    DO i = its, MIN(ite,ide-1)+1
 
@@ -4206,6 +4305,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 ! boundary loops for perturbation coriolis is needed for open bdy  (20110225 JD)
    IF ( (config_flags%open_ys) .and. (jts == jds) ) THEN
+     !$acc update self(ru)
 
      DO k=kts,ktf
      DO i=its,MIN(ide-1,ite)
@@ -4220,6 +4320,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
    ENDIF
 
+   !$acc parallel loop collapse(3)
    DO j=j_start, j_end
    DO k=kts,ktf
    DO i=its,MIN(ide-1,ite)
@@ -4236,6 +4337,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 
 ! boundary loops for perturbation coriolis is needed for open bdy  (20110225 JD)
    IF ( (config_flags%open_ye) .and. (jte == jde) ) THEN
+     !$acc update self(ru)
 
      DO k=kts,ktf
      DO i=its,MIN(ide-1,ite)
@@ -4253,6 +4355,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
 ! coriolis term for w-mometum
 !  Map scale factors: see comments above for Coriolis
 
+   !$acc parallel loop collapse(3)
    DO j=jts,MIN(jte, jde-1)
    DO k=kts+1,ktf
    DO i=its,MIN(ite, ide-1)
@@ -4266,6 +4369,7 @@ SUBROUTINE perturbation_coriolis ( ru_in, rv_in, rw, ru_tend, rv_tend, rw_tend, 
    ENDDO
    ENDDO
    ENDDO
+   !$acc end data
 
 END SUBROUTINE perturbation_coriolis
 
