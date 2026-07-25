@@ -163,14 +163,23 @@
        lakemask_hv(i)    = lakemask(i,j)
        water_depth_hv(i) = water_depth(i,j)
 
-       do k = kts,kte
-          dz_hv(i,k) = dz8w(i,k,j)
-          u_hv(i,k)  = u3d(i,k,j)
-          v_hv(i,k)  = v3d(i,k,j)
-          qv_hv(i,k) = qv3d(i,k,j)
-          p_hv(i,k)  = p3d(i,k,j)
-          t_hv(i,k)  = t3d(i,k,j)
-       enddo
+       !--- only level kts is ever read out of these six work arrays: the single consumer is
+       !--- sf_sfclayrev_pre_run below, which does dz1d(i)=dz2d(i,kts) and so on. Copying
+       !--- kts:kte therefore touched every page of six full 3-D fields for nothing.
+       !--- Under CUDA unified memory that is not merely wasted work, it drags the whole of
+       !--- dz8w, u3d, v3d, qv3d, p3d and t3d back to the host on every timestep. Measured at
+       !--- 400^3 on 4xV100 (phase0/fault_attrib.py, which charges each GPU unified-memory
+       !--- page fault to the host symbol that faulted the same 64 KB page), symbol
+       !--- module_sf_sfclayrev_sfclayrev_ was the largest single source in the step loop:
+       !--- 2355 GPU UM page faults/step, 35.8% of all 6571/step, plus 215 host UM faults/step,
+       !--- 26.9% of all host-side faults. Elements above kts are left untouched because
+       !--- nothing reads them; this is bit-identical.
+       dz_hv(i,kts) = dz8w(i,kts,j)
+       u_hv(i,kts)  = u3d(i,kts,j)
+       v_hv(i,kts)  = v3d(i,kts,j)
+       qv_hv(i,kts) = qv3d(i,kts,j)
+       p_hv(i,kts)  = p3d(i,kts,j)
+       t_hv(i,kts)  = t3d(i,kts,j)
 
        !inout arguments:
        regime_hv(i) = regime(i,j)
