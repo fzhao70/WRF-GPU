@@ -87,7 +87,7 @@
  logical,intent(in):: wetscav_on
  real(kind=kind_phys),intent(inout),dimension(ims:ime,kms:kme,jms:jme ):: &
     rainprod,evapprod
- real(kind=kind_phys),dimension(its:ite,kts:kte):: rainprod_hv,evapprod_hv
+ real(kind=kind_phys),allocatable,dimension(:,:):: rainprod_hv,evapprod_hv
 #endif
 
 !output arguments:
@@ -95,55 +95,83 @@
  integer,intent(out):: errflg
 
 !local variables and arrays:
- logical:: do_microp_re
- integer:: i,j,k
+ logical:: do_microp_re,l_snow,l_graupel
+ integer:: i,j,k,ic
+ integer:: ni,nk,njchunk,ncol,jstart,jend
+
+!--- GPU port: target number of (column x level) points handled by one call to
+!    mp_wsm6_run.  The (i,j) plane is flattened into a single column index so the
+!    whole scheme runs as a few large device kernels instead of one small kernel
+!    per j-slab; chunking in j keeps the slab scratch inside mp_wsm6_run bounded.
+ integer,parameter:: nck_target = 2000000
 
  real(kind=kind_phys),dimension(kts:kte):: qv1d,t1d,p1d,qr1d,qs1d,qg1d,dBZ
  real(kind=kind_phys),dimension(kts:kte):: den1d,qc1d,qi1d,re_qc,re_qi,re_qs
 
- real(kind=kind_phys),dimension(its:ite):: rainncv_hv,rain_hv,sr_hv
- real(kind=kind_phys),dimension(its:ite):: snowncv_hv,snow_hv
- real(kind=kind_phys),dimension(its:ite):: graupelncv_hv,graupel_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: t_hv,den_hv,p_hv,delz_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: re_qc_hv,re_qi_hv,re_qs_hv
+ real(kind=kind_phys),allocatable,dimension(:):: rainncv_hv,rain_hv,sr_hv
+ real(kind=kind_phys),allocatable,dimension(:):: snowncv_hv,snow_hv
+ real(kind=kind_phys),allocatable,dimension(:):: graupelncv_hv,graupel_hv
+ real(kind=kind_phys),allocatable,dimension(:,:):: t_hv,den_hv,p_hv,delz_hv
+ real(kind=kind_phys),allocatable,dimension(:,:):: qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv
+ real(kind=kind_phys),allocatable,dimension(:,:):: re_qc_hv,re_qi_hv,re_qs_hv
 
 !-----------------------------------------------------------------------------------------------------------------
 
- do j = jts,jte
+ l_snow    = present(snow) .and. present(snowncv)
+ l_graupel = present(graupel) .and. present(graupelncv)
 
-    do i = its,ite
-       !input arguments:
+ do_microp_re = .false.
+ if(has_reqc == 1 .and. has_reqi == 1 .and. has_reqs == 1) do_microp_re = .true.
+
+ ni = ite-its+1
+ nk = kte-kts+1
+ njchunk = max(1,nck_target/max(ni*nk,1))
+ njchunk = min(njchunk,jte-jts+1)
+
+ j_chunk_loop: do jstart = jts,jte,njchunk
+
+    jend = min(jstart+njchunk-1,jte)
+    ncol = ni*(jend-jstart+1)
+
+    allocate(rain_hv(ncol),rainncv_hv(ncol),sr_hv(ncol))
+    allocate(snow_hv(ncol),snowncv_hv(ncol))
+    allocate(graupel_hv(ncol),graupelncv_hv(ncol))
+    allocate(t_hv(ncol,kts:kte),den_hv(ncol,kts:kte),p_hv(ncol,kts:kte),delz_hv(ncol,kts:kte))
+    allocate(qv_hv(ncol,kts:kte),qc_hv(ncol,kts:kte),qi_hv(ncol,kts:kte))
+    allocate(qr_hv(ncol,kts:kte),qs_hv(ncol,kts:kte),qg_hv(ncol,kts:kte))
+#if(WRF_CHEM == 1)
+    allocate(rainprod_hv(ncol,kts:kte),evapprod_hv(ncol,kts:kte))
+#endif
+
+!--- pack (i,j) -> flat column index, on the device:
+!$acc parallel loop gang vector collapse(3) private(ic)
+    do j = jstart,jend
        do k = kts,kte
-          den_hv(i,k)  = den(i,k,j)
-          p_hv(i,k)    = p(i,k,j)
-          delz_hv(i,k) = delz(i,k,j)
-       enddo
-
-       !inout arguments:
-       rain_hv(i) = rain(i,j)
-
-       do k = kts,kte
-          t_hv(i,k)  = th(i,k,j)*pii(i,k,j)
-          qv_hv(i,k) = q(i,k,j)
-          qc_hv(i,k) = qc(i,k,j)
-          qi_hv(i,k) = qi(i,k,j)
-          qr_hv(i,k) = qr(i,k,j)
-          qs_hv(i,k) = qs(i,k,j)
-          qg_hv(i,k) = qg(i,k,j)
+          do i = its,ite
+             ic = (j-jstart)*ni + (i-its+1)
+             den_hv(ic,k)  = den(i,k,j)
+             p_hv(ic,k)    = p(i,k,j)
+             delz_hv(ic,k) = delz(i,k,j)
+             t_hv(ic,k)  = th(i,k,j)*pii(i,k,j)
+             qv_hv(ic,k) = q(i,k,j)
+             qc_hv(ic,k) = qc(i,k,j)
+             qi_hv(ic,k) = qi(i,k,j)
+             qr_hv(ic,k) = qr(i,k,j)
+             qs_hv(ic,k) = qs(i,k,j)
+             qg_hv(ic,k) = qg(i,k,j)
+          enddo
        enddo
     enddo
 
-    if(present(snow) .and. present(snowncv)) then
+!$acc parallel loop gang vector collapse(2) private(ic)
+    do j = jstart,jend
        do i = its,ite
-          snow_hv(i) = snow(i,j)
+          ic = (j-jstart)*ni + (i-its+1)
+          rain_hv(ic) = rain(i,j)
+          if(l_snow)    snow_hv(ic)    = snow(i,j)
+          if(l_graupel) graupel_hv(ic) = graupel(i,j)
        enddo
-    endif
-    if(present(graupel) .and. present(graupelncv)) then
-       do i = its,ite
-          graupel_hv(i) = graupel(i,j)
-       enddo
-    endif
+    enddo
 
 !--- call to cloud microphysics scheme:
     call mp_wsm6_run(t=t_hv,q=qv_hv,qc=qc_hv,qi=qi_hv,qr=qr_hv,qs=qs_hv,qg=qg_hv, &
@@ -152,103 +180,133 @@
                  xlf0=xlf0,den0=den0,denr=denr,cliq=cliq,cice=cice,psat=psat,     &
                  rain=rain_hv,rainncv=rainncv_hv,sr=sr_hv,snow=snow_hv,           &
                  snowncv=snowncv_hv,graupel=graupel_hv,graupelncv=graupelncv_hv,  &
-                 its=its,ite=ite,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg      &
+                 its=1,ite=ncol,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg       &
 #if(WRF_CHEM == 1)
                  ,rainprod2d=rainprod_hv,evapprod2d=evapprod_hv                   &
 #endif
                     )
 
-    do i = its,ite
-       !inout arguments:
-       rain(i,j)    = rain_hv(i)
-       rainncv(i,j) = rainncv_hv(i)
-       sr(i,j)      = sr_hv(i)
-
+!--- unpack, on the device:
+!$acc parallel loop gang vector collapse(3) private(ic)
+    do j = jstart,jend
        do k = kts,kte
-          th(i,k,j) = t_hv(i,k)/pii(i,k,j)
-          q(i,k,j)  = qv_hv(i,k)
-          qc(i,k,j) = qc_hv(i,k)
-          qi(i,k,j) = qi_hv(i,k)
-          qr(i,k,j) = qr_hv(i,k)
-          qs(i,k,j) = qs_hv(i,k)
-          qg(i,k,j) = qg_hv(i,k)
+          do i = its,ite
+             ic = (j-jstart)*ni + (i-its+1)
+             th(i,k,j) = t_hv(ic,k)/pii(i,k,j)
+             q(i,k,j)  = qv_hv(ic,k)
+             qc(i,k,j) = qc_hv(ic,k)
+             qi(i,k,j) = qi_hv(ic,k)
+             qr(i,k,j) = qr_hv(ic,k)
+             qs(i,k,j) = qs_hv(ic,k)
+             qg(i,k,j) = qg_hv(ic,k)
+          enddo
        enddo
     enddo
 
-    if(present(snow) .and. present(snowncv)) then
+!$acc parallel loop gang vector collapse(2) private(ic)
+    do j = jstart,jend
        do i = its,ite
-          snow(i,j)    = snow_hv(i)
-          snowncv(i,j) = snowncv_hv(i)
+          ic = (j-jstart)*ni + (i-its+1)
+          rain(i,j)    = rain_hv(ic)
+          rainncv(i,j) = rainncv_hv(ic)
+          sr(i,j)      = sr_hv(ic)
+          if(l_snow) then
+             snow(i,j)    = snow_hv(ic)
+             snowncv(i,j) = snowncv_hv(ic)
+          endif
+          if(l_graupel) then
+             graupel(i,j)    = graupel_hv(ic)
+             graupelncv(i,j) = graupelncv_hv(ic)
+          endif
        enddo
-    endif
-    if(present(graupel) .and. present(graupelncv)) then
-       do i = its,ite
-          graupel(i,j)    = graupel_hv(i)
-          graupelncv(i,j) = graupelncv_hv(i)
-       enddo
-    endif
+    enddo
 
 #if(WRF_CHEM == 1)
     if(wetscav_on) then
+       do j = jstart,jend
        do k = kts,kte
           do i = its, ite
-             rainprod(i,k,j) = rainprod_hv(i,k)
-             evapprod(i,k,j) = evapprod_hv(i,k)
+             ic = (j-jstart)*ni + (i-its+1)
+             rainprod(i,k,j) = rainprod_hv(ic,k)
+             evapprod(i,k,j) = evapprod_hv(ic,k)
           enddo
         enddo
+        enddo
      else
+       do j = jstart,jend
        do k = kts,kte
           do i = its, ite
              rainprod(i,k,j) = 0.
              evapprod(i,k,j) = 0.
           enddo
         enddo
+        enddo
      endif
 #endif
 
-!--- call to computation of effective radii for cloud water, cloud ice, and snow:
-     do_microp_re = .false.
-     if(has_reqc == 1 .and. has_reqi == 1 .and. has_reqs == 1) do_microp_re = .true.
-
-     do k = kts,kte
-        do i = its,ite
-           t_hv(i,k) = th(i,k,j)*pii(i,k,j)
-           re_qc_hv(i,k) = re_cloud(i,k,j)
-           re_qi_hv(i,k) = re_ice(i,k,j)
-           re_qs_hv(i,k) = re_snow(i,k,j)
-        enddo
-     enddo
-
-     call  mp_wsm6_effectRad_run(do_microp_re,t_hv,qc_hv,qi_hv,qs_hv,den_hv,qmin,t0c, &
-                   re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
-                   re_qi_hv,re_qs_hv,its,ite,kts,kte,errmsg,errflg)
-
-     do k = kts,kte
-        do i = its,ite
-           re_cloud(i,k,j) = re_qc_hv(i,k)
-           re_ice(i,k,j)   = re_qi_hv(i,k)
-           re_snow(i,k,j)  = re_qs_hv(i,k)
-        enddo
-     enddo
-
-     if (diagflag .and. do_radar_ref == 1) then
-        do i=its,ite
-           do k=kts,kte
-              t1d(k)=th(i,k,j)*pii(i,k,j)
-              p1d(k)=p(i,k,j)
-              qv1d(k)=q(i,k,j)
-              qr1d(k)=qr(i,k,j)
-              qs1d(k)=qs(i,k,j)
-              qg1d(k)=qg(i,k,j)
-           enddo
-           call refl10cm_wsm6 (qv1d,qr1d,qs1d,qg1d,t1d,p1d,dBZ,kts,kte)
-           do k = kts, kte
-              refl_10cm(i,k,j) = MAX(-35., dBZ(k))
+!--- call to computation of effective radii for cloud water, cloud ice, and snow.
+!    mp_wsm6_effectRad_run returns immediately when do_microp_re is .false., leaving
+!    re_cloud/re_ice/re_snow untouched, so the whole block is skipped in that case
+!    (this is what avoids dragging the slab arrays back to the host every step).
+     if(do_microp_re) then
+        allocate(re_qc_hv(ncol,kts:kte),re_qi_hv(ncol,kts:kte),re_qs_hv(ncol,kts:kte))
+        do j = jstart,jend
+        do k = kts,kte
+           do i = its,ite
+              ic = (j-jstart)*ni + (i-its+1)
+              t_hv(ic,k) = th(i,k,j)*pii(i,k,j)
+              re_qc_hv(ic,k) = re_cloud(i,k,j)
+              re_qi_hv(ic,k) = re_ice(i,k,j)
+              re_qs_hv(ic,k) = re_snow(i,k,j)
            enddo
         enddo
+        enddo
+
+        call  mp_wsm6_effectRad_run(do_microp_re,t_hv,qc_hv,qi_hv,qs_hv,den_hv,qmin,t0c, &
+                      re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
+                      re_qi_hv,re_qs_hv,1,ncol,kts,kte,errmsg,errflg)
+
+        do j = jstart,jend
+        do k = kts,kte
+           do i = its,ite
+              ic = (j-jstart)*ni + (i-its+1)
+              re_cloud(i,k,j) = re_qc_hv(ic,k)
+              re_ice(i,k,j)   = re_qi_hv(ic,k)
+              re_snow(i,k,j)  = re_qs_hv(ic,k)
+           enddo
+        enddo
+        enddo
+        deallocate(re_qc_hv,re_qi_hv,re_qs_hv)
      endif
 
- enddo
+    deallocate(rain_hv,rainncv_hv,sr_hv,snow_hv,snowncv_hv,graupel_hv,graupelncv_hv)
+    deallocate(t_hv,den_hv,p_hv,delz_hv,qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv)
+#if(WRF_CHEM == 1)
+    deallocate(rainprod_hv,evapprod_hv)
+#endif
+
+ enddo j_chunk_loop
+
+!--- diagnostic radar reflectivity: table-based, still on the host (off the
+!    prognostic path; only executed when diagflag/do_radar_ref request it).
+ if (diagflag .and. do_radar_ref == 1) then
+    do j = jts,jte
+       do i=its,ite
+          do k=kts,kte
+             t1d(k)=th(i,k,j)*pii(i,k,j)
+             p1d(k)=p(i,k,j)
+             qv1d(k)=q(i,k,j)
+             qr1d(k)=qr(i,k,j)
+             qs1d(k)=qs(i,k,j)
+             qg1d(k)=qg(i,k,j)
+          enddo
+          call refl10cm_wsm6 (qv1d,qr1d,qs1d,qg1d,t1d,p1d,dBZ,kts,kte)
+          do k = kts, kte
+             refl_10cm(i,k,j) = MAX(-35., dBZ(k))
+          enddo
+       enddo
+    enddo
+ endif
 
  end subroutine wsm6
 
