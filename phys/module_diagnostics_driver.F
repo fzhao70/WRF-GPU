@@ -1710,7 +1710,18 @@ CONTAINS
 
       !  Moist or dry theta
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25).  update_phys_fields runs once per timestep and swept th_phy_m_t0,
+! t_2 and moist on the host.  Measured after the rk_update_scalar_pd / xkxavg pass at 400^3 on
+! 4xV100 (phase0/fault_attrib.py on nsysprof/rkfix_400_rank0.sqlite, 16-step steady window,
+! GPU faults charged to the host symbol that stole the page):
+!     module_diagnostics_driver_update_phys_fields_  912 GPU UM faults/step, 13.9% of 6571/step
+!                                                    156 host UM faults/step, 19.5% of 799/step
+! 817/step of those GPU faults are paid by module_diffusion_em_calculate_n2_1671_gpu, the next
+! kernel to read moist.  Same loop nests, same arithmetic, on the device.
+! ---------------------------------------------------------------------------------------
       IF ( config_flags%use_theta_m .EQ. 1 ) THEN
+         !$acc parallel loop collapse(3)
          DO j = jps, MIN(jde-1, jpe)
             DO k = kps, kde-1
                DO i = ips, MIN(ide-1, ipe)
@@ -1720,6 +1731,7 @@ CONTAINS
             END  DO
          END  DO
       ELSE
+         !$acc parallel loop collapse(3)
          DO j = jps, MIN(jde-1, jpe)
             DO k = kps, kde-1
                DO i = ips, MIN(ide-1, ipe)
