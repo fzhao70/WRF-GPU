@@ -1642,6 +1642,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
 
    INTEGER :: i,j,k,im
    REAL    :: sc_middle, msfsq
+   REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
    REAL, DIMENSION(its:ite) :: muold, munew
 
    REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
@@ -1683,13 +1684,27 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       k_end   = min( kte, kde-1 )
     ENDIF
 
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25, holdout #2).  rk_update_scalar was the 2nd largest host holdout in the
+! em_les step loop: 644 host unified-memory page faults/step at 400^3 on 4xV100, 20.0% of all
+! host-side UM faults (nsysprof/holdout1_400_rank0.sqlite, CUDA_UM_CPU_PAGE_FAULT_EVENTS,
+! symbol module_em_rk_update_scalar_).  It runs 6 times per step and sweeps scalar_1, scalar_2,
+! sc_tend, advect_tend and the mu fields on the CPU.
+!
+! `tendency` is an automatic (stack) array, so it is not managed memory and gets an explicit
+! device copy.  The muold/munew 1-D staging arrays are removed and their two expressions
+! inlined at the point of use: that is the identical single-precision arithmetic, so the result
+! is bit-for-bit what the host produced, and it lets the (j,k,i) nest collapse fully.
+! ---------------------------------------------------------------------------------------
     IF ( rk_step == 1 ) THEN
 
       !  replace t-dt values (in scalar_1) with t values scalar_2,
       !  then compute new values by adding tendency to values at t
 
+      !$acc data create(tendency)
       DO  im = scs,sce
 
+       !$acc parallel loop collapse(3)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1697,7 +1712,8 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+       !$acc parallel loop collapse(3)
        DO  j = j_start,j_end
        DO  k = k_start,k_end
        DO  i = i_start,i_end
@@ -1706,7 +1722,8 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+       !$acc parallel loop collapse(3)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1714,33 +1731,34 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+      !$acc parallel loop collapse(3) private(muold_i,munew_i)
       DO  j = jts, min(jte,jde-1)
-
-      DO  i = its, min(ite,ide-1)
-        MUOLD(i) = MU_OLD(i,j) + MU_BASE(i,j)
-        MUNEW(i) = MU_NEW(i,j) + MU_BASE(i,j)
-      ENDDO
-
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
 
+        muold_i = MU_OLD(i,j) + MU_BASE(i,j)
+        munew_i = MU_NEW(i,j) + MU_BASE(i,j)
+
         scalar_1(i,k,j,im) = scalar_2(i,k,j,im)
-        scalar_2(i,k,j,im) = ((c1(k)*muold(i)+c2(k))*scalar_1(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew(i)+c2(k))
+        scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
+                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
 
       ENDDO
       ENDDO
       ENDDO
 
       ENDDO
+      !$acc end data
 
     ELSE
 
       !  just compute new values, scalar_1 already at time t.
 
+      !$acc data create(tendency)
       DO  im = scs, sce
 
+       !$acc parallel loop collapse(3)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1748,7 +1766,8 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+       !$acc parallel loop collapse(3)
        DO  j = j_start,j_end
        DO  k = k_start,k_end
        DO  i = i_start,i_end
@@ -1757,7 +1776,8 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
        ENDDO
-   
+
+       !$acc parallel loop collapse(3)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1766,39 +1786,41 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
+      !$acc parallel loop collapse(3) private(muold_i,munew_i)
       DO  j = jts, min(jte,jde-1)
-
-      DO  i = its, min(ite,ide-1)
-        MUOLD(i) = MU_OLD(i,j) + MU_BASE(i,j)
-        MUNEW(i) = MU_NEW(i,j) + MU_BASE(i,j)
-      ENDDO
-
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
 
-        scalar_2(i,k,j,im) = ((c1(k)*muold(i)+c2(k))*scalar_1(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew(i)+c2(k))
+        muold_i = MU_OLD(i,j) + MU_BASE(i,j)
+        munew_i = MU_NEW(i,j) + MU_BASE(i,j)
 
+        scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
+                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+
+      ENDDO
       ENDDO
       ENDDO
 
       ! This is separated from the k/i-loop above for better performance
       IF ( PRESENT(advh_t) .AND. PRESENT(advz_t) ) THEN
         IF(tenddec.and.rk_step.eq.config_flags%rk_ord) THEN
+          !$acc parallel loop collapse(3) private(munew_i)
+          DO  j = jts, min(jte,jde-1)
           DO  k = kts, min(kte,kde-1)
           DO  i = its, min(ite,ide-1)
 
-            advh_t(i,k,j) = advh_t(i,k,j) + (dt*h_tendency(i,k,j)* msfty(i,j))/(c1(k)*munew(i)+c2(k))
-            advz_t(i,k,j) = advz_t(i,k,j) + (dt*z_tendency(i,k,j)* msfty(i,j))/(c1(k)*munew(i)+c2(k))
+            munew_i = MU_NEW(i,j) + MU_BASE(i,j)
+            advh_t(i,k,j) = advh_t(i,k,j) + (dt*h_tendency(i,k,j)* msfty(i,j))/(c1(k)*munew_i+c2(k))
+            advz_t(i,k,j) = advz_t(i,k,j) + (dt*z_tendency(i,k,j)* msfty(i,j))/(c1(k)*munew_i+c2(k))
 
+          ENDDO
           ENDDO
           ENDDO
         END IF
       END IF
-      
-      ENDDO
 
       ENDDO
+      !$acc end data
 
     END IF
 
