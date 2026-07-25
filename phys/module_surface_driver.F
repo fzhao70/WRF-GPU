@@ -1598,7 +1598,17 @@ CONTAINS
   
 !$OMP PARALLEL DO &
 !$OMP PRIVATE (ij, i, j, k)
+! ---------------------------------------------------------------------------------------
+! GPU port (2026-07-25).  These two nests, and the u_phy/v_phy copy further down, were the
+! second largest source of unified-memory traffic in the em_les step loop.  Measured at 400^3
+! on 4xV100 with phase0/fault_attrib.py, which charges each GPU unified-memory page fault to
+! the host symbol that faulted the same 64 KB page: module_surface_driver_surface_driver_
+! accounted for 1377 GPU UM page faults/step (21.0% of 6571/step) and 262 host UM faults/step
+! (32.8% of all host-side faults), the pages being u_phy and v_phy.  Same loop nests, same
+! values, on the device.
+! ---------------------------------------------------------------------------------------
   DO ij = 1,num_tiles
+    !$acc parallel loop collapse(3)
     DO j = j_start(ij),j_end(ij)
       DO k = kms,kme
         DO i = i_start(ij),i_end(ij)
@@ -1606,6 +1616,9 @@ CONTAINS
           u_phytmp(i, k, j) = 0.
         ENDDO
       ENDDO
+    ENDDO
+    !$acc parallel loop collapse(2)
+    DO j = j_start(ij),j_end(ij)
       DO i = i_start(ij),i_end(ij)
          QGH(i,j) = 0.
          CHS(i,j) = 0.
@@ -2042,16 +2055,30 @@ CONTAINS
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij, i, j, k )
      DO ij = 1 , num_tiles
+! GPU port (2026-07-25) -- see the note on the u_phytmp/v_phytmp zeroing nest above.  Split
+! into two nests so both collapse fully: the (j,k,i) copy, then the (j,i) surface-current
+! correction that must follow it.  Identical arithmetic and identical ordering.
+       !$acc parallel loop collapse(2)
        DO j=j_start(ij),j_end(ij)
        DO i=i_start(ij),i_end(ij)
 ! PSFC : in Pa
           PSFC(I,J)=p8w(I,kts,J)
+       ENDDO
+       ENDDO
 ! REVERSE ORDER IN THE VERTICAL DIRECTION
-          DO k=kts,kte
+       !$acc parallel loop collapse(3)
+       DO j=j_start(ij),j_end(ij)
+       DO k=kts,kte
+       DO i=i_start(ij),i_end(ij)
             v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
             u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
-          ENDDO
+       ENDDO
+       ENDDO
+       ENDDO
 ! remove surface currents for atmospheric low-level winds
+       !$acc parallel loop collapse(2)
+       DO j=j_start(ij),j_end(ij)
+       DO i=i_start(ij),i_end(ij)
           u_phytmp(i,kts,j)=u_phytmp(i,kts,j)-uoce(i,j)
           v_phytmp(i,kts,j)=v_phytmp(i,kts,j)-voce(i,j)
        ENDDO
