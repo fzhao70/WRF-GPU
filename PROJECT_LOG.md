@@ -104,6 +104,9 @@ prep/finish migrate on demand). Backup `.pre-gpu`.
 
 ## 5. Performance results
 
+> **→ Full measurement tables (every run, all grids, scaling, roofline, correctness, I/O cost,
+> job-ID provenance) are in `BENCHMARKS.md`.** Summary below.
+
 ### Multi-GPU vs managed vs CPU (all dry, s/step, lower=better)
 | grid | Phase4 4×A100 | managed 4×A100 | managed 1×A100(4rk) | **CPU 64-core node** | CPU 4-core |
 |---|---|---|---|---|---|
@@ -168,8 +171,9 @@ compelling win without further optimization or free/idle GPUs.
 **De-risk:** `cuda_mpi_test/`. **PBS jobs:** `build_phase4.pbs`, `multigpu_test.pbs`,
 `validate_phase4.pbs`, `sweep_400_800.pbs`, `build_kessler.pbs`, `validate_kessler_moist.pbs`,
 `cpu_node_bench.pbs`. **Validation netCDF:** `wrfout_{managed,phase4}.nc`, `wrfoutM_{host,dev}kess.nc`.
-**Docs:** this file, `PROFILING_AND_PIPELINE.md` (next-step plan), `PHASE4_HALO_MAP.md`,
-`PHASE_WSM6_PLAN.md`, and historical `PHASE0_SUMMARY.md`/`PHASE3_PLAN.md`/`PHASE3B_DESIGN.md`/`STAGE1_ENV.md`.
+**Docs:** this file (master), **`BENCHMARKS.md`** (all timing/evaluation tables + provenance),
+`PROFILING_AND_PIPELINE.md` (next-step plan), `PHASE4_HALO_MAP.md`, `PHASE_WSM6_PLAN.md`, and
+historical `PHASE0_SUMMARY.md`/`PHASE3_PLAN.md`/`PHASE3B_DESIGN.md`/`STAGE1_ENV.md`.
 
 ---
 
