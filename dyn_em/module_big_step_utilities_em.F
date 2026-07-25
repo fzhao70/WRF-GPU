@@ -6919,6 +6919,9 @@ SUBROUTINE conv_t_tendf_to_moist ( t_1 , moist_old ,                &
    !  This dry tendency is from the physics packages.  It is modified immediately after the
    !  call to the physics schemes, and the remains constant for the remainder of the RK loops.
 
+! GPU port (2026-07-25, holdout #2).  conv_t_tendf_to_moist ran on the CPU: 211 host
+   ! unified-memory page faults/step at 400^3, 6.6% of all host-side UM faults.  Pointwise.
+   !$acc parallel loop collapse(3)
    DO j = jts , MIN(jte,jde-1)
       DO k = kts , kte-1
          DO i = its , MIN(ite,ide-1)
