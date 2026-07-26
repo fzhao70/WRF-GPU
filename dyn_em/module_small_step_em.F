@@ -1065,7 +1065,10 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
   REAL, DIMENSION( kms:kme ),INTENT(IN   ) :: c1h, c2h, c1f, c2f, &
                                               c3h, c4h, c3f, c4f
 !  Local arrays from the stack (note tile size)
-  REAL, DIMENSION (its:ite, kts:kte) :: wdtn, dvdxi
+!     wdtn is gone: the restructured kernel below keeps it in registers.  dvdxi stays -- the
+!     first gang loop still needs it (vertical reduction + prefix scan; see the note there).
+  REAL, DIMENSION (its:ite, kts:kte) :: dvdxi
+  REAL :: wdtn_k, wdtn_kp1
   REAL, DIMENSION (its:ite) :: dmdt
   INTEGER :: i, j, k, kk, i_start, i_end, j_start, j_end, k_start, k_end
   INTEGER :: i_endu, j_endv
@@ -1184,25 +1187,37 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      END DO
      END DO
    ENDDO   
-   !$acc parallel loop gang private(wdtn)
+! ---------------------------------------------------------------------------------------
+! GPU restructuring (2026-07-25), same pattern as advance_uv (commit dc6f85f).  This was ONE
+! kernel gang-parallel over j alone -- 200 thread blocks on an 80-SM V100, 15.6% achieved
+! occupancy -- costing 3.2 ms/step.  wdtn was gang-private (its:ite,kts:kte) = 80 kB, too large
+! for shared memory, so the compiler placed it in GLOBAL memory.
+!
+! wdtn is a closed-form expression of ww and t_1 that is written in one nest and read at k and
+! k+1 in the next, exactly like dpn in advance_uv.  Each thread therefore evaluates it inline at
+! both levels instead of staging an array: no storage, one collapse(3) kernel, and one fewer
+! array round trip to DRAM than before.
+!
+! Index coverage: the t update runs k=1..k_end and reads wdtn at k and k+1.  wdtn is 0 at k=1
+! and at kde, and k_end+1 = kde, so the three-way branch below reproduces every value the
+! original wrote.  Identical expressions in identical order -- expected bit-identical.
+! ---------------------------------------------------------------------------------------
+   !$acc parallel loop gang vector collapse(3) private(wdtn_k,wdtn_kp1)
    DO j=j_start, j_end
-     !$acc loop vector
-     DO i=i_start, i_end
-       wdtn(i,1  )=0.
-       wdtn(i,kde)=0.
-     ENDDO
-     !$acc loop vector collapse(2)
-     DO k=2,k_end
-     DO i=i_start, i_end
-        ! for scalar eqn RHS term 3
-        wdtn(i,k)= ww(i,k,j)*(fnm(k)*t_1(i,k  ,j)+fnp(k)*t_1(i,k-1,j))
-     ENDDO
-     ENDDO
-! scalar eqn, RHS terms 1, 2 and 3
-! multiply by msfty to uncouple result for Theta from map scale factor
-     !$acc loop vector collapse(2)
      DO k=1,k_end
      DO i=i_start, i_end
+       ! wdtn at k
+       IF ( k == 1 .OR. k == kde ) THEN
+         wdtn_k = 0.
+       ELSE
+         wdtn_k = ww(i,k,j)*(fnm(k)*t_1(i,k  ,j)+fnp(k)*t_1(i,k-1,j))
+       END IF
+       ! wdtn at k+1
+       IF ( k+1 == 1 .OR. k+1 == kde ) THEN
+         wdtn_kp1 = 0.
+       ELSE
+         wdtn_kp1 = ww(i,k+1,j)*(fnm(k+1)*t_1(i,k+1,j)+fnp(k+1)*t_1(i,k  ,j))
+       END IF
        ! multiplication by msfty uncouples result for Theta
        t(i,k,j) = t(i,k,j) - dts*msfty(i,j)*(              &
                           ! multiplication by mx needed for RHS terms 1 & 2
@@ -1213,7 +1228,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
              + .5*rdx*                                     &
               ( u(i+1,k,j)*(t_1(i+1,k,j)+t_1(i  ,k,j))     &
                -u(i  ,k,j)*(t_1(i  ,k,j)+t_1(i-1,k,j)) ) ) &
-             + rdnw(k)*( wdtn(i,k+1)-wdtn(i,k) ) )       
+             + rdnw(k)*( wdtn_kp1-wdtn_k ) )
      ENDDO
      ENDDO
    ENDDO
