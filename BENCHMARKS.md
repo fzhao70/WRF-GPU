@@ -11,12 +11,106 @@
 > **half a node** — Casper's Milan/A100 nodes have **128** cores, not 64. The conclusion that the
 > workload saturates near 32 cores is unaffected, but the label is not.
 >
-> Current numbers, full 1→124-core and 1→8-GPU curves, and an explicit account of what changed
-> (the GPU got *weaker* — V100 not A100 — and the CPU got *stronger* — Genoa not Milan):
-> **`phase0/SCALING_EVALUATION.md`**, tables in `phase0/SCALING_TABLES.md`.
+> **The current numbers are in TABLE 0 immediately below** — kept in this file on purpose, because
+> `phase0/` is a scratch working directory and is **not** version-controlled, so a reference to it
+> does not survive a clone.
 >
-> Sections below are kept as the historical record of the A100-era measurements. §"Roofline
-> reality" is likewise obsolete.
+> Sections after TABLE 0 are kept as the historical record of the A100-era measurements.
+> §"Roofline reality" is likewise obsolete.
+
+---
+
+## TABLE 0 — CURRENT (2026-07-26): CPU vs GPU scaling, commit `4226966`
+
+Dry LES + surface layer (`mp_physics=0, sf_sfclay_physics=1, isfflx=2, diff_opt=2, km_opt=2`),
+periodic lateral BCs, `time_step=1`. 23 steps, mean over steps 4–23 (first 3 discarded);
+**no profiler** (nsys inflates the step 2.18×) and **no I/O** in the timing window. Identical
+cached `wrfinput_d01` for every rank count within a grid.
+
+**Hardware — note this differs from the older tables in BOTH directions.**
+GPU = NVIDIA **V100-SXM2-32GB**, 8/node (older/weaker than the A100 used below).
+CPU = AMD **EPYC 9554 "Genoa"**, 62 cores/node (newer/faster than the Milan used below).
+Casper's Milan nodes *are* the A100 nodes (`Qlist = system,nvgpu`), so a CPU-only job cannot
+land on one; Genoa is the fastest CPU the CPU-only queues can reach, which makes this the
+conservative choice.
+
+### 0a. Headline — node for node, 400×400×100
+
+| | s/step | vs CPU node |
+|---|---:|---|
+| 1 CPU node — 62 Genoa cores | 0.58946 | — |
+| **1 GPU node — 8×V100** | **0.15451** | **3.82× faster** |
+| 1 GPU node — 4×V100 (production config) | 0.19488 | 3.02× faster |
+| 2 CPU nodes — 124 Genoa cores | 0.27709 | GPU node still 1.79× faster |
+
+At **200×200×100** the advantage disappears — 8×V100 (0.08211) ≈ 120 Genoa cores (0.07840).
+The problem is too small to keep 8 GPUs busy.
+
+### 0b. Full curves (s/step)
+
+| cores | CPU 400³ | CPU 200³ | | GPUs | GPU 400³ | GPU 200³ |
+|---:|---:|---:|---|---:|---:|---:|
+| 1 | 8.54210 | 2.21142 | | 1 | 4.41281 ⚠ | 1.19905 ⚠ |
+| 2 | 4.70785 | 1.23999 | | 2 | 2.58521 ⚠ | 0.72742 ⚠ |
+| 4 | 3.65086 | 0.98764 | | 4 | 0.19488 | 0.09430 |
+| 8 | 3.11396 | 0.81108 | | 8 | **0.15451** | **0.08211** |
+| 16 | 1.69059 | 0.45836 | | | | |
+| 32 | 0.91856 | 0.21229 | | | | |
+| 60 | 0.72843 | 0.14717 | | | | |
+| 62 | 0.58946 | *n/a* | | | | |
+| 120 | — | **0.07840** | | | | |
+| 124 | **0.27709** | *n/a* | | | | |
+
+Parallel efficiency: GPU **63%** (4→8) at 400³, **57%** at 200³. CPU **23–33%** beyond 8 cores.
+*n/a* = WRF requires ≥10 cells per decomposed patch; 62 = 2×31 and 124 = 4×31 give a y-width of
+6 on a 200-point grid and abort, so 60 and 120 were measured there instead.
+
+### 0c. ⚠ The 1- and 2-GPU points are NOT GPU measurements — do not quote them as scaling
+
+When a rank owns a **full domain direction**, WRF satisfies periodicity with a host-side local
+wrap in `share/module_bc.F` — a file containing **zero** OpenACC directives — instead of the
+GPU-aware path in `external/RSL_LITE/period.c`. Auto-decomposition gives 1×1 at 1 GPU and 1×2 at
+2 GPUs, so it lands exactly on the low end and fakes a superlinear 2→4 jump.
+
+Proved by holding the GPU count and total work fixed and varying only the decomposition shape:
+
+| 200³, 4 GPUs | s/step | | 200³, 8 GPUs | s/step |
+|---|---:|---|---|---:|
+| 2×2 (no whole direction) | **0.09217** | | 2×4 | **0.08211** |
+| 4×1 (y whole) | 0.15683 (1.70×) | | 1×8 (x whole) | 0.34648 (4.22×) |
+| 1×4 (x whole) | 0.43499 (**4.72×**) | | | |
+
+**4+ GPUs are unaffected**, so every optimisation number in this repo — all measured at 4 GPUs —
+is clean. Fixing it is worth ~4.5× on 1–2 GPU runs and **nothing** in production.
+
+### 0d. Did the sfclayrev port slow the CPU down? (identical flags, HEAD vs pre-port)
+
+| grid | cores | pre-port | HEAD | change |
+|---|---:|---:|---:|---|
+| 200³ | 32 | 0.21165 | 0.21229 | +0.3% |
+| 400³ | 32 | 0.90945 | 0.91856 | +1.0% |
+| 400³ | 62 | 0.59054 | 0.58946 | −0.2% |
+
+≤1%, at the edge of run-to-run noise. Substituting the pre-port CPU number moves the headline
+ratio 3.815× → 3.822×; both round to 3.82×, so it is unchanged either way.
+
+### 0e. What this is NOT
+
+Three things changed since TABLE 1 below, and **only one is the port**: the code got 10.7× faster
+(400³/4 GPU: 2.085 → 0.19488), the GPU got *weaker* (V100 not A100), and the CPU got *stronger*
+(Genoa not Milan). (2) and (3) both work against the GPU, so the reversal is not cherry-picked —
+but this is **not** a controlled re-measurement of TABLE 1 and must not be presented as one.
+A true like-for-like update would re-run the A100 and the Milan node.
+
+Other limits: single-node on each side (the 124-core point is the only multi-node run; Casper
+caps CPU-only jobs at 144 cores, so nothing here addresses multi-node **GPU** scaling); V100
+only; dry LES — moist microphysics not exercised in this evaluation.
+
+Also note **decomposition shape costs performance on the CPU too**: at 400³, 60 cores (6×10)
+gives 0.72843 while 62 cores (2×31) gives 0.58946 — 3% more cores, 24% faster.
+
+Jobs: 5330282 (GPU curve), 5330365 (shape probe), 5330374 (CPU builds), 5335251 / 5335255 /
+5335296 (CPU curve). Working artifacts, per-step logs and the raw CSV: `phase0/` (not in git).
 
 **Last updated:** 2026-07-19. Every number here was read from the actual job logs in `phase0/*.log`
 (not estimated). Companion to `PROJECT_LOG.md` (master state) and `PROFILING_AND_PIPELINE.md`.

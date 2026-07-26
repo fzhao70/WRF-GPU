@@ -7,6 +7,13 @@ roofline claim and the whole "where to continue" list have all been overturned b
 out to be a profiler artifact). This file is kept for the phase-by-phase change log in section 4
 and the build recipe in section 2, both still accurate.
 
+**For current performance numbers use `BENCHMARKS.md` TABLE 0** (in this repo, so it survives a
+clone — `phase0/` is scratch and is not version-controlled). Measured 2026-07-26 at 400x400x100:
+one GPU node (8xV100) is **3.82x a full CPU node**, and 4 GPUs are 3.02x. Section 0's claim below
+that "a single full CPU node beats 4 A100s by ~1.3x" is **no longer true**. Caveat that matters:
+the hardware moved too — the GPU side is now V100 rather than A100 and the CPU side is Genoa
+rather than Milan — so this is not a controlled re-measurement of the old table. See TABLE 0e.
+
 **Target:** dry + moist fine-grid LES on NCAR Casper/Derecho A100 GPUs, with an eye to a 10× V100
 deployment. **Source:** `/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0` (git repo, baseline =
 official `wrf-model/WRF` v4.8.0 @ `06d4240`). **Work artifacts:** `.../WRF-GPU/phase0/`.
