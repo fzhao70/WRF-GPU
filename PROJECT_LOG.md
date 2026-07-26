@@ -1,7 +1,11 @@
 # WRF v4.8.0 OpenACC GPU Port — Project Log (MASTER / START HERE)
 
-**Last updated:** 2026-07-19. This is the authoritative, current-state record. Older `PHASE*.md`
-docs in this folder are historical (accurate for their phase); read this first.
+**Last updated:** 2026-07-26. **>>> READ `phase0/SESSION_2026-07-26_HANDOFF.md` FIRST. <<<**
+Sections 0, 5 and 9 below are HISTORICAL and materially wrong: the CPU-vs-GPU headline, the
+roofline claim and the whole "where to continue" list have all been overturned by measurement
+(the dycore is now ~5x faster than this document records, and its top-ranked next task turned
+out to be a profiler artifact). This file is kept for the phase-by-phase change log in section 4
+and the build recipe in section 2, both still accurate.
 
 **Target:** dry + moist fine-grid LES on NCAR Casper/Derecho A100 GPUs, with an eye to a 10× V100
 deployment. **Source:** `/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0` (git repo, baseline =
