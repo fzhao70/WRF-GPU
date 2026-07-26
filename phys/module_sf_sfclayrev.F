@@ -1,7 +1,7 @@
 !=================================================================================================================
  module module_sf_sfclayrev
  use ccpp_kind_types,only: kind_phys
- use sf_sfclayrev,only: sf_sfclayrev_run
+ use sf_sfclayrev,only: sf_sfclayrev_run,sf_sfclayrev_col
 
 
  implicit none
@@ -118,6 +118,8 @@
  logical:: l_isfflx
  logical:: l_shalwater_z0
  logical:: l_scm_force_flux
+ logical:: has_isftcflx,has_iz0tlnd,has_ustm,has_ckcd
+ integer:: l_isftcflx,l_iz0tlnd
 
  integer:: i,j,k
  real(kind=kind_phys),dimension(its:ite):: dz1d,u1d,v1d,qv1d,p1d,t1d
@@ -147,8 +149,73 @@
  l_scm_force_flux = .false.
  if(isfflx .eq. 1) l_isfflx = .true.
  if(shalwater_z0 .eq. 1) l_shalwater_z0 = .true.
- if(scm_force_flux .eq. 1) l_scm_force_flux = .true.
+ if(present(scm_force_flux)) then
+    if(scm_force_flux .eq. 1) l_scm_force_flux = .true.
+ endif
 
+ has_isftcflx = present(isftcflx)
+ has_iz0tlnd  = present(iz0tlnd)
+ has_ustm     = present(ustm)
+ has_ckcd     = present(ck) .and. present(cka) .and. present(cd) .and. present(cda)
+
+ l_isftcflx = 0
+ l_iz0tlnd  = 0
+ if(has_isftcflx) l_isftcflx = isftcflx
+ if(has_iz0tlnd)  l_iz0tlnd  = iz0tlnd
+
+ errmsg = 'sf_sfclayrev_run OK'
+ errflg = 0
+
+!=================================================================================================================
+! GPU PATH.  The surface layer is column-local: every (i,j) point is independent, so the whole
+! scheme is one `collapse(2)` kernel of ~40 000 threads (a 200x200 tile per rank at 400^3 on
+! 4 GPUs), calling the per-column device routine sf_sfclayrev_col.
+!
+! This replaces the host j-slab machinery below, which packed ~40 (its:ite) `_hv` staging arrays
+! per j, called sf_sfclayrev_run on the strip, and unpacked them again -- ~450 host array
+! statements per timestep, all of them forcing unified-memory migration of 2-D fields that the
+! dycore had just produced on the device.  sfclayrev was the single largest host-execution item
+! left in the step (39.3% of the production step, adding only ~5 kernel launches).
+!
+! The host path is kept verbatim as a fall-back for callers that do not supply the optional
+! ustm / ck / cka / cd / cda arrays: those cannot be referenced at all when absent, and a device
+! routine cannot test present().  Every WRF EM_CORE caller passes them (first_rk_step_part1
+! passes grid%ustm, grid%ck, grid%cka, grid%cd, grid%cda), so in practice the GPU path is taken.
+!=================================================================================================================
+ if(has_ustm .and. has_ckcd) then
+
+    !$acc parallel loop gang vector collapse(2)
+    do j = jts,jte
+    do i = its,ite
+       call sf_sfclayrev_col(u3d(i,kts,j),v3d(i,kts,j),t3d(i,kts,j),qv3d(i,kts,j),          &
+                             p3d(i,kts,j),dz8w(i,kts,j),                                   &
+                             cp,g,rovcp,r,xlv,psfc(i,j),chs(i,j),chs2(i,j),cqs2(i,j),      &
+                             cpm(i,j),pblh(i,j),rmol(i,j),znt(i,j),ust(i,j),mavail(i,j),   &
+                             zol(i,j),mol(i,j),                                            &
+                             regime(i,j),psim(i,j),psih(i,j),fm(i,j),fh(i,j),              &
+                             xland(i,j),hfx(i,j),qfx(i,j),tsk(i,j),                        &
+                             var2d(i,j),kim_tofd,tofd_factor,                              &
+                             u10(i,j),v10(i,j),th2(i,j),t2(i,j),q2(i,j),                   &
+                             flhc(i,j),flqc(i,j),qgh(i,j),                                 &
+                             qsfc(i,j),lh(i,j),gz1oz0(i,j),wspd(i,j),br(i,j),              &
+                             l_isfflx,dx(i,j),                                             &
+                             svp1,svp2,svp3,svpt0,ep1,ep2,                                 &
+                             karman,p1000mb,lakemask(i,j),                                 &
+                             l_shalwater_z0,water_depth(i,j),                               &
+                             has_isftcflx,l_isftcflx,has_iz0tlnd,l_iz0tlnd,                &
+                             .true.,l_scm_force_flux,                                      &
+                             .true.,ustm(i,j),                                             &
+                             .true.,ck(i,j),cka(i,j),cd(i,j),cda(i,j))
+    enddo
+    enddo
+
+    return
+ endif
+
+!=================================================================================================================
+! HOST FALL-BACK (unchanged): used only when the optional ustm / ck / cka / cd / cda arrays are
+! not supplied by the caller.
+!=================================================================================================================
  do j = jts,jte
 
     do i = its,ite
