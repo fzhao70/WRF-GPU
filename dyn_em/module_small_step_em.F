@@ -1310,8 +1310,11 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       REAL, DIMENSION( kms:kme ),INTENT(IN   ) :: c1h, c2h, c1f, c2f, &
                                                   c3h, c4h, c3f, c4f
 !  Stack based 3d data, tile size.
-      REAL, DIMENSION( its:ite ) :: mut_inv, msft_inv
-      REAL, DIMENSION( its:ite, kts:kte ) :: rhs, wdwn
+      REAL, DIMENSION( its:ite ) :: mut_inv
+!     msft_inv and wdwn are gone (inlined per thread); rhs is promoted to 3-D because it is
+!     accumulated across nests and read at k-1,k,k+1 through to the final ph update.
+      REAL, DIMENSION( its:ite, kts:kte, jts:jte ) :: rhs3
+      REAL :: wdwn_k, wdwn_kp1, dampwt_l
       INTEGER :: i,j,k, i_start, i_end, j_start, j_end, k_start, k_end
       REAL, DIMENSION (kts:kte) :: dampwt
       real :: htop,hbot,hdepth,hk
@@ -1362,187 +1365,191 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 !   here as usual rho -> ~'mu'
 !
 !  'u,v,w' sent here must be coupled variables (= rho w/my etc.) by their usage
-    DO i=i_start, i_end
-      rhs(i,1) = 0.
-    ENDDO
-  !$acc parallel loop gang private(rhs,wdwn,msft_inv,dampwt)
-  j_loop_w:  DO j = j_start, j_end
-    !$acc loop vector
-    DO i=i_start, i_end
-      rhs(i,1) = 0.
-    ENDDO
-    !$acc loop vector
-    DO i=i_start, i_end
-       msft_inv(i) = 1./msfty(i,j)
-    ENDDO
-    !$acc loop vector collapse(2)
-    DO k=1, k_end
-    DO i=i_start, i_end
-      t_2ave(i,k,j)=.5*((1.+epssm)*t_2(i,k,j)       &
-                    +(1.-epssm)*t_2ave(i,k,j))
-      t_2ave(i,k,j)=(t_2ave(i,k,j) + (c1h(k)*Muave(i,j))*t0) &
-                    /((c1h(k)*Muts(i,j)+c2h(k))*(t0+t_1(i,k,j)))
-      rhs(i,k+1) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
-    ENDDO
-    ENDDO
-!   building up RHS of phi equation
-!   ph_tend contains terms 1 and 2; now adding 3 and 4 in stages:
-!   here rhs = delta t [ph_tend + ~g*w/2 - ~ww * partial d phi/dz]
-    IF (config_flags%phi_adv_z == 2) THEN
-      !  First get staggered partial d/dnu(phi) and then multiply with omega
-      !  to avoid double staggering of omega
+!   (A stray HOST loop zeroing rhs(i,1) stood here.  It was redundant even in the original --
+!    the j-loop below re-zeroed rhs(i,1) on every j -- and being host code it touched the array
+!    on the CPU.  The first kernel below zeroes rhs3(i,1,j) for every j on the device.)
+! ---------------------------------------------------------------------------------------
+! GPU restructuring (2026-07-25), Stage 1+2 of phase0/ADVANCE_W_PLAN.md.  Same pattern as
+! advance_uv (dc6f85f, -8.6%) and advance_mu_t.
+!
+! This was ONE kernel gang-parallel over j alone: 200 thread blocks on an 80-SM V100 AND 255
+! registers/thread -- the hardware maximum -- so it was pinned at 2 blocks/SM by BOTH limiters
+! and ran at 12.5% achieved occupancy.  25.0 ms/step, the largest single kernel in the dycore
+! (~18% of all kernel time).  Fixing the grid alone would have achieved nothing; fission is what
+! delivers the register relief.
+!
+! Of its ~11 inner nests only TWO carry a vertical recurrence (the Thomas forward/back sweeps).
+! The other nine are pointwise in (i,k) and become collapse(3).
+!   * wdwn is a closed-form expression of ph_1/phb (and ww) read at k and k+1 across a nest
+!     boundary -- inlined per thread, exactly like dpn in advance_uv and wdtn in advance_mu_t.
+!   * msft_inv is 1./msfty(i,j) -- inlined.
+!   * rhs CANNOT be eliminated: it is accumulated across four nests and read at k-1,k,k+1 all
+!     the way to the final ph update, so it is promoted to a 3-D array.  It was already in
+!     GLOBAL memory as an 80 kB gang-private array, so this is traffic-neutral -- but it is now
+!     managed, so GPU UM faults/step must be checked alongside s/step (see ADVANCE_W_PLAN.md 4).
+!   * The two Thomas sweeps are fused into ONE thread-per-column kernel: the back substitution
+!     consumes the forward elimination per column, so fusing keeps that in registers.
+!
+! Numerics: identical expressions in identical order; only thread mapping and storage class
+! change.  Expected bit-identical.  One deliberate deviation, in the damp_opt==3 block only:
+! dampwt was declared DIMENSION(kts:kte) and indexed dampwt(k), but its value depends on (i,j)
+! through hk=ph_1(i,k,j) -- so every i thread in a gang wrote the same element with a different
+! value.  That is a race in the original OpenACC port.  It is dead code here (damp_opt/=3) and
+! is now a thread-local scalar, which removes the race and is what the serial code computes.
+! ---------------------------------------------------------------------------------------
+  !$acc parallel loop gang vector collapse(2)
+  DO j = j_start, j_end
+  DO i = i_start, i_end
+    rhs3(i,1,j) = 0.
+  ENDDO
+  ENDDO
 
-      !$acc loop vector collapse(2)
-      DO k=1, k_end
-      DO i=i_start, i_end
-         wdwn(i,k+1)=rdnw(k)*(ph_1(i,k+1,j)-ph_1(i,k,j)+phb(i,k+1,j)-phb(i,k,j))
-      ENDDO
-      ENDDO
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start, j_end
+  DO k = 1, k_end
+  DO i = i_start, i_end
+    t_2ave(i,k,j)=.5*((1.+epssm)*t_2(i,k,j)       &
+                  +(1.-epssm)*t_2ave(i,k,j))
+    t_2ave(i,k,j)=(t_2ave(i,k,j) + (c1h(k)*Muave(i,j))*t0) &
+                  /((c1h(k)*Muts(i,j)+c2h(k))*(t0+t_1(i,k,j)))
+    rhs3(i,k+1,j) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
+  ENDDO
+  ENDDO
+  ENDDO
 
-      !$acc loop vector collapse(2)
-      DO k=2,k_end
-      DO i=i_start, i_end
-         rhs(i,k) = rhs(i,k)-dts*ww(i,k,j)*( fnm(k)*wdwn(i,k+1)  &
-                                            +fnp(k)*wdwn(i,k  ) )
-      ENDDO
-      ENDDO
-    ELSE
-      !  First destagger omega and multiply with partial d/dnu(phi), then stagger the product
-
-      !$acc loop vector collapse(2)
-      DO k=1, k_end
-      DO i=i_start, i_end
-         wdwn(i,k+1)=.5*(ww(i,k+1,j)+ww(i,k,j))*rdnw(k)    &
-              *(ph_1(i,k+1,j)-ph_1(i,k,j)+phb(i,k+1,j)-phb(i,k,j))
-      ENDDO
-      ENDDO
-
-      !$acc loop vector collapse(2)
-      DO k=2,k_end
-      DO i=i_start, i_end
-         rhs(i,k) = rhs(i,k)-dts*( fnm(k)*wdwn(i,k+1)  &
-                                  +fnp(k)*wdwn(i,k  ) )
-      ENDDO
-      ENDDO
-    ENDIF
-!  NOTE:  phi'' is not coupled with the map-scale factor  (1/m),
-!         but it's tendency is, so must multiply by msft here
-!   Comments on map scale factors:
-!   building up RHS of phi equation
-!   ph_tend contains terms 1 and 2; now adding 3 and 4 in stages:
-!   here rhs = ph_previous + (msft/mu)*[rhs_previous - ~ww * delta t *
-!                                                      partial d phi/dz]
-!            = ph_previous + (msft*delta t/mu)*[ph_tend + ~g*w/2 - ~ww *
-!                                                         partial d phi/dz]
-    !$acc loop vector collapse(2)
-    DO k=2,k_end+1
-    DO i=i_start, i_end
-      rhs(i,k) = ph(i,k,j) + msfty(i,j)*rhs(i,k)/(c1f(k)*mut(i,j)+c2f(k))
-      if(top_lid .and. k.eq.k_end+1)rhs(i,k)=0.
+  IF (config_flags%phi_adv_z == 2) THEN
+    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1)
+    DO j = j_start, j_end
+    DO k = 2, k_end
+    DO i = i_start, i_end
+       wdwn_k   = rdnw(k-1)*(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
+       wdwn_kp1 = rdnw(k+1-1)*(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
+       rhs3(i,k,j) = rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
+                                                +fnp(k)*wdwn_k )
     ENDDO
     ENDDO
-!  lower boundary condition on w
-!   Comments on map scale factors:
-!   Chain rule: if Z=Z(X,Y) [true at the surface] then
-!      dZ/dt = dZ/dX * dX/dt + dZ/dY * dY/dt, U=dX/dt, V=dY/dt
-!   using capitals to denote actual values
-!   In mapped values, u=U, v=V, z=Z, 1/dX=mx/dx, 1/dY=my/dy
-!      w = dz/dt = mx u dz/dx + my v dz/dy
-!   [where dz/dx is just the surface height change between x
-!    gridpoints, and dz/dy is the change between y gridpoints]
-!   [cf1, cf2 and cf3 do vertical weighting of u or v values nearest
-!    the surface]
-    !$acc loop vector
-    DO i=i_start, i_end
-       w(i,1,j)=                                           &
-                msfty(i,j)*.5*rdy*(                        &
-                         (ht(i,j+1)-ht(i,j  ))             &
-        *(cf1*v(i,1,j+1)+cf2*v(i,2,j+1)+cf3*v(i,3,j+1))    &
-                        +(ht(i,j  )-ht(i,j-1))             &
-        *(cf1*v(i,1,j  )+cf2*v(i,2,j  )+cf3*v(i,3,j  ))  ) &
-               +msftx(i,j)*.5*rdx*(                        &
-                         (ht(i+1,j)-ht(i,j  ))             &
-        *(cf1*u(i+1,1,j)+cf2*u(i+1,2,j)+cf3*u(i+1,3,j))    &
-                        +(ht(i,j  )-ht(i-1,j))             &
-        *(cf1*u(i  ,1,j)+cf2*u(i  ,2,j)+cf3*u(i  ,3,j))  )
+    ENDDO
+  ELSE
+    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1)
+    DO j = j_start, j_end
+    DO k = 2, k_end
+    DO i = i_start, i_end
+       wdwn_k   = .5*(ww(i,k,j)+ww(i,k-1,j))*rdnw(k-1)   &
+                 *(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
+       wdwn_kp1 = .5*(ww(i,k+1,j)+ww(i,k+1-1,j))*rdnw(k+1-1)   &
+                 *(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
+       rhs3(i,k,j) = rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
+                                      +fnp(k)*wdwn_k )
+    ENDDO
+    ENDDO
+    ENDDO
+  ENDIF
+
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start, j_end
+  DO k = 2, k_end+1
+  DO i = i_start, i_end
+    rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
+    if(top_lid .and. k.eq.k_end+1)rhs3(i,k,j)=0.
+  ENDDO
+  ENDDO
+  ENDDO
+
+  !$acc parallel loop gang vector collapse(2)
+  DO j = j_start, j_end
+  DO i = i_start, i_end
+     w(i,1,j)=                                           &
+              msfty(i,j)*.5*rdy*(                        &
+                       (ht(i,j+1)-ht(i,j  ))             &
+      *(cf1*v(i,1,j+1)+cf2*v(i,2,j+1)+cf3*v(i,3,j+1))    &
+                      +(ht(i,j  )-ht(i,j-1))             &
+      *(cf1*v(i,1,j  )+cf2*v(i,2,j  )+cf3*v(i,3,j  ))  ) &
+             +msftx(i,j)*.5*rdx*(                        &
+                       (ht(i+1,j)-ht(i,j  ))             &
+      *(cf1*u(i+1,1,j)+cf2*u(i+1,2,j)+cf3*u(i+1,3,j))    &
+                      +(ht(i,j  )-ht(i-1,j))             &
+      *(cf1*u(i  ,1,j)+cf2*u(i  ,2,j)+cf3*u(i  ,3,j))  )
+  ENDDO
+  ENDDO
+
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start, j_end
+  DO k = 2, k_end
+  DO i = i_start, i_end
+      w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                       &
+               + (1./msfty(i,j))*cqw(i,k,j)*(                    &
+          +.5*dts*g*rdn(k)*                                      &
+           (c2a(i,k  ,j)*rdnw(k  )/(c1h(k)*MUT(i,j)+c2h(k))                         &
+      *((1.+epssm)*(rhs3(i,k+1,j)-rhs3(i,k  ,j))                 &
+       +(1.-epssm)*(ph(i,k+1,j)-ph(i,k  ,j)))                    &
+           -c2a(i,k-1,j)*rdnw(k-1)/(c1h(k-1)*MUT(i,j)+c2h(k-1))                       &
+      *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))                 &
+       +(1.-epssm)*(ph(i,k  ,j)-ph(i,k-1,j)))))                  &
+              +dts*g*(1./msfty(i,j))*(rdn(k)*                    &
+           (c2a(i,k  ,j)*alt(i,k  ,j)*t_2ave(i,k  ,j)            &
+           -c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j))           &
+            - (c1f(k)*muave(i,j)))
+  ENDDO
+  ENDDO
+  ENDDO
+
+  !$acc parallel loop gang vector collapse(2) private(k)
+  DO j = j_start, j_end
+  DO i = i_start, i_end
+     k=k_end+1
+     w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
+         +(1./msfty(i,j))*(                                    &
+       -.5*dts*g/(c1h(k-1)*MUT(i,j)+c2h(k-1))*rdnw(k-1)**2*2.*c2a(i,k-1,j)            &
+           *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))               &
+            +(1.-epssm)*(ph(i,k,j)-ph(i,k-1,j)))                  &
+       -dts*g*(2.*rdnw(k-1)*                                      &
+                 c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j)        &
+            + (c1f(k)*muave(i,j))) )
+     if(top_lid)w(i,k,j) = 0.
+  ENDDO
+  ENDDO
+
+! Thomas forward elimination + back substitution, fused, one thread per (i,j) column.
+! Sequential in k by construction: w(k) depends on w(k-1) then on w(k+1).
+  !$acc parallel loop gang vector collapse(2) private(k)
+  DO j = j_start, j_end
+  DO i = i_start, i_end
+     DO k=2,k_end+1
+        w(i,k,j)=(w(i,k,j)-a(i,k,j)*w(i,k-1,j))*alpha(i,k,j)
      ENDDO
-!
-! Jammed 3 doubly nested loops over k/i into 1 for slight improvement
-! in efficiency.  No change in results (bit-for-bit). JM 20040514
-! (left a blank line where the other two k/i-loops were)
-!
-!   above surface, begin by adding delta t * previous (coupled) w tendency
-    !$acc loop vector collapse(2)
-    DO k=2,k_end
-      DO i=i_start, i_end
-        
-        w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                       &
-                 + msft_inv(i)*cqw(i,k,j)*(                        &
-            +.5*dts*g*rdn(k)*                                      &
-             (c2a(i,k  ,j)*rdnw(k  )/(c1h(k)*MUT(i,j)+c2h(k))                         &
-        *((1.+epssm)*(rhs(i,k+1  )-rhs(i,k    ))                   &
-         +(1.-epssm)*(ph(i,k+1,j)-ph(i,k  ,j)))                    &
-             -c2a(i,k-1,j)*rdnw(k-1)/(c1h(k-1)*MUT(i,j)+c2h(k-1))                       &
-        *((1.+epssm)*(rhs(i,k    )-rhs(i,k-1  ))                   &
-         +(1.-epssm)*(ph(i,k  ,j)-ph(i,k-1,j)))))                  &
-                +dts*g*msft_inv(i)*(rdn(k)*                        &
-             (c2a(i,k  ,j)*alt(i,k  ,j)*t_2ave(i,k  ,j)            &
-             -c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j))           &
-              - (c1f(k)*muave(i,j)))
-      ENDDO
-    ENDDO
-    K=k_end+1
-    !$acc loop vector
-    DO i=i_start, i_end
-       w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
-           +msft_inv(i)*(                                        &
-         -.5*dts*g/(c1h(k-1)*MUT(i,j)+c2h(k-1))*rdnw(k-1)**2*2.*c2a(i,k-1,j)            &
-             *((1.+epssm)*(rhs(i,k  )-rhs(i,k-1  ))                 &
-              +(1.-epssm)*(ph(i,k,j)-ph(i,k-1,j)))                  &
-         -dts*g*(2.*rdnw(k-1)*                                      &
-                   c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j)        &
-              + (c1f(k)*muave(i,j))) )
-       if(top_lid)w(i,k,j) = 0.
-    ENDDO
+     DO k=k_end,2,-1
+        w (i,k,j)=w (i,k,j)-gamma(i,k,j)*w(i,k+1,j)
+     ENDDO
+  ENDDO
+  ENDDO
 
-    DO k=2,k_end+1
-    !$acc loop vector
-    DO i=i_start, i_end
-       w(i,k,j)=(w(i,k,j)-a(i,k,j)*w(i,k-1,j))*alpha(i,k,j)
+  IF (config_flags%damp_opt .eq. 3) THEN
+    !$acc parallel loop gang vector collapse(3) private(htop,hk,hbot,dampwt_l)
+    DO j = j_start, j_end
+    DO k = k_end+1,2,-1
+    DO i = i_start, i_end
+        htop=(ph_1(i,k_end+1,j)+phb(i,k_end+1,j))/g
+        hk=(ph_1(i,k,j)+phb(i,k,j))/g
+        hbot=htop-hdepth
+        dampwt_l = 0.
+        if(hk .ge. hbot)then
+          dampwt_l = dampmag*sin(0.5*pi*(hk-hbot)/hdepth)*sin(0.5*pi*(hk-hbot)/hdepth)
+        endif
+        w(i,k,j) = (w(i,k,j) - dampwt_l*(c1f(k)*mut(i,j)+c2f(k))*w_save(i,k,j))/(1.+dampwt_l)
     ENDDO
     ENDDO
+    ENDDO
+  ENDIF
 
-    DO k=k_end,2,-1
-    !$acc loop vector
-    DO i=i_start, i_end
-       w (i,k,j)=w (i,k,j)-gamma(i,k,j)*w(i,k+1,j)
-    ENDDO
-    ENDDO
-
-    IF (config_flags%damp_opt .eq. 3) THEN
-      DO k=k_end+1,2,-1
-      DO i=i_start, i_end
-          htop=(ph_1(i,k_end+1,j)+phb(i,k_end+1,j))/g
-          hk=(ph_1(i,k,j)+phb(i,k,j))/g
-          hbot=htop-hdepth
-          dampwt(k) = 0.
-          if(hk .ge. hbot)then
-            dampwt(k) = dampmag*sin(0.5*pi*(hk-hbot)/hdepth)*sin(0.5*pi*(hk-hbot)/hdepth)
-          endif
-          w(i,k,j) = (w(i,k,j) - dampwt(k)*(c1f(k)*mut(i,j)+c2f(k))*w_save(i,k,j))/(1.+dampwt(k))
-      ENDDO
-      ENDDO
-    ENDIF
-
-    !$acc loop vector collapse(2)
-    DO k=k_end+1,2,-1
-    DO i=i_start, i_end
-       ph(i,k,j) = rhs(i,k)+msfty(i,j)*.5*dts*g*(1.+epssm) &
-                      *w(i,k,j)/(c1f(k)*muts(i,j)+c2f(k))
-    ENDDO
-    ENDDO
-
-  ENDDO j_loop_w
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start, j_end
+  DO k = k_end+1,2,-1
+  DO i = i_start, i_end
+     ph(i,k,j) = rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
+                    *w(i,k,j)/(c1f(k)*muts(i,j)+c2f(k))
+  ENDDO
+  ENDDO
+  ENDDO
 
 END SUBROUTINE advance_w
 
