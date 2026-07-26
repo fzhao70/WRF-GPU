@@ -750,8 +750,8 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
                                                   c3h, c4h, c3f, c4f
     
 !  Local 3d array from the stack (note tile size)
-      REAL, DIMENSION (its:ite, kts:kte) :: dpn, dpxy
-      REAL, DIMENSION (its:ite) :: mudf_xy
+!     dpn / dpxy / mudf_xy are gone: the restructured kernels below keep them in registers.
+      REAL :: dpxy_l, mudf_l, dpn_k, dpn_kp1
       REAL                      :: dx, dy
       INTEGER :: i,j,k, i_start, i_end, j_start, j_end, k_start, k_end
       INTEGER :: i_endu, j_endv, k_endw
@@ -835,169 +835,149 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
    dy = 1./rdy
 !  start real calculations.
 !  first, u
-  !$acc parallel loop gang private(dpn,dpxy,mudf_xy)
-  u_outer_j_loop: DO j = j_start, j_end
-   !$acc loop vector collapse(2)
-   DO k = k_start, k_end
-   DO i = i_start_u_tend, i_end_u_tend
-     u(i,k,j) = u(i,k,j) + dts*ru_tend(i,k,j)
-   ENDDO
-   ENDDO
-   !$acc loop vector
-   DO i = i_start_up, i_end_up
-     MUDF_XY(i)= -emdiv*dx*(MUDF(i,j)-MUDF(i-1,j))/msfuy(i,j)
-   ENDDO
-   !$acc loop vector collapse(2)
-   DO k = k_start, k_end
-   DO i = i_start_up, i_end_up
-!     Comments on map scale factors:   
-!     x pressure gradient: ADT eqn 44, penultimate term on RHS
-!        = -(mx/my)*(mu/rho)*partial dp/dx
-!     [i.e., first rho->mu; 2nd still rho; alpha=1/rho]
-!     Klemp et al. splits into 2 terms:
-!        mu alpha partial dp/dx + partial dp/dnu * partial dphi/dx
-!     then into 4 terms:
-!        mu alpha partial dp'/dx + nu mu alpha' partial dmubar/dx +
-!      + mu partial dphi/dx + partial dphi'/dx * (partial dp'/dnu - mu')
+! ---------------------------------------------------------------------------------------
+! GPU restructuring (2026-07-25).  Each of these was ONE kernel: `!$acc parallel loop gang`
+! over j ALONE, with eight `!$acc loop vector` nests inside and gang-private scratch
+! dpn/dpxy/mudf_xy.  j is 200 per rank at 400^3, so the kernel launched 200 thread blocks on an
+! 80-SM V100 (2.5 blocks/SM), and used 186/201 registers/thread, which independently caps it at
+! 2 blocks/SM.  MEASURED achieved occupancy 12.5%, against 62-75% for the collapse(3) kernels
+! elsewhere in this port; together the two cost 23.6 ms/step of a 200 ms step.
+! See phase0/KERNEL_EFFICIENCY.md section 2.
 !
-!     first 3 terms:
-!     ph, alt, p, al, pb not coupled
-!     since we want tendency to fit ADT eqn 44 (coupled) we need to
-!     multiply by (mx/my):
+! Restructured into collapse(3) kernels over (j,k,i):
+!   * dpxy and mudf_xy are pointwise in (i,k) and are written, updated and consumed inside a
+!     single j-slab, so fusing those nests makes them THREAD-LOCAL SCALARS.  They were
+!     gang-private arrays of (its:ite,kts:kte) = 200x100 floats = 80 kB each -- far too large
+!     for shared memory, and staticSharedMemory measures 0, so the compiler was placing them in
+!     GLOBAL memory.  Making them registers therefore REMOVES two array round trips to DRAM.
+!   * dpn is the only quantity read across a nest boundary (the last term needs dpn(i,k+1)),
+!     but it is a closed-form expression of p, so each thread evaluates it at k and k+1 rather
+!     than staging an array.  k_start=kts=1 and k_end=min(kte,kde-1)=kde-1, so the k+1 read
+!     lands exactly on the kde entry -- the reconstruction below covers every index the
+!     original wrote.  NO new storage is introduced.
 !
-     dpxy(i,k)= (msfux(i,j)/msfuy(i,j))*.5*rdx*(c1h(k)*muu(i,j)+c2h(k))*(         &
+! Numerics: identical expressions, identical evaluation order; only the thread mapping and the
+! storage class of the scratch change.  Expected BIT-IDENTICAL; dry1step at tol 0.0 is the gate.
+! ---------------------------------------------------------------------------------------
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start, j_end
+  DO k = k_start, k_end
+  DO i = i_start_u_tend, i_end_u_tend
+    u(i,k,j) = u(i,k,j) + dts*ru_tend(i,k,j)
+  ENDDO
+  ENDDO
+  ENDDO
+
+  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1)
+  DO j = j_start, j_end
+  DO k = k_start, k_end
+  DO i = i_start_up, i_end_up
+     mudf_l = -emdiv*dx*(MUDF(i,j)-MUDF(i-1,j))/msfuy(i,j)
+     dpxy_l = (msfux(i,j)/msfuy(i,j))*.5*rdx*(c1h(k)*muu(i,j)+c2h(k))*(         &
        ((ph (i,k+1,j)-ph (i-1,k+1,j))+(ph (i,k,j)-ph (i-1,k,j)))  &
       +(alt(i,k  ,j)+alt(i-1,k  ,j))*(p  (i,k,j)-p  (i-1,k,j))  &
       +(al (i,k  ,j)+al (i-1,k  ,j))*(pb (i,k,j)-pb (i-1,k,j)) )
-   ENDDO
-   ENDDO
-   IF (non_hydrostatic) THEN
-     !$acc loop vector
-     DO i = i_start_up, i_end_up
-       dpn(i,1) = .5*( cf1*(p(i,1,j)+p(i-1,1,j))  &
-                      +cf2*(p(i,2,j)+p(i-1,2,j))  &
-                      +cf3*(p(i,3,j)+p(i-1,3,j)) )
-       dpn(i,kde) = 0.
-     ENDDO
-     IF (top_lid) THEN
-       !$acc loop vector
-       DO i = i_start_up, i_end_up
-         dpn(i,kde) =.5*( cf1*(p(i-1,kde-1,j)+p(i,kde-1,j))   &
-                         +cf2*(p(i-1,kde-2,j)+p(i,kde-2,j))   &
-                         +cf3*(p(i-1,kde-3,j)+p(i,kde-3,j))  )
-       ENDDO
-     ENDIF
-     !$acc loop vector collapse(2)
-     DO k = k_start+1, k_end
-       DO i = i_start_up, i_end_up
-         dpn(i,k) = .5*( fnm(k)*(p(i,k  ,j)+p(i-1,k  ,j))   &
-                        +fnp(k)*(p(i,k-1,j)+p(i-1,k-1,j)) )
-       ENDDO
-     ENDDO
-!    Comments on map scale factors:
-!    4th term:
-!    php, dpn, mu not coupled
-!    since we want tendency to fit ADT eqn 44 (coupled) we need to
-!    multiply by (mx/my):
-     !$acc loop vector collapse(2)
-     DO k = k_start, k_end
-       DO i = i_start_up, i_end_up
-         dpxy(i,k)=dpxy(i,k) + (msfux(i,j)/msfuy(i,j))*rdx*(php(i,k,j)-php(i-1,k,j))*        &
-           (rdnw(k)*(dpn(i,k+1)-dpn(i,k))-.5*((c1h(k)*mu(i-1,j))+(c1h(k)*mu(i,j))))
-       ENDDO
-     ENDDO
-   END IF
-   !$acc loop vector collapse(2)
-   DO k = k_start, k_end
-     DO i = i_start_up, i_end_up
-       u(i,k,j)=u(i,k,j)-dts*cqu(i,k,j)*dpxy(i,k)+(c1h(k)*mudf_xy(i))
-     ENDDO
-   ENDDO
-   ENDDO u_outer_j_loop
-! now v
-  !$acc parallel loop gang private(dpn,dpxy,mudf_xy)
-  v_outer_j_loop: DO j = j_start_v_tend, j_end_v_tend
-   !$acc loop vector collapse(2)
-   DO k = k_start, k_end
-   DO i = i_start, i_end
-     v(i,k,j) = v(i,k,j) + dts*rv_tend(i,k,j)
-   ENDDO
-   ENDDO
-   !$acc loop vector
-   DO i = i_start, i_end
-     MUDF_XY(i)= -emdiv*dy*(MUDF(i,j)-MUDF(i,j-1))*msfvx_inv(i,j)
-   ENDDO
-     IF (     ( j >= j_start_vp)  &
-       .and.( j <= j_end_vp  ) )  THEN
-         !$acc loop vector collapse(2)
-         DO k = k_start, k_end
-  DO i = i_start, i_end
-!      Comments on map scale factors:
-!      y pressure gradient: ADT eqn 45, penultimate term on RHS
-!         = -(my/mx)*(mu/rho)*partial dp/dy
-!      [i.e., first rho->mu; 2nd still rho; alpha=1/rho]
-!      Klemp et al. splits into 2 terms:
-!         mu alpha partial dp/dy + partial dp/dnu * partial dphi/dy
-!      then into 4 terms:
-!         mu alpha partial dp'/dy + nu mu alpha' partial dmubar/dy +
-!       + mu partial dphi/dy + partial dphi'/dy * (partial dp'/dnu - mu')
-!
-!      first 3 terms:
-!      ph, alt, p, al, pb not coupled
-!      since we want tendency to fit ADT eqn 45 (coupled) we need to
-!      multiply by (my/mx):
-!      mudf_xy is NOT a map scale factor coupling
-!      it is some sort of divergence damping
-       dpxy(i,k)= (msfvy(i,j)/msfvx(i,j))*.5*rdy*(c1h(k)*muv(i,j)+c2h(k))*(       &
-        ((ph(i,k+1,j)-ph(i,k+1,j-1))+(ph (i,k,j)-ph (i,k,j-1)))   &
-        +(alt(i,k  ,j)+alt(i,k  ,j-1))*(p  (i,k,j)-p  (i,k,j-1))  &
-        +(al (i,k  ,j)+al (i,k  ,j-1))*(pb (i,k,j)-pb (i,k,j-1)) )
-     ENDDO
-     ENDDO
      IF (non_hydrostatic) THEN
-       !$acc loop vector
-       DO i = i_start, i_end     
-         dpn(i,1) = .5*( cf1*(p(i,1,j)+p(i,1,j-1))  &
-                        +cf2*(p(i,2,j)+p(i,2,j-1))  &
-                        +cf3*(p(i,3,j)+p(i,3,j-1)) )
-         dpn(i,kde) = 0.
-       ENDDO
-     IF (top_lid) THEN
-       !$acc loop vector
-       DO i = i_start, i_end
-         dpn(i,kde) =.5*( cf1*(p(i,kde-1,j-1)+p(i,kde-1,j))   &
-                         +cf2*(p(i,kde-2,j-1)+p(i,kde-2,j))   &
-                         +cf3*(p(i,kde-3,j-1)+p(i,kde-3,j))  )
-       ENDDO
-     ENDIF
-       !$acc loop vector collapse(2)
-       DO k = k_start+1, k_end
-         DO i = i_start, i_end
-           dpn(i,k) = .5*( fnm(k)*(p(i,k  ,j)+p(i,k  ,j-1))  &
-                          +fnp(k)*(p(i,k-1,j)+p(i,k-1,j-1)) )
-         ENDDO
-       ENDDO
-!      Comments on map scale factors:
-!      4th term:
-!      php, dpn, mu not coupled
-!      since we want tendency to fit ADT eqn 45 (coupled) we need to
-!      multiply by (my/mx):
-       !$acc loop vector collapse(2)
-       DO k = k_start, k_end
-         DO i = i_start, i_end
-           dpxy(i,k)=dpxy(i,k) + (msfvy(i,j)/msfvx(i,j))*rdy*(php(i,k,j)-php(i,k,j-1))*    &
-             (rdnw(k)*(dpn(i,k+1)-dpn(i,k))-.5*((c1h(k)*mu(i,j-1))+(c1h(k)*mu(i,j))))
-         ENDDO
-       ENDDO
+       IF ( k == 1 ) THEN
+         dpn_k = .5*( cf1*(p(i,1,j)+p(i-1,1,j))  &
+                     +cf2*(p(i,2,j)+p(i-1,2,j))  &
+                     +cf3*(p(i,3,j)+p(i-1,3,j)) )
+       ELSE IF ( k == kde ) THEN
+         IF (top_lid) THEN
+           dpn_k =.5*( cf1*(p(i-1,kde-1,j)+p(i,kde-1,j))   &
+                      +cf2*(p(i-1,kde-2,j)+p(i,kde-2,j))   &
+                      +cf3*(p(i-1,kde-3,j)+p(i,kde-3,j))  )
+         ELSE
+           dpn_k = 0.
+         END IF
+       ELSE
+         dpn_k = .5*( fnm(k)*(p(i,k  ,j)+p(i-1,k  ,j))   &
+                     +fnp(k)*(p(i,k-1,j)+p(i-1,k-1,j)) )
+       END IF
+       IF ( k+1 == 1 ) THEN
+         dpn_kp1 = .5*( cf1*(p(i,1,j)+p(i-1,1,j))  &
+                     +cf2*(p(i,2,j)+p(i-1,2,j))  &
+                     +cf3*(p(i,3,j)+p(i-1,3,j)) )
+       ELSE IF ( k+1 == kde ) THEN
+         IF (top_lid) THEN
+           dpn_kp1 =.5*( cf1*(p(i-1,kde-1,j)+p(i,kde-1,j))   &
+                      +cf2*(p(i-1,kde-2,j)+p(i,kde-2,j))   &
+                      +cf3*(p(i-1,kde-3,j)+p(i,kde-3,j))  )
+         ELSE
+           dpn_kp1 = 0.
+         END IF
+       ELSE
+         dpn_kp1 = .5*( fnm(k+1)*(p(i,k+1  ,j)+p(i-1,k+1  ,j))   &
+                     +fnp(k+1)*(p(i,k+1-1,j)+p(i-1,k+1-1,j)) )
+       END IF
+       dpxy_l = dpxy_l + (msfux(i,j)/msfuy(i,j))*rdx*(php(i,k,j)-php(i-1,k,j))*        &
+         (rdnw(k)*(dpn_kp1-dpn_k)-.5*((c1h(k)*mu(i-1,j))+(c1h(k)*mu(i,j))))
      END IF
-     !$acc loop vector collapse(2)
-     DO k = k_start, k_end
-       DO i = i_start, i_end
-         v(i,k,j)=v(i,k,j)-dts*cqv(i,k,j)*dpxy(i,k)+(c1h(k)*mudf_xy(i))
-       ENDDO
-     ENDDO
+     u(i,k,j)=u(i,k,j)-dts*cqu(i,k,j)*dpxy_l+(c1h(k)*mudf_l)
+  ENDDO
+  ENDDO
+  ENDDO
+! now v
+  !$acc parallel loop gang vector collapse(3)
+  DO j = j_start_v_tend, j_end_v_tend
+  DO k = k_start, k_end
+  DO i = i_start, i_end
+    v(i,k,j) = v(i,k,j) + dts*rv_tend(i,k,j)
+  ENDDO
+  ENDDO
+  ENDDO
+
+  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1)
+  DO j = j_start_v_tend, j_end_v_tend
+  DO k = k_start, k_end
+  DO i = i_start, i_end
+   IF ( ( j >= j_start_vp ) .and. ( j <= j_end_vp ) ) THEN
+     mudf_l = -emdiv*dy*(MUDF(i,j)-MUDF(i,j-1))*msfvx_inv(i,j)
+     dpxy_l = (msfvy(i,j)/msfvx(i,j))*.5*rdy*(c1h(k)*muv(i,j)+c2h(k))*(       &
+      ((ph(i,k+1,j)-ph(i,k+1,j-1))+(ph (i,k,j)-ph (i,k,j-1)))   &
+      +(alt(i,k  ,j)+alt(i,k  ,j-1))*(p  (i,k,j)-p  (i,k,j-1))  &
+      +(al (i,k  ,j)+al (i,k  ,j-1))*(pb (i,k,j)-pb (i,k,j-1)) )
+     IF (non_hydrostatic) THEN
+       IF ( k == 1 ) THEN
+         dpn_k = .5*( cf1*(p(i,1,j)+p(i,1,j-1))  &
+                     +cf2*(p(i,2,j)+p(i,2,j-1))  &
+                     +cf3*(p(i,3,j)+p(i,3,j-1)) )
+       ELSE IF ( k == kde ) THEN
+         IF (top_lid) THEN
+           dpn_k =.5*( cf1*(p(i,kde-1,j-1)+p(i,kde-1,j))   &
+                      +cf2*(p(i,kde-2,j-1)+p(i,kde-2,j))   &
+                      +cf3*(p(i,kde-3,j-1)+p(i,kde-3,j))  )
+         ELSE
+           dpn_k = 0.
+         END IF
+       ELSE
+         dpn_k = .5*( fnm(k)*(p(i,k  ,j)+p(i,k  ,j-1))   &
+                     +fnp(k)*(p(i,k-1,j)+p(i,k-1,j-1)) )
+       END IF
+       IF ( k+1 == 1 ) THEN
+         dpn_kp1 = .5*( cf1*(p(i,1,j)+p(i,1,j-1))  &
+                     +cf2*(p(i,2,j)+p(i,2,j-1))  &
+                     +cf3*(p(i,3,j)+p(i,3,j-1)) )
+       ELSE IF ( k+1 == kde ) THEN
+         IF (top_lid) THEN
+           dpn_kp1 =.5*( cf1*(p(i,kde-1,j-1)+p(i,kde-1,j))   &
+                      +cf2*(p(i,kde-2,j-1)+p(i,kde-2,j))   &
+                      +cf3*(p(i,kde-3,j-1)+p(i,kde-3,j))  )
+         ELSE
+           dpn_kp1 = 0.
+         END IF
+       ELSE
+         dpn_kp1 = .5*( fnm(k+1)*(p(i,k+1  ,j)+p(i,k+1  ,j-1))   &
+                     +fnp(k+1)*(p(i,k+1-1,j)+p(i,k+1-1,j-1)) )
+       END IF
+       dpxy_l = dpxy_l + (msfvy(i,j)/msfvx(i,j))*rdy*(php(i,k,j)-php(i,k,j-1))*    &
+         (rdnw(k)*(dpn_kp1-dpn_k)-.5*((c1h(k)*mu(i,j-1))+(c1h(k)*mu(i,j))))
+     END IF
+     v(i,k,j)=v(i,k,j)-dts*cqv(i,k,j)*dpxy_l+(c1h(k)*mudf_l)
    END IF
-  ENDDO  v_outer_j_loop
+  ENDDO
+  ENDDO
+  ENDDO
   ! The check for j_start_vp and j_end_vp makes sure that the edges in v
   ! are not updated.  Let's add a polar boundary condition check here for
   ! safety to ensure that v at the poles never gets to be non-zero in the
