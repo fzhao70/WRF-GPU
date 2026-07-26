@@ -1,5 +1,23 @@
 # WRF GPU Port — Benchmark & Evaluation Tables (all measurements)
 
+> ## ⚠️ SUPERSEDED, 2026-07-26 — Table 1's headline is now WRONG
+>
+> **"A full CPU node beats 4 A100s by ~1.3×" no longer holds.** Measured 2026-07-26 at
+> 400×400×100: one GPU node (8×V100) is **3.82× faster** than a full CPU node, and 4 GPUs are
+> 3.02× faster. The dycore and physics have moved ~10.7× since these tables were written
+> (400³ on 4 GPUs: 2.085 → 0.19488 s/step).
+>
+> **Also factually wrong here:** the "CPU 64 cores (full node)" rows in Tables 1 and 3 were
+> **half a node** — Casper's Milan/A100 nodes have **128** cores, not 64. The conclusion that the
+> workload saturates near 32 cores is unaffected, but the label is not.
+>
+> Current numbers, full 1→124-core and 1→8-GPU curves, and an explicit account of what changed
+> (the GPU got *weaker* — V100 not A100 — and the CPU got *stronger* — Genoa not Milan):
+> **`phase0/SCALING_EVALUATION.md`**, tables in `phase0/SCALING_TABLES.md`.
+>
+> Sections below are kept as the historical record of the A100-era measurements. §"Roofline
+> reality" is likewise obsolete.
+
 **Last updated:** 2026-07-19. Every number here was read from the actual job logs in `phase0/*.log`
 (not estimated). Companion to `PROJECT_LOG.md` (master state) and `PROFILING_AND_PIPELINE.md`.
 
