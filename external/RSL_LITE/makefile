@@ -6,6 +6,12 @@ LIBS    =
 M4      = m4 -Uinclude -Uindex -Ulen
 AR      = ar
 CFLAGS = $(PLUSFLAG)
+
+# RSL_SKEW_PROBE=1 builds the opt-in halo skew/transfer decomposition in rsl_skew_probe.h.
+# Diagnostic only -- it inserts an MPI_Barrier before every exchange.  Never for timing runs.
+ifeq ($(RSL_SKEW_PROBE),1)
+CFLAGS += -DRSL_SKEW_PROBE
+endif
 CPPFLAGS =
 FFLAGS =
 

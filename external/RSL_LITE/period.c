@@ -14,6 +14,7 @@
 #ifdef WRF_OPENACC
 #include <openacc.h>
 #endif
+#include "rsl_skew_probe.h"
 
 
 static int yp_curs, ym_curs, xp_curs, xm_curs ;
@@ -396,6 +397,7 @@ void RSL_LITE_EXCH_PERIOD_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
     MPI_Comm_rank( *comm0, &me ) ;
     MPI_Cart_coords( *comm0, me, 2, coords ) ;
     MPI_Cart_shift( *comm0, 1, 1, &xm, &xp ) ;
+    RSL_PROBE_BARRIER( comm ) ;
     if ( coords[1] == np_x - 1 ) {   /* proc on right hand side of domain */
       nbytes = buffer_size_for_proc( xp, RSL_RECVBUF ) ;
       MPI_Irecv ( buffer_for_proc( xp , xp_curs, RSL_RECVBUF ), nbytes, MPI_CHAR, xp, me, comm, &xp_recv ) ;
@@ -410,10 +412,12 @@ void RSL_LITE_EXCH_PERIOD_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
     if ( coords[1] == 0 ) {          /* proc on left hand side of domain */
       MPI_Isend ( buffer_for_proc( xm, 0,       RSL_SENDBUF ), xm_curs, MPI_CHAR, xm, xm, comm, &xm_send ) ;
     }
+    { RSL_PROBE_WAIT_BEG ;
     if ( coords[1] == np_x - 1 ) MPI_Wait( &xp_recv, &stat ) ; 
     if ( coords[1] == 0        ) MPI_Wait( &xm_recv, &stat ) ; 
     if ( coords[1] == np_x - 1 ) MPI_Wait( &xp_send, &stat ) ; 
     if ( coords[1] == 0        ) MPI_Wait( &xm_send, &stat ) ;
+      RSL_PROBE_WAIT_END ; }
   }
 #else 
 # ifndef MS_SUA
@@ -448,6 +452,7 @@ void RSL_LITE_EXCH_PERIOD_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
     MPI_Comm_rank( *comm0, &me ) ;
     MPI_Cart_coords( *comm0, me, 2, coords ) ;
     MPI_Cart_shift( *comm0, 0, 1, &ym, &yp ) ;
+    RSL_PROBE_BARRIER( comm ) ;
     if ( coords[0] == np_y - 1 ) {   /* proc on top of domain */
       nbytes = buffer_size_for_proc( yp, RSL_RECVBUF ) ;
       MPI_Irecv ( buffer_for_proc( yp , yp_curs, RSL_RECVBUF ), nbytes, MPI_CHAR, yp, me, comm, &yp_recv ) ;
@@ -462,10 +467,12 @@ void RSL_LITE_EXCH_PERIOD_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
     if ( coords[0] == 0 ) {          /* proc on bottom of domain */
       MPI_Isend ( buffer_for_proc( ym, 0,       RSL_SENDBUF ), ym_curs, MPI_CHAR, ym, ym, comm, &ym_send ) ;
     }
+    { RSL_PROBE_WAIT_BEG ;
     if ( coords[0] == np_y - 1 ) MPI_Wait( &yp_recv, &stat ) ;
     if ( coords[0] == 0        ) MPI_Wait( &ym_recv, &stat ) ;
     if ( coords[0] == np_y - 1 ) MPI_Wait( &yp_send, &stat ) ;
     if ( coords[0] == 0        ) MPI_Wait( &ym_send, &stat ) ;
+      RSL_PROBE_WAIT_END ; }
   }
 #else
 # ifndef MS_SUA

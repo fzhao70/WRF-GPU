@@ -32,6 +32,29 @@
 #ifdef WRF_OPENACC
 #include <openacc.h>
 #endif
+#include "rsl_skew_probe.h"
+#ifdef RSL_SKEW_PROBE
+double rsl_probe_skew_s = 0.0, rsl_probe_wait_s = 0.0, rsl_probe_pack_s = 0.0, rsl_probe_topo_s = 0.0 ;
+long   rsl_probe_skew_n = 0,   rsl_probe_wait_n = 0,   rsl_probe_pack_n = 0,   rsl_probe_topo_n = 0 ;
+int    rsl_probe_rank = -1 ;
+static void __attribute__((destructor)) rsl_probe_report( void )
+{
+  if ( rsl_probe_skew_n == 0 ) return ;
+  fprintf( stderr,
+    "RSL_SKEW_PROBE rank %d : skew(barrier) %9.4f s / %ld calls = %8.1f us  |  "
+    "transfer(MPI_Wait after barrier) %9.4f s / %ld calls = %8.1f us  |  "
+    "RSL_LITE_PACK host %9.4f s / %ld calls = %8.1f us  (of which MPI topo %9.4f s / %ld = %6.1f us)\n",
+    rsl_probe_rank,
+    rsl_probe_skew_s, rsl_probe_skew_n,
+    1e6*rsl_probe_skew_s/(rsl_probe_skew_n?rsl_probe_skew_n:1),
+    rsl_probe_wait_s, rsl_probe_wait_n,
+    1e6*rsl_probe_wait_s/(rsl_probe_wait_n?rsl_probe_wait_n:1),
+    rsl_probe_pack_s, rsl_probe_pack_n,
+    1e6*rsl_probe_pack_s/(rsl_probe_pack_n?rsl_probe_pack_n:1),
+    rsl_probe_topo_s, rsl_probe_topo_n,
+    1e6*rsl_probe_topo_s/(rsl_probe_topo_n?rsl_probe_topo_n:1) ) ;
+}
+#endif
 
 
 #define F_PACK
@@ -438,8 +461,11 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
   MPI_Comm comm, *comm0, dummy_comm ;
   int js, je, ks, ke, is, ie, wcount ;
 
+  RSL_PROBE_PACK_BEG ;
   comm0 = &dummy_comm ;
+  RSL_PROBE_TOPO_BEG ;
   *comm0 = MPI_Comm_f2c( *Fcomm0 ) ;
+  RSL_PROBE_TOPO_END ;
 
   shw = *shw0 ;          /* logical half-width of stencil */
   sendbegm = *sendbegm0 ;  /* send index of sten copy (edge = 1), lower/left */
@@ -471,7 +497,9 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
   if ( ips <= ipe && jps <= jpe ) {
 
   if ( np_y > 1 && xy == 0 ) {
+    RSL_PROBE_TOPO_BEG ;
     MPI_Cart_shift( *comm0 , 0, 1, &ym, &yp ) ;
+    RSL_PROBE_TOPO_END ;
     if ( yp != MPI_PROC_NULL && jpe <= jde  && jde != jpe ) {
       p = buffer_for_proc( yp , 0 , da_buf ) ;
       if ( pu == 0 ) {
@@ -583,7 +611,9 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
   }
 
   if ( np_x > 1 && xy == 1 ) {
+    RSL_PROBE_TOPO_BEG ;
     MPI_Cart_shift( *comm0, 1, 1, &xm, &xp ) ;
+    RSL_PROBE_TOPO_END ;
     if ( xp != MPI_PROC_NULL  && ipe <= ide && ide != ipe ) {
       p = buffer_for_proc( xp , 0 , da_buf ) ;
       if ( pu == 0 ) {
@@ -696,6 +726,7 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
     }
   }
   }
+  RSL_PROBE_PACK_END ;
 #endif
 
 }
@@ -1022,6 +1053,7 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   comm = *comm0 ; me = *me0 ; np = *np0 ; np_x = *np_x0 ; np_y = *np_y0 ;
   if ( np_y > 1 ) {
     MPI_Cart_shift( *comm0, 0, 1, &ym, &yp ) ;
+    RSL_PROBE_BARRIER( comm ) ;
     if ( yp != MPI_PROC_NULL && *recvw_p > 0 ) {
       ierr=MPI_Irecv ( buffer_for_proc( yp, yp_curs_recv, RSL_RECVBUF ), yp_curs_recv, MPI_CHAR, yp, me, comm, &yp_recv ) ;
     }
@@ -1034,10 +1066,12 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
     if ( ym != MPI_PROC_NULL && *sendw_m > 0 ) {
       ierr=MPI_Isend ( buffer_for_proc( ym, 0,       RSL_SENDBUF ), ym_curs, MPI_CHAR, ym, ym, comm, &ym_send ) ;
     }
+    { RSL_PROBE_WAIT_BEG ;
     if ( yp != MPI_PROC_NULL && *recvw_p > 0 ) {  MPI_Wait( &yp_recv, &stat ) ;  }
     if ( ym != MPI_PROC_NULL && *recvw_m > 0 ) {  MPI_Wait( &ym_recv, &stat ) ;  }
     if ( yp != MPI_PROC_NULL && *sendw_p > 0 ) {  MPI_Wait( &yp_send, &stat ) ;  }
     if ( ym != MPI_PROC_NULL && *sendw_m > 0 ) {  MPI_Wait( &ym_send, &stat ) ;  }
+      RSL_PROBE_WAIT_END ; }
   }
   yp_curs = 0 ; ym_curs = 0 ; xp_curs = 0 ; xm_curs = 0 ;
   yp_curs_recv = 0 ; ym_curs_recv = 0 ; 
@@ -1066,6 +1100,7 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   comm = *comm0 ; me = *me0 ; np = *np0 ; np_x = *np_x0 ; np_y = *np_y0 ;
   if ( np_x > 1 ) {
     MPI_Cart_shift( *comm0, 1, 1, &xm, &xp ) ;
+    RSL_PROBE_BARRIER( comm ) ;
     if ( xp != MPI_PROC_NULL && *recvw_p > 0 ) {
       MPI_Irecv ( buffer_for_proc( xp, xp_curs_recv, RSL_RECVBUF ), xp_curs_recv, MPI_CHAR, xp, me, comm, &xp_recv ) ;
     }
@@ -1078,10 +1113,12 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
     if ( xm != MPI_PROC_NULL && *sendw_m > 0 ) {
       MPI_Isend ( buffer_for_proc( xm, 0,       RSL_SENDBUF ), xm_curs, MPI_CHAR, xm, xm, comm, &xm_send ) ;
     }
+    { RSL_PROBE_WAIT_BEG ;
     if ( xp != MPI_PROC_NULL && *recvw_p > 0 ) {  MPI_Wait( &xp_recv, &stat ) ;  }
     if ( xm != MPI_PROC_NULL && *recvw_m > 0 ) {  MPI_Wait( &xm_recv, &stat ) ;  }
     if ( xp != MPI_PROC_NULL && *sendw_p > 0 ) {  MPI_Wait( &xp_send, &stat ) ;  }
     if ( xm != MPI_PROC_NULL && *sendw_m > 0 ) {  MPI_Wait( &xm_send, &stat ) ;  }
+      RSL_PROBE_WAIT_END ; }
   }
   yp_curs = 0 ; ym_curs = 0 ; xp_curs = 0 ; xm_curs = 0 ;
   yp_curs_recv = 0 ; ym_curs_recv = 0 ; 
