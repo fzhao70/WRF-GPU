@@ -109,8 +109,40 @@ only; dry LES — moist microphysics not exercised in this evaluation.
 Also note **decomposition shape costs performance on the CPU too**: at 400³, 60 cores (6×10)
 gives 0.72843 while 62 cores (2×31) gives 0.58946 — 3% more cores, 24% faster.
 
+### 0f. Radiation — measured 2026-07-26 (every table in this file has radiation OFF)
+
+`ra_lw_physics = ra_sw_physics = 0` throughout, so radiation appears nowhere above. It was
+enabled once, to size it. 400x400x100, 4 ranks, RRTMG LW+SW, clear-sky:
+
+| build / host | C_step | step with RRTMG | **C_rad** |
+|---|---:|---:|---:|
+| GPU build, Skylake 6240 host, **managed** | 0.195 | 62.05 | **61.85** |
+| CPU build, Skylake 6240 host, no managed | 6.64 | 78.9 (n=3, sd 6.0) | 72.3 |
+| CPU build, Genoa 9554 host, no managed | 3.638 | 43.699 | 40.06 |
+
+**One radiation call = 317 dynamics steps.** If radiation were switched on it would be
+**26-41% of runtime** at ordinary `radt` (30 -> 10 min) -- larger than everything the GPU port
+has removed so far. RRTMG is unported: `module_ra_rrtmg_{lw,sw}.F` are 27,419 lines of host
+Fortran.
+
+Two results that decided the response:
+- **The managed heap is not the cost.** 61.85 s managed vs 72.3 s not, on identical hardware.
+  Radiation's expense is arithmetic, not page migration.
+- **Radiation is not free on the steps where it does not run.** Firing it every 10 steps, the
+  intervening steps cost 0.228-0.32 s against a 0.195 s control -- a migration tail after each
+  call plus a standing +17% floor that no overlap scheme can hide.
+
+**Conclusion: port RRTMG, do not pipeline it.** At radt=10 min radiation goes 41.3% -> ~9.9% if
+perfectly pipelined, but -> ~2.6% if ported, and porting also works at short `radt` where overlap
+cannot. Plan: `phase0/PHASE_RRTMG_PLAN.md`; measurements: `phase0/RADIATION_COST.md`.
+
+Caveats: clear-sky (`mp_physics=0`) understates C_rad for a moist run; the 20x porting speedup
+behind the 2.6% figure is an assumption, not a measurement; the +17% floor is measured but not
+yet attributed.
+
 Jobs: 5330282 (GPU curve), 5330365 (shape probe), 5330374 (CPU builds), 5335251 / 5335255 /
-5335296 (CPU curve). Working artifacts, per-step logs and the raw CSV: `phase0/` (not in git).
+5335296 (CPU curve), 5353876 / 5353880 / 5353921 / 5353926 / 5353943 (radiation).
+Working artifacts, per-step logs and the raw CSV: `phase0/` (not in git).
 
 **Last updated:** 2026-07-19. Every number here was read from the actual job logs in `phase0/*.log`
 (not estimated). Companion to `PROJECT_LOG.md` (master state) and `PROFILING_AND_PIPELINE.md`.
