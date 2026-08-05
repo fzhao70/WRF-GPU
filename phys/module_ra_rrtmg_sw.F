@@ -8079,10 +8079,10 @@
                                                               !   Dimensions: (nlayers+1)
 
 ! Output
-      real(kind=rb), intent(out) :: pfd(:,:)                  ! downwelling flux (W/m2)
+      real(kind=rb), intent(out) :: pfd(:)                    ! downwelling flux (W/m2)
                                                               !   Dimensions: (nlayers+1,ngptsw)
                                                               ! unadjusted for earth/sun distance or zenith angle
-      real(kind=rb), intent(out) :: pfu(:,:)                  ! upwelling flux (W/m2)
+      real(kind=rb), intent(out) :: pfu(:)                    ! upwelling flux (W/m2)
                                                               !   Dimensions: (nlayers+1,ngptsw)
                                                               ! unadjusted for earth/sun distance or zenith angle
 
@@ -8150,9 +8150,9 @@
 
       do jk = 1,klev+1
          zreflect = 1._rb / (1._rb - prdnd(jk) * prupd(jk))
-         pfu(jk,kw) = (ptdbt(jk) * prup(jk) + &
+         pfu(jk) = (ptdbt(jk) * prup(jk) + &
                       (ztdn(jk) - ptdbt(jk)) * prupd(jk)) * zreflect
-         pfd(jk,kw) = ptdbt(jk) + (ztdn(jk) - ptdbt(jk)+ &
+         pfd(jk) = ptdbt(jk) + (ztdn(jk) - ptdbt(jk)+ &
                       ptdbt(jk) * prup(jk) * prdnd(jk)) * zreflect
       enddo
 
@@ -8405,8 +8405,16 @@
 
 ! Arrays from rrtmg_sw_vrtqdr routine
 
-      real(kind=rb) :: zcd(nlayers+1,ngptsw), zcu(nlayers+1,ngptsw)
-      real(kind=rb) :: zfd(nlayers+1,ngptsw), zfu(nlayers+1,ngptsw)
+! PHASE RRTMG SW (2026-08-04): the per-g-point flux arrays are collapsed to 1-D.
+! zcd/zcu/zfd/zfu were (nlayers+1, ngptsw) = 267 KB EACH, together 1068 KB of the 1659 KB of
+! per-column scratch in spcvmc_sw -- and that scratch must become a slot pool for a
+! one-thread-per-column kernel, so its size sets the achievable column count.
+! They do not need the g-point dimension: vrtqdr_sw writes them (8712/8719) and the flux
+! accumulation reads them (8728-8765) all INSIDE one iteration of the g-point loop (8471-8769);
+! nothing carries across g-points. Dropping the index is exactly equivalent and takes the pool
+! from 1659 -> ~591 KB/column.
+      real(kind=rb) :: zcd(nlayers+1), zcu(nlayers+1)
+      real(kind=rb) :: zfd(nlayers+1), zfu(nlayers+1)
 
 ! Inactive arrays
 !     real(kind=rb) :: zbbcd(nlayers+1), zbbcu(nlayers+1)
@@ -8729,18 +8737,18 @@
                ikl=klev+2-jk
 
 ! Accumulate spectral fluxes over bands - inactive
-!               zbbfu(ikl) = zbbfu(ikl) + zincflx(iw)*zfu(jk,iw)  
-!               zbbfd(ikl) = zbbfd(ikl) + zincflx(iw)*zfd(jk,iw)
-!               zbbcu(ikl) = zbbcu(ikl) + zincflx(iw)*zcu(jk,iw)
-!               zbbcd(ikl) = zbbcd(ikl) + zincflx(iw)*zcd(jk,iw)
+!               zbbfu(ikl) = zbbfu(ikl) + zincflx(iw)*zfu(jk)  
+!               zbbfd(ikl) = zbbfd(ikl) + zincflx(iw)*zfd(jk)
+!               zbbcu(ikl) = zbbcu(ikl) + zincflx(iw)*zcu(jk)
+!               zbbcd(ikl) = zbbcd(ikl) + zincflx(iw)*zcd(jk)
 !               zbbfddir(ikl) = zbbfddir(ikl) + zincflx(iw)*ztdbt_nodel(jk)
 !               zbbcddir(ikl) = zbbcddir(ikl) + zincflx(iw)*ztdbtc_nodel(jk)
 
 ! Accumulate spectral fluxes over whole spectrum  
-               pbbfu(ikl) = pbbfu(ikl) + zincflx(iw)*zfu(jk,iw)
-               pbbfd(ikl) = pbbfd(ikl) + zincflx(iw)*zfd(jk,iw)
-               pbbcu(ikl) = pbbcu(ikl) + zincflx(iw)*zcu(jk,iw)
-               pbbcd(ikl) = pbbcd(ikl) + zincflx(iw)*zcd(jk,iw)
+               pbbfu(ikl) = pbbfu(ikl) + zincflx(iw)*zfu(jk)
+               pbbfd(ikl) = pbbfd(ikl) + zincflx(iw)*zfd(jk)
+               pbbcu(ikl) = pbbcu(ikl) + zincflx(iw)*zcu(jk)
+               pbbcd(ikl) = pbbcd(ikl) + zincflx(iw)*zcd(jk)
                pbbfddir(ikl) = pbbfddir(ikl) + zincflx(iw)*ztdbt_nodel(jk)
                pbbcddir(ikl) = pbbcddir(ikl) + zincflx(iw)*ztdbtc_nodel(jk)
             enddo
@@ -8749,8 +8757,8 @@
                if (ibm >= 10 .and. ibm <= 13) then
             do jk=1,klev+1
                ikl=klev+2-jk
-                  puvcd(ikl) = puvcd(ikl) + zincflx(iw)*zcd(jk,iw)
-                  puvfd(ikl) = puvfd(ikl) + zincflx(iw)*zfd(jk,iw)
+                  puvcd(ikl) = puvcd(ikl) + zincflx(iw)*zcd(jk)
+                  puvfd(ikl) = puvfd(ikl) + zincflx(iw)*zfd(jk)
                   puvcddir(ikl) = puvcddir(ikl) + zincflx(iw)*ztdbtc_nodel(jk)
                   puvfddir(ikl) = puvfddir(ikl) + zincflx(iw)*ztdbt_nodel(jk)
             enddo
@@ -8758,8 +8766,8 @@
                else if (ibm == 14 .or. ibm <= 9) then  
             do jk=1,klev+1
                ikl=klev+2-jk
-                  pnicd(ikl) = pnicd(ikl) + zincflx(iw)*zcd(jk,iw)
-                  pnifd(ikl) = pnifd(ikl) + zincflx(iw)*zfd(jk,iw)
+                  pnicd(ikl) = pnicd(ikl) + zincflx(iw)*zcd(jk)
+                  pnifd(ikl) = pnifd(ikl) + zincflx(iw)*zfd(jk)
                   pnicddir(ikl) = pnicddir(ikl) + zincflx(iw)*ztdbtc_nodel(jk)
                   pnifddir(ikl) = pnifddir(ikl) + zincflx(iw)*ztdbt_nodel(jk)
             enddo
