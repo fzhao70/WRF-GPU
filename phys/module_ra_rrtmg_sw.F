@@ -9039,7 +9039,12 @@
       use parrrsw, only : nbndsw, ngptsw, mxmol, jpband
       use rrsw_tbl, only : tblint, bpade, od_lo, exp_tbl
       use rrsw_vsn, only : hvrspc, hnamspc
-      use rrsw_wvn, only : ngc, ngs
+! PHASE RRTMG SW step 6b: ngb maps each g-point to its spectral band, which is what lets the
+! band/g-point loop nest in spcvmc_sw collapse to one loop over the absolute g-point index.
+! It lives in the rrsw_wvn `!$acc declare create` set and is pushed once at init, so the device
+! copy is the one the kernel reads. ngc/ngs are now unused by the collapsed nest but are kept:
+! ngs is still referenced by the (dead, guarded) iout>0 path's documentation and by other code.
+      use rrsw_wvn, only : ngc, ngs, ngb
       use rrtmg_sw_reftra, only: reftra_sw
       use rrtmg_sw_taumol, only: taumol_sw
       use rrtmg_sw_vrtqdr, only: vrtqdr_sw
@@ -9349,6 +9354,13 @@
       integer(kind=im)  :: klev
       integer(kind=im) :: ib1, ib2, ibm, igt, ikl, ikp, ikx
       integer(kind=im) :: iw, jb, jg, jl, jk
+! PHASE RRTMG SW step 6b: per-level accumulators for the g-point flux reduction, hoisted out of
+! the g-point loop. Scalars, so they become vector-lane-private for free when the level loop is
+! parallelised at 6c -- no pool slot needed.
+      real(kind=rb) :: zinc
+      real(kind=rb) :: zsbbfu, zsbbfd, zsbbcu, zsbbcd, zsbbfddir, zsbbcddir
+      real(kind=rb) :: zsuvcd, zsuvfd, zsuvcddir, zsuvfddir
+      real(kind=rb) :: zsnicd, zsnifd, zsnicddir, zsnifddir
 !      integer(kind=im), parameter :: nuv = ??
 !      integer(kind=im), parameter :: nvs = ??
       integer(kind=im) :: itind
@@ -9405,23 +9417,25 @@
 
 ! Top of shortwave spectral band loop, jb = 16 -> 29; ibm = 1 -> 14
 
-      do jb = ib1, ib2
-         ibm = jb-15
-         igt = ngc(ibm)
-
-! Reinitialize g-point counter for each band if output for each band is requested.
-         if (iout.gt.0.and.ibm.ge.2) iw = ngs(ibm-1)
-
-!        do jk=1,klev+1
-!           zbbcd(jk)=0.0_rb
-!           zbbcu(jk)=0.0_rb
-!           zbbfd(jk)=0.0_rb
-!           zbbfu(jk)=0.0_rb
-!        enddo
-
-! Top of g-point interval loop within each band (iw is cumulative counter) 
-         do jg = 1,igt
-            iw = iw+1
+! PHASE RRTMG SW step 6b: the band and g-point loops are COLLAPSED into one loop over the
+! absolute g-point index. This is an EXACT rewrite, not an approximation, on three facts:
+!   1. `iout = 0` is hardcoded in rrtmg_sw, so the `if (iout>0 .and. ibm>=2) iw = ngs(ibm-1)`
+!      reset is dead code and `iw` is a pure 1..ngptsw counter. GUARDED below rather than
+!      assumed -- if anyone ever sets iout>0 the guard fires instead of silently mis-indexing.
+!   2. `ngb(iw)` already maps every g-point to its band (values 16..29 = jb), so the outer loop
+!      index is recoverable per g-point instead of being carried. It is `!$acc declare create`d
+!      and pushed at init, so it is readable from the device.
+!   3. `jg` and `igt` are referenced ZERO times in the loop body (measured); only `iw` (194x),
+!      `ibm` (24x) and `jb` (1x) are, and all three are derivable from iw.
+! Removing the carried `iw = iw+1` is the whole point: it is the loop-carried dependency that
+! makes the g-points look sequential when they are in fact mutually independent.
+! The iout guard is on the HOST, at the single place iout is set (search RRTMG_SW_IOUT_GUARD in
+! rrtmg_sw) -- it cannot live here, because spcvmc_sw is `!$acc routine seq` and can neither
+! stop nor write, and threading an ierr out of it for a condition the driver hardcodes would be
+! more machinery than the risk warrants.
+      do iw = 1, ngptsw
+         jb  = ngb(iw)
+         ibm = jb - 15
 
 ! Apply adjustment for correct Earth/Sun distance and zenith angle to incoming solar flux
             sp_zincflx(iw,islot) = adjflux(jb) * sp_zsflxzen(iw,islot) * prmu0
@@ -9677,50 +9691,70 @@
 !   Two-stream calculations go from top to bottom; 
 !   layer indexing is reversed to go bottom to top for output arrays
 
-            do jk=1,klev+1
-               ikl=klev+2-jk
+! End loop on iw, g-point (band loop collapsed into it -- step 6b)
+      enddo
 
-! Accumulate spectral fluxes over bands - inactive
-!               zbbfu(ikl) = zbbfu(ikl) + zincflx(iw)*zfu(jk)  
-!               zbbfd(ikl) = zbbfd(ikl) + zincflx(iw)*zfd(jk)
-!               zbbcu(ikl) = zbbcu(ikl) + zincflx(iw)*zcu(jk)
-!               zbbcd(ikl) = zbbcd(ikl) + zincflx(iw)*zcd(jk)
-!               zbbfddir(ikl) = zbbfddir(ikl) + zincflx(iw)*ztdbt_nodel(jk)
-!               zbbcddir(ikl) = zbbcddir(ikl) + zincflx(iw)*ztdbtc_nodel(jk)
+! PHASE RRTMG SW step 6b: the 14 spectral flux accumulations used to sit INSIDE the g-point loop,
+! summing across g-points into pbb*/puv*/pni*. That is the one genuine cross-g-point dependency
+! in spcvmc_sw, and left in place it would force either atomics or a serialised vector loop.
+! It is now a SEPARATE loop over LEVELS, reducing over g-points inside. Two reasons this shape:
+!   - it removes 112 x (klev+1) atomics, which would have cost more than the parallelism gained;
+!   - the level loop is itself ~klev+1 (~100-300) iterations wide, so it parallelises too and
+!     does not become the new serial tail.
+!
+! BIT-IDENTICAL, and it depends on a fact worth stating: all 14 arrays are set to EXACTLY 0._rb
+! in the initialisation loop above, and this is their only accumulation site. So the original
+! ((((0 + t1) + t2) + t3) ... ) and the new (0 + ((t1 + t2) + t3 ... )) differ only by adding a
+! zero seed, which is exact in IEEE. The g-point summation ORDER is unchanged (1 -> ngptsw), so
+! no other reassociation occurs. Had the arrays carried a nonzero value in, this restructure
+! would NOT have been bit-identical and would have needed judging on magnitude instead.
+      do jk = 1, klev+1
+         ikl = klev+2-jk
+         zsbbfu = 0._rb ; zsbbfd = 0._rb ; zsbbcu = 0._rb ; zsbbcd = 0._rb
+         zsbbfddir = 0._rb ; zsbbcddir = 0._rb
+         zsuvcd = 0._rb ; zsuvfd = 0._rb ; zsuvcddir = 0._rb ; zsuvfddir = 0._rb
+         zsnicd = 0._rb ; zsnifd = 0._rb ; zsnicddir = 0._rb ; zsnifddir = 0._rb
+         do iw = 1, ngptsw
+            ibm  = ngb(iw) - 15
+            zinc = sp_zincflx(iw,islot)
 
-! Accumulate spectral fluxes over whole spectrum  
-               pbbfu(ikl) = pbbfu(ikl) + sp_zincflx(iw,islot)*sp_zfu(jk,iw,islot)
-               pbbfd(ikl) = pbbfd(ikl) + sp_zincflx(iw,islot)*sp_zfd(jk,iw,islot)
-               pbbcu(ikl) = pbbcu(ikl) + sp_zincflx(iw,islot)*sp_zcu(jk,iw,islot)
-               pbbcd(ikl) = pbbcd(ikl) + sp_zincflx(iw,islot)*sp_zcd(jk,iw,islot)
-               pbbfddir(ikl) = pbbfddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbt_nodel(jk,iw,islot)
-               pbbcddir(ikl) = pbbcddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbtc_nodel(jk,iw,islot)
-            enddo
+! Accumulate spectral fluxes over whole spectrum
+            zsbbfu    = zsbbfu    + zinc*sp_zfu(jk,iw,islot)
+            zsbbfd    = zsbbfd    + zinc*sp_zfd(jk,iw,islot)
+            zsbbcu    = zsbbcu    + zinc*sp_zcu(jk,iw,islot)
+            zsbbcd    = zsbbcd    + zinc*sp_zcd(jk,iw,islot)
+            zsbbfddir = zsbbfddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
+            zsbbcddir = zsbbcddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
 
 ! Accumulate direct fluxes for UV/visible bands
-               if (ibm >= 10 .and. ibm <= 13) then
-            do jk=1,klev+1
-               ikl=klev+2-jk
-                  puvcd(ikl) = puvcd(ikl) + sp_zincflx(iw,islot)*sp_zcd(jk,iw,islot)
-                  puvfd(ikl) = puvfd(ikl) + sp_zincflx(iw,islot)*sp_zfd(jk,iw,islot)
-                  puvcddir(ikl) = puvcddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbtc_nodel(jk,iw,islot)
-                  puvfddir(ikl) = puvfddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbt_nodel(jk,iw,islot)
-            enddo
+            if (ibm >= 10 .and. ibm <= 13) then
+               zsuvcd    = zsuvcd    + zinc*sp_zcd(jk,iw,islot)
+               zsuvfd    = zsuvfd    + zinc*sp_zfd(jk,iw,islot)
+               zsuvcddir = zsuvcddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
+               zsuvfddir = zsuvfddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
 ! Accumulate direct fluxes for near-IR bands
-               else if (ibm == 14 .or. ibm <= 9) then  
-            do jk=1,klev+1
-               ikl=klev+2-jk
-                  pnicd(ikl) = pnicd(ikl) + sp_zincflx(iw,islot)*sp_zcd(jk,iw,islot)
-                  pnifd(ikl) = pnifd(ikl) + sp_zincflx(iw,islot)*sp_zfd(jk,iw,islot)
-                  pnicddir(ikl) = pnicddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbtc_nodel(jk,iw,islot)
-                  pnifddir(ikl) = pnifddir(ikl) + sp_zincflx(iw,islot)*sp_ztdbt_nodel(jk,iw,islot)
-            enddo
-               endif
+            else if (ibm == 14 .or. ibm <= 9) then
+               zsnicd    = zsnicd    + zinc*sp_zcd(jk,iw,islot)
+               zsnifd    = zsnifd    + zinc*sp_zfd(jk,iw,islot)
+               zsnicddir = zsnicddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
+               zsnifddir = zsnifddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
+            endif
+         enddo
 
-! End loop on jg, g-point interval
-         enddo             
-
-! End loop on jb, spectral band
+         pbbfu(ikl)    = pbbfu(ikl)    + zsbbfu
+         pbbfd(ikl)    = pbbfd(ikl)    + zsbbfd
+         pbbcu(ikl)    = pbbcu(ikl)    + zsbbcu
+         pbbcd(ikl)    = pbbcd(ikl)    + zsbbcd
+         pbbfddir(ikl) = pbbfddir(ikl) + zsbbfddir
+         pbbcddir(ikl) = pbbcddir(ikl) + zsbbcddir
+         puvcd(ikl)    = puvcd(ikl)    + zsuvcd
+         puvfd(ikl)    = puvfd(ikl)    + zsuvfd
+         puvcddir(ikl) = puvcddir(ikl) + zsuvcddir
+         puvfddir(ikl) = puvfddir(ikl) + zsuvfddir
+         pnicd(ikl)    = pnicd(ikl)    + zsnicd
+         pnifd(ikl)    = pnifd(ikl)    + zsnifd
+         pnicddir(ikl) = pnicddir(ikl) + zsnicddir
+         pnifddir(ikl) = pnifddir(ikl) + zsnifddir
       enddo                    
 
       end subroutine spcvmc_sw
@@ -10388,6 +10422,15 @@
 ! Initializations
 
       iout = 0 !BSINGH(PNNL) initializing iout to zero(Might be wrong!) as this variable is never initialized but used in spcvmc_sw
+! RRTMG_SW_IOUT_GUARD -- PHASE RRTMG SW step 6b. spcvmc_sw's band/g-point loop nest is collapsed
+! to a single loop over the absolute g-point index, which is exact ONLY while iout = 0: a
+! positive iout re-enables the per-band output path, whose `iw = ngs(ibm-1)` reset makes iw
+! something other than a straight 1..ngptsw counter. iout is hardcoded immediately above and has
+! been for the life of this file, so this is a tripwire for a future edit, not a live branch.
+      if (iout .ne. 0) then
+         call wrf_error_fatal('RRTMG_SW: iout /= 0 requires the per-band g-point loop; '// &
+                              'spcvmc_sw collapses that nest (SW step 6b). See RRTMG_SW_IOUT_GUARD.')
+      endif
       zepsec = 1.e-06_rb
       zepzen = 1.e-10_rb
 !jm not thread safe      oneminus = 1.0_rb - zepsec
