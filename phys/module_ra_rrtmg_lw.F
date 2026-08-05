@@ -189,6 +189,15 @@
       real(kind=rb) :: absliq0
       real(kind=rb) , dimension(58,16) :: absliq1
 
+
+      !$acc declare create(abscld1, absice0, absice1, absice2, absice3, absliq0, absliq1)
+
+      contains
+
+      subroutine rrlw_cld_acc_update
+      !$acc update device(abscld1, absice0, absice1, absice2, absice3, absliq0, absliq1)
+      end subroutine rrlw_cld_acc_update
+
       end module rrlw_cld
 
       module rrlw_con
@@ -230,6 +239,17 @@
       real(kind=rb) :: avogad, alosmt, gascon
       real(kind=rb) :: radcn1, radcn2
       real(kind=rb) :: sbcnst, secdy
+
+
+      !$acc declare create(fluxfac, heatfac, oneminus, pi, grav, planck, boltz, clight, avogad,  &
+      !$acc        alosmt, gascon, radcn1, radcn2, sbcnst, secdy)
+
+      contains
+
+      subroutine rrlw_con_acc_update
+      !$acc update device(fluxfac, heatfac, oneminus, pi, grav, planck, boltz, clight, avogad,  &
+      !$acc        alosmt, gascon, radcn1, radcn2, sbcnst, secdy)
+      end subroutine rrlw_con_acc_update
 
       end module rrlw_con
 
@@ -302,6 +322,17 @@
 
       equivalence (ka(1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, kao_mn2, kbo_mn2, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mn2, kb_mn2, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg01_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, kao_mn2, kbo_mn2, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mn2, kb_mn2, selfref, forref)
+      end subroutine rrlw_kg01_acc_update
+
       end module rrlw_kg01
 
       module rrlw_kg02
@@ -370,6 +401,17 @@
       real(kind=rb) :: refparam(13)
 
       equivalence (ka(1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
+
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref, refparam)
+
+      contains
+
+      subroutine rrlw_kg02_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref, refparam)
+      end subroutine rrlw_kg02_acc_update
 
       end module rrlw_kg02
 
@@ -445,6 +487,17 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)),(kb(1,1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, kao_mn2o, kbo_mn2o, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mn2o, kb_mn2o, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg03_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, kao_mn2o, kbo_mn2o, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mn2o, kb_mn2o, selfref, forref)
+      end subroutine rrlw_kg03_acc_update
+
       end module rrlw_kg03
 
       module rrlw_kg04
@@ -509,6 +562,17 @@
       real(kind=rb) :: selfref(10,ng4)  ,forref(4,ng4)
 
       equivalence (ka(1,1,1,1),absa(1,1)),(kb(1,1,13,1),absb(1,1))
+
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg04_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+      end subroutine rrlw_kg04_acc_update
 
       end module rrlw_kg04
 
@@ -586,6 +650,17 @@
       
       equivalence (ka(1,1,1,1),absa(1,1)),(kb(1,1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, kao_mo3, selfrefo, forrefo, ccl4o,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mo3, selfref, forref, ccl4)
+
+      contains
+
+      subroutine rrlw_kg05_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, kao_mo3, selfrefo, forrefo, ccl4o,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mo3, selfref, forref, ccl4)
+      end subroutine rrlw_kg05_acc_update
+
       end module rrlw_kg05
 
       module rrlw_kg06
@@ -660,6 +735,17 @@
       real(kind=rb) , dimension(ng6) :: cfc12
 
       equivalence (ka(1,1,1),absa(1,1))
+
+
+      !$acc declare create(fracrefao, kao, kao_mco2, selfrefo, forrefo, cfc11adjo, cfc12o,  &
+      !$acc        fracrefa, absa, ka_mco2, selfref, forref, cfc11adj, cfc12)
+
+      contains
+
+      subroutine rrlw_kg06_acc_update
+      !$acc update device(fracrefao, kao, kao_mco2, selfrefo, forrefo, cfc11adjo, cfc12o, fracrefa,  &
+      !$acc        absa, ka_mco2, selfref, forref, cfc11adj, cfc12)
+      end subroutine rrlw_kg06_acc_update
 
       end module rrlw_kg06
 
@@ -737,6 +823,17 @@
       real(kind=rb) :: forref(4,ng7)
 
       equivalence (ka(1,1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
+
+
+      !$acc declare create(fracrefbo, fracrefao, kao, kbo, kao_mco2, kbo_mco2, selfrefo, forrefo,  &
+      !$acc        fracrefb, fracrefa, absa, absb, ka_mco2, kb_mco2, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg07_acc_update
+      !$acc update device(fracrefbo, fracrefao, kao, kbo, kao_mco2, kbo_mco2, selfrefo, forrefo,  &
+      !$acc        fracrefb, fracrefa, absa, absb, ka_mco2, kb_mco2, selfref, forref)
+      end subroutine rrlw_kg07_acc_update
 
       end module rrlw_kg07
 
@@ -838,6 +935,21 @@
 
       equivalence (ka(1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, cfc12o, cfc22adjo, kao, kao_mco2, kao_mn2o,  &
+      !$acc        kao_mo3, kbo, kbo_mco2, kbo_mn2o, selfrefo, forrefo, fracrefa, fracrefb, cfc12,  &
+      !$acc        cfc22adj, absa, absb, ka_mco2, ka_mn2o, ka_mo3, kb_mco2, kb_mn2o, selfref,  &
+      !$acc        forref)
+
+      contains
+
+      subroutine rrlw_kg08_acc_update
+      !$acc update device(fracrefao, fracrefbo, cfc12o, cfc22adjo, kao, kao_mco2, kao_mn2o,  &
+      !$acc        kao_mo3, kbo, kbo_mco2, kbo_mn2o, selfrefo, forrefo, fracrefa, fracrefb, cfc12,  &
+      !$acc        cfc22adj, absa, absb, ka_mco2, ka_mn2o, ka_mo3, kb_mco2, kb_mn2o, selfref,  &
+      !$acc        forref)
+      end subroutine rrlw_kg08_acc_update
+
       end module rrlw_kg08
 
       module rrlw_kg09
@@ -917,6 +1029,17 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefbo, fracrefao, kao, kbo, kao_mn2o, kbo_mn2o, selfrefo, forrefo,  &
+      !$acc        fracrefb, fracrefa, absa, absb, ka_mn2o, kb_mn2o, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg09_acc_update
+      !$acc update device(fracrefbo, fracrefao, kao, kbo, kao_mn2o, kbo_mn2o, selfrefo, forrefo,  &
+      !$acc        fracrefb, fracrefa, absa, absb, ka_mn2o, kb_mn2o, selfref, forref)
+      end subroutine rrlw_kg09_acc_update
+
       end module rrlw_kg09
 
       module rrlw_kg10
@@ -988,6 +1111,17 @@
       real(kind=rb) :: forref(4,ng10)
 
       equivalence (ka(1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
+
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg10_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+      end subroutine rrlw_kg10_acc_update
 
       end module rrlw_kg10
 
@@ -1069,6 +1203,17 @@
 
       equivalence (ka(1,1,1),absa(1,1)),(kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, kao_mo2, kbo_mo2, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mo2, kb_mo2, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg11_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, kao_mo2, kbo_mo2, selfrefo, forrefo,  &
+      !$acc        fracrefa, fracrefb, absa, absb, ka_mo2, kb_mo2, selfref, forref)
+      end subroutine rrlw_kg11_acc_update
+
       end module rrlw_kg11
 
       module rrlw_kg12
@@ -1129,6 +1274,15 @@
       real(kind=rb) :: forref(4,ng12)
 
       equivalence (ka(1,1,1,1),absa(1,1))
+
+
+      !$acc declare create(fracrefao, kao, selfrefo, forrefo, fracrefa, absa, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg12_acc_update
+      !$acc update device(fracrefao, kao, selfrefo, forrefo, fracrefa, absa, selfref, forref)
+      end subroutine rrlw_kg12_acc_update
 
       end module rrlw_kg12
 
@@ -1207,6 +1361,17 @@
 
       equivalence (ka(1,1,1,1),absa(1,1))
 
+
+      !$acc declare create(fracrefbo, fracrefao, kao, kao_mco2, kao_mco, kbo_mo3, selfrefo,  &
+      !$acc        forrefo, fracrefb, fracrefa, absa, ka_mco2, ka_mco, kb_mo3, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg13_acc_update
+      !$acc update device(fracrefbo, fracrefao, kao, kao_mco2, kao_mco, kbo_mo3, selfrefo, forrefo,  &
+      !$acc        fracrefb, fracrefa, absa, ka_mco2, ka_mco, kb_mo3, selfref, forref)
+      end subroutine rrlw_kg13_acc_update
+
       end module rrlw_kg13
 
       module rrlw_kg14
@@ -1279,6 +1444,17 @@
 
       equivalence (ka(1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg14_acc_update
+      !$acc update device(fracrefao, fracrefbo, kao, kbo, selfrefo, forrefo, fracrefa, fracrefb,  &
+      !$acc        absa, absb, selfref, forref)
+      end subroutine rrlw_kg14_acc_update
+
       end module rrlw_kg14
 
       module rrlw_kg15
@@ -1344,6 +1520,17 @@
       real(kind=rb) :: forref(4,ng15)
 
       equivalence (ka(1,1,1,1),absa(1,1))
+
+
+      !$acc declare create(fracrefao, kao, kao_mn2, selfrefo, forrefo, fracrefa, absa, ka_mn2,  &
+      !$acc        selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg15_acc_update
+      !$acc update device(fracrefao, kao, kao_mn2, selfrefo, forrefo, fracrefa, absa, ka_mn2,  &
+      !$acc        selfref, forref)
+      end subroutine rrlw_kg15_acc_update
 
       end module rrlw_kg15
 
@@ -1415,6 +1602,17 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+      !$acc declare create(fracrefbo, fracrefao, kao, kbo, selfrefo, forrefo, fracrefb, fracrefa,  &
+      !$acc        absa, absb, selfref, forref)
+
+      contains
+
+      subroutine rrlw_kg16_acc_update
+      !$acc update device(fracrefbo, fracrefao, kao, kbo, selfrefo, forrefo, fracrefb, fracrefa,  &
+      !$acc        absa, absb, selfref, forref)
+      end subroutine rrlw_kg16_acc_update
+
       end module rrlw_kg16
 
 
@@ -1446,6 +1644,15 @@
       real(kind=rb) , dimension(59) :: preflog
       real(kind=rb) , dimension(59) :: tref
       real(kind=rb) :: chi_mls(7,59)
+
+
+      !$acc declare create(pref, preflog, tref, chi_mls)
+
+      contains
+
+      subroutine rrlw_ref_acc_update
+      !$acc update device(pref, preflog, tref, chi_mls)
+      end subroutine rrlw_ref_acc_update
 
       end module rrlw_ref
 
@@ -1492,6 +1699,15 @@
 
       real(kind=rb), parameter :: pade = 0.278_rb
       real(kind=rb) :: bpade
+
+
+      !$acc declare create(tau_tbl, exp_tbl, tfn_tbl, bpade)
+
+      contains
+
+      subroutine rrlw_tbl_acc_update
+      !$acc update device(tau_tbl, exp_tbl, tfn_tbl, bpade)
+      end subroutine rrlw_tbl_acc_update
 
       end module rrlw_tbl
 
@@ -1622,6 +1838,17 @@
 
       integer(kind=im) :: nxmol
       integer(kind=im) :: ixindx(maxinpx)
+
+
+      !$acc declare create(ng, nspa, nspb, wavenum1, wavenum2, delwave, totplnk, totplk16, ngc,  &
+      !$acc        ngs, ngn, ngb, ngm, wt, rwgt, nxmol, ixindx)
+
+      contains
+
+      subroutine rrlw_wvn_acc_update
+      !$acc update device(ng, nspa, nspb, wavenum1, wavenum2, delwave, totplnk, totplk16, ngc, ngs,  &
+      !$acc        ngn, ngb, ngm, wt, rwgt, nxmol, ixindx)
+      end subroutine rrlw_wvn_acc_update
 
       end module rrlw_wvn
 
@@ -2091,8 +2318,13 @@ contains
       subroutine mcica_subcol_lw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwp, clwp, cswp, rei, rel, res, tauc, &
                        hgt, idcor, juldat, lat, &
-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl)
-
+                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
+                       ierr)
+!
+! PHASE RRTMG: `ierr` replaces the internal `stop`s -- neither `stop` nor wrf_error_fatal is
+! executable on the device. Codes: 0 ok, 1 invalid icld, 2 KISSVEC seed needs pmid ordered from
+! the bottom four layers. The HOST caller raises the error.
+!
 ! ----- Input -----
 ! Control
       integer(kind=im), intent(in) :: iplon           ! column/longitude index
@@ -2137,7 +2369,11 @@ contains
                                                       !    Dimensions: (ncol,nlay)
       integer(kind=im), intent(in) :: idcor           ! Decorrelation length type
       integer(kind=im), intent(in) :: juldat          ! Julian date (day of year, 1-365)
-      real(kind=rb),    intent(in) :: lat             ! latitude (degrees, -90 to 90)
+! PHASE RRTMG step 6c-batch: lat is now PER COLUMN. It was a scalar applied to every column via
+! `decorr_len(:) = f(lat)`, which was already wrong for any ncol > 1 -- latent, because WRF only
+! ever called this with ncol = 1. Batching makes it live, so it is fixed rather than worked
+! around. Only read when idcor = 1 (idcor defaults to 0 -> constant Zo_default).
+      real(kind=rb),    intent(in) :: lat(:)          ! latitude per column (degrees, -90..90)
 
 ! ----- Output -----
 ! Atmosphere/clouds - cldprmc [mcica]
@@ -2156,6 +2392,7 @@ contains
       real(kind=rb), intent(out) :: resnmcl(:,:)      ! snow partcle size (microns)
                                                       !    Dimensions: (ncol,nlay)
       real(kind=rb), intent(out) :: taucmcl(:,:,:)    ! in-cloud optical depth [mcica]
+      integer(kind=im), intent(out) :: ierr            ! PHASE RRTMG: 0=ok, else abort code
                                                       !    Dimensions: (ngptlw,ncol,nlay)
 !      real(kind=rb), intent(out) :: ssacmcl(:,:,:)   ! in-cloud single scattering albedo [mcica]
                                                       !    Dimensions: (ngptlw,ncol,nlay)
@@ -2183,9 +2420,13 @@ contains
        real(kind=rb), parameter :: Zo_default = 2500._rb  ! default constant decorrelation length (m)
 
 ! Return if clear sky; or stop if icld out of range
+      ierr = 0
       if (icld.eq.0) return
-      if (icld.lt.0.or.icld.gt.5) then 
-         stop 'MCICA_SUBCOL: INVALID ICLD'
+      if (icld.lt.0.or.icld.gt.5) then
+!        PHASE RRTMG: was `stop 'MCICA_SUBCOL: INVALID ICLD'`. icld is scalar configuration, so
+!        this is also pre-checkable on the host; the flag is the belt-and-braces path.
+         ierr = 1
+         return
       endif 
 
 ! NOTE: For GCM mode, permuteseed must be offset between LW and SW by at least the number of subcolumns
@@ -2226,7 +2467,7 @@ contains
 ! Latitude in radians, decorrelation length in meters
 !         decorr_len(:) = ( am1 + am2 * exp(-(lat*180._rb/pi - am3)**2 / (am4*am4)) ) * 1.e3_rb
 ! Latitude in degrees, decorrelation length in meters
-         decorr_len(:) = ( am1 + am2 * exp(-(lat - am3)**2 / (am4*am4)) ) * 1.e3_rb
+         decorr_len(:) = ( am1 + am2 * exp(-(lat(:) - am3)**2 / (am4*am4)) ) * 1.e3_rb
       else
 ! Spatially and temporally constant decorrelation length
          decorr_len(:) = Zo_default
@@ -2235,7 +2476,8 @@ contains
 !  Generate the stochastic subcolumns of cloud optical properties for the longwave;
       call generate_stochastic_clouds (ncol, nlay, nsubclw, icld, irng, pmid, cldfrac, clwp, ciwp, cswp, tauc, &
                                hgt, decorr_len, &
-                               cldfmcl, clwpmcl, ciwpmcl, cswpmcl, taucmcl, permuteseed)
+                               cldfmcl, clwpmcl, ciwpmcl, cswpmcl, taucmcl, permuteseed, &
+                               ierr)
 
       end subroutine mcica_subcol_lw
 
@@ -2243,7 +2485,8 @@ contains
 !-------------------------------------------------------------------------------------------------
       subroutine generate_stochastic_clouds(ncol, nlay, nsubcol, icld, irng, pmid, cld, clwp, ciwp, cswp, tauc, &
                                    hgt, decorr_len, &
-                                   cld_stoch, clwp_stoch, ciwp_stoch, cswp_stoch, tauc_stoch, changeSeed) 
+                                   cld_stoch, clwp_stoch, ciwp_stoch, cswp_stoch, tauc_stoch, changeSeed, &
+                                   ierr)
 !-------------------------------------------------------------------------------------------------
 
   !----------------------------------------------------------------------------------------------------------------
@@ -2319,6 +2562,7 @@ contains
                                                       !  1 = Mersenne Twister
       integer(kind=im), intent(in) :: nsubcol         ! number of sub-columns (g-point intervals)
       integer(kind=im), optional, intent(in) :: changeSeed     ! allows permuting seed
+!     PHASE RRTMG: ierr initialised here so every exit path defines it.
 
 ! Column state (cloud fraction, cloud water, cloud ice) + variables needed to read physics state 
       real(kind=rb), intent(in) :: pmid(:,:)          ! layer pressure (Pa)
@@ -2353,6 +2597,7 @@ contains
       real(kind=rb), intent(out) :: cswp_stoch(:,:,:) ! subcolumn in-cloud snow path
                                                       !    Dimensions: (ngptlw,ncol,nlay)
       real(kind=rb), intent(out) :: tauc_stoch(:,:,:) ! subcolumn in-cloud optical depth
+      integer(kind=im), intent(out) :: ierr            ! PHASE RRTMG: 0=ok, else abort code
                                                       !    Dimensions: (ngptlw,ncol,nlay)
 !      real(kind=rb), intent(out) :: ssac_stoch(:,:,:)! subcolumn in-cloud single scattering albedo
                                                       !    Dimensions: (ngptlw,ncol,nlay)
@@ -2384,19 +2629,23 @@ contains
 !      real(kind=rb), parameter :: qmin   = 1.0e-10_rb   ! min cloud water and cloud ice (not used)
 
 ! Variables related to random number and seed 
-      real(kind=rb), dimension(nsubcol, ncol, nlay) :: CDF, CDF2      ! random numbers
+      real(kind=rb), dimension(:,:,:), allocatable :: CDF, CDF2      ! random numbers
       integer(kind=im), dimension(ncol) :: seed1, seed2, seed3, seed4 ! seed to create random number (kissvec)
       real(kind=rb), dimension(ncol) :: rand_num      ! random number (kissvec)
       integer(kind=im) :: iseed                       ! seed to create random number (Mersenne Teister)
       real(kind=rb) :: rand_num_mt                    ! random number (Mersenne Twister)
 
 ! Flag to identify cloud fraction in subcolumns
-      logical,  dimension(nsubcol, ncol, nlay) :: iscloudy   ! flag that says whether a gridbox is cloudy
+      logical,  dimension(:,:,:), allocatable :: iscloudy   ! flag that says whether a gridbox is cloudy
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n         ! indices
+      integer(kind=im) :: ks1, ks2, ks3, ks4
+      real(kind=rb)    :: rnum, cdf_cur, cdf_prev
 
 !------------------------------------------------------------------------------------------ 
+
+      ierr = 0
 
 ! Check that irng is in bounds; if not, set to default
       if (irng .ne. 0) irng = 1
@@ -2422,8 +2671,10 @@ contains
 ! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.  
 ! Must use pmid from bottom four layers. 
          do i=1,ncol
-            if (pmid(i,1).lt.pmid(i,2)) then 
-               stop 'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.'
+            if (pmid(i,1).lt.pmid(i,2)) then
+!              PHASE RRTMG: was `stop`. Not executable on the device; the host raises it.
+               ierr = 2
+               return
             endif 
             seed1(i) = (pmid(i,1) - int(pmid(i,1)))  * 1000000000_im
             seed2(i) = (pmid(i,2) - int(pmid(i,2)))  * 1000000000_im
@@ -2442,6 +2693,47 @@ contains
 
 ! generate the random numbers  
 
+! PHASE RRTMG PERF (2026-08-04): fused maximum-random walk ON THE DEVICE, one thread per column.
+! Bit-identical: the walk needs only CDF at ilev-1 for the same (isubcol,i) -> one carried scalar,
+! and a column's draws arrive in the same order the vector kissvec produced them.
+      if (overlap .eq. 2 .and. irng .eq. 0) then
+!$acc parallel loop gang vector &
+!$acc   private(ks1, ks2, ks3, ks4, rnum, cdf_cur, cdf_prev, isubcol, ilev, n)
+         do i = 1, ncol
+            ks1 = seed1(i) ; ks2 = seed2(i) ; ks3 = seed3(i) ; ks4 = seed4(i)
+            do isubcol = 1, nsubcol
+               n = ngb(isubcol)
+               cdf_prev = 0._rb
+               do ilev = 1, nlay
+                  call kissvec_s(ks1, ks2, ks3, ks4, rnum)
+                  if (ilev .eq. 1) then
+                     cdf_cur = rnum
+                  else if (cdf_prev .gt. 1._rb - cldf(i,ilev-1)) then
+                     cdf_cur = cdf_prev
+                  else
+                     cdf_cur = rnum * (1._rb - cldf(i,ilev-1))
+                  endif
+                  cdf_prev = cdf_cur
+                  if (cdf_cur .ge. 1._rb - cldf(i,ilev)) then
+                     cld_stoch(isubcol,i,ilev)  = 1._rb
+                     clwp_stoch(isubcol,i,ilev) = clwp(i,ilev)
+                     ciwp_stoch(isubcol,i,ilev) = ciwp(i,ilev)
+                     cswp_stoch(isubcol,i,ilev) = cswp(i,ilev)
+                     tauc_stoch(isubcol,i,ilev) = tauc(n,i,ilev)
+                  else
+                     cld_stoch(isubcol,i,ilev)  = 0._rb
+                     clwp_stoch(isubcol,i,ilev) = 0._rb
+                     ciwp_stoch(isubcol,i,ilev) = 0._rb
+                     cswp_stoch(isubcol,i,ilev) = 0._rb
+                     tauc_stoch(isubcol,i,ilev) = 0._rb
+                  endif
+               enddo
+            enddo
+         enddo
+         return
+      endif
+
+      allocate(CDF(nsubcol,ncol,nlay), CDF2(nsubcol,ncol,nlay), iscloudy(nsubcol,ncol,nlay))
       select case (overlap)
 
       case(1) 
@@ -2664,6 +2956,8 @@ contains
          enddo
       enddo
 
+      deallocate(CDF, CDF2, iscloudy)
+
 ! -- compute the means of the subcolumns ---
 !      mean_cld_stoch(:,:) = 0._rb
 !      mean_clwp_stoch(:,:) = 0._rb
@@ -2694,6 +2988,20 @@ contains
 !------------------------------------------------------------------
 
 !-------------------------------------------------------------------------------------------------- 
+      subroutine kissvec_s(s1, s2, s3, s4, ran)
+!$acc routine seq
+      real(kind=rb),    intent(inout) :: ran
+      integer(kind=im), intent(inout) :: s1, s2, s3, s4
+      integer(kind=im) :: kiss, mm, kk, nn
+      mm(kk, nn) = ieor (kk, ishft (kk, nn) )
+      s1 = 69069_im * s1 + 1327217885_im
+      s2 = mm (mm (mm (s2, 13_im), - 17_im), 5_im)
+      s3 = 18000_im * iand (s3, 65535_im) + ishft (s3, - 16_im)
+      s4 = 30903_im * iand (s4, 65535_im) + ishft (s4, - 16_im)
+      kiss = s1 + s2 + ishft (s3, 16_im) + s4
+      ran = kiss*2.328306e-10_rb + 0.5_rb
+      end subroutine kissvec_s
+
       subroutine kissvec(seed1,seed2,seed3,seed4,ran_arr)
 !-------------------------------------------------------------------------------------------------- 
 
@@ -2758,14 +3066,62 @@ contains
 
       implicit none
 
+
+! PHASE RRTMG task 9: slot-indexed pool for cldprmc's own per-column locals.
+! Batching died at nbatch=50 with CUDA_ERROR_LAUNCH_FAILED while running clean at nbatch=4 --
+! the gangpriv_probe2 signature. The rrtmg_lw pool did not reach down here, and cldprmc carries
+! the bulk of it. No `!$acc declare create`: these are written and read entirely on the device
+! and the build is -gpu=mem:managed, so one managed allocation is exactly right.
+! (icb is a data-initialised constant, not per-column: NOT pooled)
+      real(kind=rb), allocatable, save :: c_abscoice(:,:)
+      real(kind=rb), allocatable, save :: c_abscoliq(:,:)
+      real(kind=rb), allocatable, save :: c_abscosno(:,:)
+! PHASE RRTMG: diagnostic carrier for the liquid-radius bounds failure. One element per column
+! slot, written on the device, read on the host after the kernel returns ierr=7.
+      real(kind=rb), allocatable, save :: c_baddiag(:)
+      integer(kind=im), allocatable, save :: c_badlay(:)   ! layer index of the failure
+      integer(kind=im), allocatable, save :: c_badnl(:)    ! nlayers as cldprmc saw it
+      !$acc declare create(c_abscoice, c_abscoliq, c_abscosno, c_baddiag, c_badlay, c_badnl)
+      integer(kind=im), save :: c_nslot = 0
+
       contains
+
+      subroutine cldprmc_alloc_pool(nlayers, nslot)
+      integer(kind=im), intent(in) :: nlayers, nslot
+      if (c_nslot .ge. nslot) return
+      if (c_nslot .gt. 0) deallocate(c_abscoice, c_abscoliq, c_abscosno, c_baddiag, c_badlay, c_badnl)
+! icb not pooled (constant)
+      allocate(c_abscoice(ngptlw,nslot))
+      allocate(c_abscoliq(ngptlw,nslot))
+      allocate(c_abscosno(ngptlw,nslot))
+      allocate(c_baddiag(nslot))
+      allocate(c_badlay(nslot))
+      allocate(c_badnl(nslot))
+      c_baddiag = -1.0_rb
+      c_badlay = -1
+      c_badnl = -1
+      c_nslot = nslot
+      end subroutine cldprmc_alloc_pool
+
 
 ! ------------------------------------------------------------------------------
       subroutine cldprmc(nlayers, inflag, iceflag, liqflag, cldfmc, &
-                         ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc)
+                         ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc, &
+                         ierr, islot)
+!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
 ! ------------------------------------------------------------------------------
 
 ! Purpose:  Compute the cloud optical depth(s) for each cloudy layer.
+!
+! PHASE RRTMG: this routine is destined for the device, where `stop` and `wrf_error_fatal`
+! (which does MPI_ABORT and I/O) cannot be executed. Every abort site now sets `ierr` and
+! returns; the HOST caller raises the actual error. Codes:
+!    0  ok
+!    1  INFLAG = 1 not available with McICA          (configuration -- host-checkable)
+!    2  ice generalized effective size out of bounds (data-dependent)
+!    3  snow generalized effective size out of bounds(data-dependent)
+! Behaviour on a run that does not trip these is bit-identical: ierr stays 0 and no branch
+! that previously executed has changed.
 
 ! ------- Input -------
 
@@ -2802,6 +3158,8 @@ contains
 ! ------- Output -------
 
       integer(kind=im), intent(out) :: ncbands        ! number of cloud spectral bands
+      integer(kind=im), intent(out) :: ierr           ! PHASE RRTMG: 0=ok, else abort code
+      integer(kind=im), intent(in)  :: islot          ! PHASE RRTMG task 9: this gang's pool slot
       real(kind=rb), intent(inout) :: taucmc(:,:)     ! cloud optical depth [mcica]
                                                       !    Dimensions: (ngptlw,nlayers)
 
@@ -2811,11 +3169,11 @@ contains
       integer(kind=im) :: ib                          ! spectral band index
       integer(kind=im) :: ig                          ! g-point interval index
       integer(kind=im) :: index 
-      integer(kind=im) :: icb(nbndlw)
+      integer(kind=im) :: icb(nbndlw)   ! constant band->index map (data-initialised)
 
-      real(kind=rb) :: abscoice(ngptlw)               ! ice absorption coefficients
-      real(kind=rb) :: abscoliq(ngptlw)               ! liquid absorption coefficients
-      real(kind=rb) :: abscosno(ngptlw)               ! snow absorption coefficients
+!POOLED       real(kind=rb) :: abscoice(ngptlw)               ! ice absorption coefficients
+!POOLED       real(kind=rb) :: abscoliq(ngptlw)               ! liquid absorption coefficients
+!POOLED       real(kind=rb) :: abscosno(ngptlw)               ! snow absorption coefficients
       real(kind=rb) :: cwp                            ! cloud water path
       real(kind=rb) :: radice                         ! cloud ice effective size (microns)
       real(kind=rb) :: factor                         ! 
@@ -2885,6 +3243,7 @@ contains
 
 !jm not thread safe      hvrclc = '$Revision: 1.8 $'
 
+      ierr = 0
       ncbands = 1
 
 ! This initialization is done in rrtmg_lw_subcol.F90.
@@ -2907,8 +3266,12 @@ contains
 ! Cloud optical depth already defined in taucmc, return to main program
                return
 
-            elseif(inflag .eq. 1) then 
-                stop 'INFLAG = 1 OPTION NOT AVAILABLE WITH MCICA'
+            elseif(inflag .eq. 1) then
+!               PHASE RRTMG: was `stop 'INFLAG = 1 OPTION NOT AVAILABLE WITH MCICA'`.
+!               inflag is scalar configuration, so the host also pre-checks this before the
+!               kernel; the flag here is the belt-and-braces path.
+                ierr = 1
+                return
 !               cwp = ciwpmc(ig,lay) + clwpmc(ig,lay)
 !               taucmc(ig,lay) = abscld1 * cwp
 
@@ -2918,45 +3281,59 @@ contains
 
 ! Calculation of absorption coefficients due to ice clouds.
                if ((ciwpmc(ig,lay)+cswpmc(ig,lay)) .eq. 0.0_rb) then
-                  abscoice(ig) = 0.0_rb
-                  abscosno(ig) = 0.0_rb
+                  c_abscoice(ig,islot) = 0.0_rb
+                  c_abscosno(ig,islot) = 0.0_rb
 
                elseif (iceflag .eq. 0) then
-                  if (radice .lt. 10.0_rb) stop 'ICE RADIUS TOO SMALL'
-                  abscoice(ig) = absice0(1) + absice0(2)/radice
-                  abscosno(ig) = 0.0_rb
+!                 PHASE RRTMG: was `stop 'ICE RADIUS TOO SMALL'`. A Fortran STOP compiles on the
+!                 device to an assert (FORTRAN_STOP_STATEMENT) and kills the whole kernel with
+!                 CUDA_ERROR_ASSERT 710 -- measured, job 5444673, the first cloudy GPU run. These
+!                 three inline one-liners survived step 4, which converted only the multi-line
+!                 abort blocks; they are unreachable in clear sky, so radshort never touched them.
+                  if (radice .lt. 10.0_rb) then
+                     ierr = 4
+                     return
+                  end if
+                  c_abscoice(ig,islot) = absice0(1) + absice0(2)/radice
+                  c_abscosno(ig,islot) = 0.0_rb
 
                elseif (iceflag .eq. 1) then
-                  if (radice .lt. 13.0_rb .or. radice .gt. 130._rb) stop &
-                      'ICE RADIUS OUT OF BOUNDS'
+                  if (radice .lt. 13.0_rb .or. radice .gt. 130._rb) then
+                     ierr = 5
+                     return
+                  end if
                   ncbands = 5
                   ib = icb(ngb(ig))
-                  abscoice(ig) = absice1(1,ib) + absice1(2,ib)/radice
-                  abscosno(ig) = 0.0_rb
+                  c_abscoice(ig,islot) = absice1(1,ib) + absice1(2,ib)/radice
+                  c_abscosno(ig,islot) = 0.0_rb
 
 ! For iceflag=2 option, ice particle effective radius is limited to 5.0 to 131.0 microns
 
                elseif (iceflag .eq. 2) then
-                  if (radice .lt. 5.0_rb .or. radice .gt. 131.0_rb) stop 'ICE RADIUS OUT OF BOUNDS'
+                  if (radice .lt. 5.0_rb .or. radice .gt. 131.0_rb) then
+                     ierr = 6
+                     return
+                  end if
                      ncbands = 16
                      factor = (radice - 2._rb)/3._rb
                      index = int(factor)
                      if (index .eq. 43) index = 42
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     abscoice(ig) = &
+                     c_abscoice(ig,islot) = &
                          absice2(index,ib) + fint * &
                          (absice2(index+1,ib) - (absice2(index,ib))) 
-                     abscosno(ig) = 0.0_rb
+                     c_abscosno(ig,islot) = 0.0_rb
                
 ! For iceflag=3 option, ice particle generalized effective size is limited to 5.0 to 140.0 microns
 
                elseif (iceflag .ge. 3) then
                   if (radice .lt. 5.0_rb .or. radice .gt. 140.0_rb) then
-                         write(errmess,'(A,i5,i5,f8.2,f8.2)' )         &
-               'ERROR: ICE GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS'   &
-               ,ig, lay, ciwpmc(ig,lay), radice
-                         call wrf_error_fatal(errmess)
+!                        PHASE RRTMG: was write(errmess,...) + call wrf_error_fatal(errmess).
+!                        Neither formatted I/O nor MPI_ABORT is executable on the device; the
+!                        host caller reports this using ierr and the (ig,lay) it re-derives.
+                         ierr = 2
+                         return
                      end if
                      ncbands = 16
                      factor = (radice - 2._rb)/3._rb
@@ -2964,10 +3341,10 @@ contains
                      if (index .eq. 46) index = 45
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     abscoice(ig) = &
+                     c_abscoice(ig,islot) = &
                          absice3(index,ib) + fint * &
                          (absice3(index+1,ib) - (absice3(index,ib)))
-                     abscosno(ig) = 0.0_rb
+                     c_abscosno(ig,islot) = 0.0_rb
    
                endif
 
@@ -2975,10 +3352,9 @@ contains
                if (cswpmc(ig,lay).gt.0.0_rb .and. iceflag .eq. 5) then
                   radsno = resnmc(lay)
                   if (radsno .lt. 5.0_rb .or. radsno .gt. 140.0_rb) then
-                         write(errmess,'(A,i5,i5,f8.2,f8.2)' )         &
-               'ERROR: SNOW GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS'   &
-               ,ig, lay, cswpmc(ig,lay), radsno
-                         call wrf_error_fatal(errmess)
+!                        PHASE RRTMG: was write(errmess,...) + call wrf_error_fatal(errmess).
+                         ierr = 3
+                         return
                      end if
                      ncbands = 16
                      factor = (radsno - 2._rb)/3._rb
@@ -2986,7 +3362,7 @@ contains
                      if (index .eq. 46) index = 45
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     abscosno(ig) = &
+                     c_abscosno(ig,islot) = &
                          absice3(index,ib) + fint * &
                          (absice3(index+1,ib) - (absice3(index,ib)))
                endif
@@ -2994,28 +3370,40 @@ contains
                   
 ! Calculation of absorption coefficients due to water clouds.
                if (clwpmc(ig,lay) .eq. 0.0_rb) then
-                  abscoliq(ig) = 0.0_rb
+                  c_abscoliq(ig,islot) = 0.0_rb
 
                elseif (liqflag .eq. 0) then
-                   abscoliq(ig) = absliq0
+                   c_abscoliq(ig,islot) = absliq0
 
                elseif (liqflag .eq. 1) then
                   radliq = relqmc(lay)
-                  if (radliq .lt. 2.5_rb .or. radliq .gt. 60._rb) stop &
-                       'LIQUID EFFECTIVE RADIUS OUT OF BOUNDS'
+!                 PHASE RRTMG: was `stop 'LIQUID EFFECTIVE RADIUS OUT OF BOUNDS'`. THIS is the
+!                 device STOP that killed the cloudy run with CUDA_ERROR_ASSERT 710 -- located by
+!                 disassembling the cubin (__assertfail relocation in .rel.text.cldprmc), not by
+!                 grepping, which missed it: the statement is `stop &` continued onto the next
+!                 line, so patterns anchored on `stop '...'` or `stop$` slide right past it.
+!                 c_baddiag carries the offending value out so the host can distinguish a genuine
+!                 out-of-range radius from garbage arriving on the device.
+                  if (radliq .lt. 2.5_rb .or. radliq .gt. 60._rb) then
+                     c_baddiag(islot) = radliq
+                     c_badlay(islot)  = lay
+                     c_badnl(islot)   = nlayers
+                     ierr = 7
+                     return
+                  end if
                   index = int(radliq - 1.5_rb)
                   if (index .eq. 0) index = 1
                   if (index .eq. 58) index = 57
                   fint = radliq - 1.5_rb - float(index)
                   ib = ngb(ig)
-                  abscoliq(ig) = &
+                  c_abscoliq(ig,islot) = &
                         absliq1(index,ib) + fint * &
                         (absliq1(index+1,ib) - (absliq1(index,ib)))
                endif
 
-               taucmc(ig,lay) = ciwpmc(ig,lay) * abscoice(ig) + &
-                                clwpmc(ig,lay) * abscoliq(ig) + &
-                                cswpmc(ig,lay) * abscosno(ig)
+               taucmc(ig,lay) = ciwpmc(ig,lay) * c_abscoice(ig,islot) + &
+                                clwpmc(ig,lay) * c_abscoliq(ig,islot) + &
+                                cswpmc(ig,lay) * c_abscosno(ig,islot)
 
             endif
          endif
@@ -3057,6 +3445,15 @@ contains
       real(kind=rb) :: wtdiff, rec_6
       real(kind=rb) :: a0(nbndlw),a1(nbndlw),a2(nbndlw)! diffusivity angle adjustment coefficients
 
+! PHASE RRTMG step 6c: rtrnmc reads these from module scope, so on the device they must be
+! device-resident. nvfortran says so explicitly, but only as a WARNING that the build's -w hides:
+!    NVFORTRAN-W-1054-Module variables used in acc routine need to be in acc declare create()
+! The consequence is NOT a compile error -- it silently skips generating device code for rtrnmc,
+! and the failure surfaces much later as
+!    nvlink error : Undefined reference to 'rrtmg_lw_rtrnmc_rtrnmc_'
+! They are `data`-initialised and never written at runtime, so one push at init is enough.
+!$acc declare create(wtdiff, rec_6, a0, a1, a2)
+
 ! This secant and weight corresponds to the standard diffusivity 
 ! angle.  This initial value is redefined below for some bands.
       data wtdiff /0.5_rb/
@@ -3079,14 +3476,69 @@ contains
                0.414_rb,  0.00_rb,  0.00_rb,  0.00_rb, &
                 0.00_rb,  0.00_rb,  0.00_rb,  0.00_rb /
 
+
+! PHASE RRTMG task 9: slot-indexed pool for rtrnmc's own per-column locals.
+! Batching died at nbatch=50 with CUDA_ERROR_LAUNCH_FAILED while running clean at nbatch=4 --
+! the gangpriv_probe2 signature. The rrtmg_lw pool did not reach down here, and rtrnmc carries
+! the bulk of it. No `!$acc declare create`: these are written and read entirely on the device
+! and the build is -gpu=mem:managed, so one managed allocation is exactly right.
+      real(kind=rb), allocatable, save :: r_atot(:,:)
+      real(kind=rb), allocatable, save :: r_atrans(:,:)
+      real(kind=rb), allocatable, save :: r_bbugas(:,:)
+      real(kind=rb), allocatable, save :: r_bbutot(:,:)
+      real(kind=rb), allocatable, save :: r_clrurad(:,:)
+      real(kind=rb), allocatable, save :: r_clrdrad(:,:)
+      real(kind=rb), allocatable, save :: r_uflux(:,:)
+!$acc declare create(r_uflux)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_dflux(:,:)
+!$acc declare create(r_dflux)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_urad(:,:)
+!$acc declare create(r_urad)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_drad(:,:)
+!$acc declare create(r_drad)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_uclfl(:,:)
+!$acc declare create(r_uclfl)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_dclfl(:,:)
+!$acc declare create(r_dclfl)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      real(kind=rb), allocatable, save :: r_secdiff(:,:)
+!$acc declare create(r_secdiff)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      integer(kind=im), allocatable, save :: r_icldlyr(:,:)
+!$acc declare create(r_icldlyr)   ! PHASE RRTMG: uniform pool mapping (rtrnmc)
+      !$acc declare create(r_atot, r_atrans, r_bbugas, r_bbutot, r_clrurad, r_clrdrad,  &
+      !$acc        r_uflux, r_dflux, r_urad, r_drad, r_uclfl, r_dclfl, r_secdiff, r_icldlyr)
+      integer(kind=im), save :: r_nslot = 0
+
       contains
+
+      subroutine rtrnmc_alloc_pool(nlayers, nslot)
+      integer(kind=im), intent(in) :: nlayers, nslot
+      if (r_nslot .ge. nslot) return
+      if (r_nslot .gt. 0) deallocate(r_atot, r_atrans, r_bbugas, r_bbutot, r_clrurad, r_clrdrad, r_uflux, r_dflux, r_urad, r_drad, r_uclfl, r_dclfl, r_secdiff, r_icldlyr)
+      allocate(r_atot(nlayers,nslot))
+      allocate(r_atrans(nlayers,nslot))
+      allocate(r_bbugas(nlayers,nslot))
+      allocate(r_bbutot(nlayers,nslot))
+      allocate(r_clrurad(0:nlayers,nslot))
+      allocate(r_clrdrad(0:nlayers,nslot))
+      allocate(r_uflux(0:nlayers,nslot))
+      allocate(r_dflux(0:nlayers,nslot))
+      allocate(r_urad(0:nlayers,nslot))
+      allocate(r_drad(0:nlayers,nslot))
+      allocate(r_uclfl(0:nlayers,nslot))
+      allocate(r_dclfl(0:nlayers,nslot))
+      allocate(r_secdiff(nbndlw,nslot))
+      allocate(r_icldlyr(nlayers,nslot))
+      r_nslot = nslot
+      end subroutine rtrnmc_alloc_pool
+
 
 !-----------------------------------------------------------------------------
       subroutine rtrnmc(nlayers, istart, iend, iout, pz, semiss, ncbands, &
                         cldfmc, taucmc, planklay, planklev, plankbnd, &
                         pwvcm, fracs, taut, &
                         totuflux, totdflux, fnet, htr, &
-                        totuclfl, totdclfl, fnetc, htrc ) 
+                        totuclfl, totdclfl, fnetc, htrc, islot ) 
+!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
 !-----------------------------------------------------------------------------
 !
 !  Original version:   E. J. Mlawer, et al. RRTM_V3.0
@@ -3114,6 +3566,7 @@ contains
       integer(kind=im), intent(in) :: istart          ! beginning band of calculation
       integer(kind=im), intent(in) :: iend            ! ending band of calculation
       integer(kind=im), intent(in) :: iout            ! output option flag
+      integer(kind=im), intent(in) :: islot           ! PHASE RRTMG task 9: this gang's pool slot
 
 ! Atmosphere
       real(kind=rb), intent(in) :: pz(0:)             ! level (interface) pressures (hPa, mb)
@@ -3159,32 +3612,34 @@ contains
 
 ! ----- Local -----
 ! Declarations for radiative transfer
-      real(kind=rb) :: abscld(nlayers,ngptlw)
-      real(kind=rb) :: atot(nlayers)
-      real(kind=rb) :: atrans(nlayers)
-      real(kind=rb) :: bbugas(nlayers)
-      real(kind=rb) :: bbutot(nlayers)
-      real(kind=rb) :: clrurad(0:nlayers)
-      real(kind=rb) :: clrdrad(0:nlayers)
-      real(kind=rb) :: efclfrac(nlayers,ngptlw)
-      real(kind=rb) :: uflux(0:nlayers)
-      real(kind=rb) :: dflux(0:nlayers)
-      real(kind=rb) :: urad(0:nlayers)
-      real(kind=rb) :: drad(0:nlayers)
-      real(kind=rb) :: uclfl(0:nlayers)
-      real(kind=rb) :: dclfl(0:nlayers)
-      real(kind=rb) :: odcld(nlayers,ngptlw)
+!POOLED       real(kind=rb) :: abscld(nlayers,ngptlw)
+!POOLED       real(kind=rb) :: atot(nlayers)
+!POOLED       real(kind=rb) :: atrans(nlayers)
+!POOLED       real(kind=rb) :: bbugas(nlayers)
+!POOLED       real(kind=rb) :: bbutot(nlayers)
+!POOLED       real(kind=rb) :: clrurad(0:nlayers)
+!POOLED       real(kind=rb) :: clrdrad(0:nlayers)
+!POOLED       real(kind=rb) :: efclfrac(nlayers,ngptlw)
+!POOLED       real(kind=rb) :: uflux(0:nlayers)
+!POOLED       real(kind=rb) :: dflux(0:nlayers)
+!POOLED       real(kind=rb) :: urad(0:nlayers)
+!POOLED       real(kind=rb) :: drad(0:nlayers)
+!POOLED       real(kind=rb) :: uclfl(0:nlayers)
+!POOLED       real(kind=rb) :: dclfl(0:nlayers)
+!POOLED       real(kind=rb) :: odcld(nlayers,ngptlw)
 
 
-      real(kind=rb) :: secdiff(nbndlw)                 ! secant of diffusivity angle
+!POOLED       real(kind=rb) :: secdiff(nbndlw)                 ! secant of diffusivity angle
       real(kind=rb) :: transcld, radld, radclrd, plfrac, blay, dplankup, dplankdn
       real(kind=rb) :: odepth, odtot, odepth_rec, odtot_rec, gassrc
+      real(kind=rb) :: odcld_l, efclf_l
       real(kind=rb) :: tblind, tfactot, bbd, bbdtot, tfacgas, transc, tausfac
       real(kind=rb) :: rad0, reflect, radlu, radclru
 
-      integer(kind=im) :: icldlyr(nlayers)                  ! flag for cloud in layer
+!POOLED       integer(kind=im) :: icldlyr(nlayers)                  ! flag for cloud in layer
       integer(kind=im) :: ibnd, ib, iband, lay, lev, l, ig  ! loop indices
       integer(kind=im) :: igc                               ! g-point interval counter
+      integer(kind=im) :: igc_lo                            ! first g-point of the current band
       integer(kind=im) :: iclddn                            ! flag for cloud in down path
       integer(kind=im) :: ittot, itgas, itr                 ! lookup table indices
 
@@ -3252,48 +3707,42 @@ contains
 
       do ibnd = 1,nbndlw
          if (ibnd.eq.1 .or. ibnd.eq.4 .or. ibnd.ge.10) then
-           secdiff(ibnd) = 1.66_rb
+           r_secdiff(ibnd,islot) = 1.66_rb
          else
-           secdiff(ibnd) = a0(ibnd) + a1(ibnd)*exp(a2(ibnd)*pwvcm)
-           if (secdiff(ibnd) .gt. 1.80_rb) secdiff(ibnd) = 1.80_rb
-           if (secdiff(ibnd) .lt. 1.50_rb) secdiff(ibnd) = 1.50_rb
+           r_secdiff(ibnd,islot) = a0(ibnd) + a1(ibnd)*exp(a2(ibnd)*pwvcm)
+           if (r_secdiff(ibnd,islot) .gt. 1.80_rb) r_secdiff(ibnd,islot) = 1.80_rb
+           if (r_secdiff(ibnd,islot) .lt. 1.50_rb) r_secdiff(ibnd,islot) = 1.50_rb
          endif
       enddo
 
-      urad(0) = 0.0_rb
-      drad(0) = 0.0_rb
+      r_urad(0,islot) = 0.0_rb
+      r_drad(0,islot) = 0.0_rb
       totuflux(0) = 0.0_rb
       totdflux(0) = 0.0_rb
-      clrurad(0) = 0.0_rb
-      clrdrad(0) = 0.0_rb
+      r_clrurad(0,islot) = 0.0_rb
+      r_clrdrad(0,islot) = 0.0_rb
       totuclfl(0) = 0.0_rb
       totdclfl(0) = 0.0_rb
 
       do lay = 1, nlayers
-         urad(lay) = 0.0_rb
-         drad(lay) = 0.0_rb
+         r_urad(lay,islot) = 0.0_rb
+         r_drad(lay,islot) = 0.0_rb
          totuflux(lay) = 0.0_rb
          totdflux(lay) = 0.0_rb
-         clrurad(lay) = 0.0_rb
-         clrdrad(lay) = 0.0_rb
+         r_clrurad(lay,islot) = 0.0_rb
+         r_clrdrad(lay,islot) = 0.0_rb
          totuclfl(lay) = 0.0_rb
          totdclfl(lay) = 0.0_rb
-         icldlyr(lay) = 0
+         r_icldlyr(lay,islot) = 0
 
 ! Change to band loop?
 ! todo permute, remove condition, vectorize expf
          do ig = 1, ngptlw
+! PHASE RRTMG PERF: r_odcld/r_abscld/r_efclfrac not stored -- ~996 KB/column of the pool, and the
+! production limiter is MEMORY (6.8x superlinear per-column cost at 400^3), so the recompute that
+! cost 13% at 100-wide may be exactly the right trade here.
             if (cldfmc(ig,lay) .eq. 1._rb) then
-               ib = ngb(ig)
-               odcld(lay,ig) = secdiff(ib) * taucmc(ig,lay)
-               transcld = exp(-odcld(lay,ig))
-               abscld(lay,ig) = 1._rb - transcld
-               efclfrac(lay,ig) = abscld(lay,ig) * cldfmc(ig,lay)
-               icldlyr(lay) = 1
-            else
-               odcld(lay,ig) = 0.0_rb
-               abscld(lay,ig) = 0.0_rb
-               efclfrac(lay,ig) = 0.0_rb
+               r_icldlyr(lay,islot) = 1
             endif
          enddo
 
@@ -3306,8 +3755,15 @@ contains
 ! Reinitialize g-point counter for each band if output for each band is requested.
          if (iout.gt.0.and.iband.ge.2) igc = ngs(iband-1)+1
 
-! Loop over g-channels.
- 1000    continue
+! PHASE RRTMG: the g-point loop was `1000 continue ... if (igc .le. ngs(iband)) go to 1000`.
+! An unstructured back-edge cannot carry `!$acc loop vector`, so it is now a structured DO.
+! EXACTLY equivalent, including the trip count and the exit value of igc: a Fortran DO leaves
+! igc = ngs(iband)+1, which is precisely what the old increment-then-test left for the next
+! band to pick up. Verified against the caller: rrtmg_lw passes istart=1, iend=16, iout=0, so
+! the `iout.gt.0` reset above never fires and igc simply runs 1->140 across the 16 bands.
+! This change is ORDER-PRESERVING and must be bit-identical -- it adds no parallelism by itself.
+         igc_lo = igc
+         do igc = igc_lo, ngs(iband)
 
 ! Radiative transfer starts here.
          radld = 0._rb
@@ -3321,105 +3777,123 @@ contains
                blay = planklay(lev,iband)
                dplankup = planklev(lev,iband) - blay
                dplankdn = planklev(lev-1,iband) - blay
-               odepth = secdiff(iband) * taut(lev,igc)
+               odepth = r_secdiff(iband,islot) * taut(lev,igc)
                if (odepth .lt. 0.0_rb) odepth = 0.0_rb
 !  Cloudy layer
-               if (icldlyr(lev).eq.1) then
+               if (r_icldlyr(lev,islot).eq.1) then
                   iclddn = 1
-                  odtot = odepth + odcld(lev,igc)
+                  if (cldfmc(igc,lev) .eq. 1._rb) then
+                     odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
+                     efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                  else
+                     odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                  endif
+                  odtot = odepth + odcld_l
                   if (odtot .lt. 0.06_rb) then
-                     atrans(lev) = odepth - 0.5_rb*odepth*odepth
+                     r_atrans(lev,islot) = odepth - 0.5_rb*odepth*odepth
                      odepth_rec = rec_6*odepth
-                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*atrans(lev)
+                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(lev,islot)
 
-                     atot(lev) =  odtot - 0.5_rb*odtot*odtot
+                     r_atot(lev,islot) =  odtot - 0.5_rb*odtot*odtot
                      odtot_rec = rec_6*odtot
                      bbdtot =  plfrac * (blay+dplankdn*odtot_rec)
                      bbd = plfrac*(blay+dplankdn*odepth_rec)
-                     radld = radld - radld * (atrans(lev) + &
-                         efclfrac(lev,igc) * (1. - atrans(lev))) + &
+                     radld = radld - radld * (r_atrans(lev,islot) + &
+                         efclf_l * (1. - r_atrans(lev,islot))) + &
                          gassrc + cldfmc(igc,lev) * &
-                         (bbdtot * atot(lev) - gassrc)
-                     drad(lev-1) = drad(lev-1) + radld
+                         (bbdtot * r_atot(lev,islot) - gassrc)
+                     r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
                   
-                     bbugas(lev) =  plfrac * (blay+dplankup*odepth_rec)
-                     bbutot(lev) =  plfrac * (blay+dplankup*odtot_rec)
+                     r_bbugas(lev,islot) =  plfrac * (blay+dplankup*odepth_rec)
+                     r_bbutot(lev,islot) =  plfrac * (blay+dplankup*odtot_rec)
 
                   elseif (odepth .le. 0.06_rb) then
-                     atrans(lev) = odepth - 0.5_rb*odepth*odepth
+                     r_atrans(lev,islot) = odepth - 0.5_rb*odepth*odepth
                      odepth_rec = rec_6*odepth
-                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*atrans(lev)
+                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(lev,islot)
 
-                     odtot = odepth + odcld(lev,igc)
+                     if (cldfmc(igc,lev) .eq. 1._rb) then
+                        odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
+                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                     else
+                        odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                     endif
+                     odtot = odepth + odcld_l
                      tblind = odtot/(bpade+odtot)
                      ittot = tblint*tblind + 0.5_rb
                      tfactot = tfn_tbl(ittot)
                      bbdtot = plfrac * (blay + tfactot*dplankdn)
                      bbd = plfrac*(blay+dplankdn*odepth_rec)
-                     atot(lev) = 1. - exp_tbl(ittot)
+                     r_atot(lev,islot) = 1. - exp_tbl(ittot)
 
-                     radld = radld - radld * (atrans(lev) + &
-                         efclfrac(lev,igc) * (1._rb - atrans(lev))) + &
+                     radld = radld - radld * (r_atrans(lev,islot) + &
+                         efclf_l * (1._rb - r_atrans(lev,islot))) + &
                          gassrc + cldfmc(igc,lev) * &
-                         (bbdtot * atot(lev) - gassrc)
-                     drad(lev-1) = drad(lev-1) + radld
+                         (bbdtot * r_atot(lev,islot) - gassrc)
+                     r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
 
-                     bbugas(lev) = plfrac * (blay + dplankup*odepth_rec)
-                     bbutot(lev) = plfrac * (blay + tfactot * dplankup)
+                     r_bbugas(lev,islot) = plfrac * (blay + dplankup*odepth_rec)
+                     r_bbutot(lev,islot) = plfrac * (blay + tfactot * dplankup)
 
                   else
 
                      tblind = odepth/(bpade+odepth)
                      itgas = tblint*tblind+0.5_rb
                      odepth = tau_tbl(itgas)
-                     atrans(lev) = 1._rb - exp_tbl(itgas)
+                     r_atrans(lev,islot) = 1._rb - exp_tbl(itgas)
                      tfacgas = tfn_tbl(itgas)
-                     gassrc = atrans(lev) * plfrac * (blay + tfacgas*dplankdn)
+                     gassrc = r_atrans(lev,islot) * plfrac * (blay + tfacgas*dplankdn)
 
-                     odtot = odepth + odcld(lev,igc)
+                     if (cldfmc(igc,lev) .eq. 1._rb) then
+                        odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
+                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                     else
+                        odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                     endif
+                     odtot = odepth + odcld_l
                      tblind = odtot/(bpade+odtot)
                      ittot = tblint*tblind + 0.5_rb
                      tfactot = tfn_tbl(ittot)
                      bbdtot = plfrac * (blay + tfactot*dplankdn)
                      bbd = plfrac*(blay+tfacgas*dplankdn)
-                     atot(lev) = 1._rb - exp_tbl(ittot)
+                     r_atot(lev,islot) = 1._rb - exp_tbl(ittot)
 
-                  radld = radld - radld * (atrans(lev) + &
-                    efclfrac(lev,igc) * (1._rb - atrans(lev))) + &
+                  radld = radld - radld * (r_atrans(lev,islot) + &
+                    efclf_l * (1._rb - r_atrans(lev,islot))) + &
                     gassrc + cldfmc(igc,lev) * &
-                    (bbdtot * atot(lev) - gassrc)
-                  drad(lev-1) = drad(lev-1) + radld
-                  bbugas(lev) = plfrac * (blay + tfacgas * dplankup)
-                  bbutot(lev) = plfrac * (blay + tfactot * dplankup)
+                    (bbdtot * r_atot(lev,islot) - gassrc)
+                  r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
+                  r_bbugas(lev,islot) = plfrac * (blay + tfacgas * dplankup)
+                  r_bbutot(lev,islot) = plfrac * (blay + tfactot * dplankup)
                   endif
 !  Clear layer
                else
                   if (odepth .le. 0.06_rb) then
-                     atrans(lev) = odepth-0.5_rb*odepth*odepth
+                     r_atrans(lev,islot) = odepth-0.5_rb*odepth*odepth
                      odepth = rec_6*odepth
                      bbd = plfrac*(blay+dplankdn*odepth)
-                     bbugas(lev) = plfrac*(blay+dplankup*odepth)
+                     r_bbugas(lev,islot) = plfrac*(blay+dplankup*odepth)
                   else
                      tblind = odepth/(bpade+odepth)
                      itr = tblint*tblind+0.5_rb
                      transc = exp_tbl(itr)
-                     atrans(lev) = 1._rb-transc
+                     r_atrans(lev,islot) = 1._rb-transc
                      tausfac = tfn_tbl(itr)
                      bbd = plfrac*(blay+tausfac*dplankdn)
-                     bbugas(lev) = plfrac * (blay + tausfac * dplankup)
+                     r_bbugas(lev,islot) = plfrac * (blay + tausfac * dplankup)
                   endif   
-                  radld = radld + (bbd-radld)*atrans(lev)
-                  drad(lev-1) = drad(lev-1) + radld
+                  radld = radld + (bbd-radld)*r_atrans(lev,islot)
+                  r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
                endif
 !  Set clear sky stream to total sky stream as long as layers
 !  remain clear.  Streams diverge when a cloud is reached (iclddn=1),
 !  and clear sky stream must be computed separately from that point.
                   if (iclddn.eq.1) then
-                     radclrd = radclrd + (bbd-radclrd) * atrans(lev) 
-                     clrdrad(lev-1) = clrdrad(lev-1) + radclrd
+                     radclrd = radclrd + (bbd-radclrd) * r_atrans(lev,islot) 
+                     r_clrdrad(lev-1,islot) = r_clrdrad(lev-1,islot) + radclrd
                   else
                      radclrd = radld
-                     clrdrad(lev-1) = drad(lev-1)
+                     r_clrdrad(lev-1,islot) = r_drad(lev-1,islot)
                   endif
             enddo
 
@@ -3437,56 +3911,60 @@ contains
 
 
 ! Upward radiative transfer loop.
-         urad(0) = urad(0) + radlu
-         clrurad(0) = clrurad(0) + radclru
+         r_urad(0,islot) = r_urad(0,islot) + radlu
+         r_clrurad(0,islot) = r_clrurad(0,islot) + radclru
 
          do lev = 1, nlayers
 !  Cloudy layer
-            if (icldlyr(lev) .eq. 1) then
-               gassrc = bbugas(lev) * atrans(lev)
-               radlu = radlu - radlu * (atrans(lev) + &
-                   efclfrac(lev,igc) * (1._rb - atrans(lev))) + &
+            if (r_icldlyr(lev,islot) .eq. 1) then
+               if (cldfmc(igc,lev) .eq. 1._rb) then
+                  odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
+                  efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+               else
+                  odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+               endif
+               gassrc = r_bbugas(lev,islot) * r_atrans(lev,islot)
+               radlu = radlu - radlu * (r_atrans(lev,islot) + &
+                   efclf_l * (1._rb - r_atrans(lev,islot))) + &
                    gassrc + cldfmc(igc,lev) * &
-                   (bbutot(lev) * atot(lev) - gassrc)
-               urad(lev) = urad(lev) + radlu
+                   (r_bbutot(lev,islot) * r_atot(lev,islot) - gassrc)
+               r_urad(lev,islot) = r_urad(lev,islot) + radlu
 !  Clear layer
             else
-               radlu = radlu + (bbugas(lev)-radlu)*atrans(lev)
-               urad(lev) = urad(lev) + radlu
+               radlu = radlu + (r_bbugas(lev,islot)-radlu)*r_atrans(lev,islot)
+               r_urad(lev,islot) = r_urad(lev,islot) + radlu
             endif
 !  Set clear sky stream to total sky stream as long as all layers
 !  are clear (iclddn=0).  Streams must be calculated separately at 
 !  all layers when a cloud is present (ICLDDN=1), because surface 
 !  reflectance is different for each stream.
                if (iclddn.eq.1) then
-                  radclru = radclru + (bbugas(lev)-radclru)*atrans(lev) 
-                  clrurad(lev) = clrurad(lev) + radclru
+                  radclru = radclru + (r_bbugas(lev,islot)-radclru)*r_atrans(lev,islot) 
+                  r_clrurad(lev,islot) = r_clrurad(lev,islot) + radclru
                else
                   radclru = radlu
-                  clrurad(lev) = urad(lev)
+                  r_clrurad(lev,islot) = r_urad(lev,islot)
                endif
          enddo
 
-! Increment g-point counter
-         igc = igc + 1
-! Return to continue radiative transfer for all g-channels in present band
-         if (igc .le. ngs(iband)) go to 1000
+! End g-point loop (was: igc = igc + 1 / if (igc .le. ngs(iband)) go to 1000)
+         enddo
 
 ! Process longwave output from band for total and clear streams.
 ! Calculate upward, downward, and net flux.
          do lev = nlayers, 0, -1
-            uflux(lev) = urad(lev)*wtdiff
-            dflux(lev) = drad(lev)*wtdiff
-            urad(lev) = 0.0_rb
-            drad(lev) = 0.0_rb
-            totuflux(lev) = totuflux(lev) + uflux(lev) * delwave(iband)
-            totdflux(lev) = totdflux(lev) + dflux(lev) * delwave(iband)
-            uclfl(lev) = clrurad(lev)*wtdiff
-            dclfl(lev) = clrdrad(lev)*wtdiff
-            clrurad(lev) = 0.0_rb
-            clrdrad(lev) = 0.0_rb
-            totuclfl(lev) = totuclfl(lev) + uclfl(lev) * delwave(iband)
-            totdclfl(lev) = totdclfl(lev) + dclfl(lev) * delwave(iband)
+            r_uflux(lev,islot) = r_urad(lev,islot)*wtdiff
+            r_dflux(lev,islot) = r_drad(lev,islot)*wtdiff
+            r_urad(lev,islot) = 0.0_rb
+            r_drad(lev,islot) = 0.0_rb
+            totuflux(lev) = totuflux(lev) + r_uflux(lev,islot) * delwave(iband)
+            totdflux(lev) = totdflux(lev) + r_dflux(lev,islot) * delwave(iband)
+            r_uclfl(lev,islot) = r_clrurad(lev,islot)*wtdiff
+            r_dclfl(lev,islot) = r_clrdrad(lev,islot)*wtdiff
+            r_clrurad(lev,islot) = 0.0_rb
+            r_clrdrad(lev,islot) = 0.0_rb
+            totuclfl(lev) = totuclfl(lev) + r_uclfl(lev,islot) * delwave(iband)
+            totdclfl(lev) = totdclfl(lev) + r_dclfl(lev,islot) * delwave(iband)
          enddo
 
 ! End spectral band loop
@@ -3520,6 +3998,10 @@ contains
       htrc(nlayers) = 0.0_rb
 
       end subroutine rtrnmc
+
+      subroutine rrtmg_lw_rtrnmc_acc_update
+!$acc update device(wtdiff, rec_6, a0, a1, a2)
+      end subroutine rrtmg_lw_rtrnmc_acc_update
 
       end module rrtmg_lw_rtrnmc
 
@@ -3563,6 +4045,7 @@ contains
                          rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1, &
                          selffac, selffrac, indself, forfac, forfrac, indfor, &
                          minorfrac, scaleminor, scaleminorn2, indminor)
+!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
 !----------------------------------------------------------------------------
 !
 !  Purpose:  For a given atmosphere, calculate the indices and
@@ -4831,6 +5314,7 @@ contains
                         selffac, selffrac, indself, forfac, forfrac, indfor, &
                         minorfrac, scaleminor, scaleminorn2, indminor, &
                         fracs, taug)
+!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
 !----------------------------------------------------------------------------
 
 ! *******************************************************************************
@@ -5050,27 +5534,58 @@ contains
 
 ! Calculate gaseous optical depth and planck fractions for each spectral band.
 
-      call taugb1
-      call taugb2
-      call taugb3
-      call taugb4
-      call taugb5
-      call taugb6
-      call taugb7
-      call taugb8
-      call taugb9
-      call taugb10
-      call taugb11
-      call taugb12
-      call taugb13
-      call taugb14
-      call taugb15
-      call taugb16
+      call taugb1(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, indminor, minorfrac, scaleminorn2, fac00, fac01, fac10,  &
+           fac11, fracs, taug)
+      call taugb2(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+           forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+      call taugb3(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself, indfor,  &
+           selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+           rat_h2oco2, rat_h2oco2_1, fracs, taug)
+      call taugb4(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2, rat_h2oco2_1,  &
+           rat_o3co2, rat_o3co2_1, fracs, taug)
+      call taugb5(nlayers, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+           selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+           rat_h2oco2, rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
+      call taugb6(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
+           selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+           fracs, taug)
+      call taugb7(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+           selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+           rat_h2oo3, rat_h2oo3_1, fracs, taug)
+      call taugb8(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+           indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+           fac10, fac11, fracs, taug)
+      call taugb9(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself, indfor,  &
+           selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+           rat_h2och4, rat_h2och4_1, fracs, taug)
+      call taugb10(nlayers, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+           forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+      call taugb11(nlayers, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01, fac10, fac11,  &
+           fracs, taug)
+      call taugb12(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2, rat_h2oco2_1, fracs,  &
+           taug)
+      call taugb13(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o, colco,  &
+           indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+           fac10, fac11, rat_h2on2o, rat_h2on2o_1, fracs, taug)
+      call taugb14(nlayers, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
+           forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+      call taugb15(nlayers, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01, fac10, fac11,  &
+           rat_n2oco2, rat_n2oco2_1, fracs, taug)
+      call taugb16(nlayers, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
+           selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2och4, rat_h2och4_1, fracs,  &
+           taug)
 
       contains
 
 !----------------------------------------------------------------------------
-      subroutine taugb1
+      subroutine taugb1(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor,  &
+                     selffac, selffrac, forfac, forfrac, indminor, minorfrac, scaleminorn2, fac00,  &
+                     fac01, fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 
 ! ------- Modifications -------
@@ -5089,6 +5604,34 @@ contains
       use parrrtm, only : ng1
       use rrlw_kg01, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2, kb_mn2, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: pavel(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colbrd(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: scaleminorn2(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -5166,7 +5709,8 @@ contains
       end subroutine taugb1
 
 !----------------------------------------------------------------------------
-      subroutine taugb2
+      subroutine taugb2(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac,  &
+                     selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 2:  350-500 cm-1 (low key - h2o; high key - h2o)
@@ -5180,6 +5724,30 @@ contains
       use parrrtm, only : ng2, ngs1
       use rrlw_kg02, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: pavel(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -5238,7 +5806,9 @@ contains
       end subroutine taugb2
 
 !----------------------------------------------------------------------------
-      subroutine taugb3
+      subroutine taugb3(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself,  &
+                     indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                     fac10, fac11, rat_h2oco2, rat_h2oco2_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 3:  500-630 cm-1 (low key - h2o,co2; low minor - n2o)
@@ -5251,6 +5821,36 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg03, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2o, kb_mn2o, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: coln2o(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2oco2(:)
+      real(kind=rb), intent(in) :: rat_h2oco2_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -5553,7 +6153,9 @@ contains
       end subroutine taugb3
 
 !----------------------------------------------------------------------------
-      subroutine taugb4
+      subroutine taugb4(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+                     selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2,  &
+                     rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 4:  630-700 cm-1 (low key - h2o,co2; high key - o3,co2)
@@ -5565,6 +6167,35 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg04, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: colo3(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2oco2(:)
+      real(kind=rb), intent(in) :: rat_h2oco2_1(:)
+      real(kind=rb), intent(in) :: rat_o3co2(:)
+      real(kind=rb), intent(in) :: rat_o3co2_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -5812,7 +6443,9 @@ contains
       end subroutine taugb4
 
 !----------------------------------------------------------------------------
-      subroutine taugb5
+      subroutine taugb5(nlayers, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+                     selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10,  &
+                     fac11, rat_h2oco2, rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 5:  700-820 cm-1 (low key - h2o,co2; low minor - o3, ccl4)
@@ -5825,6 +6458,38 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg05, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mo3, selfref, forref, ccl4
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: wx(:,:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: colo3(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2oco2(:)
+      real(kind=rb), intent(in) :: rat_h2oco2_1(:)
+      real(kind=rb), intent(in) :: rat_o3co2(:)
+      real(kind=rb), intent(in) :: rat_o3co2_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6087,7 +6752,9 @@ contains
       end subroutine taugb5
 
 !----------------------------------------------------------------------------
-      subroutine taugb6
+      subroutine taugb6(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
+                     selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10,  &
+                     fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 6:  820-980 cm-1 (low key - h2o; low minor - co2)
@@ -6100,6 +6767,34 @@ contains
 !     use parrrtm, only : ng6, ngs5
       use rrlw_ref, only : chi_mls
       use rrlw_kg06
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: wx(:,:)
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 !     use rrlw_kg06, only : fracrefa, absa, ka, ka_mco2, &
 !                           selfref, forref, cfc11adj, cfc12
 
@@ -6175,7 +6870,9 @@ contains
       end subroutine taugb6
 
 !----------------------------------------------------------------------------
-      subroutine taugb7
+      subroutine taugb7(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself,  &
+                     indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                     fac10, fac11, rat_h2oo3, rat_h2oo3_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 7:  980-1080 cm-1 (low key - h2o,o3; low minor - co2)
@@ -6188,6 +6885,36 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg07, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mco2, kb_mco2, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: colo3(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2oo3(:)
+      real(kind=rb), intent(in) :: rat_h2oo3_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6449,7 +7176,9 @@ contains
       end subroutine taugb7
 
 !----------------------------------------------------------------------------
-      subroutine taugb8
+      subroutine taugb8(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac,  &
+                     fac00, fac01, fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 8:  1080-1180 cm-1 (low key - h2o; low minor - co2,o3,n2o)
@@ -6463,6 +7192,36 @@ contains
       use rrlw_kg08, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mco2, ka_mn2o, ka_mo3, kb_mco2, kb_mn2o, &
                             selfref, forref, cfc12, cfc22adj
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: wx(:,:)
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: colo3(:)
+      real(kind=rb), intent(in) :: coln2o(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6572,7 +7331,9 @@ contains
       end subroutine taugb8
 
 !----------------------------------------------------------------------------
-      subroutine taugb9
+      subroutine taugb9(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself,  &
+                     indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                     fac10, fac11, rat_h2och4, rat_h2och4_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 9:  1180-1390 cm-1 (low key - h2o,ch4; low minor - n2o)
@@ -6585,6 +7346,36 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg09, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2o, kb_mn2o, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: coln2o(:)
+      real(kind=rb), intent(in) :: colch4(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2och4(:)
+      real(kind=rb), intent(in) :: rat_h2och4_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6835,7 +7626,8 @@ contains
       end subroutine taugb9
 
 !----------------------------------------------------------------------------
-      subroutine taugb10
+      subroutine taugb10(nlayers, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+                     forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 10:  1390-1480 cm-1 (low key - h2o; high key - h2o)
@@ -6846,6 +7638,29 @@ contains
       use parrrtm, only : ng10, ngs9
       use rrlw_kg10, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6902,7 +7717,9 @@ contains
       end subroutine taugb10
 
 !----------------------------------------------------------------------------
-      subroutine taugb11
+      subroutine taugb11(nlayers, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
+                     selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01,  &
+                     fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 11:  1480-1800 cm-1 (low - h2o; low minor - o2)
@@ -6914,6 +7731,33 @@ contains
       use parrrtm, only : ng11, ngs10
       use rrlw_kg11, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mo2, kb_mo2, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colo2(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: scaleminor(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -6982,7 +7826,9 @@ contains
       end subroutine taugb11
 
 !----------------------------------------------------------------------------
-      subroutine taugb12
+      subroutine taugb12(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
+                     selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2,  &
+                     rat_h2oco2_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 12:  1800-2080 cm-1 (low - h2o,co2; high - nothing)
@@ -6994,6 +7840,32 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg12, only : fracrefa, absa, ka, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2oco2(:)
+      real(kind=rb), intent(in) :: rat_h2oco2_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -7186,7 +8058,9 @@ contains
       end subroutine taugb12
 
 !----------------------------------------------------------------------------
-      subroutine taugb13
+      subroutine taugb13(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+                     colco, indself, indfor, selffac, selffrac, forfac, forfrac, indminor,  &
+                     minorfrac, fac00, fac01, fac10, fac11, rat_h2on2o, rat_h2on2o_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 13:  2080-2250 cm-1 (low key - h2o,n2o; high minor - o3 minor)
@@ -7198,6 +8072,38 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg13, only : fracrefa, fracrefb, absa, ka, &
                             ka_mco2, ka_mco, kb_mo3, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      real(kind=rb), intent(in) :: coldry(:)
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: colo3(:)
+      real(kind=rb), intent(in) :: coln2o(:)
+      real(kind=rb), intent(in) :: colco(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2on2o(:)
+      real(kind=rb), intent(in) :: rat_h2on2o_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -7445,7 +8351,8 @@ contains
       end subroutine taugb13
 
 !----------------------------------------------------------------------------
-      subroutine taugb14
+      subroutine taugb14(nlayers, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
+                     forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 14:  2250-2380 cm-1 (low - co2; high - co2)
@@ -7456,6 +8363,29 @@ contains
       use parrrtm, only : ng14, ngs13
       use rrlw_kg14, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -7506,7 +8436,9 @@ contains
       end subroutine taugb14
 
 !----------------------------------------------------------------------------
-      subroutine taugb15
+      subroutine taugb15(nlayers, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor,  &
+                     selffac, selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00,  &
+                     fac01, fac10, fac11, rat_n2oco2, rat_n2oco2_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 15:  2380-2600 cm-1 (low - n2o,co2; low minor - n2)
@@ -7519,6 +8451,36 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg15, only : fracrefa, absa, ka, &
                             ka_mn2, selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colco2(:)
+      real(kind=rb), intent(in) :: coln2o(:)
+      real(kind=rb), intent(in) :: colbrd(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      integer(kind=im), intent(in) :: indminor(:)
+      real(kind=rb), intent(in) :: minorfrac(:)
+      real(kind=rb), intent(in) :: scaleminor(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_n2oco2(:)
+      real(kind=rb), intent(in) :: rat_n2oco2_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -7731,7 +8693,9 @@ contains
       end subroutine taugb15
 
 !----------------------------------------------------------------------------
-      subroutine taugb16
+      subroutine taugb16(nlayers, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
+                     selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2och4,  &
+                     rat_h2och4_1, fracs, taug)
 !----------------------------------------------------------------------------
 !
 !     band 16:  2600-3250 cm-1 (low key- h2o,ch4; high key - ch4)
@@ -7743,6 +8707,32 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg16, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
+!$acc routine vector
+! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
+! type and rank cannot drift; fracs/taug become inout because each band writes only
+! its own g-point slice of them.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:)
+      integer(kind=im), intent(in) :: jt(:)
+      integer(kind=im), intent(in) :: jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:)
+      real(kind=rb), intent(in) :: colch4(:)
+      integer(kind=im), intent(in) :: indself(:)
+      integer(kind=im), intent(in) :: indfor(:)
+      real(kind=rb), intent(in) :: selffac(:)
+      real(kind=rb), intent(in) :: selffrac(:)
+      real(kind=rb), intent(in) :: forfac(:)
+      real(kind=rb), intent(in) :: forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:)
+      real(kind=rb), intent(in) :: fac01(:)
+      real(kind=rb), intent(in) :: fac10(:)
+      real(kind=rb), intent(in) :: fac11(:)
+      real(kind=rb), intent(in) :: rat_h2och4(:)
+      real(kind=rb), intent(in) :: rat_h2och4_1(:)
+      real(kind=rb), intent(inout) :: fracs(:,:)
+      real(kind=rb), intent(inout) :: taug(:,:)
 
 ! ------- Declarations -------
 
@@ -10668,13 +11658,16 @@ contains
 
 ! -------- Modules --------
       use parkind, only : im => kind_im, rb => kind_rb
+      use parrrtm, only : ngptlw, mxmol, maxxsec, nbndlw, nmol, mg
+                                          ! PHASE RRTMG: needed at MODULE scope to size the
+                                          ! device scratch pool (rrtmg_lw_alloc_scratch)
       use rrlw_vsn
       use mcica_subcol_gen_lw, only: mcica_subcol_lw
-      use rrtmg_lw_cldprmc, only: cldprmc
+      use rrtmg_lw_cldprmc, only: cldprmc, cldprmc_alloc_pool
 ! *** Move the required call to rrtmg_lw_ini below and the following 
 ! use association to the GCM initialization area ***
 !      use rrtmg_lw_init, only: rrtmg_lw_ini
-      use rrtmg_lw_rtrnmc, only: rtrnmc
+      use rrtmg_lw_rtrnmc, only: rtrnmc, rtrnmc_alloc_pool
       use rrtmg_lw_setcoef, only: setcoef
       use rrtmg_lw_taumol, only: taumol
 
@@ -10684,7 +11677,291 @@ contains
       public :: rrtmg_lw, inatm
 
 !------------------------------------------------------------------
+! PHASE RRTMG step 3 -- EXPLICIT DEVICE SCRATCH for the big (nlay,ngpt) work arrays.
+!
+! WHY THIS EXISTS. rrtmg_lw declared these eight as AUTOMATIC locals sized by the dummy `nlay`.
+! Measured, that frame is 2.9 MB per column (nlay = 297 for the LES case; see
+! PHASE_RRTMG_STEP0_RESULTS.md). Two independent measurements say automatics cannot stay:
+!
+!   1. 2.9 MB/thread is 5.7x over the 512 KB CUDA cap on local memory per thread, so
+!      one-thread-per-column (the sfclayrev pattern) is illegal here, not merely slow.
+!   2. Making them `!$acc routine vector` locals and letting the compiler privatise them per GANG
+!      DOES NOT WORK: measured with phase0/gangpriv_probe2.F90, a 2.86 MB routine-vector local
+!      runs correctly at num_gangs=1 and dies with CUDA_ERROR_ILLEGAL_ADDRESS at num_gangs=8.
+!      nvfortran does place it in global memory ("CUDA global memory used for work"), but the
+!      backing pool is not sized to the launch.
+!
+! So the memory is allocated HERE, explicitly, once, with a slot per concurrent column, and is
+! entirely under our control. A compile-time KMAX was also rejected: nlay is
+! NLAYERS = kme + nint(p_top*0.01/deltap) - 1, i.e. runtime-dependent (and the obvious candidate
+! mxlay = 203 is SMALLER than the 297 actually in use).
+!
+! Only rrtmg_lw changes. cldprmc/setcoef/taumol/rtrnmc take these as assumed-shape dummy
+! arguments, so passing a contiguous slot slice s_x(:,:,islot) leaves every callee untouched.
+!
+! Host path uses islot = 1 and must remain bit-identical.
+!------------------------------------------------------------------
+! PHASE RRTMG step 6c: per-column SCALARS set by inatm and consumed by the device stages. They
+! cross the host/device loop split, so a plain scalar would hold only the LAST column's value.
+      real(kind=rb), allocatable, save :: s_tbound(:), s_pwvcm(:)
+      integer(kind=im), allocatable, save :: s_inflag(:), s_iceflag(:), s_liqflag(:)
+!$acc declare create(s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
+      integer(kind=im), save :: rrtmg_lw_nslot = 0     ! number of concurrent column slots
+      integer(kind=im), save :: rrtmg_lw_nlayp = 0     ! nlay+1 the scratch was sized for
+      real(kind=rb), allocatable, save :: s_fracs(:,:,:), s_taug(:,:,:), s_taut(:,:,:)
+      real(kind=rb), allocatable, save :: s_cldfmc(:,:,:), s_ciwpmc(:,:,:), s_clwpmc(:,:,:)
+      real(kind=rb), allocatable, save :: s_cswpmc(:,:,:), s_taucmc(:,:,:)
+!$acc declare create(s_fracs, s_taug, s_taut, s_cldfmc, s_ciwpmc, s_clwpmc, s_cswpmc, s_taucmc)
+
+! PHASE RRTMG step 6c: the REST of rrtmg_lw's per-column locals. The 6c -Minfo showed these
+! becoming implicit copies on the gang loop -- i.e. SHARED across gangs, a race the moment
+! ncol > 1. They also cannot be compiler-managed gang-private (gangpriv_probe2: correct at
+! num_gangs=1, CUDA_ERROR_ILLEGAL_ADDRESS at num_gangs=8). So they are pooled explicitly too.
+      real(kind=rb), allocatable, save :: s_pavel(:,:)
+      real(kind=rb), allocatable, save :: s_tavel(:,:)
+      real(kind=rb), allocatable, save :: s_pz(:,:)
+      real(kind=rb), allocatable, save :: s_tz(:,:)
+      real(kind=rb), allocatable, save :: s_coldry(:,:)
+      real(kind=rb), allocatable, save :: s_wbrodl(:,:)
+      real(kind=rb), allocatable, save :: s_wkl(:,:,:)
+      real(kind=rb), allocatable, save :: s_wx(:,:,:)
+      real(kind=rb), allocatable, save :: s_semiss(:,:)
+      real(kind=rb), allocatable, save :: s_taua(:,:,:)
+!$acc declare create(s_taua)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_jp(:,:)
+!$acc declare create(s_jp)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_jt(:,:)
+!$acc declare create(s_jt)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_jt1(:,:)
+!$acc declare create(s_jt1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_planklay(:,:,:)
+!$acc declare create(s_planklay)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_planklev(:,:,:)
+!$acc declare create(s_planklev)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_plankbnd(:,:)
+!$acc declare create(s_plankbnd)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colh2o(:,:)
+!$acc declare create(s_colh2o)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colco2(:,:)
+!$acc declare create(s_colco2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colo3(:,:)
+!$acc declare create(s_colo3)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_coln2o(:,:)
+!$acc declare create(s_coln2o)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colco(:,:)
+!$acc declare create(s_colco)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colch4(:,:)
+!$acc declare create(s_colch4)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colo2(:,:)
+!$acc declare create(s_colo2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_colbrd(:,:)
+!$acc declare create(s_colbrd)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_indself(:,:)
+!$acc declare create(s_indself)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_indfor(:,:)
+!$acc declare create(s_indfor)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_selffac(:,:)
+!$acc declare create(s_selffac)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_selffrac(:,:)
+!$acc declare create(s_selffrac)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_forfac(:,:)
+!$acc declare create(s_forfac)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_forfrac(:,:)
+!$acc declare create(s_forfrac)   ! PHASE RRTMG: uniform pool mapping
+      integer(kind=im), allocatable, save :: s_indminor(:,:)
+!$acc declare create(s_indminor)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_minorfrac(:,:)
+!$acc declare create(s_minorfrac)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_scaleminor(:,:)
+!$acc declare create(s_scaleminor)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_scaleminorn2(:,:)
+!$acc declare create(s_scaleminorn2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fac00(:,:)
+!$acc declare create(s_fac00)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fac01(:,:)
+!$acc declare create(s_fac01)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fac10(:,:)
+!$acc declare create(s_fac10)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fac11(:,:)
+!$acc declare create(s_fac11)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2oco2(:,:)
+!$acc declare create(s_rat_h2oco2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2oco2_1(:,:)
+!$acc declare create(s_rat_h2oco2_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2oo3(:,:)
+!$acc declare create(s_rat_h2oo3)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2oo3_1(:,:)
+!$acc declare create(s_rat_h2oo3_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2on2o(:,:)
+!$acc declare create(s_rat_h2on2o)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2on2o_1(:,:)
+!$acc declare create(s_rat_h2on2o_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2och4(:,:)
+!$acc declare create(s_rat_h2och4)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_h2och4_1(:,:)
+!$acc declare create(s_rat_h2och4_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_n2oco2(:,:)
+!$acc declare create(s_rat_n2oco2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_n2oco2_1(:,:)
+!$acc declare create(s_rat_n2oco2_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_o3co2(:,:)
+!$acc declare create(s_rat_o3co2)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_rat_o3co2_1(:,:)
+!$acc declare create(s_rat_o3co2_1)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_relqmc(:,:)
+!$acc declare create(s_relqmc)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_reicmc(:,:)
+!$acc declare create(s_reicmc)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_resnmc(:,:)
+!$acc declare create(s_resnmc)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totuflux(:,:)
+!$acc declare create(s_totuflux)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totdflux(:,:)
+!$acc declare create(s_totdflux)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fnet(:,:)
+!$acc declare create(s_fnet)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_htr(:,:)
+!$acc declare create(s_htr)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totuclfl(:,:)
+!$acc declare create(s_totuclfl)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totdclfl(:,:)
+!$acc declare create(s_totdclfl)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fnetc(:,:)
+!$acc declare create(s_fnetc)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_htrc(:,:)
+!$acc declare create(s_htrc)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totuclnlfl(:,:)
+!$acc declare create(s_totuclnlfl)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_totdclnlfl(:,:)
+!$acc declare create(s_totdclnlfl)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_fnetcln(:,:)
+!$acc declare create(s_fnetcln)   ! PHASE RRTMG: uniform pool mapping
+      real(kind=rb), allocatable, save :: s_htrcln(:,:)
+!$acc declare create(s_htrcln)   ! PHASE RRTMG: uniform pool mapping
+      !$acc declare create(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss,  &
+      !$acc        s_taua, s_jp, s_jt, s_jt1, s_planklay, s_planklev, s_plankbnd, s_colh2o,  &
+      !$acc        s_colco2, s_colo3, s_coln2o, s_colco, s_colch4, s_colo2, s_colbrd, s_indself,  &
+      !$acc        s_indfor, s_selffac, s_selffrac, s_forfac, s_forfrac, s_indminor, s_minorfrac,  &
+      !$acc        s_scaleminor, s_scaleminorn2, s_fac00, s_fac01, s_fac10, s_fac11, s_rat_h2oco2,  &
+      !$acc        s_rat_h2oco2_1, s_rat_h2oo3, s_rat_h2oo3_1, s_rat_h2on2o, s_rat_h2on2o_1,  &
+      !$acc        s_rat_h2och4, s_rat_h2och4_1, s_rat_n2oco2, s_rat_n2oco2_1, s_rat_o3co2,  &
+      !$acc        s_rat_o3co2_1, s_relqmc, s_reicmc, s_resnmc, s_totuflux, s_totdflux, s_fnet,  &
+      !$acc        s_htr, s_totuclfl, s_totdclfl, s_fnetc, s_htrc, s_totuclnlfl, s_totdclnlfl,  &
+      !$acc        s_fnetcln, s_htrcln)
+
+!------------------------------------------------------------------
       contains
+!------------------------------------------------------------------
+
+!------------------------------------------------------------------
+! Size the scratch. Called from rrtmg_lwinit, where NLAYERS is already known.
+! nslot = 1 is the host path; the GPU driver will raise it to the gang count.
+!------------------------------------------------------------------
+      subroutine rrtmg_lw_alloc_scratch(nlayp, nslot)
+      integer(kind=im), intent(in) :: nlayp            ! nlay+1
+      integer(kind=im), intent(in) :: nslot
+
+! PHASE RRTMG step 6c-batch: these are `!$acc declare create`d MODULE ALLOCATABLES, so the
+! OpenACC runtime mirrors the device copy on host allocate/deallocate automatically. The explicit
+! `!$acc enter data create` that used to follow the allocates was redundant, and on the
+! grow-on-demand path -- which batching triggers on the very first radiation call, nslot 1 ->
+! nbatch -- it left the device mapping inconsistent. The kernel then died with
+!     CUDA_ERROR_LAUNCH_FAILED (often invalid pointer dereference)
+! Let declare-create do the mirroring; do not hand-manage it.
+      if (allocated(s_taug)) then
+         if (rrtmg_lw_nlayp .eq. nlayp .and. rrtmg_lw_nslot .ge. nslot) return
+         deallocate(s_fracs, s_taug, s_taut, s_cldfmc, s_ciwpmc, s_clwpmc, s_cswpmc, s_taucmc)
+! PHASE RRTMG step 6c-batch: the per-column SCALARS must be released here too. Omitting them made
+! the grow-on-demand path (ncol > nslot, which batching triggers on the very first radiation call)
+! die with `ALLOCATE: array already allocated`.
+         deallocate(s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
+         deallocate(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss, s_taua, s_jp, s_jt, s_jt1, s_planklay, s_planklev, s_plankbnd, s_colh2o, s_colco2, s_colo3, s_coln2o, s_colco, s_colch4, s_colo2, s_colbrd, s_indself, s_indfor, s_selffac, s_selffrac, s_forfac, s_forfrac, s_indminor, s_minorfrac, s_scaleminor, s_scaleminorn2, s_fac00, s_fac01, s_fac10, s_fac11, s_rat_h2oco2, s_rat_h2oco2_1, s_rat_h2oo3, s_rat_h2oo3_1, s_rat_h2on2o, s_rat_h2on2o_1, s_rat_h2och4, s_rat_h2och4_1, s_rat_n2oco2, s_rat_n2oco2_1, s_rat_o3co2, s_rat_o3co2_1, s_relqmc, s_reicmc, s_resnmc, s_totuflux, s_totdflux, s_fnet, s_htr, s_totuclfl, s_totdclfl, s_fnetc, s_htrc, s_totuclnlfl, s_totdclnlfl, s_fnetcln, s_htrcln)
+      endif
+      allocate(s_fracs (nlayp, ngptlw, nslot))
+      allocate(s_taug  (nlayp, ngptlw, nslot))
+      allocate(s_taut  (nlayp, ngptlw, nslot))
+      allocate(s_cldfmc(ngptlw, nlayp, nslot))
+      allocate(s_ciwpmc(ngptlw, nlayp, nslot))
+      allocate(s_clwpmc(ngptlw, nlayp, nslot))
+      allocate(s_cswpmc(ngptlw, nlayp, nslot))
+      allocate(s_taucmc(ngptlw, nlayp, nslot))
+! PHASE RRTMG step 6c: the remaining per-column locals. `nlay` here is the caller's nlay, which
+! is nlayp-1 -- the pooled declarations were written in terms of nlay+1, so bind nlay locally.
+      block
+        integer(kind=im) :: nlay
+        nlay = nlayp - 1
+        allocate(s_pavel(nlay+1,nslot))
+        allocate(s_tavel(nlay+1,nslot))
+        allocate(s_pz(nlay+2,nslot))
+        allocate(s_tz(nlay+2,nslot))
+        allocate(s_coldry(nlay+1,nslot))
+        allocate(s_wbrodl(nlay+1,nslot))
+        allocate(s_wkl(mxmol,nlay+1,nslot))
+        allocate(s_wx(maxxsec,nlay+1,nslot))
+        allocate(s_semiss(nbndlw,nslot))
+        allocate(s_taua(nlay+1,nbndlw,nslot))
+        allocate(s_jp(nlay+1,nslot))
+        allocate(s_jt(nlay+1,nslot))
+        allocate(s_jt1(nlay+1,nslot))
+        allocate(s_planklay(nlay+1,nbndlw,nslot))
+        allocate(s_planklev(0:nlay+1,nbndlw,nslot))
+        allocate(s_plankbnd(nbndlw,nslot))
+        allocate(s_colh2o(nlay+1,nslot))
+        allocate(s_colco2(nlay+1,nslot))
+        allocate(s_colo3(nlay+1,nslot))
+        allocate(s_coln2o(nlay+1,nslot))
+        allocate(s_colco(nlay+1,nslot))
+        allocate(s_colch4(nlay+1,nslot))
+        allocate(s_colo2(nlay+1,nslot))
+        allocate(s_colbrd(nlay+1,nslot))
+        allocate(s_indself(nlay+1,nslot))
+        allocate(s_indfor(nlay+1,nslot))
+        allocate(s_selffac(nlay+1,nslot))
+        allocate(s_selffrac(nlay+1,nslot))
+        allocate(s_forfac(nlay+1,nslot))
+        allocate(s_forfrac(nlay+1,nslot))
+        allocate(s_indminor(nlay+1,nslot))
+        allocate(s_minorfrac(nlay+1,nslot))
+        allocate(s_scaleminor(nlay+1,nslot))
+        allocate(s_scaleminorn2(nlay+1,nslot))
+        allocate(s_fac00(nlay+1,nslot))
+        allocate(s_fac01(nlay+1,nslot))
+        allocate(s_fac10(nlay+1,nslot))
+        allocate(s_fac11(nlay+1,nslot))
+        allocate(s_rat_h2oco2(nlay+1,nslot))
+        allocate(s_rat_h2oco2_1(nlay+1,nslot))
+        allocate(s_rat_h2oo3(nlay+1,nslot))
+        allocate(s_rat_h2oo3_1(nlay+1,nslot))
+        allocate(s_rat_h2on2o(nlay+1,nslot))
+        allocate(s_rat_h2on2o_1(nlay+1,nslot))
+        allocate(s_rat_h2och4(nlay+1,nslot))
+        allocate(s_rat_h2och4_1(nlay+1,nslot))
+        allocate(s_rat_n2oco2(nlay+1,nslot))
+        allocate(s_rat_n2oco2_1(nlay+1,nslot))
+        allocate(s_rat_o3co2(nlay+1,nslot))
+        allocate(s_rat_o3co2_1(nlay+1,nslot))
+        allocate(s_relqmc(nlay+1,nslot))
+        allocate(s_reicmc(nlay+1,nslot))
+        allocate(s_resnmc(nlay+1,nslot))
+        allocate(s_totuflux(nlay+2,nslot))
+        allocate(s_totdflux(nlay+2,nslot))
+        allocate(s_fnet(nlay+2,nslot))
+        allocate(s_htr(nlay+2,nslot))
+        allocate(s_totuclfl(nlay+2,nslot))
+        allocate(s_totdclfl(nlay+2,nslot))
+        allocate(s_fnetc(nlay+2,nslot))
+        allocate(s_htrc(nlay+2,nslot))
+        allocate(s_totuclnlfl(nlay+2,nslot))
+        allocate(s_totdclnlfl(nlay+2,nslot))
+        allocate(s_fnetcln(nlay+2,nslot))
+        allocate(s_htrcln(nlay+2,nslot))
+      end block
+      allocate(s_tbound(nslot), s_pwvcm(nslot))
+      allocate(s_inflag(nslot), s_iceflag(nslot), s_liqflag(nslot))
+      rrtmg_lw_nlayp = nlayp
+      rrtmg_lw_nslot = nslot
+
+      end subroutine rrtmg_lw_alloc_scratch
 !------------------------------------------------------------------
 
 !------------------------------------------------------------------
@@ -10700,7 +11977,10 @@ contains
              taucmcl ,ciwpmcl ,clwpmcl , cswpmcl ,reicmcl ,relqmcl , resnmcl , &
              tauaer  , &
              uflx    ,dflx    ,hr      ,uflxc   ,dflxc,  hrc, &
-             uflxcln ,dflxcln, calc_clean_atm_diag )
+             uflxcln ,dflxcln, calc_clean_atm_diag, ierr, icoff )
+! PHASE RRTMG step 6c: rrtmg_lw is the KERNEL LAUNCHER, deliberately NOT `!$acc routine` -- it
+! CONTAINS the parallel region. Its callees (cldprmc, setcoef, taumol, taugb1..16, rtrnmc) are
+! `!$acc routine vector`; inatm is called from the HOST loop and stays a host routine.
 
 ! -------- Description --------
 
@@ -10794,6 +12074,16 @@ contains
 ! ----- Input -----
       integer(kind=im), intent(in) :: ncol            ! Number of horizontal columns
       integer(kind=im), intent(in) :: nlay            ! Number of model layers
+! PHASE RRTMG step 6c: the former `islot` dummy is gone. The scratch slot IS the gang's own
+! column index (iplon), which is what guarantees concurrent gangs never share working storage.
+      integer(kind=im), intent(in) :: icoff           ! PHASE RRTMG: first column of this chunk
+                                                      ! within the caller's batch arrays. The
+                                                      ! OUTPUT arrays are now passed WHOLE and
+                                                      ! indexed here, instead of being sliced by
+                                                      ! the caller -- see the bugfix note below.
+      integer(kind=im), intent(out) :: ierr           ! PHASE RRTMG: 0 = ok, else cldprmc abort
+                                                      ! code. Raised by the HOST caller, since
+                                                      ! device code cannot abort.
       integer(kind=im), intent(inout) :: icld         ! Cloud overlap method
                                                       !    0: Clear only
                                                       !    1: Random
@@ -10919,22 +12209,25 @@ contains
       integer(kind=im) :: ig                  ! g-point loop index
 
 ! Atmosphere
-      real(kind=rb) :: pavel(nlay+1)          ! layer pressures (mb) 
-      real(kind=rb) :: tavel(nlay+1)          ! layer temperatures (K)
-      real(kind=rb) :: pz(0:nlay+1)           ! level (interface) pressures (hPa, mb)
-      real(kind=rb) :: tz(0:nlay+1)           ! level (interface) temperatures (K)
-      real(kind=rb) :: tbound                 ! surface temperature (K)
-      real(kind=rb) :: coldry(nlay+1)         ! dry air column density (mol/cm2)
-      real(kind=rb) :: wbrodl(nlay+1)         ! broadening gas column density (mol/cm2)
-      real(kind=rb) :: wkl(mxmol,nlay+1)      ! molecular amounts (mol/cm-2)
-      real(kind=rb) :: wx(maxxsec,nlay+1)     ! cross-section amounts (mol/cm-2)
-      real(kind=rb) :: pwvcm                  ! precipitable water vapor (cm)
-      real(kind=rb) :: semiss(nbndlw)         ! lw surface emissivity
-      real(kind=rb) :: fracs(nlay+1,ngptlw)   ! 
-      real(kind=rb) :: taug(nlay+1,ngptlw)    ! gaseous optical depths
-      real(kind=rb) :: taut(nlay+1,ngptlw)    ! gaseous + aerosol optical depths
+!POOLED       real(kind=rb) :: pavel(nlay+1)          ! layer pressures (mb) 
+!POOLED       real(kind=rb) :: tavel(nlay+1)          ! layer temperatures (K)
+!POOLED       real(kind=rb) :: pz(0:nlay+1)           ! level (interface) pressures (hPa, mb)
+!POOLED       real(kind=rb) :: tz(0:nlay+1)           ! level (interface) temperatures (K)
+!POOLED (step 6c, per-column scalar)       real(kind=rb) :: s_tbound                 ! surface temperature (K)
+!POOLED       real(kind=rb) :: coldry(nlay+1)         ! dry air column density (mol/cm2)
+!POOLED       real(kind=rb) :: wbrodl(nlay+1)         ! broadening gas column density (mol/cm2)
+!POOLED       real(kind=rb) :: wkl(mxmol,nlay+1)      ! molecular amounts (mol/cm-2)
+!POOLED       real(kind=rb) :: wx(maxxsec,nlay+1)     ! cross-section amounts (mol/cm-2)
+!POOLED (step 6c, per-column scalar)       real(kind=rb) :: s_pwvcm                  ! precipitable water vapor (cm)
+!POOLED       real(kind=rb) :: semiss(nbndlw)         ! lw surface emissivity
+! (ierr initialised in the executable part below)
+! PHASE RRTMG step 3: fracs/taug/taut were automatics of (nlay+1,ngptlw). They now live in the
+! module scratch pool (see rrtmg_lw_alloc_scratch) and are addressed through this column's slot.
+!      real(kind=rb) :: fracs(nlay+1,ngptlw)
+!      real(kind=rb) :: taug(nlay+1,ngptlw)   ! gaseous optical depths
+!      real(kind=rb) :: taut(nlay+1,ngptlw)   ! gaseous + aerosol optical depths
 
-      real(kind=rb) :: taua(nlay+1,nbndlw)    ! aerosol optical depth
+!POOLED       real(kind=rb) :: taua(nlay+1,nbndlw)    ! aerosol optical depth
 !      real(kind=rb) :: ssaa(nlay+1,nbndlw)   ! aerosol single scattering albedo
                                               !   for future expansion 
                                               !   (lw aerosols/scattering not yet available)
@@ -10944,60 +12237,63 @@ contains
 
 ! Atmosphere - setcoef
       integer(kind=im) :: laytrop             ! tropopause layer index
-      integer(kind=im) :: jp(nlay+1)          ! lookup table index 
-      integer(kind=im) :: jt(nlay+1)          ! lookup table index 
-      integer(kind=im) :: jt1(nlay+1)         ! lookup table index 
-      real(kind=rb) :: planklay(nlay+1,nbndlw)! 
-      real(kind=rb) :: planklev(0:nlay+1,nbndlw)! 
-      real(kind=rb) :: plankbnd(nbndlw)       ! 
+!POOLED       integer(kind=im) :: jp(nlay+1)          ! lookup table index 
+!POOLED       integer(kind=im) :: jt(nlay+1)          ! lookup table index 
+!POOLED       integer(kind=im) :: jt1(nlay+1)         ! lookup table index 
+!POOLED       real(kind=rb) :: planklay(nlay+1,nbndlw)! 
+!POOLED       real(kind=rb) :: planklev(0:nlay+1,nbndlw)! 
+!POOLED       real(kind=rb) :: plankbnd(nbndlw)       ! 
 
-      real(kind=rb) :: colh2o(nlay+1)         ! column amount (h2o)
-      real(kind=rb) :: colco2(nlay+1)         ! column amount (co2)
-      real(kind=rb) :: colo3(nlay+1)          ! column amount (o3)
-      real(kind=rb) :: coln2o(nlay+1)         ! column amount (n2o)
-      real(kind=rb) :: colco(nlay+1)          ! column amount (co)
-      real(kind=rb) :: colch4(nlay+1)         ! column amount (ch4)
-      real(kind=rb) :: colo2(nlay+1)          ! column amount (o2)
-      real(kind=rb) :: colbrd(nlay+1)         ! column amount (broadening gases)
+!POOLED       real(kind=rb) :: colh2o(nlay+1)         ! column amount (h2o)
+!POOLED       real(kind=rb) :: colco2(nlay+1)         ! column amount (co2)
+!POOLED       real(kind=rb) :: colo3(nlay+1)          ! column amount (o3)
+!POOLED       real(kind=rb) :: coln2o(nlay+1)         ! column amount (n2o)
+!POOLED       real(kind=rb) :: colco(nlay+1)          ! column amount (co)
+!POOLED       real(kind=rb) :: colch4(nlay+1)         ! column amount (ch4)
+!POOLED       real(kind=rb) :: colo2(nlay+1)          ! column amount (o2)
+!POOLED       real(kind=rb) :: colbrd(nlay+1)         ! column amount (broadening gases)
 
-      integer(kind=im) :: indself(nlay+1)
-      integer(kind=im) :: indfor(nlay+1)
-      real(kind=rb) :: selffac(nlay+1)
-      real(kind=rb) :: selffrac(nlay+1)
-      real(kind=rb) :: forfac(nlay+1)
-      real(kind=rb) :: forfrac(nlay+1)
+!POOLED       integer(kind=im) :: indself(nlay+1)
+!POOLED       integer(kind=im) :: indfor(nlay+1)
+!POOLED       real(kind=rb) :: selffac(nlay+1)
+!POOLED       real(kind=rb) :: selffrac(nlay+1)
+!POOLED       real(kind=rb) :: forfac(nlay+1)
+!POOLED       real(kind=rb) :: forfrac(nlay+1)
 
-      integer(kind=im) :: indminor(nlay+1)
-      real(kind=rb) :: minorfrac(nlay+1)
-      real(kind=rb) :: scaleminor(nlay+1)
-      real(kind=rb) :: scaleminorn2(nlay+1)
+!POOLED       integer(kind=im) :: indminor(nlay+1)
+!POOLED       real(kind=rb) :: minorfrac(nlay+1)
+!POOLED       real(kind=rb) :: scaleminor(nlay+1)
+!POOLED       real(kind=rb) :: scaleminorn2(nlay+1)
 
-      real(kind=rb) :: &                      !
-                         fac00(nlay+1), fac01(nlay+1), &
-                         fac10(nlay+1), fac11(nlay+1) 
-      real(kind=rb) :: &                      !
-                         rat_h2oco2(nlay+1),rat_h2oco2_1(nlay+1), &
-                         rat_h2oo3(nlay+1),rat_h2oo3_1(nlay+1), &
-                         rat_h2on2o(nlay+1),rat_h2on2o_1(nlay+1), &
-                         rat_h2och4(nlay+1),rat_h2och4_1(nlay+1), &
-                         rat_n2oco2(nlay+1),rat_n2oco2_1(nlay+1), &
-                         rat_o3co2(nlay+1),rat_o3co2_1(nlay+1)
+!POOLED       real(kind=rb) :: &                      !
+!POOLED                          s_fac00(nlay+1,islot), s_fac01(nlay+1,islot), &
+!POOLED                          s_fac10(nlay+1,islot), s_fac11(nlay+1,islot) 
+!POOLED       real(kind=rb) :: &                      !
+!POOLED                          s_rat_h2oco2(nlay+1,islot),s_rat_h2oco2_1(nlay+1,islot), &
+!POOLED                          s_rat_h2oo3(nlay+1,islot),s_rat_h2oo3_1(nlay+1,islot), &
+!POOLED                          s_rat_h2on2o(nlay+1,islot),s_rat_h2on2o_1(nlay+1,islot), &
+!POOLED                          s_rat_h2och4(nlay+1,islot),s_rat_h2och4_1(nlay+1,islot), &
+!POOLED                          s_rat_n2oco2(nlay+1,islot),s_rat_n2oco2_1(nlay+1,islot), &
+!POOLED                          s_rat_o3co2(nlay+1,islot),s_rat_o3co2_1(nlay+1,islot)
 
 ! Atmosphere/clouds - cldprop
       integer(kind=im) :: ncbands             ! number of cloud spectral bands
-      integer(kind=im) :: inflag              ! flag for cloud property method
-      integer(kind=im) :: iceflag             ! flag for ice cloud properties
-      integer(kind=im) :: liqflag             ! flag for liquid cloud properties
+      integer(kind=im) :: cldprmc_ierr        ! PHASE RRTMG: cldprmc abort code (0 = ok)
+!POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_inflag              ! flag for cloud property method
+!POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_iceflag             ! flag for ice cloud properties
+!POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_liqflag             ! flag for liquid cloud properties
 
 ! Atmosphere/clouds - cldprmc [mcica]
-      real(kind=rb) :: cldfmc(ngptlw,nlay+1)  ! cloud fraction [mcica]
-      real(kind=rb) :: ciwpmc(ngptlw,nlay+1)  ! in-cloud ice water path [mcica]
-      real(kind=rb) :: clwpmc(ngptlw,nlay+1)  ! in-cloud liquid water path [mcica]
-      real(kind=rb) :: cswpmc(ngptlw,nlay+1)  ! in-cloud snow path [mcica]
-      real(kind=rb) :: relqmc(nlay+1)         ! liquid particle effective radius (microns)
-      real(kind=rb) :: reicmc(nlay+1)         ! ice particle effective size (microns)
-      real(kind=rb) :: resnmc(nlay+1)         ! snow particle effective size (microns)
-      real(kind=rb) :: taucmc(ngptlw,nlay+1)  ! in-cloud optical depth [mcica]
+! PHASE RRTMG step 3: moved to the module scratch pool (see above).
+!      real(kind=rb) :: cldfmc(ngptlw,nlay+1) ! cloud fraction [mcica]
+!      real(kind=rb) :: ciwpmc(ngptlw,nlay+1) ! in-cloud ice water path [mcica]
+!      real(kind=rb) :: clwpmc(ngptlw,nlay+1) ! in-cloud liquid water path [mcica]
+!      real(kind=rb) :: cswpmc(ngptlw,nlay+1) ! in-cloud snow path [mcica]
+!POOLED       real(kind=rb) :: relqmc(nlay+1)         ! liquid particle effective radius (microns)
+!POOLED       real(kind=rb) :: reicmc(nlay+1)         ! ice particle effective size (microns)
+!POOLED       real(kind=rb) :: resnmc(nlay+1)         ! snow particle effective size (microns)
+! PHASE RRTMG step 3: moved to the module scratch pool (see above).
+!      real(kind=rb) :: taucmc(ngptlw,nlay+1) ! in-cloud optical depth [mcica]
 !      real(kind=rb) :: ssacmc(ngptlw,nlay+1) ! in-cloud single scattering albedo [mcica]
                                               !   for future expansion 
                                               !   (lw scattering not yet available)
@@ -11006,18 +12302,18 @@ contains
                                               !   (lw scattering not yet available)
 
 ! Output
-      real(kind=rb) :: totuflux(0:nlay+1)     ! upward longwave flux (w/m2)
-      real(kind=rb) :: totdflux(0:nlay+1)     ! downward longwave flux (w/m2)
-      real(kind=rb) :: fnet(0:nlay+1)         ! net longwave flux (w/m2)
-      real(kind=rb) :: htr(0:nlay+1)          ! longwave heating rate (k/day)
-      real(kind=rb) :: totuclfl(0:nlay+1)     ! clear sky upward longwave flux (w/m2)
-      real(kind=rb) :: totdclfl(0:nlay+1)     ! clear sky downward longwave flux (w/m2)
-      real(kind=rb) :: fnetc(0:nlay+1)        ! clear sky net longwave flux (w/m2)
-      real(kind=rb) :: htrc(0:nlay+1)         ! clear sky longwave heating rate (k/day)
-      real(kind=rb) :: totuclnlfl(0:nlay+1)   ! clean sky upward longwave flux (w/m2)
-      real(kind=rb) :: totdclnlfl(0:nlay+1)   ! clean sky downward longwave flux (w/m2)
-      real(kind=rb) :: fnetcln(0:nlay+1)      ! clean sky net longwave flux (w/m2)
-      real(kind=rb) :: htrcln(0:nlay+1)       ! clean sky longwave heating rate (k/day)
+!POOLED       real(kind=rb) :: totuflux(0:nlay+1)     ! upward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: totdflux(0:nlay+1)     ! downward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: fnet(0:nlay+1)         ! net longwave flux (w/m2)
+!POOLED       real(kind=rb) :: htr(0:nlay+1)          ! longwave heating rate (k/day)
+!POOLED       real(kind=rb) :: totuclfl(0:nlay+1)     ! clear sky upward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: totdclfl(0:nlay+1)     ! clear sky downward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: fnetc(0:nlay+1)        ! clear sky net longwave flux (w/m2)
+!POOLED       real(kind=rb) :: htrc(0:nlay+1)         ! clear sky longwave heating rate (k/day)
+!POOLED       real(kind=rb) :: totuclnlfl(0:nlay+1)   ! clean sky upward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: totdclnlfl(0:nlay+1)   ! clean sky downward longwave flux (w/m2)
+!POOLED       real(kind=rb) :: fnetcln(0:nlay+1)      ! clean sky net longwave flux (w/m2)
+!POOLED       real(kind=rb) :: htrcln(0:nlay+1)       ! clean sky longwave heating rate (k/day)
 
 !
 ! Initializations
@@ -11044,6 +12340,19 @@ contains
 ! icld = 4, with clouds using exponential cloud overlap (McICA only)
 ! icld = 5, with clouds using exponential/random cloud overlap (McICA only)
 
+! PHASE RRTMG: no error yet.
+      ierr = 0
+
+! PHASE RRTMG step 6c: each gang uses slot iplon, so the pool must have at least ncol slots.
+! rrtmg_lwinit sizes it for 1 (the current caller passes ncol=1). Grow on demand rather than
+! aliasing slots, which would be a silent cross-column race.
+      if (ncol .gt. rrtmg_lw_nslot) call rrtmg_lw_alloc_scratch(nlay+1, ncol)
+! PHASE RRTMG task 9: the STAGE routines carry their own per-column locals (rtrnmc ~1004 KB/col,
+! cldprmc ~3 KB/col). Those need slot-indexing too, or concurrent gangs collide -- which is what
+! made nbatch=50 die with CUDA_ERROR_LAUNCH_FAILED while nbatch=4 ran clean.
+      call rtrnmc_alloc_pool(nlay+1, ncol)
+      call cldprmc_alloc_pool(nlay+1, ncol)
+
 ! Set iaer to select aerosol option
 ! iaer = 0, no aerosols
 ! icld = 10, input total aerosol optical depth (tauaer) directly
@@ -11058,19 +12367,76 @@ contains
 !      call rrtmg_lw_ini(cpdair)
 
 !  This is the main longitude/column loop within RRTMG.
+! PHASE RRTMG (2026-08-04): inatm loop on the DEVICE, one thread per column.
+! nlayers is an inatm OUTPUT and is read on the HOST in the copy-out loop, so it is set here
+! explicitly -- a device-written gang-private copy would never reach the host.
+      nlayers = nlay
+!$acc parallel loop gang vector
       do iplon = 1, ncol
-
-!  Prepare atmospheric profile from GCM for use in RRTMG, and define
-!  other input parameters.  
-
          call inatm (iplon, nlay, icld, iaer, &
               play, plev, tlay, tlev, tsfc, h2ovmr, &
               o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, cfc11vmr, cfc12vmr, &
               cfc22vmr, ccl4vmr, emis, inflglw, iceflglw, liqflglw, &
               cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
-              nlayers, pavel, pz, tavel, tz, tbound, semiss, coldry, &
-              wkl, wbrodl, wx, pwvcm, inflag, iceflag, liqflag, &
-              cldfmc, taucmc, ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, taua)
+              nlayers, s_pavel(:,iplon), s_pz(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), s_coldry(:,iplon), &
+              s_wkl(:,:,iplon), s_wbrodl(:,iplon), s_wx(:,:,iplon), s_pwvcm(iplon), s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), &
+              s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+               s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), s_taua(:,:,iplon))
+
+      enddo
+!  ^^ end of the HOST profile-preparation loop.
+
+! *** PHASE RRTMG BUGFIX: the pool arrays are `!$acc declare create`, so host and device hold
+! SEPARATE copies. inatm runs on the HOST and fills the host copy; without this push the kernel
+! reads an unwritten device copy.
+!$acc update device(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss,  &
+!$acc        s_taua, s_cldfmc, s_taucmc, s_ciwpmc, s_clwpmc, s_cswpmc, s_reicmc, s_relqmc,  &
+!$acc        s_resnmc, s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
+!
+!  PHASE RRTMG step 6c -- THE DEVICE KERNEL.
+!  inatm stays on the HOST deliberately: bisecting the NVVM backend failure showed inatm is
+!  necessary AND sufficient to trigger it (drop_inatm compiles; only_inatm fails; setcoef,
+!  taumol and rtrnmc each compile alone and together). It is also the stage that least wants to
+!  be on the GPU -- profile marshalling, unit conversions, no g-point loops, none of the
+!  arithmetic RADIATION_COST.md attributes the 61.85 s to.
+!  Everything the kernel touches lives in the slot-indexed scratch pool, so gangs share nothing.
+! PHASE RRTMG step 6c-batch: NO `present()` clause for the scratch pool, and the pool is NOT
+! `!$acc declare create`d. The build uses -gpu=mem:managed, so the pool is a SINGLE
+! managed allocation reachable from host and device. Declaring it `create` made a second,
+! separate device copy: inatm runs on the HOST and filled the host copy, while the kernel read
+! the device copy that nothing ever updated -- which is what produced
+!     CUDA_ERROR_LAUNCH_FAILED (often invalid pointer dereference)
+! The read-only coefficient TABLES keep their declare create + one update device at init: they
+! are written once on the host before any kernel runs, so a synchronised second copy is fine.
+! PHASE RRTMG FIX (2026-08-04): vector_length 128 -> 1.
+! THE DEFECT: from radiation call 2 onward the LW fluxes lost levels 0 and 1 plus ~9 scattered
+! interior levels of 298 -- GLW (dflx level 0) identically zero in wrfout while OLR (uflx at TOA)
+! was fine. MEASURED, job 5497807: nlayers/istart/iend/ncbands identical to call 1, and inatm,
+! setcoef and taumol all correct on call 2. Scattered, level-dependent, run-dependent loss with
+! identical inputs and bounds is a synchronisation signature, not a logic error.
+! THE CAUSE: rtrnmc is `!$acc routine vector`, and -Minfo=accel shows it alternates the two
+! execution modes over the SAME shared slot-pool arrays inside the spectral band loop:
+!   do lay=1,nlayers           vector-partitioned  (zeroes r_urad/r_drad/totuflux)
+!   do igc=igc_lo,ngs(iband)   REFUSED -> redundant in all 128 lanes; the downward and upward
+!                              passes read-modify-write r_urad/r_drad here
+!   do lev=1,nlayers           REFUSED -> redundant (upward pass)
+!   do lev=nlayers,0,-1        vector-partitioned  (drains r_urad -> totuflux AND resets
+!                              r_urad = 0 -- the same memory the redundant region just wrote)
+!   do lev=1,nlayers           vector-partitioned  (fluxfac scaling)
+! Redundant all-lane read-modify-write on shared memory is only safe under implicit warp
+! lockstep. The target is cc70, and Volta introduced independent thread scheduling, so that
+! guarantee does not exist. Call 1 surviving was scheduling luck, not correctness.
+! THE FIX: vector_length(1) removes the vector dimension -- one thread per gang, so there is no
+! redundant execution and no partitioned/redundant alternation. VERIFIED, job 5497902: radiation
+! call 2 recovers the full profile (dflx 297 non-zero levels first=1, uflx 298 first=1, identical
+! to call 1) and GLW returns 369.00 where it had been 0.0.
+! COST: this gives up intra-column parallelism and is a correctness-first baseline, NOT the final
+! performance state. The right optimisation is one thread per COLUMN (columns as the vector
+! dimension, stage routines `!$acc routine seq`), which the slot-indexed pool now makes possible
+! because the ~1004 KB/column of rtrnmc locals already live in the pool rather than on the stack.
+!$acc parallel loop gang num_gangs(ncol) vector_length(1) &
+!$acc   reduction(max:ierr)
+      do iplon = 1, ncol
 
 !  For cloudy atmosphere, use cldprop to set cloud optical properties based on
 !  input cloud physical properties.  Select method based on choices described
@@ -11078,51 +12444,62 @@ contains
 !  effective radius must be passed into cldprop.  Cloud fraction and cloud
 !  optical depth are transferred to rrtmg_lw arrays in cldprop.  
 
-         call cldprmc(nlayers, inflag, iceflag, liqflag, cldfmc, ciwpmc, &
-                      clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc)
+         call cldprmc(nlayers, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+                      s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands, &
+                       s_taucmc(:,:,iplon), &
+                      cldprmc_ierr, iplon)
+! PHASE RRTMG: rrtmg_lw cannot call wrf_error_fatal (MPI_ABORT plus formatted I/O), so cldprmc's
+! code is propagated out to RRTMG_LWRAD, which runs on the host and raises the fatality there.
+! `cycle`, not `return`: this is inside an `!$acc parallel loop gang`, and branching OUT of an
+! accelerator region is illegal. Abandoning the column is harmless -- the host aborts on this
+! code before any of its outputs is read.
+         if (cldprmc_ierr .ne. 0) then
+            ierr = max(ierr, cldprmc_ierr)
+            cycle
+         endif
 
 ! Calculate information needed by the radiative transfer routine
 ! that is specific to this atmosphere, especially some of the 
 ! coefficients and indices needed to compute the optical depths
 ! by interpolating data from stored reference atmospheres. 
 
-         call setcoef(nlayers, istart, pavel, tavel, tz, tbound, semiss, &
-                      coldry, wkl, wbrodl, &
-                      laytrop, jp, jt, jt1, planklay, planklev, plankbnd, &
-                      colh2o, colco2, colo3, coln2o, colco, colch4, colo2, &
-                      colbrd, fac00, fac01, fac10, fac11, &
-                      rat_h2oco2, rat_h2oco2_1, rat_h2oo3, rat_h2oo3_1, &
-                      rat_h2on2o, rat_h2on2o_1, rat_h2och4, rat_h2och4_1, &
-                      rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1, &
-                      selffac, selffrac, indself, forfac, forfrac, indfor, &
-                      minorfrac, scaleminor, scaleminorn2, indminor)
+         call setcoef(nlayers, istart, s_pavel(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), &
+                      s_coldry(:,iplon), s_wkl(:,:,iplon), s_wbrodl(:,iplon), &
+                      laytrop, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                      s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                      s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                      s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+                      s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
+                      s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
+                      s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
+                      s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon))
 
 !  Calculate the gaseous optical depths and Planck fractions for 
 !  each longwave spectral band.
 
-         call taumol(nlayers, pavel, wx, coldry, &
-                     laytrop, jp, jt, jt1, planklay, planklev, plankbnd, &
-                     colh2o, colco2, colo3, coln2o, colco, colch4, colo2, &
-                     colbrd, fac00, fac01, fac10, fac11, &
-                     rat_h2oco2, rat_h2oco2_1, rat_h2oo3, rat_h2oo3_1, &
-                     rat_h2on2o, rat_h2on2o_1, rat_h2och4, rat_h2och4_1, &
-                     rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1, &
-                     selffac, selffrac, indself, forfac, forfrac, indfor, &
-                     minorfrac, scaleminor, scaleminorn2, indminor, &
-                     fracs, taug)
+         call taumol(nlayers, s_pavel(:,iplon), s_wx(:,:,iplon), s_coldry(:,iplon), &
+                     laytrop, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                     s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                     s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                     s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+                     s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
+                     s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
+                     s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
+                     s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon), &
+                     s_fracs(:,:,iplon), s_taug(:,:,iplon))
 
 
 ! Combine gaseous and aerosol optical depths, if aerosol active
          if (iaer .eq. 0) then
             do k = 1, nlayers
                do ig = 1, ngptlw
-                  taut(k,ig) = taug(k,ig)
+                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon)
                enddo
             enddo
          elseif (iaer .eq. 10) then
             do k = 1, nlayers
                do ig = 1, ngptlw
-                  taut(k,ig) = taug(k,ig) + taua(k,ngb(ig))
+                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon) + s_taua(k,ngb(ig),iplon)
                enddo
             enddo
          endif
@@ -11139,43 +12516,59 @@ contains
         ! We will keep totuclnlfl, totdclnlfl, fnetcln, and htrcln, 
         ! and then overwrite the rest with the second call to rtrnmc.
          if(calc_clean_atm_diag .gt. 0)then
-             call rtrnmc(nlayers, istart, iend, iout, pz, semiss, ncbands, &
-                     cldfmc, taucmc, planklay, planklev, plankbnd, &
-                     pwvcm, fracs, taug, &
-                     totuclnlfl, totdclnlfl, fnetcln, htrcln, &
-                     totuclfl, totdclfl, fnetc, htrc )
+             call rtrnmc(nlayers, istart, iend, iout, s_pz(:,iplon), s_semiss(:,iplon), ncbands, &
+                     s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                     s_pwvcm(iplon), s_fracs(:,:,iplon), s_taug(:,:,iplon), &
+                     s_totuclnlfl(:,iplon), s_totdclnlfl(:,iplon), s_fnetcln(:,iplon), s_htrcln(:,iplon), &
+                     s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon )
          else
             do k = 0, nlayers
-                totuclnlfl(k) = 0.0
-                totdclnlfl(k) = 0.0
+                s_totuclnlfl((k)+1,iplon) = 0.0
+                s_totdclnlfl((k)+1,iplon) = 0.0
             end do
          end if
 #else
          do k = 0, nlayers
-            totuclnlfl(k) = 0.0
-            totdclnlfl(k) = 0.0
+            s_totuclnlfl((k)+1,iplon) = 0.0
+            s_totdclnlfl((k)+1,iplon) = 0.0
          end do
 #endif
-         call rtrnmc(nlayers, istart, iend, iout, pz, semiss, ncbands, &
-                     cldfmc, taucmc, planklay, planklev, plankbnd, &
-                     pwvcm, fracs, taut, &
-                     totuflux, totdflux, fnet, htr, &
-                     totuclfl, totdclfl, fnetc, htrc )
+         call rtrnmc(nlayers, istart, iend, iout, s_pz(:,iplon), s_semiss(:,iplon), ncbands, &
+                     s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                     s_pwvcm(iplon), s_fracs(:,:,iplon), s_taut(:,:,iplon), &
+                     s_totuflux(:,iplon), s_totdflux(:,iplon), s_fnet(:,iplon), s_htr(:,iplon), &
+                     s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon )
 
-!  Transfer up and down fluxes and heating rate to output arrays.
+      enddo
+!  ^^ end of the DEVICE kernel.
+
+! *** PHASE RRTMG BUGFIX: pull the kernel's results back before the host scatters them to (i,j).
+! MEASURED: without this, rtrnmc computed totdflux(0) = 368.97 CORRECTLY on the device (reference
+! GLW = 369.0) while the host output loop read its own unwritten copy and reported GLW = 0.
+!$acc update self(s_totuflux, s_totdflux, s_fnet, s_htr, s_totuclfl, s_totdclfl, s_fnetc, s_htrc,  &
+!$acc        s_totuclnlfl, s_totdclnlfl, s_fnetcln, s_htrcln)
+
+!  Transfer up and down fluxes and heating rate to output arrays, on the HOST.
 !  Vertical indexing goes from bottom to top; reverse here for GCM if necessary.
-
+      do iplon = 1, ncol
+! *** PHASE RRTMG BUGFIX: write at the ABSOLUTE column index.
+! The caller used to slice these, i.e. `call rrtmg_lw(..., dflx(ic0:ic1,:), ...)` into
+! `intent(out) :: dflx(:,:)`. Because dflx is (nbatch, nlev), that section is a sub-range of the
+! LEADING dimension and therefore NON-CONTIGUOUS, so the compiler materialised a copy-out
+! temporary. MEASURED: dflx(1,1) was correct (368.97) inside rrtmg_lw and 0 in RRTMG_LWRAD -- the
+! copy-out never delivered in the GPU build (it does on the host, which is why the isolation build
+! was bit-identical). Passing the arrays WHOLE and offsetting here removes the temporary entirely.
          do k = 0, nlayers
-            uflx(iplon,k+1) = totuflux(k)
-            dflx(iplon,k+1) = totdflux(k)
-            uflxc(iplon,k+1) = totuclfl(k)
-            dflxc(iplon,k+1) = totdclfl(k)
-            uflxcln(iplon,k+1) = totuclnlfl(k)
-            dflxcln(iplon,k+1) = totdclnlfl(k)
+            uflx(icoff+iplon-1,k+1) = s_totuflux((k)+1,iplon)
+            dflx(icoff+iplon-1,k+1) = s_totdflux((k)+1,iplon)
+            uflxc(icoff+iplon-1,k+1) = s_totuclfl((k)+1,iplon)
+            dflxc(icoff+iplon-1,k+1) = s_totdclfl((k)+1,iplon)
+            uflxcln(icoff+iplon-1,k+1) = s_totuclnlfl((k)+1,iplon)
+            dflxcln(icoff+iplon-1,k+1) = s_totdclnlfl((k)+1,iplon)
          enddo
          do k = 0, nlayers-1
-            hr(iplon,k+1) = htr(k)
-            hrc(iplon,k+1) = htrc(k)
+            hr(icoff+iplon-1,k+1) = s_htr((k)+1,iplon)
+            hrc(icoff+iplon-1,k+1) = s_htrc((k)+1,iplon)
          enddo
 
       enddo
@@ -11183,6 +12576,12 @@ contains
       end subroutine rrtmg_lw
 
 !***************************************************************************
+! PHASE RRTMG (2026-08-04): TEST -- can inatm be a DEVICE routine at all?
+! The step-6c note says inatm is "necessary AND sufficient" to trigger the NVVM backend failure,
+! but that bisect predates the slot-pool refactor and used `routine vector`. inatm now writes
+! straight into the managed s_* pool and has no local arrays or statement functions, so `routine
+! seq` is a different code path and worth re-testing. This is the ONE thing standing between the
+! port and the target: without inatm on the device the mcica outputs must migrate back every call.
       subroutine inatm (iplon, nlay, icld, iaer, &
               play, plev, tlay, tlev, tsfc, h2ovmr, &
               o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, cfc11vmr, cfc12vmr, &
@@ -11191,6 +12590,7 @@ contains
               nlayers, pavel, pz, tavel, tz, tbound, semiss, coldry, &
               wkl, wbrodl, wx, pwvcm, inflag, iceflag, liqflag, &
               cldfmc, taucmc, ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, taua)
+!$acc routine seq
 !***************************************************************************
 !
 !  Input atmospheric profile from GCM, and prepare it for use in RRTMG_LW.
@@ -11537,7 +12937,7 @@ use module_wrf_error
 
 use parrrtm, only : nbndlw, ngptlw
 use rrtmg_lw_init, only: rrtmg_lw_ini
-use rrtmg_lw_rad, only: rrtmg_lw
+use rrtmg_lw_rad, only: rrtmg_lw, rrtmg_lw_alloc_scratch
 use mcica_subcol_gen_lw, only: mcica_subcol_lw
 
     real retab(95)
@@ -11608,6 +13008,10 @@ CONTAINS
 !------------------------------------------------------------------
 !ccc To use clWRF time varying trace gases
    USE MODULE_RA_CLWRF_SUPPORT, ONLY : read_CAMgases
+! PHASE RRTMG: c_baddiag carries the offending liquid radius off the device for ierr=7.
+! RRTMG_LWRAD is in MODULE module_ra_rrtmg_lw, NOT module rrtmg_lw_rad (which ends at the
+! line before) -- the two are easy to confuse and the use must go here.
+   USE rrtmg_lw_cldprmc, ONLY : c_baddiag, c_badlay, c_badnl
 
    IMPLICIT NONE
 !------------------------------------------------------------------
@@ -11760,10 +13164,58 @@ CONTAINS
     real, dimension( ims:ime,jms:jme ), intent(in) ::       xlat     ! (latitude for cldovrlp=4 or 5)
     real                                           ::        lat
 
+! PHASE RRTMG step 6c-batch: one j-row of columns is prepared at a time, so every per-column
+! work array carries a leading BATCH extent instead of 1. nbatch must be declared before them
+! because they are automatic arrays sized by it.
+    integer :: nbatch, ic
+    integer :: ic0, ic1, nchunk
+! PHASE RRTMG PERF (2026-08-04): chunk 8 -> 99 (a whole i-row).
+! With vector_length(1) the gang count IS the thread count, so ncol=8 ran the entire GPU with 8
+! threads: MEASURED 55-56 s per radiation step, 12 steps = 665 s of a 722 s radcloud run (92%),
+! against 0.092 s for an ordinary step. Raising the chunk to the full row gives 99 threads.
+! This also re-tests the old "8 slots run, 16+ fail" pool limit recorded in the handoff. That
+! failure was almost certainly the vector-lane race now fixed, not a real capacity cap -- the
+! rtrnmc pool is ~1004 KB/column here (r_abscld/r_odcld/r_efclfrac are each nlayers*ngptlw*8 =
+! 297*140*8 = 332 KB), so 99 slots is ~99 MB, trivial for a 32 GB V100.
+! NOTE: 99 threads is still far short of saturating the GPU. The real fix is one thread per
+! column across BOTH i and j, or vectorising rtrnmc over its 140 g-points (which are mutually
+! independent -- only the level march inside one g-point is sequential). See the design doc.
+! PHASE RRTMG PERF (2026-08-04): the chunk is now DYNAMIC, = min(nbatch, RRTMG_LW_CHUNK_MAX).
+! A fixed chunk caps the thread count independently of the domain. With vector_length(1) the
+! thread count IS ncol, so a hard 99 meant a 400-wide domain still ran 99 threads at a time and
+! simply did 4x as many launches -- the extra width bought nothing. Tying the chunk to nbatch
+! makes threads scale with domain width, which is the only parallelism this kernel has.
+! The cap bounds pool memory: the rtrnmc pool is ~1004 KB/column, so 1024 slots is ~1 GB.
+! Chunk size is a pure performance knob -- VERIFIED, jobs 5497940 vs 5498122: all six gates give
+! bit-identical worst-rel at chunk 8 and chunk 99. Columns are independent, so this cannot change
+! the arithmetic.
+    integer, parameter :: RRTMG_LW_CHUNK_MAX = 1024
+    integer :: rrtmg_lw_chunk
+! PHASE RRTMG PERF (2026-08-04): stage RRTMG_LW_JCHUNK j-rows before launching, so the column
+! batch is niw*nrow instead of one i-row. With vector_length(1) the thread count IS the column
+! count, and one row caps it at the domain WIDTH -- MEASURED 341 s per radiation call at
+! 400-wide with 399 threads, still 74% of runtime. Columns are independent, so widening the
+! batch cannot change the arithmetic (already demonstrated: all six gates bit-identical at
+! rrtmg chunk 8 vs 99 vs dynamic).
+! Memory at JCHUNK=8, 400-wide: nbatch=3192; the five mcica arrays are ngptlw*nbatch*nlayers*4
+! = 140*3192*297*4 = 530 MB each (~2.7 GB) and the rtrnmc pool ~1004 KB/column (~3.2 GB).
+! MEASURED both ways, and a fixed ROW count is the wrong knob:
+!   100-wide  JCHUNK=8 ( 792 cols): 9.04 s/call vs 14.1 s at 1 row  -> 1.56x BETTER
+!   400-wide  JCHUNK=8 (3192 cols):  549 s/call vs  341 s at 1 row  -> WORSE, and the ordinary
+!                                    step went 5.57 -> 9.04 s, which is managed-memory thrashing.
+! A fixed JCHUNK makes the staging footprint scale with domain WIDTH, so it blows past the GPU on
+! a wide domain. Bound the COLUMN count instead: stage as many whole j-rows as fit in COLMAX
+! columns. 100-wide -> 10 rows (990 cols); 400-wide -> 2 rows (798 cols); footprint is capped
+! either way. The max() keeps a single row legal when niw alone exceeds COLMAX.
+    integer, parameter :: RRTMG_LW_COLMAX = 1024
+    integer :: jc0, jc1, nrow, nrowmax, niw, joff
+! mcica_subcol_lw takes lat(ncol); with the batch spanning several j-rows it can no longer be
+! the xlat(its:ite,j) slice, so the staging loop flattens it alongside everything else.
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX) ) :: xlat_b
 ! Dimension with extra layer from model top to TOA
-    real, dimension( 1, kts:nlayers+1 )  ::                 plev, &
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers+1 )  ::                 plev, &
                                                             tlev
-    real, dimension( 1, kts:nlayers )  ::                   play, &
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::                   play, &
                                                             tlay, &
                                                           h2ovmr, &
                                                            o3vmr, &
@@ -11778,7 +13230,7 @@ CONTAINS
     real, dimension( kts:nlayers )  ::                     o3mmr
 ! Add height of each layer for exponential-random cloud overlap
 ! This will be derived below from the dz in each layer
-    real, dimension( 1, kts:nlayers )  ::                   hgt
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::                   hgt
     real ::                                               dzsum
 ! For old cloud property specification for rrtm_lw
     real, dimension( kts:kte )  ::                          clwp, &
@@ -11787,10 +13239,10 @@ CONTAINS
                                                             plwp, &
                                                             piwp
 ! Surface emissivity (for 16 LW spectral bands)
-    real, dimension( 1, nbndlw )  ::                        emis
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), nbndlw )  ::                        emis
 ! Dimension with extra layer from model top to TOA, 
 ! though no clouds are allowed in extra layer
-    real, dimension( 1, kts:nlayers )  ::                 clwpth, &
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::                 clwpth, &
                                                           ciwpth, &
                                                           cswpth, &
                                                              rel, &
@@ -11800,26 +13252,26 @@ CONTAINS
                                                          relqmcl, &
                                                          reicmcl, &
                                                          resnmcl
-    real, dimension( nbndlw, 1, kts:nlayers )  ::        taucld
-    real, dimension( ngptlw, 1, kts:nlayers )  ::        cldfmcl, &
+    real, dimension( nbndlw, max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::        taucld
+    real, dimension( ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::        cldfmcl, &
                                                          clwpmcl, &
                                                          ciwpmcl, &
                                                          cswpmcl, &
                                                          taucmcl
-    real, dimension( 1, kts:nlayers, nbndlw )  ::           tauaer
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers, nbndlw )  ::           tauaer
 
 ! Output arrays contain extra layer from model top to TOA
-    real, dimension( 1, kts:nlayers+1 )  ::                 uflx, &
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers+1 )  ::                 uflx, &
                                                             dflx, &
                                                            uflxc, &
                                                            dflxc, &
                                                          uflxcln, &
                                                          dflxcln
                                                            
-    real, dimension( 1, kts:nlayers )  ::                    hr, &
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::                    hr, &
                                                              hrc
 
-    real, dimension ( 1 ) ::                                tsfc, &
+    real, dimension ( max(ite-its+1, RRTMG_LW_COLMAX) ) ::                                tsfc, &
                                                               ps
     real ::                                                   ro, &
                                                               dz
@@ -11847,6 +13299,8 @@ CONTAINS
 
     integer :: iplon, irng, permuteseed
     integer :: nb
+    integer :: mcica_ierr   ! PHASE RRTMG: mcica_subcol_lw abort code (0 = ok)
+    integer :: rrtmg_lw_ierr! PHASE RRTMG: rrtmg_lw abort code (0 = ok)
 
 ! For old cloud property specification for rrtm_lw
 ! Cloud and precipitation absorption coefficients
@@ -11875,14 +13329,14 @@ CONTAINS
     data amdo2 / 0.905190 /
     
 !!
-    real, dimension( 1, 1:kte-kts+1 )  :: pdel         ! Layer pressure thickness (mb)
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), 1:kte-kts+1 )  :: pdel   ! Layer pressure thickness (mb)
 
-    real, dimension(1, 1:kte-kts+1) ::   cicewp, &     ! in-cloud cloud ice water path
+    real, dimension(max(ite-its+1, RRTMG_LW_COLMAX), 1:kte-kts+1) ::   cicewp, &     ! in-cloud cloud ice water path
                                          cliqwp, &     ! in-cloud cloud liquid water path
                                          csnowp, &     ! in-cloud snow water path
                                           reliq, &     ! effective drop radius (microns)
                                           reice        ! effective ice crystal size (microns)
-    real, dimension(1, 1:kte-kts+1):: recloud1d, &
+    real, dimension(max(ite-its+1, RRTMG_LW_COLMAX), 1:kte-kts+1):: recloud1d, &
                                         reice1d, &
                                        resnow1d
 
@@ -11891,7 +13345,7 @@ CONTAINS
 !
 !    REAL   ::  TSFC,GLW0,OLR0,EMISS0,FP
 
-    real, dimension (1) :: landfrac, landm, snowh, icefrac
+    real, dimension (max(ite-its+1, RRTMG_LW_COLMAX)) :: landfrac, landm, snowh, icefrac
 
     integer :: pcols, pver
 
@@ -11985,10 +13439,43 @@ CONTAINS
    END IF
 
 ! latitude loop
-  j_loop: do j = jts,jte
+! PHASE RRTMG PERF (2026-08-04): stage RRTMG_LW_JCHUNK j-rows per launch (see the parameter).
+  niw  = ite - its + 1
+! nrowmax is the STRIDE and must stay constant: a Fortran DO evaluates its stride once, so reusing
+! `nrow` for both the stride and the actual per-chunk count corrupts jc1 once a partial chunk
+! shrinks it.
+  nrowmax = max(1, RRTMG_LW_COLMAX / niw)
+  jchunk_loop: do jc0 = jts, jte, nrowmax
+     jc1 = min(jc0 + nrowmax - 1, jte)
+     nrow = jc1 - jc0 + 1
+
+! PHASE RRTMG BUGFIX (2026-07-31): define the per-column staging arrays before the column loop.
+! These are AUTOMATIC arrays, so their contents are undefined on entry. That was harmless before
+! batching, because the leading extent was 1 (`ncol = 1`) and every column completely overwrote
+! the single slot. Batching widened them to max(ite-its+1, RRTMG_LW_COLMAX) slots, and any path that does not write all
+! of them now leaks undefined memory into the radiation input.
+! MEASURED, and this is why it had to be fixed rather than reasoned away: radcloud crashed in
+! cldprmc's liquid-radius bounds check at i=51 with observed=248.12 micron on one run and
+! observed=0.0 on the next -- different garbage each time, from the SAME binary and input, while
+! the runs that survived were bit-identical to the reference on every field. Different values from
+! run to run is the signature of undefined memory, not of a wrong formula.
+! The values below are the scheme's own defaults for "no cloud here": zero water paths, and radii
+! in the middle of the valid ranges (liquid 2.5-60, ice/snow 5-140) so a slot that is somehow read
+! without being set cannot trip a bounds check.
+! These defaults are now set once per J-CHUNK, not once per row. They must NOT be inside the row
+! loop any more: the arrays span nrow rows, so re-running them per row would wipe the rows already
+! staged. Slots never written keep the default, which is the same guarantee as before.
+     cicewp = 0.0 ; cliqwp = 0.0 ; csnowp = 0.0
+     reliq  = 10.0 ; reice = 25.0
+     recloud1d = 10.0 ; reice1d = 25.0 ; resnow1d = 25.0
+     pdel = 0.0
+     xlat_b = 0.0
+
+     row_loop: do j = jc0, jc1
+        joff = (j - jc0) * niw
 
 ! longitude loop
-     i_loop: do i = its,ite
+     i_loop_setup: do i = its,ite
 
          do k=kts,kte+1
             Pw1D(K) = p8w(I,K,J)/100.
@@ -12153,7 +13640,12 @@ CONTAINS
          ENDDO
 
 ! Set up input for longwave
-         ncol = 1
+! PHASE RRTMG step 6c-batch: `ic` is this column's SLOT in the batch, not a column count.
+! Before batching this was `ncol = 1` and every array had leading extent 1; now one whole
+! j-row (nbatch = max(ite-its+1, RRTMG_LW_COLMAX) columns) is prepared, then handed to rrtmg_lw in ONE call so the
+! GPU kernel launches nbatch gangs instead of one.
+         ic = joff + (i - its + 1)
+         xlat_b(ic) = xlat(i,j)
 ! Add extra layer from top of model to top of atmosphere
 !         nlay = (kte - kts + 1) + 1
 ! Edited for top of model adjustment (nlayers = kte + 1).  
@@ -12181,18 +13673,18 @@ CONTAINS
             IF ( has_reqc .ne. 0) THEN
                inflglw = 3
                DO K=kts,kte
-                  recloud1D(ncol,K) = MAX(2.5, re_cloud(I,K,J)*1.E6)
-                  if (recloud1D(ncol,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
+                  recloud1D(ic,K) = MAX(2.5, re_cloud(I,K,J)*1.E6)
+                  if (recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
      &                            .AND. (XLAND(I,J)-1.5).GT.0.) then     !--- Ocean
-                     recloud1D(ncol,K) = 10.5
-                  elseif(recloud1D(ncol,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
+                     recloud1D(ic,K) = 10.5
+                  elseif(recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
      &                            .AND. (XLAND(I,J)-1.5).LT.0.) then     !--- Land
-                     recloud1D(ncol,K) = 7.5
+                     recloud1D(ic,K) = 7.5
                   endif
                ENDDO
             ELSE
                DO K=kts,kte
-                  recloud1D(ncol,K) = 5.0
+                  recloud1D(ic,K) = 5.0
                ENDDO
             ENDIF
 
@@ -12200,20 +13692,20 @@ CONTAINS
                inflglw  = 4
                iceflglw = 4
                DO K=kts,kte
-                  reice1D(ncol,K) = MAX(5., re_ice(I,K,J)*1.E6)
-                  if (reice1D(ncol,K).LE.5..AND.cldfra3d(i,k,j).gt.0.) then
+                  reice1D(ic,K) = MAX(5., re_ice(I,K,J)*1.E6)
+                  if (reice1D(ic,K).LE.5..AND.cldfra3d(i,k,j).gt.0.) then
                      idx_rei = int(t3d(i,k,j)-179.)
                      idx_rei = min(max(idx_rei,1),75)
                      corr = t3d(i,k,j) - int(t3d(i,k,j))
-                     reice1D(ncol,K) = retab(idx_rei)*(1.-corr) +       &
+                     reice1D(ic,K) = retab(idx_rei)*(1.-corr) +       &
      &                                 retab(idx_rei+1)*corr
-                     reice1D(ncol,K) = MAX(reice1D(ncol,K), 5.0)
+                     reice1D(ic,K) = MAX(reice1D(ic,K), 5.0)
                   endif
                ENDDO
             ELSE
                DO K=kts,kte
 #if (EM_CORE==1) 
-                  reice1D(ncol,K) = 10.0
+                  reice1D(ic,K) = 10.0
 #else
                   tem2 = 25.0  !- was 10.0
                   tem3=1.e3*rho1d(k)*qi1d(k)  !- IWC (g m^-3)
@@ -12230,7 +13722,7 @@ CONTAINS
                     endif
                     tem2 = max(25.,tem2)
                   endif
-                  reice1D(ncol,K) = min(tem2, 135.72)   !- 1.0315*reice<= 140 microns
+                  reice1D(ic,K) = min(tem2, 135.72)   !- 1.0315*reice<= 140 microns
 #endif
                ENDDO
             ENDIF
@@ -12239,11 +13731,11 @@ CONTAINS
                inflglw  = 5
                iceflglw = 5
                DO K=kts,kte
-                  resnow1D(ncol,K) = MAX(10., re_snow(I,K,J)*1.E6)
+                  resnow1D(ic,K) = MAX(10., re_snow(I,K,J)*1.E6)
                ENDDO
             ELSE
                DO K=kts,kte
-                  resnow1D(ncol,K) = 10.0
+                  resnow1D(ic,K) = 10.0
                ENDDO
             ENDIF
 
@@ -12253,10 +13745,10 @@ CONTAINS
                inflglw  = 5
                iceflglw = 5
                DO K=kts,kte
-                  resnow1D(ncol,K) = MAX(10., re_ice(I,K,J)*1.E6)
+                  resnow1D(ic,K) = MAX(10., re_ice(I,K,J)*1.E6)
                   QS1D(K)=QI3D(I,K,J)
                   QI1D(K)=0.
-                  reice1D(ncol,K)=10.
+                  reice1D(ic,K)=10.
                END DO
             END IF
 
@@ -12265,24 +13757,24 @@ CONTAINS
 ! Layer indexing goes bottom to top here for all fields.
 ! Water vapor and ozone are converted from mmr to vmr. 
 ! Pressures are in units of mb here. 
-         plev(ncol,1) = pw1d(1)
-         tlev(ncol,1) = tw1d(1)
-         tsfc(ncol) = tsk(i,j)
+         plev(ic,1) = pw1d(1)
+         tlev(ic,1) = tw1d(1)
+         tsfc(ic) = tsk(i,j)
          do k = kts, kte
-            play(ncol,k) = p1d(k)
-            plev(ncol,k+1) = pw1d(k+1)
-            pdel(ncol,k) = plev(ncol,k) - plev(ncol,k+1)
-            tlay(ncol,k) = t1d(k)
-            tlev(ncol,k+1) = tw1d(k+1)
-            h2ovmr(ncol,k) = qv1d(k) * amdw
-            co2vmr(ncol,k) = co2
-            o2vmr(ncol,k) = o2
-            ch4vmr(ncol,k) = ch4
-            n2ovmr(ncol,k) = n2o
-            cfc11vmr(ncol,k) = cfc11
-            cfc12vmr(ncol,k) = cfc12
-            cfc22vmr(ncol,k) = cfc22
-            ccl4vmr(ncol,k) = ccl4
+            play(ic,k) = p1d(k)
+            plev(ic,k+1) = pw1d(k+1)
+            pdel(ic,k) = plev(ic,k) - plev(ic,k+1)
+            tlay(ic,k) = t1d(k)
+            tlev(ic,k+1) = tw1d(k+1)
+            h2ovmr(ic,k) = qv1d(k) * amdw
+            co2vmr(ic,k) = co2
+            o2vmr(ic,k) = o2
+            ch4vmr(ic,k) = ch4
+            n2ovmr(ic,k) = n2o
+            cfc11vmr(ic,k) = cfc11
+            cfc12vmr(ic,k) = cfc12
+            cfc22vmr(ic,k) = cfc22
+            ccl4vmr(ic,k) = ccl4
          enddo
 
 ! Derive height of each layer mid-point from layer thickness.
@@ -12290,7 +13782,7 @@ CONTAINS
          dzsum = 0.0
          do k = kts, kte
             dz = dz1d(k)
-            hgt(ncol,k) = dzsum + 0.5*dz
+            hgt(ic,k) = dzsum + 0.5*dz
             dzsum = dzsum + dz
          enddo
 
@@ -12303,19 +13795,19 @@ CONTAINS
 !  above ptop.  Top layer interface temperatures are linearly interpolated 
 !  from the layer temperatures.  
 
-         play(ncol,kte+1) = 0.5 * plev(ncol,kte+1)
-         tlay(ncol,kte+1) = tlev(ncol,kte+1) + 0.0
-         plev(ncol,kte+2) = 1.0e-5
-         tlev(ncol,kte+2) = tlev(ncol,kte+1) + 0.0
-         h2ovmr(ncol,kte+1) = h2ovmr(ncol,kte) 
-         co2vmr(ncol,kte+1) = co2vmr(ncol,kte) 
-         o2vmr(ncol,kte+1) = o2vmr(ncol,kte) 
-         ch4vmr(ncol,kte+1) = ch4vmr(ncol,kte) 
-         n2ovmr(ncol,kte+1) = n2ovmr(ncol,kte) 
-         cfc11vmr(ncol,kte+1) = cfc11vmr(ncol,kte) 
-         cfc12vmr(ncol,kte+1) = cfc12vmr(ncol,kte) 
-         cfc22vmr(ncol,kte+1) = cfc22vmr(ncol,kte) 
-         ccl4vmr(ncol,kte+1) = ccl4vmr(ncol,kte) 
+         play(ic,kte+1) = 0.5 * plev(ic,kte+1)
+         tlay(ic,kte+1) = tlev(ic,kte+1) + 0.0
+         plev(ic,kte+2) = 1.0e-5
+         tlev(ic,kte+2) = tlev(ic,kte+1) + 0.0
+         h2ovmr(ic,kte+1) = h2ovmr(ic,kte) 
+         co2vmr(ic,kte+1) = co2vmr(ic,kte) 
+         o2vmr(ic,kte+1) = o2vmr(ic,kte) 
+         ch4vmr(ic,kte+1) = ch4vmr(ic,kte) 
+         n2ovmr(ic,kte+1) = n2ovmr(ic,kte) 
+         cfc11vmr(ic,kte+1) = cfc11vmr(ic,kte) 
+         cfc12vmr(ic,kte+1) = cfc12vmr(ic,kte) 
+         cfc22vmr(ic,kte+1) = cfc22vmr(ic,kte) 
+         ccl4vmr(ic,kte+1) = ccl4vmr(ic,kte) 
 
          endif
 
@@ -12328,12 +13820,12 @@ CONTAINS
        ! Calculate the column pressure buffer levels above the 
        ! model top       
        do L=kte+1,nlayers,1
-          plev(ncol,L+1) = plev(ncol,L) - deltap
-          play(ncol,L) = 0.5*(plev(ncol,L) + plev(ncol,L+1))
+          plev(ic,L+1) = plev(ic,L) - deltap
+          play(ic,L) = 0.5*(plev(ic,L) + plev(ic,L+1))
 ! Fill in height array above model top to top of atmosphere using
 ! dz from model top layer for completeness, though this information is not
 ! likely to be used by the exponential-random cloud overlap method.
-          hgt(ncol,L) = dzsum + 0.5*dz
+          hgt(ic,L) = dzsum + 0.5*dz
           dzsum = dzsum + dz
        enddo          
        ! Add zero as top level.  This gets the temperature max at the
@@ -12341,14 +13833,14 @@ CONTAINS
        ! levels.  If zero happened to be the top level already,
        ! this will add another level with zero, but will not affect
        ! the radiative transfer calculation.
-       plev(ncol,nlayers+1) = 0.00
-       play(ncol,nlayers) =  0.5*(plev(ncol,nlayers) + plev(ncol,nlayers+1))
+       plev(ic,nlayers+1) = 0.00
+       play(ic,nlayers) =  0.5*(plev(ic,nlayers) + plev(ic,nlayers+1))
 
        ! Interpolate the table temperatures to column pressure levels    
        do L=1,nlayers+1,1
-          if ( PPROF(nproflevs) .lt. plev(ncol,L) ) then
+          if ( PPROF(nproflevs) .lt. plev(ic,L) ) then
              do LL=2,nproflevs,1       
-                if ( PPROF(LL) .lt. plev(ncol,L) ) then           
+                if ( PPROF(LL) .lt. plev(ic,L) ) then           
                    klev = LL - 1
                    exit
                 endif
@@ -12361,7 +13853,7 @@ CONTAINS
           if (klev .ne. nproflevs ) then
              vark  = TPROF(klev) 
              vark1 = TPROF(klev+1)
-             wght=(plev(ncol,L)-PPROF(klev) )/( PPROF(klev+1)-PPROF(klev))
+             wght=(plev(ic,L)-PPROF(klev) )/( PPROF(klev+1)-PPROF(klev))
           else
              vark  = TPROF(klev) 
              vark1 = TPROF(klev)
@@ -12373,47 +13865,50 @@ CONTAINS
        
        ! Match the interpolated table temperature profile to WRF column                    
        do L=kte+1,nlayers+1,1
-          tlev(ncol,L) = varint(L) + (tlev(ncol,kte) - varint(kte))
+          tlev(ic,L) = varint(L) + (tlev(ic,kte) - varint(kte))
           !if ( L .le. nlay ) then
-          tlay(ncol,L-1) = 0.5*(tlev(ncol,L) + tlev(ncol,L-1))  
+          tlay(ic,L-1) = 0.5*(tlev(ic,L) + tlev(ic,L-1))  
           !endif
        enddo 
 
        ! Now the chemical species (except for ozone)
        do L=kte+1,nlayers,1
-          h2ovmr(ncol,L) = h2ovmr(ncol,kte) 
-          co2vmr(ncol,L) = co2vmr(ncol,kte) 
-          o2vmr(ncol,L) = o2vmr(ncol,kte) 
-          ch4vmr(ncol,L) = ch4vmr(ncol,kte) 
-          n2ovmr(ncol,L) = n2ovmr(ncol,kte) 
-          cfc11vmr(ncol,L) = cfc11vmr(ncol,kte) 
-          cfc12vmr(ncol,L) = cfc12vmr(ncol,kte) 
-          cfc22vmr(ncol,L) = cfc22vmr(ncol,kte) 
-          ccl4vmr(ncol,L) = ccl4vmr(ncol,kte) 
+          h2ovmr(ic,L) = h2ovmr(ic,kte) 
+          co2vmr(ic,L) = co2vmr(ic,kte) 
+          o2vmr(ic,L) = o2vmr(ic,kte) 
+          ch4vmr(ic,L) = ch4vmr(ic,kte) 
+          n2ovmr(ic,L) = n2ovmr(ic,kte) 
+          cfc11vmr(ic,L) = cfc11vmr(ic,kte) 
+          cfc12vmr(ic,L) = cfc12vmr(ic,kte) 
+          cfc22vmr(ic,L) = cfc22vmr(ic,kte) 
+          ccl4vmr(ic,L) = ccl4vmr(ic,kte) 
        enddo     
 ! End top of model buffer 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! 
 ! Get ozone profile including amount in extra layer above model top.
 ! Steven Cavallo: Must pass nlay-1 into subroutine to get nlayers 
 ! dimension for o3mmr
-         call inirad (o3mmr,plev,kts,nlay-1)
+! PHASE RRTMG BUGFIX: INIRAD's Plev dummy is RANK 1 but `plev` here is rank 2. Sequence
+! association flattens column-major -- correct by accident at leading extent 1, garbage at batch
+! width. Pass an explicit rank-1 section.
+         call inirad (o3mmr,plev(ic,:),kts,nlay-1)
 
 ! Steven Cavallo: Changed to nlayers from kte+1
         if(o3input.eq.2) then
          do k = kts, nlayers
-            o3vmr(ncol,k) = o3mmr(k) * amdo
+            o3vmr(ic,k) = o3mmr(k) * amdo
             if(k.le.kte)then
-               o3vmr(ncol,k) = o31d(k)
+               o3vmr(ic,k) = o31d(k)
             else
 ! apply shifted climatology profile above model top
-               o3vmr(ncol,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
-               if(o3vmr(ncol,k) .le. 0.)o3vmr(ncol,k) = o3mmr(k)*amdo
+               o3vmr(ic,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
+               if(o3vmr(ic,k) .le. 0.)o3vmr(ic,k) = o3mmr(k)*amdo
             endif
          enddo
         else
          do k = kts, nlayers
-            o3vmr(ncol,k) = o3mmr(k) * amdo
-            if (k.le.kte) o31d(k) = o3vmr(ncol,k)
+            o3vmr(ic,k) = o3mmr(k) * amdo
+            if (k.le.kte) o31d(k) = o3vmr(ic,k)
          enddo
         endif
 
@@ -12426,7 +13921,7 @@ CONTAINS
 
 ! Set surface emissivity in each RRTMG longwave band
          do nb = 1, nbndlw
-            emis(ncol, nb) = emiss(i,j)
+            emis(ic, nb) = emiss(i,j)
          enddo
 
 ! Define cloud optical properties for radiation (inflglw = 0)
@@ -12446,21 +13941,21 @@ CONTAINS
 
 ! Cloud fraction and cloud optical depth; old approach used with RRTM_LW
             do k = kts, kte
-               cldfrac(ncol,k) = cldfra1d(k)
+               cldfrac(ic,k) = cldfra1d(k)
                do nb = 1, nbndlw
-                  taucld(nb,ncol,k) = abcw*clwp(k) + abice*ciwp(k) & 
+                  taucld(nb,ic,k) = abcw*clwp(k) + abice*ciwp(k) & 
                             +abrn*plwp(k) + absn*piwp(k) 
-                  if (taucld(nb,ncol,k) .gt. 0.01) cldfrac(ncol,k) = 1. 
+                  if (taucld(nb,ic,k) .gt. 0.01) cldfrac(ic,k) = 1. 
                enddo
             enddo
 
 ! Zero out cloud physical property arrays; not used when passing optical properties
 ! into radiation
             do k = kts, kte
-               clwpth(ncol,k) = 0.0
-               ciwpth(ncol,k) = 0.0
-               rel(ncol,k) = 10.0
-               rei(ncol,k) = 10.0
+               clwpth(ic,k) = 0.0
+               ciwpth(ic,k) = 0.0
+               rel(ic,k) = 10.0
+               rei(ic,k) = 10.0
             enddo
          endif
 
@@ -12469,27 +13964,37 @@ CONTAINS
 ! Set cloud arrays if passing cloud physical properties into radiation
          if (inflglw .gt. 0) then 
             do k = kts, kte
-               cldfrac(ncol,k) = cldfra1d(k)
+               cldfrac(ic,k) = cldfra1d(k)
             enddo
 
 ! Compute cloud water/ice paths and particle sizes for input to radiation (CAM method)
-            pcols = ncol
+! PHASE RRTMG BUGFIX (2026-07-31): pcols is an EXTENT, not an index. Pre-port this read
+! `pcols = ncol` where ncol was the literal 1, so every relcalc/reicalc dummy -- rel(pcols,pver),
+! t(pcols,pver), landfrac(pcols), snowh(pcols) -- was extent 1 and matched its actual exactly.
+! The ncol->ic rename turned it into a column INDEX, so the dummies became (ic,pver) while the
+! actuals are one column wide. The callee then addresses rel(i+(k-1)*pcols) with stride ic and
+! writes far past the one-row temporary the compiler builds for the non-contiguous slice.
+! -Mbounds cannot see this: it validates against the DUMMY's declared pcols, which is why a
+! whole-model bounds build reported nothing while memory was being corrupted. The damage only
+! turned fatal when history output walked the heap -- crash at the first write, every time.
+! These calls process exactly ONE column, so the extent is 1 and every actual is sliced to ic.
+            pcols = 1
             pver = kte - kts + 1
             gravmks = g
-            landfrac(ncol) = 2.-XLAND(I,J)
-            landm(ncol) = landfrac(ncol)
-            snowh(ncol) = 0.001*SNOW(I,J)
-            icefrac(ncol) = XICE(I,J)
+            landfrac(ic) = 2.-XLAND(I,J)
+            landm(ic) = landfrac(ic)
+            snowh(ic) = 0.001*SNOW(I,J)
+            icefrac(ic) = XICE(I,J)
 
 ! From module_ra_cam: Convert liquid and ice mixing ratios to water paths;
 ! pdel is in mb here; convert back to Pa (*100.)
 ! Water paths are in units of g/m2
 ! snow added as ice cloud (JD 091022)
             do k = kts, kte
-               gicewp = (qi1d(k)+qs1d(k)) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-               gliqwp = qc1d(k) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box liquid water path.
-               cicewp(ncol,k) = gicewp / max(0.01,cldfrac(ncol,k))               ! In-cloud ice water path.
-               cliqwp(ncol,k) = gliqwp / max(0.01,cldfrac(ncol,k))               ! In-cloud liquid water path.
+               gicewp = (qi1d(k)+qs1d(k)) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
+               gliqwp = qc1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box liquid water path.
+               cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
+               cliqwp(ic,k) = gliqwp / max(0.01,cldfrac(ic,k))               ! In-cloud liquid water path.
             end do
 
 
@@ -12499,8 +14004,8 @@ CONTAINS
 !.. leaving out the snow for its own effect.
            if(iceflglw.ge.4)then
               do k = kts, kte
-                     gicewp = qi1d(k) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-                     cicewp(ncol,k) = gicewp / max(0.01,cldfrac(ncol,k))               ! In-cloud ice water path.
+                     gicewp = qi1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
+                     cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
               end do
            end if
 
@@ -12515,19 +14020,19 @@ CONTAINS
            if(iceflglw.eq.5)then
               do k = kts, kte
                  snow_mass_factor = 0.99        ! Assume 1% of snow overlaps the cloud ice category
-                 gicewp = gicewp + (qs1d(k)*(1.0-snow_mass_factor) * pdel(ncol,k)*100.0 / gravmks * 1000.0)
-                 if (resnow1d(ncol,k) .gt. 130.)then
+                 gicewp = gicewp + (qs1d(k)*(1.0-snow_mass_factor) * pdel(ic,k)*100.0 / gravmks * 1000.0)
+                 if (resnow1d(ic,k) .gt. 130.)then
                      snow_mass_factor = MIN(snow_mass_factor,                       &
-     &                         (130.0/resnow1d(ncol,k))*(130.0/resnow1d(ncol,k)))
-                     resnow1d(ncol,k)   = 130.0
+     &                         (130.0/resnow1d(ic,k))*(130.0/resnow1d(ic,k)))
+                     resnow1d(ic,k)   = 130.0
                      IF ( wrf_dm_on_monitor() ) THEN
                        WRITE(message,*)'RRTMG:  reducing snow mass (cloud path) to ', &
                                        nint(snow_mass_factor*100.), ' percent of full value'
                        call wrf_debug(150, message)
                      ENDIF
                  endif
-                 gsnowp = qs1d(k) * snow_mass_factor * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box snow water path.
-                 csnowp(ncol,k) = gsnowp / max(0.01,cldfrac(ncol,k))
+                 gsnowp = qs1d(k) * snow_mass_factor * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box snow water path.
+                 csnowp(ic,k) = gsnowp / max(0.01,cldfrac(ic,k))
               end do
            end if
 
@@ -12545,17 +14050,17 @@ CONTAINS
 !     corresponds to optical depth of 1.e-3 for radius 4 microns.
       lwpmin=3.e-5
       do k = kts, kte
-         reliq(ncol,k) = 10.
+         reliq(ic,k) = 10.
          if( PRESENT( F_QNDROP ) ) then
             if( F_QNDROP ) then
-              if ( qc1d(k)*pdel(ncol,k).gt.lwpmin.and. &
+              if ( qc1d(k)*pdel(ic,k).gt.lwpmin.and. &
                    qndrop1d(k).gt.1000. ) then
-               reliq(ncol,k)=(relconst*qc1d(k)/qndrop1d(k))**third ! effective radius in m
+               reliq(ic,k)=(relconst*qc1d(k)/qndrop1d(k))**third ! effective radius in m
 !           apply scaling from Martin et al., JAS 51, 1830.
-               reliq(ncol,k)=1.1*reliq(ncol,k)
-               reliq(ncol,k)=reliq(ncol,k)*1.e6 ! convert from m to microns
-               reliq(ncol,k)=max(reliq(ncol,k),4.)
-               reliq(ncol,k)=min(reliq(ncol,k),20.)
+               reliq(ic,k)=1.1*reliq(ic,k)
+               reliq(ic,k)=reliq(ic,k)*1.e6 ! convert from m to microns
+               reliq(ic,k)=max(reliq(ic,k),4.)
+               reliq(ic,k)=min(reliq(ic,k),20.)
               end if
             end if
          end if
@@ -12566,14 +14071,22 @@ CONTAINS
 !     write(0,*) 'lw prescribe aerosol',maxval(qndrop3d)
 !jdfcz     endif
     else  ! progn   
-      call relcalc(ncol, pcols, pver, tlay, landfrac, landm, icefrac, reliq, snowh)
+      call relcalc(1, pcols, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), reliq(ic:ic,:), snowh(ic:ic))
     endif
   else   !present(progn) 
-      call relcalc(ncol, pcols, pver, tlay, landfrac, landm, icefrac, reliq, snowh)
+      call relcalc(1, pcols, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), reliq(ic:ic,:), snowh(ic:ic))
   endif
 
 ! following Kristjansson and Mitchell
-            call reicalc(ncol, pcols, pver, tlay, reice)
+! PHASE RRTMG BUGFIX (2026-07-31): the OUTPUT array must be sliced to this column's slot too.
+! relcalc/reicalc take a column COUNT as their first argument and write rows 1..count, so with
+! count=1 they always wrote reliq(1,:)/reice(1,:) -- slot 1 -- while the caller below reads
+! reliq(ic,k)/reice(ic,k) for ic = 1..nbatch. Slot 1 was right; every other column read
+! uninitialised memory. MEASURED: liquid radius 248.12 micron at i=51 (valid 2.5-60), which
+! tripped cldprmc's bounds check. Invisible to radshort, which is clear-sky and never uses
+! relqmc. This is the same ncol->ic rename trap as the tlay argument, fixed only on the input
+! side at the time.
+            call reicalc(1, pcols, pver, tlay(ic:ic,:), reice(ic:ic,:))
 
 
 !..If we already have effective radius of cloud and ice, then just overwrite what
@@ -12581,7 +14094,7 @@ CONTAINS
 
       if (inflglw .ge. 3) then
          do k = kts, kte
-            reliq(ncol,k) = recloud1d(ncol,k)
+            reliq(ic,k) = recloud1d(ic,k)
          end do
       endif
 #if (EM_CORE==1) 
@@ -12591,7 +14104,7 @@ CONTAINS
 #endif
 
          do k = kts, kte
-            reice(ncol,k) = reice1d(ncol,k)
+            reice(ic,k) = reice1d(ic,k)
          end do
       endif
 
@@ -12599,47 +14112,47 @@ CONTAINS
 ! from effective radius to generalized effective size (*1.0315; Fu, 1996)
             if (iceflglw .eq. 3) then
                do k = kts, kte
-                  reice(ncol,k) = reice(ncol,k) * 1.0315
-                  reice(ncol,k) = min(140.0,reice(ncol,k))
+                  reice(ic,k) = reice(ic,k) * 1.0315
+                  reice(ic,k) = min(140.0,reice(ic,k))
                end do
             endif
 !if CAMMGMP is used, use output from CAMMGMP
             if(is_CAMMGMP_used) then
                do k = kts, kte
                   if ( qi1d(k) .gt. 1.e-20 .or. qs1d(k) .gt. 1.e-20) then
-                     reice(ncol,k) = iradius(i,k,j)
+                     reice(ic,k) = iradius(i,k,j)
                   else
-                     reice(ncol,k) = 25.
+                     reice(ic,k) = 25.
                   end if
-                  reice(ncol,k) = max(5., min(140.0,reice(ncol,k)))
+                  reice(ic,k) = max(5., min(140.0,reice(ic,k)))
                   if ( qc1d(k) .gt. 1.e-20) then
-                     reliq(ncol,k) = lradius(i,k,j)
+                     reliq(ic,k) = lradius(i,k,j)
                   else
-                     reliq(ncol,k) = 10.
+                     reliq(ic,k) = 10.
                   end if
-                  reliq(ncol,k) = max(2.5, min(60.0,reliq(ncol,k)))
+                  reliq(ic,k) = max(2.5, min(60.0,reliq(ic,k)))
                enddo
             endif
 
 
 ! Set cloud physical property arrays
             do k = kts, kte
-               clwpth(ncol,k) = cliqwp(ncol,k)
-               ciwpth(ncol,k) = cicewp(ncol,k)
-               rel(ncol,k) = reliq(ncol,k)
-               rei(ncol,k) = reice(ncol,k)
+               clwpth(ic,k) = cliqwp(ic,k)
+               ciwpth(ic,k) = cicewp(ic,k)
+               rel(ic,k) = reliq(ic,k)
+               rei(ic,k) = reice(ic,k)
             enddo
 
 !Mukul
             if (inflglw .eq. 5) then
                do k = kts, kte
-                  cswpth(ncol,k) = csnowp(ncol,k)
-                  res(ncol,k) = resnow1d(ncol,k)
+                  cswpth(ic,k) = csnowp(ic,k)
+                  res(ic,k) = resnow1d(ic,k)
                end do
             else
                do k = kts, kte
-                  cswpth(ncol,k) = 0.
-                  res(ncol,k) = 10.
+                  cswpth(ic,k) = 0.
+                  res(ic,k) = 10.
                end do
             endif
 
@@ -12647,7 +14160,7 @@ CONTAINS
 ! to radiation and taucld is calculated in radiation 
             do k = kts, kte
                do nb = 1, nbndlw
-                  taucld(nb,ncol,k) = 0.0
+                  taucld(nb,ic,k) = 0.0
                enddo
             enddo
          endif
@@ -12657,43 +14170,37 @@ CONTAINS
          if ( 1 == 0 ) then
 
 
-         clwpth(ncol,kte+1) = 0.
-         ciwpth(ncol,kte+1) = 0.
-         cswpth(ncol,kte+1) = 0.
-         rel(ncol,kte+1) = 10.
-         rei(ncol,kte+1) = 10.
-         res(ncol,kte+1) = 10.
-         cldfrac(ncol,kte+1) = 0.
+         clwpth(ic,kte+1) = 0.
+         ciwpth(ic,kte+1) = 0.
+         cswpth(ic,kte+1) = 0.
+         rel(ic,kte+1) = 10.
+         rei(ic,kte+1) = 10.
+         res(ic,kte+1) = 10.
+         cldfrac(ic,kte+1) = 0.
          do nb = 1, nbndlw
-            taucld(nb,ncol,kte+1) = 0.
+            taucld(nb,ic,kte+1) = 0.
          enddo
 
          endif
 
          ! Buffer adjustment. Steven Cavallo December 2010
          do k=kte+1,nlayers
-            clwpth(ncol,k) = 0.
-            ciwpth(ncol,k) = 0.
-            cswpth(ncol,k) = 0.
-            rel(ncol,k) = 10.
-            rei(ncol,k) = 10.
-            res(ncol,k) = 10.
-            cldfrac(ncol,k) = 0.
+            clwpth(ic,k) = 0.
+            ciwpth(ic,k) = 0.
+            cswpth(ic,k) = 0.
+            rel(ic,k) = 10.
+            rei(ic,k) = 10.
+            res(ic,k) = 10.
+            cldfrac(ic,k) = 0.
             do nb = 1,nbndlw
-               taucld(nb,ncol,k) = 0.
+               taucld(nb,ic,k) = 0.
             enddo
          enddo   
 
-         iplon = 1
-         irng = 0
-         permuteseed = 150
-
-! Sub-column generator for McICA
-         lat=xlat(i,j) !retrieve scalar latitude for column calculation
-         call mcica_subcol_lw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
-                       cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
-                       hgt, idcor, juldat, lat, &
-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl)
+! PHASE RRTMG step 6c-batch: the McICA sub-column generator moved OUT of this loop -- see the
+! single batched call after the loop closes. Left here it was passed `ic` as a COLUMN COUNT while
+! `ic` is a slot index, so iteration `ic` regenerated columns 1..ic. The final iteration happened
+! to leave the right answer, but it did O(nbatch^2) work to get there.
 
 !--------------------------------------------------------------------------
 ! Aerosol optical depth, single scattering albedo and asymmetry parameter -czhao 03/2010
@@ -12711,7 +14218,7 @@ CONTAINS
 !
       do nb = 1, nbndlw
       do k = kts,nlayers
-         tauaer(ncol,k,nb) = 0.
+         tauaer(ic,k,nb) = 0.
       end do
       end do
 
@@ -12720,22 +14227,22 @@ CONTAINS
 !     do nb = 1, nbndlw 
       do k = kts,kte      !wig
         if(tauaerlw1(i,k,j).gt.thresh .and. tauaerlw16(i,k,j).gt.thresh) then
-          tauaer(ncol,k,1)=tauaerlw1(i,k,j)
-          tauaer(ncol,k,2)=tauaerlw2(i,k,j)
-          tauaer(ncol,k,3)=tauaerlw3(i,k,j)
-          tauaer(ncol,k,4)=tauaerlw4(i,k,j)
-          tauaer(ncol,k,5)=tauaerlw5(i,k,j)
-          tauaer(ncol,k,6)=tauaerlw6(i,k,j)
-          tauaer(ncol,k,7)=tauaerlw7(i,k,j)
-          tauaer(ncol,k,8)=tauaerlw8(i,k,j)
-          tauaer(ncol,k,9)=tauaerlw9(i,k,j)
-          tauaer(ncol,k,10)=tauaerlw10(i,k,j)
-          tauaer(ncol,k,11)=tauaerlw11(i,k,j)
-          tauaer(ncol,k,12)=tauaerlw12(i,k,j)
-          tauaer(ncol,k,13)=tauaerlw13(i,k,j)
-          tauaer(ncol,k,14)=tauaerlw14(i,k,j)
-          tauaer(ncol,k,15)=tauaerlw15(i,k,j)
-          tauaer(ncol,k,16)=tauaerlw16(i,k,j)
+          tauaer(ic,k,1)=tauaerlw1(i,k,j)
+          tauaer(ic,k,2)=tauaerlw2(i,k,j)
+          tauaer(ic,k,3)=tauaerlw3(i,k,j)
+          tauaer(ic,k,4)=tauaerlw4(i,k,j)
+          tauaer(ic,k,5)=tauaerlw5(i,k,j)
+          tauaer(ic,k,6)=tauaerlw6(i,k,j)
+          tauaer(ic,k,7)=tauaerlw7(i,k,j)
+          tauaer(ic,k,8)=tauaerlw8(i,k,j)
+          tauaer(ic,k,9)=tauaerlw9(i,k,j)
+          tauaer(ic,k,10)=tauaerlw10(i,k,j)
+          tauaer(ic,k,11)=tauaerlw11(i,k,j)
+          tauaer(ic,k,12)=tauaerlw12(i,k,j)
+          tauaer(ic,k,13)=tauaerlw13(i,k,j)
+          tauaer(ic,k,14)=tauaerlw14(i,k,j)
+          tauaer(ic,k,15)=tauaerlw15(i,k,j)
+          tauaer(ic,k,16)=tauaerlw16(i,k,j)
         endif
       enddo ! k
 !     end do ! nb
@@ -12744,7 +14251,7 @@ CONTAINS
       do nb = 1, nbndlw
          slope = 0.  !use slope as a sum holder
          do k = kts,kte
-            slope = slope + tauaer(ncol,k,nb)
+            slope = slope + tauaer(ic,k,nb)
          end do
          if( slope < 0. ) then
             write(msg,'("ERROR: Negative total lw optical depth of ",f8.2," at point i,j,nb=",3i5)') slope,i,j,nb
@@ -12765,47 +14272,124 @@ CONTAINS
       endif  ! aer_ra_feedback
 #endif
 
-! Call RRTMG longwave radiation model
-         call rrtmg_lw &
-            (ncol    ,nlay    ,icld    , &
-             play    ,plev    ,tlay    ,tlev    ,tsfc    , & 
-             h2ovmr  ,o3vmr   ,co2vmr  ,ch4vmr  ,n2ovmr  ,o2vmr , &
-             cfc11vmr,cfc12vmr,cfc22vmr,ccl4vmr ,emis    , &
-             inflglw ,iceflglw,liqflglw,cldfmcl , &
-             taucmcl ,ciwpmcl ,clwpmcl ,cswpmcl, reicmcl ,relqmcl ,resnmcl , &
-             tauaer  , &
-             uflx    ,dflx    ,hr      ,uflxc   ,dflxc,  hrc, &
-             uflxcln ,dflxcln, calc_clean_atm_diag )
+      end do i_loop_setup
+     end do row_loop
+!  ^^ end of the per-column SETUP loop. One whole j-row is now staged in the batch arrays.
 
-! Output downard surface flux, and outgoing longwave flux and cloud forcing 
+! Sub-column generator for McICA -- once for the whole j-row.
+         nbatch = niw * nrow
+         iplon = 1
+         irng = 0
+         permuteseed = 150
+         call mcica_subcol_lw(iplon, nbatch, nlay, icld, permuteseed, irng, play, &
+                       cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
+                       hgt, idcor, juldat, xlat_b(1:nbatch), &
+                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
+                       mcica_ierr)
+! PHASE RRTMG: mcica_subcol_lw no longer aborts internally. Raise on the host, same fatality.
+         if (mcica_ierr .ne. 0) then
+            if (mcica_ierr .eq. 1) call wrf_error_fatal('MCICA_SUBCOL: INVALID ICLD')
+            if (mcica_ierr .eq. 2) call wrf_error_fatal( &
+               'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.')
+            call wrf_error_fatal('MCICA_SUBCOL: unknown error code')
+         endif
+
+! Call RRTMG longwave radiation model -- ONCE for the whole j-row.
+!
+! PHASE RRTMG step 6c-batch. This single call IS the point of the batching. rrtmg_lw's internal
+! `do iplon = 1, ncol` is the `!$acc parallel loop gang`, so passing nbatch launches nbatch GANGS
+! instead of one. Previously this call sat inside the i-loop with ncol=1, issuing one kernel
+! launch PER COLUMN each using a single thread block: ~2500 launches per rank per radiation step,
+! and the gate could not complete a single step in 1h50m against a 7.3 s/step host baseline.
+! PHASE RRTMG: chunked. The launch failure scales with the SCRATCH POOL (measured: 8 slots run,
+! 16+ fail, with gang count held fixed), so keep nslot at the working width.
+         nbatch = niw * nrow
+         rrtmg_lw_chunk = min(nbatch, RRTMG_LW_CHUNK_MAX)
+         do ic0 = 1, nbatch, rrtmg_lw_chunk
+            nchunk = min(rrtmg_lw_chunk, nbatch - ic0 + 1)
+            ic1 = ic0 + nchunk - 1
+         call rrtmg_lw &
+            (nchunk,nlay    ,icld    , &
+             play(ic0:ic1,:), plev(ic0:ic1,:), tlay(ic0:ic1,:), tlev(ic0:ic1,:), &
+             tsfc(ic0:ic1), &
+             h2ovmr(ic0:ic1,:), o3vmr(ic0:ic1,:), co2vmr(ic0:ic1,:), ch4vmr(ic0:ic1,:), &
+             n2ovmr(ic0:ic1,:), o2vmr(ic0:ic1,:), &
+             cfc11vmr(ic0:ic1,:), cfc12vmr(ic0:ic1,:), cfc22vmr(ic0:ic1,:), &
+             ccl4vmr(ic0:ic1,:), emis(ic0:ic1,:), &
+             inflglw ,iceflglw,liqflglw, cldfmcl(:,ic0:ic1,:), &
+             taucmcl(:,ic0:ic1,:), ciwpmcl(:,ic0:ic1,:), clwpmcl(:,ic0:ic1,:), &
+             cswpmcl(:,ic0:ic1,:), reicmcl(ic0:ic1,:), relqmcl(ic0:ic1,:), resnmcl(ic0:ic1,:), &
+             tauaer(ic0:ic1,:,:), &
+             uflx, dflx, hr, uflxc, dflxc, hrc, &
+             uflxcln, dflxcln, calc_clean_atm_diag, rrtmg_lw_ierr, ic0 )
+            if (rrtmg_lw_ierr .ne. 0) exit
+         enddo
+!            PHASE RRTMG step 6: rrtmg_lw cannot abort (it is a device kernel launcher), so it
+!            returns cldprmc's code and the fatality is raised HERE, on the host.
+         if (rrtmg_lw_ierr .ne. 0) then
+            if (rrtmg_lw_ierr .eq. 1) call wrf_error_fatal( &
+               'CLDPRMC: INFLAG = 1 OPTION NOT AVAILABLE WITH MCICA')
+            if (rrtmg_lw_ierr .eq. 2) call wrf_error_fatal( &
+               'CLDPRMC: ICE GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS')
+            if (rrtmg_lw_ierr .eq. 3) call wrf_error_fatal( &
+               'CLDPRMC: SNOW GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS')
+! PHASE RRTMG: codes 4-6 replace the three inline `stop`s in cldprmc's iceflag=0/1/2 branches.
+! Same fatality, same message text as the original STOPs -- but raised on the HOST. On the device
+! a Fortran STOP becomes an assert that aborts the entire kernel (CUDA_ERROR_ASSERT 710), so the
+! model died before any column finished instead of reporting which check failed.
+            if (rrtmg_lw_ierr .eq. 4) call wrf_error_fatal( &
+               'CLDPRMC: ICE RADIUS TOO SMALL')
+            if (rrtmg_lw_ierr .eq. 5) call wrf_error_fatal( &
+               'CLDPRMC: ICE RADIUS OUT OF BOUNDS (iceflag=1, valid 13-130 micron)')
+            if (rrtmg_lw_ierr .eq. 6) call wrf_error_fatal( &
+               'CLDPRMC: ICE RADIUS OUT OF BOUNDS (iceflag=2, valid 5-131 micron)')
+            if (rrtmg_lw_ierr .eq. 7) then
+!$acc update self(c_baddiag, c_badlay, c_badnl)
+               write(msg,'("CLDPRMC: LIQUID RADIUS OUT OF BOUNDS observed=",e14.6,&
+                    &" lay=",i5," nlayers=",i5," nlay=",i5," size(relqmcl,2)=",i5," i,j=",2i5)') &
+                    maxval(c_baddiag), maxval(c_badlay), maxval(c_badnl), nlay, &
+                    size(relqmcl,2), i, j
+               call wrf_error_fatal(msg)
+            endif
+            call wrf_error_fatal('RRTMG_LW: unknown error code')
+         endif
+
+!  PHASE RRTMG step 6c-batch: second per-column loop, scattering the batched results back to
+!  the (i,j) grid. `ic` is re-derived here exactly as in the setup loop.
+      row_loop_out: do j = jc0, jc1
+         joff = (j - jc0) * niw
+      i_loop_out: do i = its,ite
+         ic = joff + (i - its + 1)
+
+! Output downard surface flux, and outgoing longwave flux and cloud forcing
 ! at the top of atmosphere (W/m2)
-         glw(i,j) = dflx(1,1)
+         glw(i,j) = dflx(ic,1)
 !         olr(i,j) = uflx(1,kte+2)
 !         lwcf(i,j) = uflxc(1,kte+2) - uflx(1,kte+2)
 ! Steven Cavallo: Changed OLR to be valid at the top of atmosphere instead 
 ! of top of model.  Dec 2010.
-         olr(i,j) = uflx(1,nlayers+1)
-         lwcf(i,j) = uflxc(1,nlayers+1) - uflx(1,nlayers+1)
+         olr(i,j) = uflx(ic,nlayers+1)
+         lwcf(i,j) = uflxc(ic,nlayers+1) - uflx(ic,nlayers+1)
 
          if (present(lwupt)) then 
 ! Output up and down toa fluxes for total and clear sky
 ! nlayers+1 represents value at 0 mb
-            lwupt(i,j)     = uflx(1,nlayers+1)
-            lwuptc(i,j)    = uflxc(1,nlayers+1)
-            lwdnt(i,j)     = dflx(1,nlayers+1)
-            lwdntc(i,j)    = dflxc(1,nlayers+1)
+            lwupt(i,j)     = uflx(ic,nlayers+1)
+            lwuptc(i,j)    = uflxc(ic,nlayers+1)
+            lwdnt(i,j)     = dflx(ic,nlayers+1)
+            lwdntc(i,j)    = dflxc(ic,nlayers+1)
 ! Output up and down surface fluxes for total and clear sky
-            lwupb(i,j)     = uflx(1,1)
-            lwupbc(i,j)    = uflxc(1,1)
-            lwdnb(i,j)     = dflx(1,1)
-            lwdnbc(i,j)    = dflxc(1,1)
+            lwupb(i,j)     = uflx(ic,1)
+            lwupbc(i,j)    = uflxc(ic,1)
+            lwdnb(i,j)     = dflx(ic,1)
+            lwdnbc(i,j)    = dflxc(ic,1)
 			if(calc_clean_atm_diag .gt. 0)then
 ! Output up and down toa fluxes for clean sky
-            	lwuptcln(i,j)  = uflxcln(1,nlayers+1)
-            	lwdntcln(i,j)  = dflxcln(1,nlayers+1)
+            	lwuptcln(i,j)  = uflxcln(ic,nlayers+1)
+            	lwdntcln(i,j)  = dflxcln(ic,nlayers+1)
 ! Output up and down surface fluxes for clean sky
-            	lwupbcln(i,j)  = uflxcln(1,1)
-            	lwdnbcln(i,j)  = dflxcln(1,1)
+            	lwupbcln(i,j)  = uflxcln(ic,1)
+            	lwdnbcln(i,j)  = dflxcln(ic,1)
 			end if
          endif
 
@@ -12813,25 +14397,26 @@ CONTAINS
 ! Vertical ordering is from bottom to top in units of W m-2. 
          if ( present (lwupflx) ) then
          do k=kts,kte+2
-            lwupflx(i,k,j)  = uflx(1,k)
-            lwupflxc(i,k,j) = uflxc(1,k)
-            lwdnflx(i,k,j)  = dflx(1,k)
-            lwdnflxc(i,k,j) = dflxc(1,k)
+            lwupflx(i,k,j)  = uflx(ic,k)
+            lwupflxc(i,k,j) = uflxc(ic,k)
+            lwdnflx(i,k,j)  = dflx(ic,k)
+            lwdnflxc(i,k,j) = dflxc(ic,k)
          enddo
          endif
 
 ! Output heating rate tendency; convert heating rate from K/d to K/s
 ! Heating rate arrays are ordered vertically from bottom to top here. 
          do k=kts,kte
-            tten1d(k) = hr(ncol,k)/86400.
+            tten1d(k) = hr(ic,k)/86400.
             rthratenlw(i,k,j) = tten1d(k)/pi3d(i,k,j)
-            tten1d(k) = hrc(ncol,k)/86400.
+            tten1d(k) = hrc(ic,k)/86400.
             rthratenlwc(i,k,j) = tten1d(k)/pi3d(i,k,j)
          enddo
 
 !
-      end do i_loop
-   end do j_loop                                           
+      end do i_loop_out
+      end do row_loop_out
+   end do jchunk_loop                                           
 
 !-------------------------------------------------------------------
 
@@ -12986,6 +14571,32 @@ CONTAINS
                        ims, ime, jms, jme, kms, kme,                &
                        its, ite, jts, jte, kts, kte                 )
 !--------------------------------------------------------------------
+! PHASE RRTMG step 1: table->device pushers. Imported at SUBROUTINE scope, not module scope,
+! so that the 21 table modules never share a namespace (their data names collide; only these
+! generated subroutine names are unique).
+   use rrlw_cld,  only : rrlw_cld_acc_update
+   use rrlw_con,  only : rrlw_con_acc_update
+   use rrlw_kg01, only : rrlw_kg01_acc_update
+   use rrlw_kg02, only : rrlw_kg02_acc_update
+   use rrlw_kg03, only : rrlw_kg03_acc_update
+   use rrlw_kg04, only : rrlw_kg04_acc_update
+   use rrlw_kg05, only : rrlw_kg05_acc_update
+   use rrlw_kg06, only : rrlw_kg06_acc_update
+   use rrlw_kg07, only : rrlw_kg07_acc_update
+   use rrlw_kg08, only : rrlw_kg08_acc_update
+   use rrlw_kg09, only : rrlw_kg09_acc_update
+   use rrlw_kg10, only : rrlw_kg10_acc_update
+   use rrlw_kg11, only : rrlw_kg11_acc_update
+   use rrlw_kg12, only : rrlw_kg12_acc_update
+   use rrlw_kg13, only : rrlw_kg13_acc_update
+   use rrlw_kg14, only : rrlw_kg14_acc_update
+   use rrlw_kg15, only : rrlw_kg15_acc_update
+   use rrlw_kg16, only : rrlw_kg16_acc_update
+   use rrlw_ref,  only : rrlw_ref_acc_update
+   use rrlw_tbl,  only : rrlw_tbl_acc_update
+   use rrlw_wvn,  only : rrlw_wvn_acc_update
+   use rrtmg_lw_rtrnmc, only : rrtmg_lw_rtrnmc_acc_update
+!--------------------------------------------------------------------
    IMPLICIT NONE
 !--------------------------------------------------------------------
 
@@ -13008,6 +14619,48 @@ CONTAINS
 ! Perform g-point reduction and other initializations
 ! Specific heat of dry air (cp) used in flux to heating rate conversion factor.
    call rrtmg_lw_ini(cp)
+
+!--------------------------------------------------------------------
+! PHASE RRTMG step 1 -- push the coefficient tables to the device.
+!
+! ORDER MATTERS: this must come AFTER rrtmg_lwlookuptable (file reads, which fill the *o
+! "original" arrays) and AFTER rrtmg_lw_ini (which runs cmbgb1..16, the g-point reduction that
+! fills the COMBINED arrays taumol actually reads). Pushing earlier would copy garbage.
+!
+! Each table module carries its own `!$acc declare create` and a contained *_acc_update
+! routine. The per-module routine exists because every band module exports the same names
+! (absa, absb, selfref, forref, fracrefa, ...), so they cannot all be `use`d in one scope --
+! subroutine names are unique, so this sidesteps the collision.
+!
+! Step 0 (PHASE_RRTMG_STEP0_RESULTS.md) verified these tables are READ-ONLY after init: setcoef
+! and taumol never write them. So one push at init is sufficient -- no re-sync per step.
+!--------------------------------------------------------------------
+   call rrlw_cld_acc_update
+   call rrlw_con_acc_update
+   call rrlw_kg01_acc_update
+   call rrlw_kg02_acc_update
+   call rrlw_kg03_acc_update
+   call rrlw_kg04_acc_update
+   call rrlw_kg05_acc_update
+   call rrlw_kg06_acc_update
+   call rrlw_kg07_acc_update
+   call rrlw_kg08_acc_update
+   call rrlw_kg09_acc_update
+   call rrlw_kg10_acc_update
+   call rrlw_kg11_acc_update
+   call rrlw_kg12_acc_update
+   call rrlw_kg13_acc_update
+   call rrlw_kg14_acc_update
+   call rrlw_kg15_acc_update
+   call rrlw_kg16_acc_update
+   call rrlw_ref_acc_update
+   call rrlw_tbl_acc_update
+   call rrlw_wvn_acc_update
+   call rrtmg_lw_rtrnmc_acc_update
+
+! PHASE RRTMG step 3: size the (nlay+1, ngptlw) scratch pool now that NLAYERS is known.
+! One slot = the host path; the GPU driver will request one slot per gang.
+   call rrtmg_lw_alloc_scratch(NLAYERS+1, 1)
 
    END SUBROUTINE rrtmg_lwinit
 
