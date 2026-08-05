@@ -11057,6 +11057,8 @@ use rrtmg_sw_rad, only: rrtmg_sw
 ! PHASE RRTMG SW step 2: cldprmc_sw's per-column error diagnostics, read on the host when
 ! rrtmg_sw returns a nonzero code.
 use rrtmg_sw_cldprmc, only: cp_errval, cp_errwp, cp_errig, cp_errlay
+! PHASE RRTMG SW step 3b: per-column WRF-CMAQ diagnostics, read out of rrtmg_sw's pool.
+use rrtmg_sw_rad, only: sr_zbbcddir, sr_dirdflux, sr_difdflux
 use mcica_subcol_gen_sw, only: mcica_subcol_sw
 
 use module_ra_rrtmg_lw, only : inirad, o3data, relcalc, reicalc, retab
@@ -11691,6 +11693,8 @@ CONTAINS
       allocate(icefrac(ite-its+1))
   j_loop: do j = jts,jte
 
+      nbatch = 0
+
 ! longitude loop
      i_loop: do i = its,ite
          rho1d(kts:kte)=rho3d(i,kts:kte,j) ! BUG FIX (SGT): this was uninitialized
@@ -11708,7 +11712,10 @@ CONTAINS
          if (coszrs.le.0.0) dorrsw = .false.
 ! Perform shortwave calculation if sun above horizon
          if (dorrsw) then
-         ic = 1
+! PHASE RRTMG SW step 3b: this column takes the next batch slot; ib2i remembers its grid i.
+            nbatch = nbatch + 1
+            ic = nbatch
+            ib2i(ic) = i
 
          do k=kts,kte+1
             Pw1D(K) = p8w(I,K,J)/100.
@@ -12141,7 +12148,7 @@ CONTAINS
 ! PHASE RRTMG SW step 3b ROOT-CAUSE FIX: pcols is the DECLARED LEADING EXTENT of relcalc's and
 ! reicalc's explicit-shape dummies, not a column count. It must equal the actual arrays' leading
 ! extent, which is now the batch width, or every argument they receive is mis-mapped.
-            pcols = ite-its+1
+            pcols = 1
             pver = kte - kts + 1
             gravmks = g
             landfrac(ic) = 2.-XLAND(I,J)
@@ -12228,14 +12235,26 @@ CONTAINS
 !      write(0,*) 'sw prescribe aerosol',maxval(qndrop3d)
 !jdfcz     endif
     else  ! progn   (progn=1)
-      call relcalc(ncol, pcols, pver, tlay, landfrac, landm, icefrac, reliq, snowh)
+! PHASE RRTMG SW step 3b: relcalc/reicalc are BATCHED (they write reliq(1:ncol,:)) but are
+! called well BEFORE mcica, and the staging that follows consumes reliq/reice -- so they cannot
+! be hoisted. Give each call THIS column alone. NOTE there are TWO live call sites (the progn==1
+! else-arm and the .not.PRESENT(progn) arm); converting only one leaves the other writing slot 1,
+! which is what produced CLDPRMC_SW code=17 (liquid radius 0.03 micron) in gate_sw3bbatch.
+      call relcalc(1, 1, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), &
+                   reliq(ic:ic,:), snowh(ic:ic))
     endif
   else   !progn   (PRESENT)
-      call relcalc(ncol, pcols, pver, tlay, landfrac, landm, icefrac, reliq, snowh)
+! PHASE RRTMG SW step 3b: relcalc/reicalc are BATCHED (they write reliq(1:ncol,:)) but are
+! called well BEFORE mcica, and the staging that follows consumes reliq/reice -- so they cannot
+! be hoisted. Give each call THIS column alone. NOTE there are TWO live call sites (the progn==1
+! else-arm and the .not.PRESENT(progn) arm); converting only one leaves the other writing slot 1,
+! which is what produced CLDPRMC_SW code=17 (liquid radius 0.03 micron) in gate_sw3bbatch.
+      call relcalc(1, 1, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), &
+                   reliq(ic:ic,:), snowh(ic:ic))
   endif
 
 ! following Kristjansson and Mitchell
-      call reicalc(ncol, pcols, pver, tlay, reice)
+      call reicalc(1, 1, pver, tlay(ic:ic,:), reice(ic:ic,:))
 
 
 
@@ -12350,11 +12369,6 @@ CONTAINS
 
 ! Sub-column generator for McICA
          lat(ic) = XLAT(i,j) ! per-column latitude; ncol is the batch slot (1 today)
-         call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
-                       cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
-                       hgt, idcor, juldat, lat, &
-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
-                       taucmcl, ssacmcl, asmcmcl, fsfcmcl)
 
 
 !--------------------------------------------------------------------------
@@ -12588,6 +12602,74 @@ CONTAINS
 
 ! Call RRTMG shortwave radiation model
 
+      else
+
+         if (proceed_cmaq_sw) then   ! this is for WRF-CMAQ twoway coupled model
+            gtauxar_01 (i,:,j) = 0.0
+            gtauxar_02 (i,:,j) = 0.0
+            gtauxar_03 (i,:,j) = 0.0
+            gtauxar_04 (i,:,j) = 0.0
+            gtauxar_05 (i,:,j) = 0.0
+            asy_fac_01 (i,:,j) = 0.0
+            asy_fac_02 (i,:,j) = 0.0
+            asy_fac_03 (i,:,j) = 0.0
+            asy_fac_04 (i,:,j) = 0.0
+            asy_fac_05 (i,:,j) = 0.0
+            ssa_01 (i,:,j)     = 0.0
+            ssa_02 (i,:,j)     = 0.0
+            ssa_04 (i,:,j)     = 0.0
+            ssa_04 (i,:,j)     = 0.0
+            ssa_05 (i,:,j)     = 0.0
+         end if
+
+         if (present(swupt)) then 
+! Output up and down toa fluxes for total and clear sky
+            swupt(i,j)     = 0.
+            swuptc(i,j)    = 0.
+            swdnt(i,j)     = 0.
+            swdntc(i,j)    = 0.
+! Output up and down surface fluxes for total and clear sky
+            swupb(i,j)     = 0.
+            swupbc(i,j)    = 0.
+            swdnb(i,j)     = 0.
+            swdnbc(i,j)    = 0.
+            swvisdir(i,j)  = 0.  ! Add by Zhenxin (2011/06/20)
+            swvisdif(i,j)  = 0.
+            swnirdir(i,j)  = 0.
+            swnirdif(i,j)  = 0.  ! Add by Zhenxin (2011/06/20)
+            if(calc_clean_atm_diag .gt. 0)then
+				swuptcln(i,j)  = 0.
+				swdntcln(i,j)  = 0.
+				swupbcln(i,j)  = 0.
+				swdnbcln(i,j)  = 0.
+            end if
+         endif
+            swddir(i,j)    = 0.  ! jararias 2013/08/10
+            swddni(i,j)    = 0.  ! jararias 2013/08/10
+            swddif(i,j)    = 0.  ! jararias 2013/08/10
+            swdownc(i, j)  = 0.0 ! PAJ
+            swddnic(i,j)   = 0.0 ! PAJ
+            swddirc(i,j)   = 0.0 ! PAJ
+            swcf(i,j)      = 0.
+
+      endif
+!
+      end do i_loop
+
+! PHASE RRTMG SW step 3b: ONE call for the whole batch of daylit columns.
+! mcica_subcol_sw and rrtmg_sw both operate on columns 1..ncol, so calling them per column
+! with ncol=1 -- as the driver always did -- launched one gang and threw the parallelism away.
+! mcica's RNG is order-independent here (seeds come from pmid(i,1:4) per column and kissvec is
+! elementwise), so batching it is bit-identical on the irng=0 path the driver uses.
+      ncol = nbatch
+      if (nbatch .gt. 0) then
+
+         call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
+                       cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
+                       hgt, idcor, juldat, lat, &
+                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
+                       taucmcl, ssacmcl, asmcmcl, fsfcmcl)
+
          call rrtmg_sw &
             (ncol    ,nlay    ,icld    , &
              play    ,plev    ,tlay    ,tlev    ,tsfc   , &
@@ -12651,11 +12733,17 @@ CONTAINS
             call wrf_error_fatal('RRTMG_SW: unknown error code')
          endif
 
+! Scatter the batch back to the (i,j) grid; ib2i recovers each slot's grid index.
+      out_loop: do ic = 1, nbatch
+         i = ib2i(ic)
+
          ! WRF-CMAQ twoway coupled model
+! PHASE RRTMG SW step 3b: loc_sw_* are SCALAR intent(out) of rrtmg_sw, so after batching they
+! carry only the batch's LAST column. The per-column values are still in the pool; read them there.
          if (present(sw_zbbcddir)) then
-            sw_zbbcddir(i,j) = loc_sw_zbbcddir
-            sw_dirdflux(i,j) = loc_sw_dirdflux
-            sw_difdflux(i,j) = loc_sw_difdflux
+            sw_zbbcddir(i,j) = sr_zbbcddir(1,ic)
+            sw_dirdflux(i,j) = sr_dirdflux(1,ic)
+            sw_difdflux(i,j) = sr_difdflux(1,ic)
          end if
 
 ! Output net absorbed shortwave surface flux and shortwave cloud forcing
@@ -12713,59 +12801,9 @@ CONTAINS
             tten1d(k) = swhrc(ic,k)/86400.
             rthratenswc(i,k,j) = tten1d(k)/pi3d(i,k,j)
          enddo
-      else
-
-         if (proceed_cmaq_sw) then   ! this is for WRF-CMAQ twoway coupled model
-            gtauxar_01 (i,:,j) = 0.0
-            gtauxar_02 (i,:,j) = 0.0
-            gtauxar_03 (i,:,j) = 0.0
-            gtauxar_04 (i,:,j) = 0.0
-            gtauxar_05 (i,:,j) = 0.0
-            asy_fac_01 (i,:,j) = 0.0
-            asy_fac_02 (i,:,j) = 0.0
-            asy_fac_03 (i,:,j) = 0.0
-            asy_fac_04 (i,:,j) = 0.0
-            asy_fac_05 (i,:,j) = 0.0
-            ssa_01 (i,:,j)     = 0.0
-            ssa_02 (i,:,j)     = 0.0
-            ssa_04 (i,:,j)     = 0.0
-            ssa_04 (i,:,j)     = 0.0
-            ssa_05 (i,:,j)     = 0.0
-         end if
-
-         if (present(swupt)) then 
-! Output up and down toa fluxes for total and clear sky
-            swupt(i,j)     = 0.
-            swuptc(i,j)    = 0.
-            swdnt(i,j)     = 0.
-            swdntc(i,j)    = 0.
-! Output up and down surface fluxes for total and clear sky
-            swupb(i,j)     = 0.
-            swupbc(i,j)    = 0.
-            swdnb(i,j)     = 0.
-            swdnbc(i,j)    = 0.
-            swvisdir(i,j)  = 0.  ! Add by Zhenxin (2011/06/20)
-            swvisdif(i,j)  = 0.
-            swnirdir(i,j)  = 0.
-            swnirdif(i,j)  = 0.  ! Add by Zhenxin (2011/06/20)
-            if(calc_clean_atm_diag .gt. 0)then
-				swuptcln(i,j)  = 0.
-				swdntcln(i,j)  = 0.
-				swupbcln(i,j)  = 0.
-				swdnbcln(i,j)  = 0.
-            end if
-         endif
-            swddir(i,j)    = 0.  ! jararias 2013/08/10
-            swddni(i,j)    = 0.  ! jararias 2013/08/10
-            swddif(i,j)    = 0.  ! jararias 2013/08/10
-            swdownc(i, j)  = 0.0 ! PAJ
-            swddnic(i,j)   = 0.0 ! PAJ
-            swddirc(i,j)   = 0.0 ! PAJ
-            swcf(i,j)      = 0.
-
+      end do out_loop
       endif
-!
-      end do i_loop
+
    end do j_loop                                           
       deallocate(ib2i, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
       &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
