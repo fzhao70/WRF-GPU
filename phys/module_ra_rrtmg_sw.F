@@ -11382,15 +11382,17 @@ CONTAINS
 ! PHASE RRTMG SW step 2: cldprmc_sw's code, propagated out of rrtmg_sw and raised here on the host.
     integer :: rrtmg_sw_ierr
     character(len=256) :: errmsg_sw
+    integer :: ic, nbatch
+    integer, allocatable, dimension(:) :: ib2i
 ! Latitude
 ! PHASE RRTMG SW step 3b prep: one latitude per column of the batch. Sized for a whole i-row
 ! so it is already correct when the batch becomes the row rather than a single column.
     real, dimension( ite-its+1 )                  ::         lat
 
 ! Dimension with extra layer from model top to TOA
-    real, dimension( 1, kts:kte+2 )  ::                     plev, &
+    real, allocatable, dimension(:,:)  ::                     plev, &
                                                             tlev
-    real, dimension( 1, kts:kte+1 )  ::                     play, &
+    real, allocatable, dimension(:,:)  ::                     play, &
                                                             tlay, &
                                                           h2ovmr, &
                                                            o3vmr, &
@@ -11401,17 +11403,17 @@ CONTAINS
     real, dimension( kts:kte+1 )  ::                       o3mmr
 ! mji - Add height of each layer for exponential-random cloud overlap
 ! This will be derived below from the dz in each layer
-    real, dimension( 1, kts:kte+1 )  ::                     hgt
+    real, allocatable, dimension(:,:)  ::                     hgt
     real ::                                               dzsum
 ! Surface albedo (for UV/visible and near-IR spectral regions,
 ! and for direct and diffuse radiation)
-    real, dimension( 1 )  ::                               asdir, &
+    real, allocatable, dimension(:)  ::                               asdir, &
                                                            asdif, &
                                                            aldir, &
                                                            aldif
 ! Dimension with extra layer from model top to TOA, 
 ! though no clouds are allowed in extra layer
-    real, dimension( 1, kts:kte+1 )  ::                   clwpth, &
+    real, allocatable, dimension(:,:)  ::                   clwpth, &
                                                           ciwpth, &
                                                           cswpth, &
                                                              rel, &
@@ -11421,11 +11423,11 @@ CONTAINS
                                                          relqmcl, &
                                                          reicmcl, &
                                                          resnmcl
-    real, dimension( nbndsw, 1, kts:kte+1 )  ::           taucld, &
+    real, allocatable, dimension(:,:,:)  ::           taucld, &
                                                           ssacld, &
                                                           asmcld, &
                                                           fsfcld
-    real, dimension( ngptsw, 1, kts:kte+1 )  ::          cldfmcl, &
+    real, allocatable, dimension(:,:,:)  ::          cldfmcl, &
                                                          clwpmcl, &
                                                          ciwpmcl, &
                                                          cswpmcl, &
@@ -11433,13 +11435,13 @@ CONTAINS
                                                          ssacmcl, &
                                                          asmcmcl, &
                                                          fsfcmcl
-    real, dimension( 1, kts:kte+1, nbndsw )  ::           tauaer, &
+    real, allocatable, dimension(:,:,:)  ::           tauaer, &
                                                           ssaaer, &
                                                           asmaer   
-    real, dimension( 1, kts:kte+1, naerec )  ::            ecaer
+    real, allocatable, dimension(:,:,:)  ::            ecaer
 
 ! Output arrays contain extra layer from model top to TOA
-    real, dimension( 1, kts:kte+2 )  ::                   swuflx, &
+    real, allocatable, dimension(:,:)  ::                   swuflx, &
                                                           swdflx, &
                                                          swuflxc, &
                                                          swdflxc, &
@@ -11450,14 +11452,14 @@ CONTAINS
                                                        sibnirdir, &
                                                        sibnirdif     ! Zhenxin 2011-06-20
 
-    real, dimension( 1, kts:kte+2 ) ::                   swdkdir, &  ! jararias, 2013/08/10
+    real, allocatable, dimension(:,:) ::                   swdkdir, &  
                                                          swdkdif, &  ! jararias, 2013/08/10
                                                         swdkdirc     ! PAJ
 
-    real, dimension( 1, kts:kte+1 )  ::                     swhr, &
+    real, allocatable, dimension(:,:)  ::                     swhr, &
                                                            swhrc
 
-    real, dimension ( 1 ) ::                                tsfc, &
+    real, allocatable, dimension(:) ::                                tsfc, &
                                                               ps, &
                                                           coszen
     real ::                                                   ro, &
@@ -11506,14 +11508,14 @@ CONTAINS
     data amdo2 / 0.905190 /
     
 !!
-    real, dimension(1, 1:kte-kts+1 )  :: pdel          ! Layer pressure thickness (mb)
+    real, allocatable, dimension(:,:)  :: pdel          
 
-    real, dimension(1, 1:kte-kts+1) ::   cicewp, &     ! in-cloud cloud ice water path
+    real, allocatable, dimension(:,:) ::   cicewp, &     
                                          cliqwp, &     ! in-cloud cloud liquid water path
                                          csnowp, &     ! in-cloud snow water path
                                           reliq, &     ! effective drop radius (microns)
                                           reice        ! ice effective drop size (microns)
-    real, dimension(1, 1:kte-kts+1):: recloud1d, &
+    real, allocatable, dimension(:,:):: recloud1d, &
                                         reice1d, &
                                        resnow1d
     real :: gliqwp, gicewp, gsnowp, gravmks, tem1,tem2,tem3
@@ -11526,7 +11528,7 @@ CONTAINS
     real :: coszrs                      ! Cosine of solar zenith angle for present latitude 
     logical :: dorrsw                   ! Flag to allow shortwave calculation
 
-    real, dimension (1) :: landfrac, landm, snowh, icefrac
+    real, allocatable, dimension(:) :: landfrac, landm, snowh, icefrac
 
     integer :: pcols, pver
 
@@ -11612,6 +11614,81 @@ CONTAINS
 ! Pressures are in mb
 
 ! latitude loop
+! PHASE RRTMG SW step 3b: driver staging arrays carry a whole i-row instead of a literal 1.
+! Heap, not automatics, so they are under -gpu=mem:managed for the device later.
+      allocate(ib2i(ite-its+1))
+      allocate(plev(ite-its+1,kts:kte+2))
+      allocate(tlev(ite-its+1,kts:kte+2))
+      allocate(play(ite-its+1,kts:kte+1))
+      allocate(tlay(ite-its+1,kts:kte+1))
+      allocate(h2ovmr(ite-its+1,kts:kte+1))
+      allocate(o3vmr(ite-its+1,kts:kte+1))
+      allocate(co2vmr(ite-its+1,kts:kte+1))
+      allocate(o2vmr(ite-its+1,kts:kte+1))
+      allocate(ch4vmr(ite-its+1,kts:kte+1))
+      allocate(n2ovmr(ite-its+1,kts:kte+1))
+      allocate(hgt(ite-its+1,kts:kte+1))
+      allocate(asdir(ite-its+1))
+      allocate(asdif(ite-its+1))
+      allocate(aldir(ite-its+1))
+      allocate(aldif(ite-its+1))
+      allocate(clwpth(ite-its+1,kts:kte+1))
+      allocate(ciwpth(ite-its+1,kts:kte+1))
+      allocate(cswpth(ite-its+1,kts:kte+1))
+      allocate(rel(ite-its+1,kts:kte+1))
+      allocate(rei(ite-its+1,kts:kte+1))
+      allocate(res(ite-its+1,kts:kte+1))
+      allocate(cldfrac(ite-its+1,kts:kte+1))
+      allocate(relqmcl(ite-its+1,kts:kte+1))
+      allocate(reicmcl(ite-its+1,kts:kte+1))
+      allocate(resnmcl(ite-its+1,kts:kte+1))
+      allocate(taucld(nbndsw,ite-its+1,kts:kte+1))
+      allocate(ssacld(nbndsw,ite-its+1,kts:kte+1))
+      allocate(asmcld(nbndsw,ite-its+1,kts:kte+1))
+      allocate(fsfcld(nbndsw,ite-its+1,kts:kte+1))
+      allocate(cldfmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(clwpmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(ciwpmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(cswpmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(taucmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(ssacmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(asmcmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(fsfcmcl(ngptsw,ite-its+1,kts:kte+1))
+      allocate(tauaer(ite-its+1,kts:kte+1,nbndsw))
+      allocate(ssaaer(ite-its+1,kts:kte+1,nbndsw))
+      allocate(asmaer(ite-its+1,kts:kte+1,nbndsw))
+      allocate(ecaer(ite-its+1,kts:kte+1,naerec))
+      allocate(swuflx(ite-its+1,kts:kte+2))
+      allocate(swdflx(ite-its+1,kts:kte+2))
+      allocate(swuflxc(ite-its+1,kts:kte+2))
+      allocate(swdflxc(ite-its+1,kts:kte+2))
+      allocate(swuflxcln(ite-its+1,kts:kte+2))
+      allocate(swdflxcln(ite-its+1,kts:kte+2))
+      allocate(sibvisdir(ite-its+1,kts:kte+2))
+      allocate(sibvisdif(ite-its+1,kts:kte+2))
+      allocate(sibnirdir(ite-its+1,kts:kte+2))
+      allocate(sibnirdif(ite-its+1,kts:kte+2))
+      allocate(swdkdir(ite-its+1,kts:kte+2))
+      allocate(swdkdif(ite-its+1,kts:kte+2))
+      allocate(swdkdirc(ite-its+1,kts:kte+2))
+      allocate(swhr(ite-its+1,kts:kte+1))
+      allocate(swhrc(ite-its+1,kts:kte+1))
+      allocate(tsfc(ite-its+1))
+      allocate(ps(ite-its+1))
+      allocate(coszen(ite-its+1))
+      allocate(pdel(ite-its+1,1:kte-kts+1))
+      allocate(cicewp(ite-its+1,1:kte-kts+1))
+      allocate(cliqwp(ite-its+1,1:kte-kts+1))
+      allocate(csnowp(ite-its+1,1:kte-kts+1))
+      allocate(reliq(ite-its+1,1:kte-kts+1))
+      allocate(reice(ite-its+1,1:kte-kts+1))
+      allocate(recloud1d(ite-its+1,1:kte-kts+1))
+      allocate(reice1d(ite-its+1,1:kte-kts+1))
+      allocate(resnow1d(ite-its+1,1:kte-kts+1))
+      allocate(landfrac(ite-its+1))
+      allocate(landm(ite-its+1))
+      allocate(snowh(ite-its+1))
+      allocate(icefrac(ite-its+1))
   j_loop: do j = jts,jte
 
 ! longitude loop
@@ -11631,6 +11708,7 @@ CONTAINS
          if (coszrs.le.0.0) dorrsw = .false.
 ! Perform shortwave calculation if sun above horizon
          if (dorrsw) then
+         ic = 1
 
          do k=kts,kte+1
             Pw1D(K) = p8w(I,K,J)/100.
@@ -11906,7 +11984,7 @@ CONTAINS
          ENDIF
 
 ! Set cosine of solar zenith angle
-         coszen(ncol) = coszrs
+         coszen(ic) = coszrs
 ! Set solar constant (original) amontornes-bcodina 2015/09
 !         scon = solcon
 ! amontornes-bcodina 2015/09 solar eclipses
@@ -11923,20 +12001,20 @@ CONTAINS
 ! Layer indexing goes bottom to top here for all fields.
 ! Water vapor and ozone are converted from mmr to vmr. 
 ! Pressures are in units of mb here. 
-         plev(ncol,1) = pw1d(1)
-         tlev(ncol,1) = tw1d(1)
-         tsfc(ncol) = tsk(i,j)
+         plev(ic,1) = pw1d(1)
+         tlev(ic,1) = tw1d(1)
+         tsfc(ic) = tsk(i,j)
          do k = kts, kte
-            play(ncol,k) = p1d(k)
-            plev(ncol,k+1) = pw1d(k+1)
-            pdel(ncol,k) = plev(ncol,k) - plev(ncol,k+1)
-            tlay(ncol,k) = t1d(k)
-            tlev(ncol,k+1) = tw1d(k+1)
-            h2ovmr(ncol,k) = qv1d(k) * amdw
-            co2vmr(ncol,k) = co2
-            o2vmr(ncol,k) = o2
-            ch4vmr(ncol,k) = ch4
-            n2ovmr(ncol,k) = n2o
+            play(ic,k) = p1d(k)
+            plev(ic,k+1) = pw1d(k+1)
+            pdel(ic,k) = plev(ic,k) - plev(ic,k+1)
+            tlay(ic,k) = t1d(k)
+            tlev(ic,k+1) = tw1d(k+1)
+            h2ovmr(ic,k) = qv1d(k) * amdw
+            co2vmr(ic,k) = co2
+            o2vmr(ic,k) = o2
+            ch4vmr(ic,k) = ch4
+            n2ovmr(ic,k) = n2o
          enddo
 
 ! mji - Derive height of each layer mid-point from layer thickness.
@@ -11944,7 +12022,7 @@ CONTAINS
          dzsum = 0.0
          do k = kts, kte
             dz = dz1d(k)
-            hgt(ncol,k) = dzsum + 0.5*dz
+            hgt(ic,k) = dzsum + 0.5*dz
             dzsum = dzsum + dz
          enddo
 
@@ -11954,40 +12032,45 @@ CONTAINS
 !  above ptop.  Top layer interface temperatures are linearly interpolated 
 !  from the layer temperatures.  
 
-         play(ncol,kte+1) = 0.5 * plev(ncol,kte+1)
-         tlay(ncol,kte+1) = tlev(ncol,kte+1) + 0.0
-         plev(ncol,kte+2) = 1.0e-5
-         tlev(ncol,kte+2) = tlev(ncol,kte+1) + 0.0
-         tlev(ncol,kte+2) = tlev(ncol,kte+1) + 0.0
-         h2ovmr(ncol,kte+1) = h2ovmr(ncol,kte) 
-         co2vmr(ncol,kte+1) = co2vmr(ncol,kte) 
-         o2vmr(ncol,kte+1) = o2vmr(ncol,kte) 
-         ch4vmr(ncol,kte+1) = ch4vmr(ncol,kte) 
-         n2ovmr(ncol,kte+1) = n2ovmr(ncol,kte) 
+         play(ic,kte+1) = 0.5 * plev(ic,kte+1)
+         tlay(ic,kte+1) = tlev(ic,kte+1) + 0.0
+         plev(ic,kte+2) = 1.0e-5
+         tlev(ic,kte+2) = tlev(ic,kte+1) + 0.0
+         tlev(ic,kte+2) = tlev(ic,kte+1) + 0.0
+         h2ovmr(ic,kte+1) = h2ovmr(ic,kte) 
+         co2vmr(ic,kte+1) = co2vmr(ic,kte) 
+         o2vmr(ic,kte+1) = o2vmr(ic,kte) 
+         ch4vmr(ic,kte+1) = ch4vmr(ic,kte) 
+         n2ovmr(ic,kte+1) = n2ovmr(ic,kte) 
 
 ! mji - Fill in height array above model top to top of atmosphere using
 ! dz from model top layer for completeness, though this information is not
 ! likely to be used by the exponential-random cloud overlap method.
-         hgt(ncol,kte+1) = dzsum + 0.5*dz
+         hgt(ic,kte+1) = dzsum + 0.5*dz
 
 ! Get ozone profile including amount in extra layer above model top
-         call inirad (o3mmr,plev,kts,kte)
+! PHASE RRTMG SW step 3b ROOT-CAUSE FIX: INIRAD's dummy is `REAL, DIMENSION(kts:kte+2) :: Plev`
+! -- RANK 1, explicit shape. Passing the rank-2 `plev` worked only because its leading extent was
+! 1, which made the storage map onto the dummy by accident. At a wider extent the same storage
+! re-maps to garbage, INSIDE the allocation, so -Mbounds cannot see it and the crash lands
+! downstream with no symbol. Pass this column's row explicitly.
+         call inirad (o3mmr,plev(ic,:),kts,kte)
 
         if(o3input.eq.2) then
          do k = kts, kte+1
-            o3vmr(ncol,k) = o3mmr(k) * amdo
+            o3vmr(ic,k) = o3mmr(k) * amdo
             if(k.le.kte)then
-               o3vmr(ncol,k) = o31d(k)
+               o3vmr(ic,k) = o31d(k)
             else
 ! apply shifted climatology profile above model top
-               o3vmr(ncol,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
-               if(o3vmr(ncol,k) .le. 0.)o3vmr(ncol,k) = o3mmr(k)*amdo
+               o3vmr(ic,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
+               if(o3vmr(ic,k) .le. 0.)o3vmr(ic,k) = o3mmr(k)*amdo
             endif
          enddo
         else
          do k = kts, kte+1
-            o3vmr(ncol,k) = o3mmr(k) * amdo
-            o31d(k) = o3vmr(ncol,k)
+            o3vmr(ic,k) = o3mmr(k) * amdo
+            o31d(k) = o3vmr(ic,k)
          enddo
         endif
 
@@ -12004,15 +12087,15 @@ CONTAINS
 
 ! ------- 2. New Addiation  ------ !
     IF ( sf_surface_physics .eq. 8 .AND. XLAND(i,j) .LT. 1.5) THEN
-         asdir(ncol) = ALSWVISDIR(I,J)
-         asdif(ncol) = ALSWVISDIF(I,J)
-         aldir(ncol) = ALSWNIRDIR(I,J)
-         aldif(ncol) = ALSWNIRDIF(I,J)
+         asdir(ic) = ALSWVISDIR(I,J)
+         asdif(ic) = ALSWVISDIF(I,J)
+         aldir(ic) = ALSWNIRDIR(I,J)
+         aldif(ic) = ALSWNIRDIF(I,J)
     ELSE
-         asdir(ncol) = albedo(i,j)
-         asdif(ncol) = albedo(i,j)
-         aldir(ncol) = albedo(i,j)
-         aldif(ncol) = albedo(i,j)
+         asdir(ic) = albedo(i,j)
+         asdif(ic) = albedo(i,j)
+         aldir(ic) = albedo(i,j)
+         aldif(ic) = albedo(i,j)
     ENDIF
 
 ! ---------- End of Addiation ------!
@@ -12027,22 +12110,22 @@ CONTAINS
 
 ! Set cloud fraction and cloud optical properties here; not yet active
             do k = kts, kte
-               cldfrac(ncol,k) = cldfra1d(k)
+               cldfrac(ic,k) = cldfra1d(k)
                do nb = 1, nbndsw
-                  taucld(nb,ncol,k) = 0.0
-                  ssacld(nb,ncol,k) = 1.0
-                  asmcld(nb,ncol,k) = 0.0
-                  fsfcld(nb,ncol,k) = 0.0
+                  taucld(nb,ic,k) = 0.0
+                  ssacld(nb,ic,k) = 1.0
+                  asmcld(nb,ic,k) = 0.0
+                  fsfcld(nb,ic,k) = 0.0
                enddo
             enddo
 
 ! Zero out cloud physical property arrays; not used when passing optical properties
 ! into radiation
             do k = kts, kte
-               clwpth(ncol,k) = 0.0
-               ciwpth(ncol,k) = 0.0
-               rel(ncol,k) = 10.0
-               rei(ncol,k) = 10.
+               clwpth(ic,k) = 0.0
+               ciwpth(ic,k) = 0.0
+               rel(ic,k) = 10.0
+               rei(ic,k) = 10.
             enddo
          endif
 
@@ -12051,27 +12134,30 @@ CONTAINS
 ! Set cloud arrays if passing cloud physical properties into radiation
          if (inflgsw .gt. 0) then 
             do k = kts, kte
-               cldfrac(ncol,k) = cldfra1d(k)
+               cldfrac(ic,k) = cldfra1d(k)
             enddo
 
 ! Compute cloud water/ice paths and particle sizes for input to radiation (CAM method)
-            pcols = ncol
+! PHASE RRTMG SW step 3b ROOT-CAUSE FIX: pcols is the DECLARED LEADING EXTENT of relcalc's and
+! reicalc's explicit-shape dummies, not a column count. It must equal the actual arrays' leading
+! extent, which is now the batch width, or every argument they receive is mis-mapped.
+            pcols = ite-its+1
             pver = kte - kts + 1
             gravmks = g
-            landfrac(ncol) = 2.-XLAND(I,J)
-            landm(ncol) = landfrac(ncol)
-            snowh(ncol) = 0.001*SNOW(I,J)
-            icefrac(ncol) = XICE(I,J)
+            landfrac(ic) = 2.-XLAND(I,J)
+            landm(ic) = landfrac(ic)
+            snowh(ic) = 0.001*SNOW(I,J)
+            icefrac(ic) = XICE(I,J)
 
 ! From module_ra_cam: Convert liquid and ice mixing ratios to water paths;
 ! pdel is in mb here; convert back to Pa (*100.)
 ! Water paths are in units of g/m2
 ! snow added as ice cloud (JD 091022)
             do k = kts, kte
-               gicewp = (qi1d(k)+qs1d(k)) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-               gliqwp = qc1d(k) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box liquid water path.
-               cicewp(ncol,k) = gicewp / max(0.01,cldfrac(ncol,k))               ! In-cloud ice water path.
-               cliqwp(ncol,k) = gliqwp / max(0.01,cldfrac(ncol,k))               ! In-cloud liquid water path.
+               gicewp = (qi1d(k)+qs1d(k)) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
+               gliqwp = qc1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box liquid water path.
+               cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
+               cliqwp(ic,k) = gliqwp / max(0.01,cldfrac(ic,k))               ! In-cloud liquid water path.
             end do
 
 ! Mukul
@@ -12080,8 +12166,8 @@ CONTAINS
 !.. leaving out the snow for its own effect.
            if(iceflgsw.ge.4)then 
               do k = kts, kte
-                     gicewp = qi1d(k) * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-                     cicewp(ncol,k) = gicewp / max(0.01,cldfrac(ncol,k))               ! In-cloud ice water path.
+                     gicewp = qi1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
+                     cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
               end do
            end if
 
@@ -12096,14 +12182,14 @@ CONTAINS
            if(iceflgsw.eq.5)then
               do k = kts, kte
                  snow_mass_factor = 0.99        ! Assume 1% of snow overlaps the cloud ice category
-                 gicewp = gicewp + (qs1d(k)*(1.0-snow_mass_factor) * pdel(ncol,k)*100.0 / gravmks * 1000.0)
-                 if (resnow1d(ncol,k) .gt. 130.)then 
+                 gicewp = gicewp + (qs1d(k)*(1.0-snow_mass_factor) * pdel(ic,k)*100.0 / gravmks * 1000.0)
+                 if (resnow1d(ic,k) .gt. 130.)then 
                      snow_mass_factor = MIN(snow_mass_factor,                       &
-     &                         (130.0/resnow1d(ncol,k))*(130.0/resnow1d(ncol,k)))
-                     resnow1d(ncol,k)   = 130.0
+     &                         (130.0/resnow1d(ic,k))*(130.0/resnow1d(ic,k)))
+                     resnow1d(ic,k)   = 130.0
                  endif
-                 gsnowp = qs1d(k) * snow_mass_factor * pdel(ncol,k)*100.0 / gravmks * 1000.0     ! Grid box snow water path.
-                 csnowp(ncol,k) = gsnowp / max(0.01,cldfrac(ncol,k))
+                 gsnowp = qs1d(k) * snow_mass_factor * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box snow water path.
+                 csnowp(ic,k) = gsnowp / max(0.01,cldfrac(ic,k))
               end do
            end if
 
@@ -12121,17 +12207,17 @@ CONTAINS
 !     corresponds to optical depth of 1.e-3 for radius 4 microns.
       lwpmin=3.e-5
       do k = kts, kte
-         reliq(ncol,k) = 10.
+         reliq(ic,k) = 10.
          if( PRESENT( F_QNDROP ) ) then
             if( F_QNDROP ) then
-              if ( qc1d(k)*pdel(ncol,k).gt.lwpmin.and. &
+              if ( qc1d(k)*pdel(ic,k).gt.lwpmin.and. &
                    qndrop1d(k).gt.1000. ) then
-               reliq(ncol,k)=(relconst*qc1d(k)/qndrop1d(k))**third ! effective radius in m
+               reliq(ic,k)=(relconst*qc1d(k)/qndrop1d(k))**third ! effective radius in m
 !           apply scaling from Martin et al., JAS 51, 1830.
-               reliq(ncol,k)=1.1*reliq(ncol,k)
-               reliq(ncol,k)=reliq(ncol,k)*1.e6 ! convert from m to microns
-               reliq(ncol,k)=max(reliq(ncol,k),4.)
-               reliq(ncol,k)=min(reliq(ncol,k),20.)
+               reliq(ic,k)=1.1*reliq(ic,k)
+               reliq(ic,k)=reliq(ic,k)*1.e6 ! convert from m to microns
+               reliq(ic,k)=max(reliq(ic,k),4.)
+               reliq(ic,k)=min(reliq(ic,k),20.)
               end if
             end if
          end if
@@ -12158,7 +12244,7 @@ CONTAINS
 
       if (inflgsw .ge. 3) then
          do k = kts, kte
-            reliq(ncol,k) = recloud1d(ncol,k)
+            reliq(ic,k) = recloud1d(ic,k)
          end do
       endif
 #if (EM_CORE==1) 
@@ -12167,7 +12253,7 @@ CONTAINS
       if (iceflgsw .ge. 3) then   !BSF: was .ge. 4
 #endif
          do k = kts, kte
-            reice(ncol,k) = reice1d(ncol,k)
+            reice(ic,k) = reice1d(ic,k)
          end do
       endif
 
@@ -12176,8 +12262,8 @@ CONTAINS
       if (i==80.and.j==30) then
 #if defined( DM_PARALLEL ) && ! defined( STUBMPI) 
       if( PRESENT( progn ) ) write(0,*) 'aerosol indirect',progn
-      write(0,*)'sw water eff radius',reliq(ncol,10),reliq(ncol,20),reliq(ncol,25)
-      write(0,*)'sw ice eff radius',reice(ncol,10),reice(ncol,20),reice(ncol,25)
+      write(0,*)'sw water eff radius',reliq(ic,10),reliq(ic,20),reliq(ic,25)
+      write(0,*)'sw ice eff radius',reice(ic,10),reice(ic,20),reice(ic,25)
 #endif
       endif
 #endif
@@ -12187,8 +12273,8 @@ CONTAINS
 ! from effective radius to generalized effective size (*1.0315; Fu, 1996)
             if (iceflgsw .eq. 3) then
                do k = kts, kte
-                  reice(ncol,k) = reice(ncol,k) * 1.0315
-                  reice(ncol,k) = min(140.0,reice(ncol,k))
+                  reice(ic,k) = reice(ic,k) * 1.0315
+                  reice(ic,k) = min(140.0,reice(ic,k))
                end do
             endif
             
@@ -12197,65 +12283,65 @@ CONTAINS
             if(is_CAMMGMP_used) then
                do k = kts, kte
                   if ( qi1d(k) .gt. 1.e-20 .or. qs1d(k) .gt. 1.e-20) then
-                     reice(ncol,k) = iradius(i,k,j)
+                     reice(ic,k) = iradius(i,k,j)
                   else
-                     reice(ncol,k) = 25.
+                     reice(ic,k) = 25.
                   end if
-                  reice(ncol,k) = max(5., min(140.0,reice(ncol,k)))
+                  reice(ic,k) = max(5., min(140.0,reice(ic,k)))
                   if ( qc1d(k) .gt. 1.e-20) then
-                     reliq(ncol,k) = lradius(i,k,j)
+                     reliq(ic,k) = lradius(i,k,j)
                   else
-                     reliq(ncol,k) = 10.
+                     reliq(ic,k) = 10.
                   end if
-                  reliq(ncol,k) = max(2.5, min(60.0,reliq(ncol,k)))
+                  reliq(ic,k) = max(2.5, min(60.0,reliq(ic,k)))
                enddo
             endif
 
 ! Set cloud physical property arrays
             do k = kts, kte
-               clwpth(ncol,k) = cliqwp(ncol,k)
-               ciwpth(ncol,k) = cicewp(ncol,k)
-               rel(ncol,k) = reliq(ncol,k)
-               rei(ncol,k) = reice(ncol,k)
+               clwpth(ic,k) = cliqwp(ic,k)
+               ciwpth(ic,k) = cicewp(ic,k)
+               rel(ic,k) = reliq(ic,k)
+               rei(ic,k) = reice(ic,k)
             enddo
 
 !Mukul
             if (inflgsw .eq. 5) then
                do k = kts, kte
-                  cswpth(ncol,k) = csnowp(ncol,k)
-                  res(ncol,k) = resnow1d(ncol,k)
+                  cswpth(ic,k) = csnowp(ic,k)
+                  res(ic,k) = resnow1d(ic,k)
                end do
             else
                do k = kts, kte
-                  cswpth(ncol,k) = 0.0
-                  res(ncol,k) = 10.0
+                  cswpth(ic,k) = 0.0
+                  res(ic,k) = 10.0
                end do
             endif
 
 ! Zero out cloud optical properties here, calculated in radiation 
             do k = kts, kte
                do nb = 1, nbndsw
-                  taucld(nb,ncol,k) = 0.0
-                  ssacld(nb,ncol,k) = 1.0
-                  asmcld(nb,ncol,k) = 0.0
-                  fsfcld(nb,ncol,k) = 0.0
+                  taucld(nb,ic,k) = 0.0
+                  ssacld(nb,ic,k) = 1.0
+                  asmcld(nb,ic,k) = 0.0
+                  fsfcld(nb,ic,k) = 0.0
                enddo
             enddo
          endif
 
 ! No clouds are allowed in the extra layer from model top to TOA
-         clwpth(ncol,kte+1) = 0.
-         ciwpth(ncol,kte+1) = 0.
-         cswpth(ncol,kte+1) = 0.
-         rel(ncol,kte+1) = 10.
-         rei(ncol,kte+1) = 10.
-         res(ncol,kte+1) = 10.
-         cldfrac(ncol,kte+1) = 0.
+         clwpth(ic,kte+1) = 0.
+         ciwpth(ic,kte+1) = 0.
+         cswpth(ic,kte+1) = 0.
+         rel(ic,kte+1) = 10.
+         rei(ic,kte+1) = 10.
+         res(ic,kte+1) = 10.
+         cldfrac(ic,kte+1) = 0.
          do nb = 1, nbndsw
-            taucld(nb,ncol,kte+1) = 0.
-            ssacld(nb,ncol,kte+1) = 1.
-            asmcld(nb,ncol,kte+1) = 0.
-            fsfcld(nb,ncol,kte+1) = 0.
+            taucld(nb,ic,kte+1) = 0.
+            ssacld(nb,ic,kte+1) = 1.
+            asmcld(nb,ic,kte+1) = 0.
+            fsfcld(nb,ic,kte+1) = 0.
          enddo
 
          iplon = 1
@@ -12263,7 +12349,7 @@ CONTAINS
          permuteseed = 1
 
 ! Sub-column generator for McICA
-         lat(ncol) = XLAT(i,j) ! per-column latitude; ncol is the batch slot (1 today)
+         lat(ic) = XLAT(i,j) ! per-column latitude; ncol is the batch slot (1 today)
          call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
                        hgt, idcor, juldat, lat, &
@@ -12289,9 +12375,9 @@ CONTAINS
 #if ( WRF_CMAQ == 1 )
       do nb = 1, nbndsw
          do k = kts,kte+1
-            tauaer(ncol,k,nb) = 0.
-            ssaaer(ncol,k,nb) = 1.
-            asmaer(ncol,k,nb) = 0.
+            tauaer(ic,k,nb) = 0.
+            ssaaer(ic,k,nb) = 1.
+            asmaer(ic,k,nb) = 0.
 
             if (proceed_cmaq_sw) then
                INMASS_ws(1)  = mass_ws_i(i,k,j)
@@ -12358,24 +12444,24 @@ CONTAINS
                   ssa_05 (i,k,j)     = waer
                end if
 
-               tauaer(ncol,k,nb) = xtauaer
-               ssaaer(ncol,k,nb) = waer
-               asmaer(ncol,k,nb) = gaer
+               tauaer(ic,k,nb) = xtauaer
+               ssaaer(ic,k,nb) = waer
+               asmaer(ic,k,nb) = gaer
             end if
          enddo ! loop over layers
          if (proceed_cmaq_sw) then
 ! No aerosols in top layer above model top (kte+1).
-            tauaer(ncol, kte+1 ,nb) = 0.
-            ssaaer(ncol, kte+1 ,nb) = 1.
-            asmaer(ncol, kte+1 ,nb) = 0.
+            tauaer(ic, kte+1 ,nb) = 0.
+            ssaaer(ic, kte+1 ,nb) = 1.
+            asmaer(ic, kte+1 ,nb) = 0.
          end if
       enddo ! loop over wavelengths
 #else
       do nb = 1, nbndsw
       do k = kts,kte+1
-         tauaer(ncol,k,nb) = 0.
-         ssaaer(ncol,k,nb) = 1.
-         asmaer(ncol,k,nb) = 0.
+         tauaer(ic,k,nb) = 0.
+         ssaaer(ic,k,nb) = 1.
+         asmaer(ic,k,nb) = 0.
       end do
       end do
 
@@ -12383,9 +12469,9 @@ CONTAINS
 ! ---- jararias 11/2012
             do nb=1,nbndsw
                do k=kts,kte
-                  tauaer(ncol,k,nb)=tauaer3d_sw(i,k,j,nb)
-                  ssaaer(ncol,k,nb)=ssaaer3d_sw(i,k,j,nb)
-                  asmaer(ncol,k,nb)=asyaer3d_sw(i,k,j,nb)
+                  tauaer(ic,k,nb)=tauaer3d_sw(i,k,j,nb)
+                  ssaaer(ic,k,nb)=ssaaer3d_sw(i,k,j,nb)
+                  asmaer(ic,k,nb)=asyaer3d_sw(i,k,j,nb)
                end do
             end do
       end if
@@ -12401,7 +12487,7 @@ CONTAINS
 ! tauaer - use angstrom exponent
         if(tauaer300(i,k,j).gt.thresh .and. tauaer999(i,k,j).gt.thresh) then
            ang=alog(tauaer300(i,k,j)/tauaer999(i,k,j))/alog(999./300.)
-           tauaer(ncol,k,nb)=tauaer400(i,k,j)*(0.4/wavemid(nb))**ang
+           tauaer(ic,k,nb)=tauaer400(i,k,j)*(0.4/wavemid(nb))**ang
            !tauaer(ncol,k,nb)=tauaer600(i,k,j)*(0.6/wavemid(nb))**ang 
            if (i==30.and.j==49.and.k==2.and.nb==12) then
             write(0,*) 'TAU from 600 vs 400 in RRTMG',tauaer600(i,k,j),tauaer400(i,k,j)
@@ -12411,14 +12497,14 @@ CONTAINS
            endif
 ! ssa - linear interpolation; extrapolation
            slope=(waer600(i,k,j)-waer400(i,k,j))/.2
-           ssaaer(ncol,k,nb) = slope*(wavemid(nb)-.6)+waer600(i,k,j)
-           if(ssaaer(ncol,k,nb).lt.0.4) ssaaer(ncol,k,nb)=0.4
-           if(ssaaer(ncol,k,nb).ge.1.0) ssaaer(ncol,k,nb)=1.0
+           ssaaer(ic,k,nb) = slope*(wavemid(nb)-.6)+waer600(i,k,j)
+           if(ssaaer(ic,k,nb).lt.0.4) ssaaer(ic,k,nb)=0.4
+           if(ssaaer(ic,k,nb).ge.1.0) ssaaer(ic,k,nb)=1.0
 ! g - linear interpolation;extrapolation
            slope=(gaer600(i,k,j)-gaer400(i,k,j))/.2
-           asmaer(ncol,k,nb) = slope*(wavemid(nb)-.6)+gaer600(i,k,j) ! notice reversed varaibles
-           if(asmaer(ncol,k,nb).lt.0.5) asmaer(ncol,k,nb)=0.5
-           if(asmaer(ncol,k,nb).ge.1.0) asmaer(ncol,k,nb)=1.0
+           asmaer(ic,k,nb) = slope*(wavemid(nb)-.6)+gaer600(i,k,j) ! notice reversed varaibles
+           if(asmaer(ic,k,nb).lt.0.5) asmaer(ic,k,nb)=0.5
+           if(asmaer(ic,k,nb).ge.1.0) asmaer(ic,k,nb)=1.0
         endif
       end do ! k
       end do ! nb
@@ -12427,7 +12513,7 @@ CONTAINS
       do nb = 1, nbndsw
          slope = 0.  !use slope as a sum holder
          do k = kts,kte
-            slope = slope + tauaer(ncol,k,nb)
+            slope = slope + tauaer(ic,k,nb)
          end do
          if( slope < 0. ) then
             write(msg,'("ERROR: Negative total optical depth of ",f8.2," at point i,j,nb=",3i5)') slope,i,j,nb
@@ -12440,11 +12526,11 @@ CONTAINS
             call wrf_message("Diagnostics 1: k, tauaer300, tauaer400, tauaer600, tauaer999, tauaer")
             do k=kts,kte
                write(msg,'(i4,5f8.2)') k, tauaer300(i,k,j), tauaer400(i,k,j), &
-                    tauaer600(i,k,j), tauaer999(i,k,j),tauaer(ncol,k,nb)
+                    tauaer600(i,k,j), tauaer999(i,k,j),tauaer(ic,k,nb)
                call wrf_message(msg)
                !czhao set an up-limit here to avoid segmentation fault 
                !from extreme AOD
-               tauaer(ncol,k,nb)=tauaer(ncol,k,nb)*6.0/slope 
+               tauaer(ic,k,nb)=tauaer(ic,k,nb)*6.0/slope 
             end do
 
             call wrf_message("Diagnostics 2: k, gaer300, gaer400, gaer600, gaer999")
@@ -12463,7 +12549,7 @@ CONTAINS
 
             call wrf_message("Diagnostics 4: k, ssaal, asyal, taual")
             do k=kts-1,kte
-               write(msg,'(i4,3f8.2)') k, ssaaer(i,k,nb), asmaer(i,k,nb), tauaer(i,k,nb)
+               write(msg,'(i4,3f8.2)') k, ssaaer(ic,k,nb), asmaer(ic,k,nb), tauaer(ic,k,nb)
                call wrf_message(msg)
             end do
             call wrf_message("-------------------------")
@@ -12477,7 +12563,7 @@ CONTAINS
 ! ECMWF aerosol types (not used)
          do na = 1, naerec
             do k = kts, kte+1
-               ecaer(ncol,k,na) = 0.
+               ecaer(ic,k,na) = 0.
             enddo
          enddo
 
@@ -12485,17 +12571,17 @@ CONTAINS
       if ( aer_opt .eq. 0 ) then
          do na = 1, naerec
             do k = kts, kte+1
-               ecaer(ncol,k,na) = 0.
+               ecaer(ic,k,na) = 0.
             enddo
          enddo
       else if ( aer_opt .eq. 1 ) then
          do na = 1, naerec
             do k = kts, kte
-               ecaer(ncol,k,na) = aerod(i,k,j,na)
+               ecaer(ic,k,na) = aerod(i,k,j,na)
             enddo
 ! assuming 0 or same value at the top?
 !           ecaer(ncol,kte+1,na) = ecaer(ncol,kte,na)
-            ecaer(ncol,kte+1,na) = 0.
+            ecaer(ic,kte+1,na) = 0.
          enddo
       endif
       ENDIF
@@ -12574,57 +12660,57 @@ CONTAINS
 
 ! Output net absorbed shortwave surface flux and shortwave cloud forcing
 ! at the top of atmosphere (W/m2)
-         gsw(i,j) = swdflx(1,1) - swuflx(1,1)
-         swcf(i,j) = (swdflx(1,kte+2) - swuflx(1,kte+2)) - (swdflxc(1,kte+2) - swuflxc(1,kte+2))
+         gsw(i,j) = swdflx(ic,1) - swuflx(ic,1)
+         swcf(i,j) = (swdflx(ic,kte+2) - swuflx(ic,kte+2)) - (swdflxc(ic,kte+2) - swuflxc(ic,kte+2))
 
          if (present(swupt)) then 
 ! Output up and down toa fluxes for total and clear sky
-            swupt(i,j)     = swuflx(1,kte+2)
-            swuptc(i,j)    = swuflxc(1,kte+2)
-            swdnt(i,j)     = swdflx(1,kte+2)
-            swdntc(i,j)    = swdflxc(1,kte+2)
+            swupt(i,j)     = swuflx(ic,kte+2)
+            swuptc(i,j)    = swuflxc(ic,kte+2)
+            swdnt(i,j)     = swdflx(ic,kte+2)
+            swdntc(i,j)    = swdflxc(ic,kte+2)
 ! Output up and down surface fluxes for total and clear sky
-            swupb(i,j)     = swuflx(1,1)
-            swupbc(i,j)    = swuflxc(1,1)
-            swdnb(i,j)     = swdflx(1,1)
+            swupb(i,j)     = swuflx(ic,1)
+            swupbc(i,j)    = swuflxc(ic,1)
+            swdnb(i,j)     = swdflx(ic,1)
 ! Added by Zhenxin for 4 compenants of swdown radiation
-            swvisdir(i,j)  = sibvisdir(1,1)
-            swvisdif(i,j)  = sibvisdif(1,1)
-            swnirdir(i,j)  = sibnirdir(1,1)
-            swnirdif(i,j)  = sibnirdif(1,1)
+            swvisdir(i,j)  = sibvisdir(ic,1)
+            swvisdif(i,j)  = sibvisdif(ic,1)
+            swnirdir(i,j)  = sibnirdir(ic,1)
+            swnirdif(i,j)  = sibnirdif(ic,1)
 !  Ended, Zhenxin (2011/06/20)
-            swdnbc(i,j)    = swdflxc(1,1)
+            swdnbc(i,j)    = swdflxc(ic,1)
             if(calc_clean_atm_diag .gt. 0)then
-            	swuptcln(i,j)  = swuflxcln(1,kte+2)
-            	swdntcln(i,j)  = swdflxcln(1,kte+2)
-            	swupbcln(i,j)  = swuflxcln(1,1)
-            	swdnbcln(i,j)  = swdflxcln(1,1)
+            	swuptcln(i,j)  = swuflxcln(ic,kte+2)
+            	swdntcln(i,j)  = swdflxcln(ic,kte+2)
+            	swupbcln(i,j)  = swuflxcln(ic,1)
+            	swdnbcln(i,j)  = swdflxcln(ic,1)
             end if
          endif
-            swddir(i,j)    = swdkdir(1,1)          ! jararias 2013/08/10
+            swddir(i,j)    = swdkdir(ic,1)          ! jararias 2013/08/10
             swddni(i,j)    = swddir(i,j) / coszrs  ! jararias 2013/08/10
-            swddif(i,j)    = swdkdif(1,1)          ! jararias 2013/08/10
-            swdownc(i, j)  = swdflxc(1,1)          ! PAJ: clear-sky GHI
-            swddirc(i,j)   = swdkdirc(1,1)         ! PAJ: clear-sky direct normal irradiance
+            swddif(i,j)    = swdkdif(ic,1)          ! jararias 2013/08/10
+            swdownc(i, j)  = swdflxc(ic,1)          ! PAJ: clear-sky GHI
+            swddirc(i,j)   = swdkdirc(ic,1)         ! PAJ: clear-sky direct normal irradiance
             swddnic(i,j)   = swddirc(i,j) / coszrs ! PAJ: clear-sky direct normal irradiance
 
 ! Output up and down layer fluxes for total and clear sky.
 ! Vertical ordering is from bottom to top in units of W m-2. 
          if ( present (swupflx) ) then
          do k=kts,kte+2
-            swupflx(i,k,j)  = swuflx(1,k)
-            swupflxc(i,k,j) = swuflxc(1,k)
-            swdnflx(i,k,j)  = swdflx(1,k)
-            swdnflxc(i,k,j) = swdflxc(1,k)
+            swupflx(i,k,j)  = swuflx(ic,k)
+            swupflxc(i,k,j) = swuflxc(ic,k)
+            swdnflx(i,k,j)  = swdflx(ic,k)
+            swdnflxc(i,k,j) = swdflxc(ic,k)
          enddo
          endif
 
 ! Output heating rate tendency; convert heating rate from K/d to K/s
 ! Heating rate arrays are ordered vertically from bottom to top here. 
          do k=kts,kte 
-            tten1d(k) = swhr(ncol,k)/86400.
+            tten1d(k) = swhr(ic,k)/86400.
             rthratensw(i,k,j) = tten1d(k)/pi3d(i,k,j)
-            tten1d(k) = swhrc(ncol,k)/86400.
+            tten1d(k) = swhrc(ic,k)/86400.
             rthratenswc(i,k,j) = tten1d(k)/pi3d(i,k,j)
          enddo
       else
@@ -12681,6 +12767,13 @@ CONTAINS
 !
       end do i_loop
    end do j_loop                                           
+      deallocate(ib2i, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
+      &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
+      &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld, cldfmcl, clwpmcl, ciwpmcl, cswpmcl,  &
+      &          taucmcl, ssacmcl, asmcmcl, fsfcmcl, tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
+      &          swuflxc, swdflxc, swuflxcln, swdflxcln, sibvisdir, sibvisdif, sibnirdir, sibnirdif,  &
+      &          swdkdir, swdkdif, swdkdirc, swhr, swhrc, tsfc, ps, coszen, pdel, cicewp, cliqwp,  &
+      &          csnowp, reliq, reice, recloud1d, reice1d, resnow1d, landfrac, landm, snowh, icefrac)
 
 
 !-------------------------------------------------------------------
