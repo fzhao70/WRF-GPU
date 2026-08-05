@@ -10358,6 +10358,20 @@
               sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), sr_fsfcmc(:,:,iplon), sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), &
                    sr_cswpmc(:,:,iplon), sr_reicmc(:,iplon), sr_relqmc(:,iplon), sr_resnmc(:,iplon), &
               sr_taua(:,:,iplon), sr_ssaa(:,:,iplon), sr_asma(:,:,iplon))
+      enddo
+
+! PHASE RRTMG SW step 3 -- THE KERNEL. inatm_sw is deliberately OUTSIDE it and stays on the host.
+! PHASE_RRTMG_DESIGN.md 4d-attempt bisected the identical NVVM backend failure in the LW port:
+! drop_inatm COMPILES, only_inatm FAILS, every other stage compiles alone AND together. It is not
+! kernel size and not strided descriptors (contiguous on all 43 dummies did not help). inatm is
+! profile marshalling anyway -- unit conversions, layer construction, buffer fill, no g-point
+! loops, none of the arithmetic density -- so leaving it on the host is the right split, not a
+! workaround. Its outputs already land in the sr_* pool (step 3a), so the split needs no plumbing.
+! seq stages + vector_length(1): anything wider re-creates the Volta race that zeroed GLW in LW.
+!$acc parallel loop gang num_gangs(ncol) vector_length(1) &
+!$acc   reduction(max:ierr)
+      do iplon = 1, ncol
+
 
 !  For cloudy atmosphere, use cldprop to set cloud optical properties based on
 !  input cloud physical properties.  Select method based on choices described
