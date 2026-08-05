@@ -9680,6 +9680,9 @@
 ! --------- Modules ---------
 
       use parkind, only : im => kind_im, rb => kind_rb
+! PHASE RRTMG SW step 3a: the per-column pool is declared at MODULE scope now, so the extents
+! it is dimensioned by must be visible here, not only inside rrtmg_sw.
+      use parrrsw, only : nbndsw, ngptsw, mxmol, jpband
       use rrsw_vsn
       use mcica_subcol_gen_sw, only: mcica_subcol_sw
       use rrtmg_sw_cldprmc, only: cldprmc_sw, cldprmc_alloc_pool
@@ -9695,7 +9698,222 @@
       public :: rrtmg_sw, inatm_sw, earth_sun
 
 !------------------------------------------------------------------
+! PHASE RRTMG SW step 3a: rrtmg_sw's per-column working set, as a slot pool.
+! These 87 were subroutine automatics. The column loop becomes an `!$acc parallel loop gang`
+! at 3b, and a gang cannot carry ~4 MB of automatics -- nor may concurrent gangs share them,
+! which is a silent cross-column race. One slot per column, indexed by iplon, exactly as the
+! LW port does (s_pavel(:,iplon) etc).
+! zasyc, zomgc, ztauc and ztaucorig were declared here but never referenced anywhere in the
+! body; they are dropped rather than pooled.
+      real(kind=rb), allocatable, save :: sr_pavel(:,:)
+      real(kind=rb), allocatable, save :: sr_tavel(:,:)
+      real(kind=rb), allocatable, save :: sr_pz(:,:)
+      real(kind=rb), allocatable, save :: sr_tz(:,:)
+      real(kind=rb), allocatable, save :: sr_pdp(:,:)
+      real(kind=rb), allocatable, save :: sr_coldry(:,:)
+      real(kind=rb), allocatable, save :: sr_wkl(:,:,:)
+      real(kind=rb), allocatable, save :: sr_adjflux(:,:)
+      real(kind=rb), allocatable, save :: sr_solvar(:,:)
+      real(kind=rb), allocatable, save :: sr_albdir(:,:)
+      real(kind=rb), allocatable, save :: sr_albdif(:,:)
+      real(kind=rb), allocatable, save :: sr_taua(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ssaa(:,:,:)
+      real(kind=rb), allocatable, save :: sr_asma(:,:,:)
+      integer(kind=im), allocatable, save :: sr_jp(:,:)
+      integer(kind=im), allocatable, save :: sr_jt(:,:)
+      integer(kind=im), allocatable, save :: sr_jt1(:,:)
+      real(kind=rb), allocatable, save :: sr_colh2o(:,:)
+      real(kind=rb), allocatable, save :: sr_colco2(:,:)
+      real(kind=rb), allocatable, save :: sr_colo3(:,:)
+      real(kind=rb), allocatable, save :: sr_coln2o(:,:)
+      real(kind=rb), allocatable, save :: sr_colch4(:,:)
+      real(kind=rb), allocatable, save :: sr_colo2(:,:)
+      real(kind=rb), allocatable, save :: sr_colmol(:,:)
+      real(kind=rb), allocatable, save :: sr_co2mult(:,:)
+      integer(kind=im), allocatable, save :: sr_indself(:,:)
+      integer(kind=im), allocatable, save :: sr_indfor(:,:)
+      real(kind=rb), allocatable, save :: sr_selffac(:,:)
+      real(kind=rb), allocatable, save :: sr_selffrac(:,:)
+      real(kind=rb), allocatable, save :: sr_forfac(:,:)
+      real(kind=rb), allocatable, save :: sr_forfrac(:,:)
+      real(kind=rb), allocatable, save :: sr_fac00(:,:)
+      real(kind=rb), allocatable, save :: sr_fac01(:,:)
+      real(kind=rb), allocatable, save :: sr_fac10(:,:)
+      real(kind=rb), allocatable, save :: sr_fac11(:,:)
+      real(kind=rb), allocatable, save :: sr_cldfmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ciwpmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_clwpmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_cswpmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_relqmc(:,:)
+      real(kind=rb), allocatable, save :: sr_reicmc(:,:)
+      real(kind=rb), allocatable, save :: sr_resnmc(:,:)
+      real(kind=rb), allocatable, save :: sr_taucmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_taormc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ssacmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_asmcmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_fsfcmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ztaua(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ztauacln(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zasya(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zomga(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zcldfmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ztaucmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_ztaormc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zasycmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zomgcmc(:,:,:)
+      real(kind=rb), allocatable, save :: sr_zbbfu(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbfd(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbcu(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbcd(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbfddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbcddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvfd(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvcd(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvfddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvcddir(:,:)
+      real(kind=rb), allocatable, save :: sr_znifd(:,:)
+      real(kind=rb), allocatable, save :: sr_znicd(:,:)
+      real(kind=rb), allocatable, save :: sr_znifddir(:,:)
+      real(kind=rb), allocatable, save :: sr_znicddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbclnu(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbclnd(:,:)
+      real(kind=rb), allocatable, save :: sr_zbbclnddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvclnd(:,:)
+      real(kind=rb), allocatable, save :: sr_zuvclnddir(:,:)
+      real(kind=rb), allocatable, save :: sr_zniclnd(:,:)
+      real(kind=rb), allocatable, save :: sr_zniclnddir(:,:)
+      real(kind=rb), allocatable, save :: sr_swnflx(:,:)
+      real(kind=rb), allocatable, save :: sr_swnflxc(:,:)
+      real(kind=rb), allocatable, save :: sr_dirdflux(:,:)
+      real(kind=rb), allocatable, save :: sr_difdflux(:,:)
+      real(kind=rb), allocatable, save :: sr_uvdflx(:,:)
+      real(kind=rb), allocatable, save :: sr_nidflx(:,:)
+      real(kind=rb), allocatable, save :: sr_dirdnuv(:,:)
+      real(kind=rb), allocatable, save :: sr_difdnuv(:,:)
+      real(kind=rb), allocatable, save :: sr_dirdnir(:,:)
+      real(kind=rb), allocatable, save :: sr_difdnir(:,:)
+      !$acc declare create(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl, sr_adjflux,  &
+      !$acc        sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt, sr_jt1,  &
+      !$acc        sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
+      !$acc        sr_co2mult, sr_indself, sr_indfor, sr_selffac, sr_selffrac, sr_forfac, sr_forfrac,  &
+      !$acc        sr_fac00, sr_fac01, sr_fac10, sr_fac11, sr_cldfmc, sr_ciwpmc, sr_clwpmc, sr_cswpmc,  &
+      !$acc        sr_relqmc, sr_reicmc, sr_resnmc, sr_taucmc, sr_taormc, sr_ssacmc, sr_asmcmc,  &
+      !$acc        sr_fsfcmc, sr_ztaua, sr_ztauacln, sr_zasya, sr_zomga, sr_zcldfmc, sr_ztaucmc,  &
+      !$acc        sr_ztaormc, sr_zasycmc, sr_zomgcmc, sr_zbbfu, sr_zbbfd, sr_zbbcu, sr_zbbcd,  &
+      !$acc        sr_zbbfddir, sr_zbbcddir, sr_zuvfd, sr_zuvcd, sr_zuvfddir, sr_zuvcddir, sr_znifd,  &
+      !$acc        sr_znicd, sr_znifddir, sr_znicddir, sr_zbbclnu, sr_zbbclnd, sr_zbbclnddir,  &
+      !$acc        sr_zuvclnd, sr_zuvclnddir, sr_zniclnd, sr_zniclnddir, sr_swnflx, sr_swnflxc,  &
+      !$acc        sr_dirdflux, sr_difdflux, sr_uvdflx, sr_nidflx, sr_dirdnuv, sr_difdnuv, sr_dirdnir,  &
+      !$acc        sr_difdnir)
+      integer(kind=im), save :: sr_nslot = 0
+
       contains
+
+      subroutine rrtmg_sw_alloc_pool(nlay, nslot)
+      integer(kind=im), intent(in) :: nlay, nslot
+      if (sr_nslot .ge. nslot) return
+      if (sr_nslot .gt. 0) deallocate(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl,  &
+      &          sr_adjflux, sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt,  &
+      &          sr_jt1, sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
+      &          sr_co2mult, sr_indself, sr_indfor, sr_selffac, sr_selffrac, sr_forfac, sr_forfrac,  &
+      &          sr_fac00, sr_fac01, sr_fac10, sr_fac11, sr_cldfmc, sr_ciwpmc, sr_clwpmc, sr_cswpmc,  &
+      &          sr_relqmc, sr_reicmc, sr_resnmc, sr_taucmc, sr_taormc, sr_ssacmc, sr_asmcmc,  &
+      &          sr_fsfcmc, sr_ztaua, sr_ztauacln, sr_zasya, sr_zomga, sr_zcldfmc, sr_ztaucmc,  &
+      &          sr_ztaormc, sr_zasycmc, sr_zomgcmc, sr_zbbfu, sr_zbbfd, sr_zbbcu, sr_zbbcd,  &
+      &          sr_zbbfddir, sr_zbbcddir, sr_zuvfd, sr_zuvcd, sr_zuvfddir, sr_zuvcddir, sr_znifd,  &
+      &          sr_znicd, sr_znifddir, sr_znicddir, sr_zbbclnu, sr_zbbclnd, sr_zbbclnddir, sr_zuvclnd,  &
+      &          sr_zuvclnddir, sr_zniclnd, sr_zniclnddir, sr_swnflx, sr_swnflxc, sr_dirdflux,  &
+      &          sr_difdflux, sr_uvdflx, sr_nidflx, sr_dirdnuv, sr_difdnuv, sr_dirdnir, sr_difdnir)
+      allocate(sr_pavel(nlay+1,nslot))
+      allocate(sr_tavel(nlay+1,nslot))
+      allocate(sr_pz(0:nlay+1,nslot))
+      allocate(sr_tz(0:nlay+1,nslot))
+      allocate(sr_pdp(nlay+1,nslot))
+      allocate(sr_coldry(nlay+1,nslot))
+      allocate(sr_wkl(mxmol,nlay+1,nslot))
+      allocate(sr_adjflux(jpband,nslot))
+      allocate(sr_solvar(jpband,nslot))
+      allocate(sr_albdir(nbndsw,nslot))
+      allocate(sr_albdif(nbndsw,nslot))
+      allocate(sr_taua(nlay+1,nbndsw,nslot))
+      allocate(sr_ssaa(nlay+1,nbndsw,nslot))
+      allocate(sr_asma(nlay+1,nbndsw,nslot))
+      allocate(sr_jp(nlay+1,nslot))
+      allocate(sr_jt(nlay+1,nslot))
+      allocate(sr_jt1(nlay+1,nslot))
+      allocate(sr_colh2o(nlay+1,nslot))
+      allocate(sr_colco2(nlay+1,nslot))
+      allocate(sr_colo3(nlay+1,nslot))
+      allocate(sr_coln2o(nlay+1,nslot))
+      allocate(sr_colch4(nlay+1,nslot))
+      allocate(sr_colo2(nlay+1,nslot))
+      allocate(sr_colmol(nlay+1,nslot))
+      allocate(sr_co2mult(nlay+1,nslot))
+      allocate(sr_indself(nlay+1,nslot))
+      allocate(sr_indfor(nlay+1,nslot))
+      allocate(sr_selffac(nlay+1,nslot))
+      allocate(sr_selffrac(nlay+1,nslot))
+      allocate(sr_forfac(nlay+1,nslot))
+      allocate(sr_forfrac(nlay+1,nslot))
+      allocate(sr_fac00(nlay+1,nslot))
+      allocate(sr_fac01(nlay+1,nslot))
+      allocate(sr_fac10(nlay+1,nslot))
+      allocate(sr_fac11(nlay+1,nslot))
+      allocate(sr_cldfmc(ngptsw,nlay+1,nslot))
+      allocate(sr_ciwpmc(ngptsw,nlay+1,nslot))
+      allocate(sr_clwpmc(ngptsw,nlay+1,nslot))
+      allocate(sr_cswpmc(ngptsw,nlay+1,nslot))
+      allocate(sr_relqmc(nlay+1,nslot))
+      allocate(sr_reicmc(nlay+1,nslot))
+      allocate(sr_resnmc(nlay+1,nslot))
+      allocate(sr_taucmc(ngptsw,nlay+1,nslot))
+      allocate(sr_taormc(ngptsw,nlay+1,nslot))
+      allocate(sr_ssacmc(ngptsw,nlay+1,nslot))
+      allocate(sr_asmcmc(ngptsw,nlay+1,nslot))
+      allocate(sr_fsfcmc(ngptsw,nlay+1,nslot))
+      allocate(sr_ztaua(nlay+1,nbndsw,nslot))
+      allocate(sr_ztauacln(nlay+1,nbndsw,nslot))
+      allocate(sr_zasya(nlay+1,nbndsw,nslot))
+      allocate(sr_zomga(nlay+1,nbndsw,nslot))
+      allocate(sr_zcldfmc(nlay+1,ngptsw,nslot))
+      allocate(sr_ztaucmc(nlay+1,ngptsw,nslot))
+      allocate(sr_ztaormc(nlay+1,ngptsw,nslot))
+      allocate(sr_zasycmc(nlay+1,ngptsw,nslot))
+      allocate(sr_zomgcmc(nlay+1,ngptsw,nslot))
+      allocate(sr_zbbfu(nlay+2,nslot))
+      allocate(sr_zbbfd(nlay+2,nslot))
+      allocate(sr_zbbcu(nlay+2,nslot))
+      allocate(sr_zbbcd(nlay+2,nslot))
+      allocate(sr_zbbfddir(nlay+2,nslot))
+      allocate(sr_zbbcddir(nlay+2,nslot))
+      allocate(sr_zuvfd(nlay+2,nslot))
+      allocate(sr_zuvcd(nlay+2,nslot))
+      allocate(sr_zuvfddir(nlay+2,nslot))
+      allocate(sr_zuvcddir(nlay+2,nslot))
+      allocate(sr_znifd(nlay+2,nslot))
+      allocate(sr_znicd(nlay+2,nslot))
+      allocate(sr_znifddir(nlay+2,nslot))
+      allocate(sr_znicddir(nlay+2,nslot))
+      allocate(sr_zbbclnu(nlay+2,nslot))
+      allocate(sr_zbbclnd(nlay+2,nslot))
+      allocate(sr_zbbclnddir(nlay+2,nslot))
+      allocate(sr_zuvclnd(nlay+2,nslot))
+      allocate(sr_zuvclnddir(nlay+2,nslot))
+      allocate(sr_zniclnd(nlay+2,nslot))
+      allocate(sr_zniclnddir(nlay+2,nslot))
+      allocate(sr_swnflx(nlay+2,nslot))
+      allocate(sr_swnflxc(nlay+2,nslot))
+      allocate(sr_dirdflux(nlay+2,nslot))
+      allocate(sr_difdflux(nlay+2,nslot))
+      allocate(sr_uvdflx(nlay+2,nslot))
+      allocate(sr_nidflx(nlay+2,nslot))
+      allocate(sr_dirdnuv(nlay+2,nslot))
+      allocate(sr_difdnuv(nlay+2,nslot))
+      allocate(sr_dirdnir(nlay+2,nslot))
+      allocate(sr_difdnir(nlay+2,nslot))
+      sr_nslot = nslot
+      end subroutine rrtmg_sw_alloc_pool
+
 !------------------------------------------------------------------
 
 !------------------------------------------------------------------
@@ -9991,54 +10209,20 @@
       real(kind=rb) :: zdpgcp                 ! flux to heating conversion ratio
 
 ! Atmosphere
-      real(kind=rb) :: pavel(nlay+1)          ! layer pressures (mb) 
-      real(kind=rb) :: tavel(nlay+1)          ! layer temperatures (K)
-      real(kind=rb) :: pz(0:nlay+1)           ! level (interface) pressures (hPa, mb)
-      real(kind=rb) :: tz(0:nlay+1)           ! level (interface) temperatures (K)
       real(kind=rb) :: tbound                 ! surface temperature (K)
-      real(kind=rb) :: pdp(nlay+1)            ! layer pressure thickness (hPa, mb)
-      real(kind=rb) :: coldry(nlay+1)         ! dry air column amount
-      real(kind=rb) :: wkl(mxmol,nlay+1)      ! molecular amounts (mol/cm-2)
 
 !      real(kind=rb) :: earth_sun             ! function for Earth/Sun distance factor
       real(kind=rb) :: cossza                 ! Cosine of solar zenith angle
-      real(kind=rb) :: adjflux(jpband)        ! adjustment for current Earth/Sun distance
-      real(kind=rb) :: solvar(jpband)         ! solar constant scaling factor from rrtmg_sw
                                               !  default value of 1368.22 Wm-2 at 1 AU
-      real(kind=rb) :: albdir(nbndsw)         ! surface albedo, direct          ! zalbp
-      real(kind=rb) :: albdif(nbndsw)         ! surface albedo, diffuse         ! zalbd
 
-      real(kind=rb) :: taua(nlay+1,nbndsw)    ! Aerosol optical depth
-      real(kind=rb) :: ssaa(nlay+1,nbndsw)    ! Aerosol single scattering albedo
-      real(kind=rb) :: asma(nlay+1,nbndsw)    ! Aerosol asymmetry parameter
 
 ! Atmosphere - setcoef
       integer(kind=im) :: laytrop             ! tropopause layer index
       integer(kind=im) :: layswtch            ! tropopause layer index
       integer(kind=im) :: laylow              ! tropopause layer index
-      integer(kind=im) :: jp(nlay+1)          ! 
-      integer(kind=im) :: jt(nlay+1)          !
-      integer(kind=im) :: jt1(nlay+1)         !
 
-      real(kind=rb) :: colh2o(nlay+1)         ! column amount (h2o)
-      real(kind=rb) :: colco2(nlay+1)         ! column amount (co2)
-      real(kind=rb) :: colo3(nlay+1)          ! column amount (o3)
-      real(kind=rb) :: coln2o(nlay+1)         ! column amount (n2o)
-      real(kind=rb) :: colch4(nlay+1)         ! column amount (ch4)
-      real(kind=rb) :: colo2(nlay+1)          ! column amount (o2)
-      real(kind=rb) :: colmol(nlay+1)         ! column amount
-      real(kind=rb) :: co2mult(nlay+1)        ! column amount 
 
-      integer(kind=im) :: indself(nlay+1)
-      integer(kind=im) :: indfor(nlay+1)
-      real(kind=rb) :: selffac(nlay+1)
-      real(kind=rb) :: selffrac(nlay+1)
-      real(kind=rb) :: forfac(nlay+1)
-      real(kind=rb) :: forfrac(nlay+1)
 
-      real(kind=rb) :: &                      !
-                         fac00(nlay+1), fac01(nlay+1), &
-                         fac10(nlay+1), fac11(nlay+1) 
 
 ! Atmosphere/clouds - cldprop
       integer(kind=im) :: ncbands             ! number of cloud spectral bands
@@ -10062,69 +10246,13 @@
 !      real(kind=rb) :: asmcloud(nlay+1,jpband)  ! in-cloud asymmetry parameter
 
 ! Atmosphere/clouds - cldprmc [mcica]
-      real(kind=rb) :: cldfmc(ngptsw,nlay+1)    ! cloud fraction [mcica]
-      real(kind=rb) :: ciwpmc(ngptsw,nlay+1)    ! in-cloud ice water path [mcica]
-      real(kind=rb) :: clwpmc(ngptsw,nlay+1)    ! in-cloud liquid water path [mcica]
-      real(kind=rb) :: cswpmc(ngptsw,nlay+1)    ! in-cloud snow water path [mcica]
-      real(kind=rb) :: relqmc(nlay+1)           ! liquid particle effective radius (microns)
-      real(kind=rb) :: reicmc(nlay+1)           ! ice particle effective size (microns)
-      real(kind=rb) :: resnmc(nlay+1)           ! snow particle effective size (microns)
-      real(kind=rb) :: taucmc(ngptsw,nlay+1)    ! in-cloud optical depth [mcica]
-      real(kind=rb) :: taormc(ngptsw,nlay+1)    ! unscaled in-cloud optical depth [mcica]
-      real(kind=rb) :: ssacmc(ngptsw,nlay+1)    ! in-cloud single scattering albedo [mcica]
-      real(kind=rb) :: asmcmc(ngptsw,nlay+1)    ! in-cloud asymmetry parameter [mcica]
-      real(kind=rb) :: fsfcmc(ngptsw,nlay+1)    ! in-cloud forward scattering fraction [mcica]
 
 ! Atmosphere/clouds/aerosol - spcvrt,spcvmc
-      real(kind=rb) :: ztauc(nlay+1,nbndsw)     ! cloud optical depth
-      real(kind=rb) :: ztaucorig(nlay+1,nbndsw) ! unscaled cloud optical depth
-      real(kind=rb) :: zasyc(nlay+1,nbndsw)     ! cloud asymmetry parameter 
                                                 !  (first moment of phase function)
-      real(kind=rb) :: zomgc(nlay+1,nbndsw)     ! cloud single scattering albedo
-      real(kind=rb) :: ztaua(nlay+1,nbndsw)     ! total aerosol optical depth
-      real(kind=rb) :: ztauacln(nlay+1,nbndsw)  ! dummy total aerosol optical depth for clean case (=zero)
-      real(kind=rb) :: zasya(nlay+1,nbndsw)     ! total aerosol asymmetry parameter 
-      real(kind=rb) :: zomga(nlay+1,nbndsw)     ! total aerosol single scattering albedo
 
-      real(kind=rb) :: zcldfmc(nlay+1,ngptsw)   ! cloud fraction [mcica]
-      real(kind=rb) :: ztaucmc(nlay+1,ngptsw)   ! cloud optical depth [mcica]
-      real(kind=rb) :: ztaormc(nlay+1,ngptsw)   ! unscaled cloud optical depth [mcica]
-      real(kind=rb) :: zasycmc(nlay+1,ngptsw)   ! cloud asymmetry parameter [mcica] 
-      real(kind=rb) :: zomgcmc(nlay+1,ngptsw)   ! cloud single scattering albedo [mcica]
 
-      real(kind=rb) :: zbbfu(nlay+2)          ! temporary upward shortwave flux (w/m2)
-      real(kind=rb) :: zbbfd(nlay+2)          ! temporary downward shortwave flux (w/m2)
-      real(kind=rb) :: zbbcu(nlay+2)          ! temporary clear sky upward shortwave flux (w/m2)
-      real(kind=rb) :: zbbcd(nlay+2)          ! temporary clear sky downward shortwave flux (w/m2)
-      real(kind=rb) :: zbbfddir(nlay+2)       ! temporary downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zbbcddir(nlay+2)       ! temporary clear sky downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zuvfd(nlay+2)          ! temporary UV downward shortwave flux (w/m2)
-      real(kind=rb) :: zuvcd(nlay+2)          ! temporary clear sky UV downward shortwave flux (w/m2)
-      real(kind=rb) :: zuvfddir(nlay+2)       ! temporary UV downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zuvcddir(nlay+2)       ! temporary clear sky UV downward direct shortwave flux (w/m2)
-      real(kind=rb) :: znifd(nlay+2)          ! temporary near-IR downward shortwave flux (w/m2)
-      real(kind=rb) :: znicd(nlay+2)          ! temporary clear sky near-IR downward shortwave flux (w/m2)
-      real(kind=rb) :: znifddir(nlay+2)       ! temporary near-IR downward direct shortwave flux (w/m2)
-      real(kind=rb) :: znicddir(nlay+2)       ! temporary clear sky near-IR downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zbbclnu(nlay+2)        ! temporary clean sky upward shortwave flux (w/m2)
-      real(kind=rb) :: zbbclnd(nlay+2)        ! temporary clean sky downward shortwave flux (w/m2)
-      real(kind=rb) :: zbbclnddir(nlay+2)     ! temporary clean sky downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zuvclnd(nlay+2)        ! temporary clean sky UV downward shortwave flux (w/m2)
-      real(kind=rb) :: zuvclnddir(nlay+2)     ! temporary clean sky UV downward direct shortwave flux (w/m2)
-      real(kind=rb) :: zniclnd(nlay+2)        ! temporary clean sky near-IR downward shortwave flux (w/m2)
-      real(kind=rb) :: zniclnddir(nlay+2)     ! temporary clean sky near-IR downward direct shortwave flux (w/m2)
 
 ! Optional output fields 
-      real(kind=rb) :: swnflx(nlay+2)         ! Total sky shortwave net flux (W/m2)
-      real(kind=rb) :: swnflxc(nlay+2)        ! Clear sky shortwave net flux (W/m2)
-      real(kind=rb) :: dirdflux(nlay+2)       ! Direct downward shortwave surface flux
-      real(kind=rb) :: difdflux(nlay+2)       ! Diffuse downward shortwave surface flux
-      real(kind=rb) :: uvdflx(nlay+2)         ! Total sky downward shortwave flux, UV/vis  
-      real(kind=rb) :: nidflx(nlay+2)         ! Total sky downward shortwave flux, near-IR 
-      real(kind=rb) :: dirdnuv(nlay+2)        ! Direct downward shortwave flux, UV/vis
-      real(kind=rb) :: difdnuv(nlay+2)        ! Diffuse downward shortwave flux, UV/vis
-      real(kind=rb) :: dirdnir(nlay+2)        ! Direct downward shortwave flux, near-IR
-      real(kind=rb) :: difdnir(nlay+2)        ! Diffuse downward shortwave flux, near-IR
 
 ! Output - inactive
 !      real(kind=rb) :: zuvfu(nlay+2)         ! temporary upward UV shortwave flux (w/m2)
@@ -10199,6 +10327,10 @@
 ! column, so it must hold at least ncol slots before the column loop runs. inatm_sw sets
 ! nlayers = nlay, so size on nlay. Grows on demand; a no-op once large enough.
       call spcvmc_alloc_pool(nlay, ncol)
+! PHASE RRTMG SW step 3a: rrtmg_sw's own per-column working set (87 arrays, ~4 MB/column --
+! the nine (ngptsw,nlay+1) McICA arrays and the five (nlay+1,ngptsw) ones dominate at 267 KB
+! each). Bound the batch at 3b accordingly.
+      call rrtmg_sw_alloc_pool(nlay, ncol)
 ! PHASE RRTMG SW step 2: cldprmc_sw's per-column error diagnostics.
       call cldprmc_alloc_pool(ncol)
 
@@ -10215,10 +10347,12 @@
               adjes, dyofyr, scon, inflgsw, iceflgsw, liqflgsw, &
               cldfmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl, ciwpmcl, clwpmcl, cswpmcl, &
               reicmcl, relqmcl, resnmcl, tauaer, ssaaer, asmaer, &
-              nlayers, pavel, pz, pdp, tavel, tz, tbound, coldry, wkl, &
-              adjflux, solvar, inflag, iceflag, liqflag, cldfmc, taucmc, &
-              ssacmc, asmcmc, fsfcmc, ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
-              taua, ssaa, asma)
+              nlayers, sr_pavel(:,iplon), sr_pz(:,iplon), sr_pdp(:,iplon), sr_tavel(:,iplon), sr_tz(:,iplon), tbound, &
+                   sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+              sr_adjflux(:,iplon), sr_solvar(:,iplon), inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), sr_taucmc(:,:,iplon), &
+              sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), sr_fsfcmc(:,:,iplon), sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), &
+                   sr_cswpmc(:,:,iplon), sr_reicmc(:,iplon), sr_relqmc(:,iplon), sr_resnmc(:,iplon), &
+              sr_taua(:,:,iplon), sr_ssaa(:,:,iplon), sr_asma(:,:,iplon))
 
 !  For cloudy atmosphere, use cldprop to set cloud optical properties based on
 !  input cloud physical properties.  Select method based on choices described
@@ -10226,9 +10360,11 @@
 !  effective radius must be passed in cldprop.  Cloud fraction and cloud
 !  optical properties are transferred to rrtmg_sw arrays in cldprop.  
 
-         call cldprmc_sw(nlayers, inflag, iceflag, liqflag, cldfmc, &
-                         ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
-                         taormc, taucmc, ssacmc, asmcmc, fsfcmc, cldprmc_ierr, iplon)
+         call cldprmc_sw(nlayers, inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), &
+                         sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), sr_cswpmc(:,:,iplon), sr_reicmc(:,iplon), &
+                              sr_relqmc(:,iplon), sr_resnmc(:,iplon), &
+                         sr_taormc(:,:,iplon), sr_taucmc(:,:,iplon), sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), &
+                              sr_fsfcmc(:,:,iplon), cldprmc_ierr, iplon)
 ! `cycle`, not `return`: this loop becomes an `!$acc parallel loop gang` at step 3, and
 ! branching OUT of an accelerator region is illegal. Abandoning the column is harmless -- the
 ! host aborts on this code before any of its outputs is read.
@@ -10242,11 +10378,15 @@
 ! molecular absorption coefficients by interpolating data from stored
 ! reference atmospheres.
 
-         call setcoef_sw(nlayers, pavel, tavel, pz, tz, tbound, coldry, wkl, &
-                         laytrop, layswtch, laylow, jp, jt, jt1, &
-                         co2mult, colch4, colco2, colh2o, colmol, coln2o, &
-                         colo2, colo3, fac00, fac01, fac10, fac11, &
-                         selffac, selffrac, indself, forfac, forfrac, indfor)
+         call setcoef_sw(nlayers, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
+                         sr_tz(:,iplon), tbound, sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+                         laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                         sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
+                              sr_coln2o(:,iplon), &
+                         sr_colo2(:,iplon), sr_colo3(:,iplon), sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), &
+                              sr_fac11(:,iplon), &
+                         sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), &
+                              sr_forfrac(:,iplon), sr_indfor(:,iplon))
 
 
 ! Cosine of the solar zenith angle 
@@ -10261,35 +10401,35 @@
 ! Surface albedo
 !  Near-IR bands 16-24 and 29 (1-9 and 14), 820-16000 cm-1, 0.625-12.195 microns
          do ib=1,9
-            albdir(ib) = aldir(iplon)
-            albdif(ib) = aldif(iplon)
+            sr_albdir(ib,iplon) = aldir(iplon)
+            sr_albdif(ib,iplon) = aldif(iplon)
          enddo
-         albdir(nbndsw) = aldir(iplon)
-         albdif(nbndsw) = aldif(iplon)
+         sr_albdir(nbndsw,iplon) = aldir(iplon)
+         sr_albdif(nbndsw,iplon) = aldif(iplon)
 !  UV/visible bands 25-28 (10-13), 16000-50000 cm-1, 0.200-0.625 micron
          do ib=10,13
-            albdir(ib) = asdir(iplon)
-            albdif(ib) = asdif(iplon)
+            sr_albdir(ib,iplon) = asdir(iplon)
+            sr_albdif(ib,iplon) = asdif(iplon)
          enddo
 
 
 ! Clouds
          if (icld.eq.0) then
 
-            zcldfmc(:,:) = 0._rb
-            ztaucmc(:,:) = 0._rb
-            ztaormc(:,:) = 0._rb
-            zasycmc(:,:) = 0._rb
-            zomgcmc(:,:) = 1._rb
+            sr_zcldfmc(:,:,iplon) = 0._rb
+            sr_ztaucmc(:,:,iplon) = 0._rb
+            sr_ztaormc(:,:,iplon) = 0._rb
+            sr_zasycmc(:,:,iplon) = 0._rb
+            sr_zomgcmc(:,:,iplon) = 1._rb
 
          elseif (icld.ge.1) then
             do i=1,nlayers
                do ig=1,ngptsw
-                  zcldfmc(i,ig) = cldfmc(ig,i)
-                  ztaucmc(i,ig) = taucmc(ig,i)
-                  ztaormc(i,ig) = taormc(ig,i)
-                  zasycmc(i,ig) = asmcmc(ig,i)
-                  zomgcmc(i,ig) = ssacmc(ig,i)
+                  sr_zcldfmc(i,ig,iplon) = sr_cldfmc(ig,i,iplon)
+                  sr_ztaucmc(i,ig,iplon) = sr_taucmc(ig,i,iplon)
+                  sr_ztaormc(i,ig,iplon) = sr_taormc(ig,i,iplon)
+                  sr_zasycmc(i,ig,iplon) = sr_asmcmc(ig,i,iplon)
+                  sr_zomgcmc(i,ig,iplon) = sr_ssacmc(ig,i,iplon)
                enddo
             enddo
 
@@ -10299,9 +10439,9 @@
 ! IAER = 0: no aerosols
          if (iaer.eq.0) then
 
-            ztaua(:,:) = 0._rb
-            zasya(:,:) = 0._rb
-            zomga(:,:) = 1._rb
+            sr_ztaua(:,:,iplon) = 0._rb
+            sr_zasya(:,:,iplon) = 0._rb
+            sr_zomga(:,:,iplon) = 1._rb
 
 ! IAER = 6: Use ECMWF six aerosol types. See rrsw_aer.f90 for details.
 ! Input aerosol optical thickness at 0.55 micron for each aerosol type (ecaer), 
@@ -10316,21 +10456,21 @@
 
             do ib = 1, nbndsw
                do i = 1, nlayers
-                  ztaua(i,ib) = 0._rb
-                  zasya(i,ib) = 0._rb
-                  zomga(i,ib) = 0._rb
+                  sr_ztaua(i,ib,iplon) = 0._rb
+                  sr_zasya(i,ib,iplon) = 0._rb
+                  sr_zomga(i,ib,iplon) = 0._rb
                   do ia = 1, naerec
-                     ztaua(i,ib) = ztaua(i,ib) + rsrtaua(ib,ia) * ecaer(iplon,i,ia)
-                     zomga(i,ib) = zomga(i,ib) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
+                     sr_ztaua(i,ib,iplon) = sr_ztaua(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia)
+                     sr_zomga(i,ib,iplon) = sr_zomga(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
                                    rsrpiza(ib,ia)
-                     zasya(i,ib) = zasya(i,ib) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
+                     sr_zasya(i,ib,iplon) = sr_zasya(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
                                    rsrpiza(ib,ia) * rsrasya(ib,ia)
                   enddo
-                  if (zomga(i,ib) /= 0._rb) then
-                     zasya(i,ib) = zasya(i,ib) / zomga(i,ib)
+                  if (sr_zomga(i,ib,iplon) /= 0._rb) then
+                     sr_zasya(i,ib,iplon) = sr_zasya(i,ib,iplon) / sr_zomga(i,ib,iplon)
                   endif
-                  if (ztaua(i,ib) /= 0._rb) then
-                     zomga(i,ib) = zomga(i,ib) / ztaua(i,ib)
+                  if (sr_ztaua(i,ib,iplon) /= 0._rb) then
+                     sr_zomga(i,ib,iplon) = sr_zomga(i,ib,iplon) / sr_ztaua(i,ib,iplon)
                   endif
                enddo
             enddo
@@ -10340,10 +10480,10 @@
 
             do ib = 1 ,nbndsw
                do i = 1 ,nlayers
-                  ztaua(i,ib) = taua(i,ib)
-                  ztauacln(i,ib) = 0.0
-                  zasya(i,ib) = asma(i,ib)
-                  zomga(i,ib) = ssaa(i,ib)
+                  sr_ztaua(i,ib,iplon) = sr_taua(i,ib,iplon)
+                  sr_ztauacln(i,ib,iplon) = 0.0
+                  sr_zasya(i,ib,iplon) = sr_asma(i,ib,iplon)
+                  sr_zomga(i,ib,iplon) = sr_ssaa(i,ib,iplon)
                enddo
             enddo
 
@@ -10353,79 +10493,85 @@
 ! Call the 2-stream radiation transfer model
 
          do i=1,nlayers+1
-            zbbcu(i) = 0._rb
-            zbbcd(i) = 0._rb
-            zbbfu(i) = 0._rb
-            zbbfd(i) = 0._rb
-            zbbcddir(i) = 0._rb
-            zbbfddir(i) = 0._rb
-            zuvcd(i) = 0._rb
-            zuvfd(i) = 0._rb
-            zuvcddir(i) = 0._rb
-            zuvfddir(i) = 0._rb
-            znicd(i) = 0._rb
-            znifd(i) = 0._rb
-            znicddir(i) = 0._rb
-            znifddir(i) = 0._rb
+            sr_zbbcu(i,iplon) = 0._rb
+            sr_zbbcd(i,iplon) = 0._rb
+            sr_zbbfu(i,iplon) = 0._rb
+            sr_zbbfd(i,iplon) = 0._rb
+            sr_zbbcddir(i,iplon) = 0._rb
+            sr_zbbfddir(i,iplon) = 0._rb
+            sr_zuvcd(i,iplon) = 0._rb
+            sr_zuvfd(i,iplon) = 0._rb
+            sr_zuvcddir(i,iplon) = 0._rb
+            sr_zuvfddir(i,iplon) = 0._rb
+            sr_znicd(i,iplon) = 0._rb
+            sr_znifd(i,iplon) = 0._rb
+            sr_znicddir(i,iplon) = 0._rb
+            sr_znifddir(i,iplon) = 0._rb
          enddo
 
          call spcvmc_sw &
              (nlayers, istart, iend, icpr, iout, &
-              pavel, tavel, pz, tz, tbound, albdif, albdir, &
-              zcldfmc, ztaucmc, zasycmc, zomgcmc, ztaormc, &
-              ztaua, zasya, zomga, cossza, coldry, wkl, adjflux, &	 
-              laytrop, layswtch, laylow, jp, jt, jt1, &
-              co2mult, colch4, colco2, colh2o, colmol, coln2o, colo2, colo3, &
-              fac00, fac01, fac10, fac11, &
-              selffac, selffrac, indself, forfac, forfrac, indfor, &
-              zbbfd, zbbfu, zbbcd, zbbcu, zuvfd, zuvcd, znifd, znicd, &
-              zbbfddir, zbbcddir, zuvfddir, zuvcddir, znifddir, znicddir, iplon)
+              sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), tbound, sr_albdif(:,iplon), &
+                   sr_albdir(:,iplon), &
+              sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), sr_ztaormc(:,:,iplon), &
+              sr_ztaua(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), cossza, sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+                   sr_adjflux(:,iplon), &
+              laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+              sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
+                   sr_coln2o(:,iplon), sr_colo2(:,iplon), sr_colo3(:,iplon), &
+              sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
+              sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), sr_forfrac(:,iplon), &
+                   sr_indfor(:,iplon), &
+              sr_zbbfd(:,iplon), sr_zbbfu(:,iplon), sr_zbbcd(:,iplon), sr_zbbcu(:,iplon), sr_zuvfd(:,iplon), &
+                   sr_zuvcd(:,iplon), sr_znifd(:,iplon), sr_znicd(:,iplon), &
+              sr_zbbfddir(:,iplon), sr_zbbcddir(:,iplon), sr_zuvfddir(:,iplon), sr_zuvcddir(:,iplon), sr_znifddir(:,iplon), &
+                   sr_znicddir(:,iplon), iplon)
 
 ! Transfer up and down, clear and total sky fluxes to output arrays.
 ! Vertical indexing goes from bottom to top; reverse here for GCM if necessary.
 
          do i = 1, nlayers+1
-            swuflxc(iplon,i) = zbbcu(i)
-            swdflxc(iplon,i) = zbbcd(i)
-            swuflx(iplon,i) = zbbfu(i)
-            swdflx(iplon,i) = zbbfd(i)
-            uvdflx(i) = zuvfd(i)
-            nidflx(i) = znifd(i)
+            swuflxc(iplon,i) = sr_zbbcu(i,iplon)
+            swdflxc(iplon,i) = sr_zbbcd(i,iplon)
+            swuflx(iplon,i) = sr_zbbfu(i,iplon)
+            swdflx(iplon,i) = sr_zbbfd(i,iplon)
+            sr_uvdflx(i,iplon) = sr_zuvfd(i,iplon)
+            sr_nidflx(i,iplon) = sr_znifd(i,iplon)
 
 !  Direct/diffuse fluxes
-            dirdflux(i) = zbbfddir(i)
-            difdflux(i) = swdflx(iplon,i) - dirdflux(i)
-            swdkdir(iplon,i) = dirdflux(i) ! all-sky direct flux   jararias, 2013/08/10
-            swdkdif(iplon,i) = difdflux(i) ! all-sky diffuse flux  jararias, 2013/08/10
-            swdkdirc(iplon,i) = zbbcddir(i) ! PAJ: clear-sky direct flux
+            sr_dirdflux(i,iplon) = sr_zbbfddir(i,iplon)
+            sr_difdflux(i,iplon) = swdflx(iplon,i) - sr_dirdflux(i,iplon)
+            swdkdir(iplon,i) = sr_dirdflux(i,iplon) ! all-sky direct flux   jararias, 2013/08/10
+            swdkdif(iplon,i) = sr_difdflux(i,iplon) ! all-sky diffuse flux  jararias, 2013/08/10
+            swdkdirc(iplon,i) = sr_zbbcddir(i,iplon) ! PAJ: clear-sky direct flux
 
 !  UV/visible direct/diffuse fluxes
-            dirdnuv(i) = zuvfddir(i)
-            difdnuv(i) = zuvfd(i) - dirdnuv(i)
+            sr_dirdnuv(i,iplon) = sr_zuvfddir(i,iplon)
+            sr_difdnuv(i,iplon) = sr_zuvfd(i,iplon) - sr_dirdnuv(i,iplon)
 !  ------- Zhenxin add vis/uv downwards dir or dif here --!
-            sibvisdir(iplon,i) = dirdnuv(i)
-            sibvisdif(iplon,i) = difdnuv(i)
+            sibvisdir(iplon,i) = sr_dirdnuv(i,iplon)
+            sibvisdif(iplon,i) = sr_difdnuv(i,iplon)
 !  ----- End of Zhenxin addition  ------------!
 !  Near-IR direct/diffuse fluxes
-            dirdnir(i) = znifddir(i)
-            difdnir(i) = znifd(i) - dirdnir(i)
+            sr_dirdnir(i,iplon) = sr_znifddir(i,iplon)
+            sr_difdnir(i,iplon) = sr_znifd(i,iplon) - sr_dirdnir(i,iplon)
 !  ---------Zhenxin add nir downwards dir and dif here --!
-            sibnirdir(iplon,i) = dirdnir(i)
-            sibnirdif(iplon,i) = difdnir(i)
+            sibnirdir(iplon,i) = sr_dirdnir(i,iplon)
+            sibnirdif(iplon,i) = sr_difdnir(i,iplon)
 !  --------    End of Zhenxin addition 2011-05  ---------!
          enddo
 
 !  Total and clear sky net fluxes
          do i = 1, nlayers+1
-            swnflxc(i) = swdflxc(iplon,i) - swuflxc(iplon,i)
-            swnflx(i) = swdflx(iplon,i) - swuflx(iplon,i)
+            sr_swnflxc(i,iplon) = swdflxc(iplon,i) - swuflxc(iplon,i)
+            sr_swnflx(i,iplon) = swdflx(iplon,i) - swuflx(iplon,i)
          enddo
 
 !  Total and clear sky heating rates
          do i = 1, nlayers
-            zdpgcp = heatfac / pdp(i)
-            swhrc(iplon,i) = (swnflxc(i+1) - swnflxc(i)) * zdpgcp
-            swhr(iplon,i) = (swnflx(i+1) - swnflx(i)) * zdpgcp
+            zdpgcp = heatfac / sr_pdp(i,iplon)
+            swhrc(iplon,i) = (sr_swnflxc(i+1,iplon) - sr_swnflxc(i,iplon)) * zdpgcp
+            swhr(iplon,i) = (sr_swnflx(i+1,iplon) - sr_swnflx(i,iplon)) * zdpgcp
          enddo
          swhrc(iplon,nlayers) = 0._rb
          swhr(iplon,nlayers) = 0._rb
@@ -10435,37 +10581,44 @@
          !  variables and aerosol tau set to 0
          if(calc_clean_atm_diag .gt. 0)then
             do i=1,nlayers+1
-                zbbcu(i) = 0._rb
-                zbbcd(i) = 0._rb
-                zbbclnu(i) = 0._rb
-                zbbclnd(i) = 0._rb
-                zbbcddir(i) = 0._rb
-                zbbclnddir(i) = 0._rb
-                zuvcd(i) = 0._rb
-                zuvclnd(i) = 0._rb
-                zuvcddir(i) = 0._rb
-                zuvclnddir(i) = 0._rb
-                znicd(i) = 0._rb
-                zniclnd(i) = 0._rb
-                znicddir(i) = 0._rb
-                zniclnddir(i) = 0._rb
+                sr_zbbcu(i,iplon) = 0._rb
+                sr_zbbcd(i,iplon) = 0._rb
+                sr_zbbclnu(i,iplon) = 0._rb
+                sr_zbbclnd(i,iplon) = 0._rb
+                sr_zbbcddir(i,iplon) = 0._rb
+                sr_zbbclnddir(i,iplon) = 0._rb
+                sr_zuvcd(i,iplon) = 0._rb
+                sr_zuvclnd(i,iplon) = 0._rb
+                sr_zuvcddir(i,iplon) = 0._rb
+                sr_zuvclnddir(i,iplon) = 0._rb
+                sr_znicd(i,iplon) = 0._rb
+                sr_zniclnd(i,iplon) = 0._rb
+                sr_znicddir(i,iplon) = 0._rb
+                sr_zniclnddir(i,iplon) = 0._rb
              enddo         
 
              call spcvmc_sw &
                  (nlayers, istart, iend, icpr, iout, &
-                  pavel, tavel, pz, tz, tbound, albdif, albdir, &
-                  zcldfmc, ztaucmc, zasycmc, zomgcmc, ztaormc, &
-                  ztauacln, zasya, zomga, cossza, coldry, wkl, adjflux, &	 
-                  laytrop, layswtch, laylow, jp, jt, jt1, &
-                  co2mult, colch4, colco2, colh2o, colmol, coln2o, colo2, colo3, &
-                  fac00, fac01, fac10, fac11, &
-                  selffac, selffrac, indself, forfac, forfrac, indfor, &
-                  zbbclnd, zbbclnu, zbbcd, zbbcu, zuvclnd, zuvcd, zniclnd, znicd, &
-                  zbbclnddir, zbbcddir, zuvclnddir, zuvcddir, zniclnddir, znicddir, iplon)
+                  sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), tbound, sr_albdif(:,iplon), &
+                       sr_albdir(:,iplon), &
+                  sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), &
+                       sr_ztaormc(:,:,iplon), &
+                  sr_ztauacln(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), cossza, sr_coldry(:,iplon), &
+                       sr_wkl(:,:,iplon), sr_adjflux(:,iplon), &
+                  laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                  sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
+                       sr_coln2o(:,iplon), sr_colo2(:,iplon), sr_colo3(:,iplon), &
+                  sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
+                  sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), sr_forfrac(:,iplon), &
+                       sr_indfor(:,iplon), &
+                  sr_zbbclnd(:,iplon), sr_zbbclnu(:,iplon), sr_zbbcd(:,iplon), sr_zbbcu(:,iplon), sr_zuvclnd(:,iplon), &
+                       sr_zuvcd(:,iplon), sr_zniclnd(:,iplon), sr_znicd(:,iplon), &
+                  sr_zbbclnddir(:,iplon), sr_zbbcddir(:,iplon), sr_zuvclnddir(:,iplon), sr_zuvcddir(:,iplon), &
+                       sr_zniclnddir(:,iplon), sr_znicddir(:,iplon), iplon)
 
             do i = 1, nlayers+1
-               swuflxcln(iplon,i) = zbbclnu(i) 
-               swdflxcln(iplon,i) = zbbclnd(i)
+               swuflxcln(iplon,i) = sr_zbbclnu(i,iplon) 
+               swdflxcln(iplon,i) = sr_zbbclnd(i,iplon)
             enddo
          else
             do i = 1, nlayers+1
@@ -10485,9 +10638,9 @@
       enddo
 
 ! begin WRF-CMAQ twoway coupled model block
-      sw_zbbcddir = zbbcddir(1)
-      sw_dirdflux = dirdflux(1)
-      sw_difdflux = difdflux(1)
+      sw_zbbcddir = sr_zbbcddir(1,ncol)
+      sw_dirdflux = sr_dirdflux(1,ncol)
+      sw_difdflux = sr_difdflux(1,ncol)
 ! end WRF-CMAQ twoway coupled model block
 
       end subroutine rrtmg_sw
