@@ -174,6 +174,22 @@
       real(kind=rb) :: rsrpiza(nbndsw,naerec)
       real(kind=rb) :: rsrasya(nbndsw,naerec)
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(rsrtaua, rsrpiza, rsrasya)
+
+      contains
+
+      subroutine rrsw_aer_acc_update
+      !$acc update device(rsrtaua, rsrpiza, rsrasya)
+      end subroutine rrsw_aer_acc_update
+
       end module rrsw_aer
 
       module rrsw_cld
@@ -217,6 +233,24 @@
       real(kind=rb) :: fdlice3(46,16:29)
       real(kind=rb) :: abari(5),bbari(5),cbari(5),dbari(5),ebari(5),fbari(5)
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(extliq1, ssaliq1, asyliq1, extice2, ssaice2, asyice2, extice3, ssaice3,  &
+      !$acc        asyice3, fdlice3, abari, bbari, cbari, dbari, ebari, fbari)
+
+      contains
+
+      subroutine rrsw_cld_acc_update
+      !$acc update device(extliq1, ssaliq1, asyliq1, extice2, ssaice2, asyice2, extice3, ssaice3,  &
+      !$acc        asyice3, fdlice3, abari, bbari, cbari, dbari, ebari, fbari)
+      end subroutine rrsw_cld_acc_update
+
       end module rrsw_cld
 
       module rrsw_con
@@ -258,6 +292,24 @@
       real(kind=rb) :: avogad, alosmt, gascon
       real(kind=rb) :: radcn1, radcn2
       real(kind=rb) :: sbcnst, secdy
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(fluxfac, heatfac, oneminus, pi, grav, planck, boltz, clight, avogad, alosmt,  &
+      !$acc        gascon, radcn1, radcn2, sbcnst, secdy)
+
+      contains
+
+      subroutine rrsw_con_acc_update
+      !$acc update device(fluxfac, heatfac, oneminus, pi, grav, planck, boltz, clight, avogad, alosmt,  &
+      !$acc        gascon, radcn1, radcn2, sbcnst, secdy)
+      end subroutine rrsw_con_acc_update
 
       end module rrsw_con
 
@@ -324,6 +376,24 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat1, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg16_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat1, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg16_acc_update
+
       end module rrsw_kg16
 
       module rrsw_kg17
@@ -388,6 +458,24 @@
       real(kind=rb) :: sfluxref(ng17,5)
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,1,13,1),absb(1,1))
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg17_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg17_acc_update
 
       end module rrsw_kg17
 
@@ -454,6 +542,24 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg18_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg18_acc_update
+
       end module rrsw_kg18
 
       module rrsw_kg19
@@ -518,6 +624,24 @@
       real(kind=rb) :: sfluxref(ng19,9)
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg19_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg19_acc_update
 
       end module rrsw_kg19
 
@@ -588,6 +712,24 @@
 
       equivalence (ka(1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, absch4o, layreffr, rayl, absa, absb,  &
+      !$acc        selfref, forref, sfluxref, absch4)
+
+      contains
+
+      subroutine rrsw_kg20_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, absch4o, layreffr, rayl, absa, absb,  &
+      !$acc        selfref, forref, sfluxref, absch4)
+      end subroutine rrsw_kg20_acc_update
+
       end module rrsw_kg20
 
       module rrsw_kg21
@@ -652,6 +794,24 @@
       real(kind=rb) :: sfluxref(ng21,9)
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,1,13,1),absb(1,1))
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg21_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg21_acc_update
 
       end module rrsw_kg21
 
@@ -718,6 +878,24 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg22_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, layreffr, rayl, strrat, absa, absb,  &
+      !$acc        selfref, forref, sfluxref)
+      end subroutine rrsw_kg22_acc_update
+
       end module rrsw_kg22
 
       module rrsw_kg23
@@ -781,6 +959,24 @@
       real(kind=rb) :: sfluxref(ng23), rayl(ng23)
 
       equivalence (ka(1,1,1),absa(1,1))
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, selfrefo, forrefo, sfluxrefo, raylo, layreffr, givfac, absa, selfref,  &
+      !$acc        forref, sfluxref, rayl)
+
+      contains
+
+      subroutine rrsw_kg23_acc_update
+      !$acc update device(kao, selfrefo, forrefo, sfluxrefo, raylo, layreffr, givfac, absa, selfref,  &
+      !$acc        forref, sfluxref, rayl)
+      end subroutine rrsw_kg23_acc_update
 
       end module rrsw_kg23
 
@@ -859,6 +1055,24 @@
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, abso3ao, abso3bo, raylao, raylbo,  &
+      !$acc        layreffr, strrat, absa, absb, selfref, forref, sfluxref, abso3a, abso3b, rayla, raylb)
+
+      contains
+
+      subroutine rrsw_kg24_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, abso3ao, abso3bo, raylao, raylbo,  &
+      !$acc        layreffr, strrat, absa, absb, selfref, forref, sfluxref, abso3a, abso3b, rayla, raylb)
+      end subroutine rrsw_kg24_acc_update
+
       end module rrsw_kg24
 
       module rrsw_kg25
@@ -922,6 +1136,24 @@
 
       equivalence (ka(1,1,1),absa(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, sfluxrefo, abso3ao, abso3bo, raylo, layreffr, absa, sfluxref, abso3a,  &
+      !$acc        abso3b, rayl)
+
+      contains
+
+      subroutine rrsw_kg25_acc_update
+      !$acc update device(kao, sfluxrefo, abso3ao, abso3bo, raylo, layreffr, absa, sfluxref, abso3a,  &
+      !$acc        abso3b, rayl)
+      end subroutine rrsw_kg25_acc_update
+
       end module rrsw_kg25
 
       module rrsw_kg26
@@ -969,6 +1201,22 @@
 
       real(kind=rb) :: sfluxref(ng26)
       real(kind=rb) :: rayl(ng26)
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(sfluxrefo, raylo, sfluxref, rayl)
+
+      contains
+
+      subroutine rrsw_kg26_acc_update
+      !$acc update device(sfluxrefo, raylo, sfluxref, rayl)
+      end subroutine rrsw_kg26_acc_update
 
       end module rrsw_kg26
 
@@ -1033,6 +1281,22 @@
 
       equivalence (ka(1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, sfluxrefo, raylo, layreffr, scalekur, absa, absb, sfluxref, rayl)
+
+      contains
+
+      subroutine rrsw_kg27_acc_update
+      !$acc update device(kao, kbo, sfluxrefo, raylo, layreffr, scalekur, absa, absb, sfluxref, rayl)
+      end subroutine rrsw_kg27_acc_update
+
       end module rrsw_kg27
 
       module rrsw_kg28
@@ -1089,6 +1353,22 @@
       real(kind=rb) :: sfluxref(ng28,5)
 
       equivalence (ka(1,1,1,1),absa(1,1)), (kb(1,1,13,1),absb(1,1))
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, sfluxrefo, layreffr, rayl, strrat, absa, absb, sfluxref)
+
+      contains
+
+      subroutine rrsw_kg28_acc_update
+      !$acc update device(kao, kbo, sfluxrefo, layreffr, rayl, strrat, absa, absb, sfluxref)
+      end subroutine rrsw_kg28_acc_update
 
       end module rrsw_kg28
 
@@ -1159,6 +1439,24 @@
 
       equivalence (ka(1,1,1),absa(1,1)), (kb(1,13,1),absb(1,1))
 
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(kao, kbo, selfrefo, forrefo, sfluxrefo, absh2oo, absco2o, layreffr, rayl,  &
+      !$acc        absa, absb, selfref, forref, sfluxref, absh2o, absco2)
+
+      contains
+
+      subroutine rrsw_kg29_acc_update
+      !$acc update device(kao, kbo, selfrefo, forrefo, sfluxrefo, absh2oo, absco2o, layreffr, rayl,  &
+      !$acc        absa, absb, selfref, forref, sfluxref, absh2o, absco2)
+      end subroutine rrsw_kg29_acc_update
+
       end module rrsw_kg29
 
       module rrsw_ref
@@ -1187,6 +1485,22 @@
       real(kind=rb) , dimension(59) :: pref
       real(kind=rb) , dimension(59) :: preflog
       real(kind=rb) , dimension(59) :: tref
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(pref, preflog, tref)
+
+      contains
+
+      subroutine rrsw_ref_acc_update
+      !$acc update device(pref, preflog, tref)
+      end subroutine rrsw_ref_acc_update
 
       end module rrsw_ref
 
@@ -1228,6 +1542,22 @@
 
       real(kind=rb), parameter :: pade = 0.278_rb
       real(kind=rb) :: bpade
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(tau_tbl, exp_tbl, bpade)
+
+      contains
+
+      subroutine rrsw_tbl_acc_update
+      !$acc update device(tau_tbl, exp_tbl, bpade)
+      end subroutine rrsw_tbl_acc_update
 
       end module rrsw_tbl
 
@@ -1341,6 +1671,23 @@
 
       real(kind=rb) :: wt(mg)
       real(kind=rb) :: rwgt(nbndsw*mg)
+
+
+! PHASE RRTMG SW step 2: the k-coefficient / constant tables must be device-resident, or
+! every `!$acc routine` that reads them gets garbage (NVFORTRAN-W-1054). They are read-only
+! after init, so ONE push at init suffices -- no per-step re-sync. The per-module
+! *_acc_update routine exists because every band module exports the same names (absa,
+! absb, selfref, ...), so they cannot all be `use`d in one scope; subroutine names are.
+! ka/kb are omitted where they are EQUIVALENCEd to absa/absb -- same storage, and the
+! code reads absa/absb (116 references) and ka/kb never (0).
+      !$acc declare create(ng, nspa, nspb, wavenum1, wavenum2, delwave, ngc, ngs, ngn, ngb, ngm, wt,  &
+      !$acc        rwgt)
+
+      contains
+
+      subroutine rrsw_wvn_acc_update
+      !$acc update device(ng, nspa, nspb, wavenum1, wavenum2, delwave, ngc, ngs, ngn, ngb, ngm, wt, rwgt)
+      end subroutine rrsw_wvn_acc_update
 
       end module rrsw_wvn
 
@@ -2071,12 +2418,41 @@
 
       implicit none
 
+! PHASE RRTMG SW step 2: cldprmc_sw used to abort in place -- 23 `stop`s and 11
+! write/wrf_error_fatal pairs. None of those is executable on a device (no formatted I/O, no
+! MPI_ABORT, and a device `stop` surfaces as CUDA_ERROR_ASSERT 710 from a __assertfail
+! relocation, which is how the LW cloudy run died). They now set an `ierr` code and return; the
+! HOST caller raises the error with the same fatality. These slots carry the diagnostics the
+! old messages printed, per column, so the host can tell a genuine out-of-range value from
+! garbage arriving on the device.
+      real(kind=rb), allocatable, save :: cp_errval(:)
+      real(kind=rb), allocatable, save :: cp_errwp(:)
+      integer(kind=im), allocatable, save :: cp_errig(:)
+      integer(kind=im), allocatable, save :: cp_errlay(:)
+      !$acc declare create(cp_errval, cp_errwp, cp_errig, cp_errlay)
+      integer(kind=im), save :: cp_nslot = 0
+
       contains
+
+      subroutine cldprmc_alloc_pool(nslot)
+      integer(kind=im), intent(in) :: nslot
+      if (cp_nslot .ge. nslot) return
+      if (cp_nslot .gt. 0) deallocate(cp_errval, cp_errwp, cp_errig, cp_errlay)
+      allocate(cp_errval(nslot))
+      allocate(cp_errwp(nslot))
+      allocate(cp_errig(nslot))
+      allocate(cp_errlay(nslot))
+      cp_nslot = nslot
+      end subroutine cldprmc_alloc_pool
 
 ! ----------------------------------------------------------------------------
       subroutine cldprmc_sw(nlayers, inflag, iceflag, liqflag, cldfmc, &
                             ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
-                            taormc, taucmc, ssacmc, asmcmc, fsfcmc)
+                            taormc, taucmc, ssacmc, asmcmc, fsfcmc, ierr, islot)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 ! ----------------------------------------------------------------------------
 
 ! Purpose: Compute the cloud optical properties for each cloudy layer
@@ -2127,6 +2503,10 @@
       real(kind=rb), intent(out) :: taormc(:,:)       ! cloud optical depth (non-delta scaled)
                                                       !    Dimensions: (ngptsw,nlayers)
 
+! PHASE RRTMG SW step 2: error code out, pool slot in. ierr = 0 means clean.
+      integer(kind=im), intent(out) :: ierr
+      integer(kind=im), intent(in)  :: islot
+
 ! ------- Local -------
 
 !      integer(kind=im) :: ncbands
@@ -2145,19 +2525,26 @@
       real(kind=rb) :: tauiceorig, scatice, ssaice, tauice, tauliqorig, scatliq, ssaliq, tauliq
       real(kind=rb) :: tausnoorig, scatsno, ssasno, tausno
 
-      real(kind=rb) :: fdelta(ngptsw)
-      real(kind=rb) :: extcoice(ngptsw), gice(ngptsw)
-      real(kind=rb) :: ssacoice(ngptsw), forwice(ngptsw)
-      real(kind=rb) :: extcoliq(ngptsw), gliq(ngptsw)
-      real(kind=rb) :: ssacoliq(ngptsw), forwliq(ngptsw)
-      real(kind=rb) :: extcosno(ngptsw), gsno(ngptsw)
-      real(kind=rb) :: ssacosno(ngptsw), forwsno(ngptsw)
-
-      CHARACTER*80 errmess
+! PHASE RRTMG SW step 2: these 13 were automatics dimensioned (ngptsw), but EVERY reference in
+! the body was at index (ig) -- the innermost loop variable -- and each is written before it is
+! read within one ig iteration. So they were scalars wearing array clothes. Collapsing them
+! removes 13*ngptsw*8 bytes of per-column automatic storage and, more importantly, lets them
+! live in registers in the device version instead of in memory.
+! This is only exactly equivalent because no reachable branch leaves them unset: the WRF driver
+! hardcodes inflgsw=2, iceflgsw=3, liqflgsw=1, so the iceflag>=3 and liqflag==1 arms always run.
+      real(kind=rb) :: fdelta
+      real(kind=rb) :: extcoice, gice
+      real(kind=rb) :: ssacoice, forwice
+      real(kind=rb) :: extcoliq, gliq
+      real(kind=rb) :: ssacoliq, forwliq
+      real(kind=rb) :: extcosno, gsno
+      real(kind=rb) :: ssacosno, forwsno
 
 ! Initialize
 
 !jm not thread safe      hvrclc = '$Revision: 1.3 $'
+
+      ierr = 0
 
 ! Some of these initializations are done elsewhere
       do lay = 1, nlayers
@@ -2196,7 +2583,8 @@
                   asmcmc(ig,lay) = (asmcmc(ig,lay) - ffp) / (ffp1)
 
                elseif (inflag .eq. 1) then 
-                  stop 'INFLAG = 1 OPTION NOT AVAILABLE WITH MCICA'
+                  ierr = 1
+                  return
 
 ! (inflag=2): Separate treatement of ice clouds and water clouds.
                elseif (inflag .ge. 2) then
@@ -2204,15 +2592,15 @@
 
 ! Calculation of absorption coefficients due to ice clouds.
                   if ((ciwpmc(ig,lay)+cswpmc(ig,lay)) .eq. 0.0_rb) then
-                     extcoice(ig) = 0.0_rb
-                     ssacoice(ig) = 0.0_rb
-                     gice(ig)     = 0.0_rb
-                     forwice(ig)  = 0.0_rb
+                     extcoice = 0.0_rb
+                     ssacoice = 0.0_rb
+                     gice     = 0.0_rb
+                     forwice  = 0.0_rb
 
-                     extcosno(ig) = 0.0_rb
-                     ssacosno(ig) = 0.0_rb
-                     gsno(ig)     = 0.0_rb
-                     forwsno(ig)  = 0.0_rb
+                     extcosno = 0.0_rb
+                     ssacosno = 0.0_rb
+                     gsno     = 0.0_rb
+                     forwsno  = 0.0_rb
 
 ! (iceflag = 1): 
 ! Note: This option uses Ebert and Curry approach for all particle sizes similar to
@@ -2230,81 +2618,147 @@
                      elseif (wavenum2(ib) .ge. 2.5e03_rb) then
                         icx = 5
                      endif
-                     extcoice(ig) = (abari(icx) + bbari(icx)/radice)
-                     ssacoice(ig) = 1._rb - cbari(icx) - dbari(icx) * radice
-                     gice(ig) = ebari(icx) + fbari(icx) * radice
+                     extcoice = (abari(icx) + bbari(icx)/radice)
+                     ssacoice = 1._rb - cbari(icx) - dbari(icx) * radice
+                     gice = ebari(icx) + fbari(icx) * radice
 ! Check to ensure upper limit of gice is within physical limits for large particles
-                     if (gice(ig).ge.1._rb) gice(ig) = 1._rb - eps
-                     forwice(ig) = gice(ig)*gice(ig)
+                     if (gice.ge.1._rb) gice = 1._rb - eps
+                     forwice = gice*gice
 ! Check to ensure all calculated quantities are within physical limits.
-                     if (extcoice(ig) .lt. 0.0_rb) stop 'ICE EXTINCTION LESS THAN 0.0'
-                     if (ssacoice(ig) .gt. 1.0_rb) stop 'ICE SSA GRTR THAN 1.0'
-                     if (ssacoice(ig) .lt. 0.0_rb) stop 'ICE SSA LESS THAN 0.0'
-                     if (gice(ig) .gt. 1.0_rb) stop 'ICE ASYM GRTR THAN 1.0'
-                     if (gice(ig) .lt. 0.0_rb) stop 'ICE ASYM LESS THAN 0.0'
+                     if (extcoice .lt. 0.0_rb) then
+                        cp_errval(islot) = extcoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 2 ; return
+                     endif
+                     if (ssacoice .gt. 1.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 3 ; return
+                     endif
+                     if (ssacoice .lt. 0.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 4 ; return
+                     endif
+                     if (gice .gt. 1.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 5 ; return
+                     endif
+                     if (gice .lt. 0.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 6 ; return
+                     endif
 
 ! For iceflag=2 option, ice particle effective radius is limited to 5.0 to 131.0 microns
 
                   elseif (iceflag .eq. 2) then
-                     if (radice .lt. 5.0_rb .or. radice .gt. 131.0_rb) stop 'ICE RADIUS OUT OF BOUNDS'
+                     if (radice .lt. 5.0_rb .or. radice .gt. 131.0_rb) then
+                        cp_errval(islot) = radice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 7 ; return
+                     endif
                      factor = (radice - 2._rb)/3._rb
                      index = int(factor)
                      if (index .eq. 43) index = 42
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     extcoice(ig) = extice2(index,ib) + fint * &
+                     extcoice = extice2(index,ib) + fint * &
                                    (extice2(index+1,ib) -  extice2(index,ib))
-                     ssacoice(ig) = ssaice2(index,ib) + fint * &
+                     ssacoice = ssaice2(index,ib) + fint * &
                                    (ssaice2(index+1,ib) -  ssaice2(index,ib))
-                     gice(ig) = asyice2(index,ib) + fint * &
+                     gice = asyice2(index,ib) + fint * &
                                    (asyice2(index+1,ib) -  asyice2(index,ib))
-                     forwice(ig) = gice(ig)*gice(ig)
+                     forwice = gice*gice
 ! Check to ensure all calculated quantities are within physical limits.
-                     if (extcoice(ig) .lt. 0.0_rb) stop 'ICE EXTINCTION LESS THAN 0.0'
-                     if (ssacoice(ig) .gt. 1.0_rb) stop 'ICE SSA GRTR THAN 1.0'
-                     if (ssacoice(ig) .lt. 0.0_rb) stop 'ICE SSA LESS THAN 0.0'
-                     if (gice(ig) .gt. 1.0_rb) stop 'ICE ASYM GRTR THAN 1.0'
-                     if (gice(ig) .lt. 0.0_rb) stop 'ICE ASYM LESS THAN 0.0'
+                     if (extcoice .lt. 0.0_rb) then
+                        cp_errval(islot) = extcoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 2 ; return
+                     endif
+                     if (ssacoice .gt. 1.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 3 ; return
+                     endif
+                     if (ssacoice .lt. 0.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 4 ; return
+                     endif
+                     if (gice .gt. 1.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 5 ; return
+                     endif
+                     if (gice .lt. 0.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 6 ; return
+                     endif
 
 ! For iceflag=3 option, ice particle generalized effective size is limited to 5.0 to 140.0 microns
 
                   elseif (iceflag .ge. 3) then
                      if (radice .lt. 5.0_rb .or. radice .gt. 140.0_rb) then
-                         write(errmess,'(A,i5,i5,f8.2,f8.2)' )         &
-               'ERROR: ICE GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS'   &
-               ,ig, lay, ciwpmc(ig,lay), radice
-                         call wrf_error_fatal(errmess)
+                        cp_errval(islot) = radice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        cp_errwp(islot) = ciwpmc(ig,lay)
+                        ierr = 8 ; return
                      end if
                      factor = (radice - 2._rb)/3._rb
                      index = int(factor)
                      if (index .eq. 46) index = 45
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     extcoice(ig) = extice3(index,ib) + fint * &
+                     extcoice = extice3(index,ib) + fint * &
                                    (extice3(index+1,ib) - extice3(index,ib))
-                     ssacoice(ig) = ssaice3(index,ib) + fint * &
+                     ssacoice = ssaice3(index,ib) + fint * &
                                    (ssaice3(index+1,ib) - ssaice3(index,ib))
-                     gice(ig) = asyice3(index,ib) + fint * &
+                     gice = asyice3(index,ib) + fint * &
                                (asyice3(index+1,ib) - asyice3(index,ib))
-                     fdelta(ig) = fdlice3(index,ib) + fint * &
+                     fdelta = fdlice3(index,ib) + fint * &
                                  (fdlice3(index+1,ib) - fdlice3(index,ib))
-                     if (fdelta(ig) .lt. 0.0_rb) then
-                      write(errmess, *) 'FDELTA LESS THAN 0.0'
-                      call wrf_error_fatal(errmess)
+                     if (fdelta .lt. 0.0_rb) then
+                        cp_errval(islot) = fdelta
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 9 ; return
                      end if
-                     if (fdelta(ig) .gt. 1.0_rb) then
-                      write(errmess, *) 'FDELTA GT THAN 1.0'
-                      call wrf_error_fatal(errmess)
+                     if (fdelta .gt. 1.0_rb) then
+                        cp_errval(islot) = fdelta
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 10 ; return
                      end if
-                     forwice(ig) = fdelta(ig) + 0.5_rb / ssacoice(ig)
+                     forwice = fdelta + 0.5_rb / ssacoice
 ! See Fu 1996 p. 2067 
-                     if (forwice(ig) .gt. gice(ig)) forwice(ig) = gice(ig)
+                     if (forwice .gt. gice) forwice = gice
 ! Check to ensure all calculated quantities are within physical limits.  
-                     if (extcoice(ig) .lt. 0.0_rb) stop 'ICE EXTINCTION LESS THAN 0.0'
-                     if (ssacoice(ig) .gt. 1.0_rb) stop 'ICE SSA GRTR THAN 1.0'
-                     if (ssacoice(ig) .lt. 0.0_rb) stop 'ICE SSA LESS THAN 0.0'
-                     if (gice(ig) .gt. 1.0_rb) stop 'ICE ASYM GRTR THAN 1.0'
-                     if (gice(ig) .lt. 0.0_rb) stop 'ICE ASYM LESS THAN 0.0'
+                     if (extcoice .lt. 0.0_rb) then
+                        cp_errval(islot) = extcoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 2 ; return
+                     endif
+                     if (ssacoice .gt. 1.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 3 ; return
+                     endif
+                     if (ssacoice .lt. 0.0_rb) then
+                        cp_errval(islot) = ssacoice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 4 ; return
+                     endif
+                     if (gice .gt. 1.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 5 ; return
+                     endif
+                     if (gice .lt. 0.0_rb) then
+                        cp_errval(islot) = gice
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 6 ; return
+                     endif
 
                   endif
 
@@ -2319,128 +2773,158 @@
                   if (cswpmc(ig,lay).gt.0.0_rb .and. iceflag .eq. 5) then
                      radsno = resnmc(lay)
                      if (radsno .lt. 5.0_rb .or. radsno .gt. 140.0_rb) then
-                         write(errmess,'(A,i5,i5,f8.2,f8.2)' )         &
-               'ERROR: SNOW GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS'   &
-               ,ig, lay, cswpmc(ig,lay), radsno
-                         call wrf_error_fatal(errmess)
+                        cp_errval(islot) = radsno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        cp_errwp(islot) = cswpmc(ig,lay)
+                        ierr = 11 ; return
                      end if
                      factor = (radsno - 2._rb)/3._rb
                      index = int(factor)
                      if (index .eq. 46) index = 45
                      fint = factor - float(index)
                      ib = ngb(ig)
-                     extcosno(ig) = extice3(index,ib) + fint * &
+                     extcosno = extice3(index,ib) + fint * &
                                    (extice3(index+1,ib) - extice3(index,ib))
-                     ssacosno(ig) = ssaice3(index,ib) + fint * &
+                     ssacosno = ssaice3(index,ib) + fint * &
                                    (ssaice3(index+1,ib) - ssaice3(index,ib))
-                     gsno(ig) = asyice3(index,ib) + fint * &
+                     gsno = asyice3(index,ib) + fint * &
                                (asyice3(index+1,ib) - asyice3(index,ib))
-                     fdelta(ig) = fdlice3(index,ib) + fint * &
+                     fdelta = fdlice3(index,ib) + fint * &
                                  (fdlice3(index+1,ib) - fdlice3(index,ib))
-                     if (fdelta(ig) .lt. 0.0_rb) then
-                      write(errmess, *) 'FDELTA LESS THAN 0.0'
-                      call wrf_error_fatal(errmess)
+                     if (fdelta .lt. 0.0_rb) then
+                        cp_errval(islot) = fdelta
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 9 ; return
                      end if
-                     if (fdelta(ig) .gt. 1.0_rb) then
-                      write(errmess, *) 'FDELTA GT THAN 1.0'
-                      call wrf_error_fatal(errmess)
+                     if (fdelta .gt. 1.0_rb) then
+                        cp_errval(islot) = fdelta
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 10 ; return
                      end if
-                     forwsno(ig) = fdelta(ig) + 0.5_rb / ssacosno(ig)
+                     forwsno = fdelta + 0.5_rb / ssacosno
 ! See Fu 1996 p. 2067
-                     if (forwsno(ig) .gt. gsno(ig)) forwsno(ig) = gsno(ig)
+                     if (forwsno .gt. gsno) forwsno = gsno
 ! Check to ensure all calculated quantities are within physical limits.  
-                     if (extcosno(ig) .lt. 0.0_rb) then
-                      write(errmess, *) 'SNOW EXTINCTION LESS THAN 0.0'
-                      call wrf_error_fatal(errmess)
+                     if (extcosno .lt. 0.0_rb) then
+                        cp_errval(islot) = extcosno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 12 ; return
                      end if
-                     if (ssacosno(ig) .gt. 1.0_rb) then
-                      write(errmess, *) 'SNOW SSA GRTR THAN 1.0'
-                      call wrf_error_fatal(errmess)
+                     if (ssacosno .gt. 1.0_rb) then
+                        cp_errval(islot) = ssacosno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 13 ; return
                      end if
-                     if (ssacosno(ig) .lt. 0.0_rb)  then
-                      write(errmess, *) 'SNOW SSA LESS THAN 0.0'
-                      call wrf_error_fatal(errmess)
+                     if (ssacosno .lt. 0.0_rb) then
+                        cp_errval(islot) = ssacosno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 14 ; return
                      end if
-                     if (gsno(ig) .gt. 1.0_rb)  then
-                      write(errmess, *) 'SNOW ASYM GRTR THAN 1.0'
-                      call wrf_error_fatal(errmess)
+                     if (gsno .gt. 1.0_rb) then
+                        cp_errval(islot) = gsno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 15 ; return
                      end if
-                     if (gsno(ig) .lt. 0.0_rb)  then
-                      write(errmess, *) 'SNOW ASYM LESS THAN 0.0'
-                      call wrf_error_fatal(errmess)
+                     if (gsno .lt. 0.0_rb) then
+                        cp_errval(islot) = gsno
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 16 ; return
                      end if
                   else
-                     extcosno(ig) = 0.0_rb
-                     ssacosno(ig) = 0.0_rb
-                     gsno(ig)     = 0.0_rb
-                     forwsno(ig)  = 0.0_rb
+                     extcosno = 0.0_rb
+                     ssacosno = 0.0_rb
+                     gsno     = 0.0_rb
+                     forwsno  = 0.0_rb
                   endif
 
 
 ! Calculation of absorption coefficients due to water clouds.
                   if (clwpmc(ig,lay) .eq. 0.0_rb) then
-                     extcoliq(ig) = 0.0_rb
-                     ssacoliq(ig) = 0.0_rb
-                     gliq(ig) = 0.0_rb
-                     forwliq(ig) = 0.0_rb
+                     extcoliq = 0.0_rb
+                     ssacoliq = 0.0_rb
+                     gliq = 0.0_rb
+                     forwliq = 0.0_rb
 
                   elseif (liqflag .eq. 1) then
                      radliq = relqmc(lay)
-                     if (radliq .lt. 1.5_rb .or. radliq .gt. 60._rb) stop &
-                        'liquid effective radius out of bounds'
+                     if (radliq .lt. 1.5_rb .or. radliq .gt. 60._rb) then
+                        cp_errval(islot) = radliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 17 ; return
+                     endif
                      index = int(radliq - 1.5_rb)
                      if (index .eq. 0) index = 1
                      if (index .eq. 58) index = 57
                      fint = radliq - 1.5_rb - float(index)
                      ib = ngb(ig)
-                     extcoliq(ig) = extliq1(index,ib) + fint * &
+                     extcoliq = extliq1(index,ib) + fint * &
                                    (extliq1(index+1,ib) - extliq1(index,ib))
-                     ssacoliq(ig) = ssaliq1(index,ib) + fint * &
+                     ssacoliq = ssaliq1(index,ib) + fint * &
                                    (ssaliq1(index+1,ib) - ssaliq1(index,ib))
-                     if (fint .lt. 0._rb .and. ssacoliq(ig) .gt. 1._rb) &
-                                    ssacoliq(ig) = ssaliq1(index,ib)
-                     gliq(ig) = asyliq1(index,ib) + fint * &
+                     if (fint .lt. 0._rb .and. ssacoliq .gt. 1._rb) &
+                                    ssacoliq = ssaliq1(index,ib)
+                     gliq = asyliq1(index,ib) + fint * &
                                (asyliq1(index+1,ib) - asyliq1(index,ib))
-                     forwliq(ig) = gliq(ig)*gliq(ig)
+                     forwliq = gliq*gliq
 ! Check to ensure all calculated quantities are within physical limits.
-                     if (extcoliq(ig) .lt. 0.0_rb) stop 'LIQUID EXTINCTION LESS THAN 0.0'
-                     if (ssacoliq(ig) .gt. 1.0_rb) stop 'LIQUID SSA GRTR THAN 1.0'
-                     if (ssacoliq(ig) .lt. 0.0_rb) stop 'LIQUID SSA LESS THAN 0.0'
-                     if (gliq(ig) .gt. 1.0_rb) stop 'LIQUID ASYM GRTR THAN 1.0'
-                     if (gliq(ig) .lt. 0.0_rb) stop 'LIQUID ASYM LESS THAN 0.0'
+                     if (extcoliq .lt. 0.0_rb) then
+                        cp_errval(islot) = extcoliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 18 ; return
+                     endif
+                     if (ssacoliq .gt. 1.0_rb) then
+                        cp_errval(islot) = ssacoliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 19 ; return
+                     endif
+                     if (ssacoliq .lt. 0.0_rb) then
+                        cp_errval(islot) = ssacoliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 20 ; return
+                     endif
+                     if (gliq .gt. 1.0_rb) then
+                        cp_errval(islot) = gliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 21 ; return
+                     endif
+                     if (gliq .lt. 0.0_rb) then
+                        cp_errval(islot) = gliq
+                        cp_errig(islot) = ig ; cp_errlay(islot) = lay
+                        ierr = 22 ; return
+                     endif
                   endif
    
 
                   if (iceflag .lt. 5) then
-                      tauliqorig = clwpmc(ig,lay) * extcoliq(ig)
-                      tauiceorig = ciwpmc(ig,lay) * extcoice(ig)
+                      tauliqorig = clwpmc(ig,lay) * extcoliq
+                      tauiceorig = ciwpmc(ig,lay) * extcoice
                       taormc(ig,lay) = tauliqorig + tauiceorig
   
-                      ssaliq = ssacoliq(ig) * (1._rb - forwliq(ig)) / &
-                               (1._rb - forwliq(ig) * ssacoliq(ig))
-                      tauliq = (1._rb - forwliq(ig) * ssacoliq(ig)) * tauliqorig
-                      ssaice = ssacoice(ig) * (1._rb - forwice(ig)) / &
-                               (1._rb - forwice(ig) * ssacoice(ig))
-                      tauice = (1._rb - forwice(ig) * ssacoice(ig)) * tauiceorig
+                      ssaliq = ssacoliq * (1._rb - forwliq) / &
+                               (1._rb - forwliq * ssacoliq)
+                      tauliq = (1._rb - forwliq * ssacoliq) * tauliqorig
+                      ssaice = ssacoice * (1._rb - forwice) / &
+                               (1._rb - forwice * ssacoice)
+                      tauice = (1._rb - forwice * ssacoice) * tauiceorig
                       scatliq = ssaliq * tauliq
                       scatice = ssaice * tauice
                       scatsno = 0.0_rb 
                       taucmc(ig,lay) = tauliq + tauice
                   else
-                      tauliqorig = clwpmc(ig,lay) * extcoliq(ig)
-                      tauiceorig = ciwpmc(ig,lay) * extcoice(ig)
-                      tausnoorig = cswpmc(ig,lay) * extcosno(ig)
+                      tauliqorig = clwpmc(ig,lay) * extcoliq
+                      tauiceorig = ciwpmc(ig,lay) * extcoice
+                      tausnoorig = cswpmc(ig,lay) * extcosno
                       taormc(ig,lay) = tauliqorig + tauiceorig + tausnoorig
 
-                      ssaliq = ssacoliq(ig) * (1._rb - forwliq(ig)) / &
-                               (1._rb - forwliq(ig) * ssacoliq(ig))
-                      tauliq = (1._rb - forwliq(ig) * ssacoliq(ig)) * tauliqorig
-                      ssaice = ssacoice(ig) * (1._rb - forwice(ig)) / &
-                               (1._rb - forwice(ig) * ssacoice(ig))
-                      tauice = (1._rb - forwice(ig) * ssacoice(ig)) * tauiceorig
-                      ssasno = ssacosno(ig) * (1._rb - forwsno(ig)) / &
-                               (1._rb - forwsno(ig) * ssacosno(ig))
-                      tausno = (1._rb - forwsno(ig) * ssacosno(ig)) * tausnoorig
+                      ssaliq = ssacoliq * (1._rb - forwliq) / &
+                               (1._rb - forwliq * ssacoliq)
+                      tauliq = (1._rb - forwliq * ssacoliq) * tauliqorig
+                      ssaice = ssacoice * (1._rb - forwice) / &
+                               (1._rb - forwice * ssacoice)
+                      tauice = (1._rb - forwice * ssacoice) * tauiceorig
+                      ssasno = ssacosno * (1._rb - forwsno) / &
+                               (1._rb - forwsno * ssacosno)
+                      tausno = (1._rb - forwsno * ssacosno) * tausnoorig
                       scatliq = ssaliq * tauliq
                       scatice = ssaice * tauice
                       scatsno = ssasno * tausno
@@ -2465,24 +2949,24 @@
 ! Set asymetry parameter to first moment (istr=1)
                      istr = 1
                      asmcmc(ig,lay) = (1.0_rb/(scatliq+scatice))* &
-                        (scatliq*(gliq(ig)**istr - forwliq(ig)) / &
-                        (1.0_rb - forwliq(ig)) + scatice * ((gice(ig)-forwice(ig))/ &
-                        (1.0_rb - forwice(ig)))**istr)
+                        (scatliq*(gliq**istr - forwliq) / &
+                        (1.0_rb - forwliq) + scatice * ((gice-forwice)/ &
+                        (1.0_rb - forwice))**istr)
                   elseif (iceflag .eq. 5) then
                      istr = 1
                      asmcmc(ig,lay) = (1.0_rb/(scatliq+scatice+scatsno))                               &
-                                    *  (scatliq*(gliq(ig)**istr - forwliq(ig))/(1.0_rb - forwliq(ig))  &
-                                    + scatice * ((gice(ig)-forwice(ig))/(1.0_rb - forwice(ig)))        &
-                                    + scatsno * ((gsno(ig)-forwsno(ig))/(1.0_rb - forwsno(ig)))**istr)
+                                    *  (scatliq*(gliq**istr - forwliq)/(1.0_rb - forwliq)  &
+                                    + scatice * ((gice-forwice)/(1.0_rb - forwice))        &
+                                    + scatsno * ((gsno-forwsno)/(1.0_rb - forwsno))**istr)
 
                   else 
 ! This code is the standard method for delta-m scaling. 
 ! Set asymetry parameter to first moment (istr=1)
                      istr = 1
                      asmcmc(ig,lay) = (scatliq *  &
-                        (gliq(ig)**istr - forwliq(ig)) / &
-                        (1.0_rb - forwliq(ig)) + scatice * (gice(ig)**istr - forwice(ig)) / &
-                        (1.0_rb - forwice(ig)))/(scatliq + scatice)
+                        (gliq**istr - forwliq) / &
+                        (1.0_rb - forwliq) + scatice * (gice**istr - forwice) / &
+                        (1.0_rb - forwice))/(scatliq + scatice)
                   endif 
 
                endif
@@ -2529,6 +3013,10 @@
 ! --------------------------------------------------------------------
       subroutine reftra_sw(nlayers, lrtchk, pgg, prmuz, ptau, pw, &
                            pref, prefd, ptra, ptrad)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 ! --------------------------------------------------------------------
   
 ! Purpose: computes the reflectivity and transmissivity of a clear or 
@@ -2845,6 +3333,10 @@
                             co2mult, colch4, colco2, colh2o, colmol, coln2o, &
                             colo2, colo3, fac00, fac01, fac10, fac11, &
                             selffac, selffrac, indself, forfac, forfrac, indfor)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 !----------------------------------------------------------------------------
 !
 ! Purpose:  For a given atmosphere, calculate the indices and
@@ -2999,7 +3491,11 @@
 ! If the pressure is less than ~100mb, perform a different
 ! set of species interpolations.
 
-         if (plog .le. 4.56_rb) go to 5300
+! PHASE RRTMG SW step 2: this was `if (plog .le. 4.56_rb) go to 5300` / `goto 5400` / labelled
+! continues. An unstructured back-edge cannot carry `!$acc routine`, and the construct is a
+! plain if/else in disguise: 5300 is the above-laytrop branch, 5400 the join. Condition
+! inverted, blocks otherwise untouched, so this is order-preserving and bit-identical.
+         if (plog .gt. 4.56_rb) then
          laytrop =  laytrop + 1
          if (plog .ge. 6.62_rb) laylow = laylow + 1
 
@@ -3044,10 +3540,9 @@
          co2reg = 3.55e-24_rb * coldry(lay)
          co2mult(lay)= (colco2(lay) - co2reg) * &
                272.63_rb*exp(-1919.4_rb/tavel(lay))/(8.7604e-4_rb*tavel(lay))
-         goto 5400
 
 ! Above laytrop.
- 5300    continue
+         else
 
 ! Set up factors needed to separately include the water vapor
 ! foreign-continuum in the calculation of absorption coefficient.
@@ -3078,7 +3573,7 @@
          selffrac(lay)= 0._rb
          indself(lay) = 0
 
- 5400    continue
+         endif
 
 ! We have now isolated the layer ln pressure and temperature,
 ! between two reference pressures and two reference temperatures 
@@ -3193,6 +3688,10 @@
                            fac00, fac01, fac10, fac11, &
                            selffac, selffrac, indself, forfac, forfrac, indfor, &
                            sfluxzen, taug, taur)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 !----------------------------------------------------------------------------
 
 ! ******************************************************************************
@@ -3383,27 +3882,43 @@
 
 ! Calculate gaseous optical depth and planck fractions for each spectral band.
 
-      call taumol16
-      call taumol17
-      call taumol18
-      call taumol19
-      call taumol20
-      call taumol21
-      call taumol22
-      call taumol23
-      call taumol24
-      call taumol25
-      call taumol26
-      call taumol27
-      call taumol28
-      call taumol29
+      call taumol16(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol17(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol18(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol19(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol20(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol21(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol22(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol23(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol24(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol25(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol26(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol27(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol28(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+      call taumol29(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+           indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
 
 !-------------
-      contains
+      end subroutine taumol_sw
 !-------------
 
 !----------------------------------------------------------------------------
-      subroutine taumol16
+      subroutine taumol16(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 16:  2600-3250 cm-1 (low - h2o,ch4; high - ch4)
@@ -3415,6 +3930,21 @@
       use parrrsw, only : ng16
       use rrsw_kg16, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat1
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -3498,7 +4028,9 @@
       end subroutine taumol16
 
 !----------------------------------------------------------------------------
-      subroutine taumol17
+      subroutine taumol17(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 17:  3250-4000 cm-1 (low - h2o,co2; high - h2o,co2)
@@ -3510,6 +4042,21 @@
       use parrrsw, only : ng17, ngs16
       use rrsw_kg17, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -3617,7 +4164,9 @@
       end subroutine taumol17
 
 !----------------------------------------------------------------------------
-      subroutine taumol18
+      subroutine taumol18(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 18:  4000-4650 cm-1 (low - h2o,ch4; high - ch4)
@@ -3629,6 +4178,21 @@
       use parrrsw, only : ng18, ngs17
       use rrsw_kg18, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -3713,7 +4277,9 @@
        end subroutine taumol18
 
 !----------------------------------------------------------------------------
-      subroutine taumol19
+      subroutine taumol19(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 19:  4650-5150 cm-1 (low - h2o,co2; high - co2)
@@ -3725,6 +4291,21 @@
       use parrrsw, only : ng19, ngs18
       use rrsw_kg19, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -3809,7 +4390,9 @@
       end subroutine taumol19
 
 !----------------------------------------------------------------------------
-      subroutine taumol20
+      subroutine taumol20(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 20:  5150-6150 cm-1 (low - h2o; high - h2o)
@@ -3821,9 +4404,23 @@
       use parrrsw, only : ng20, ngs19
       use rrsw_kg20, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, absch4, rayl, layreffr
-
       implicit none
 
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 ! ------- Declarations -------
 
 ! Local
@@ -3893,7 +4490,9 @@
       end subroutine taumol20
 
 !----------------------------------------------------------------------------
-      subroutine taumol21
+      subroutine taumol21(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 21:  6150-7700 cm-1 (low - h2o,co2; high - h2o,co2)
@@ -3905,6 +4504,21 @@
       use parrrsw, only : ng21, ngs20
       use rrsw_kg21, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4012,7 +4626,9 @@
       end subroutine taumol21
 
 !----------------------------------------------------------------------------
-      subroutine taumol22
+      subroutine taumol22(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 22:  7700-8050 cm-1 (low - h2o,o2; high - o2)
@@ -4024,6 +4640,21 @@
       use parrrsw, only : ng22, ngs21
       use rrsw_kg22, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4118,7 +4749,9 @@
       end subroutine taumol22
 
 !----------------------------------------------------------------------------
-      subroutine taumol23
+      subroutine taumol23(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 23:  8050-12850 cm-1 (low - h2o; high - nothing)
@@ -4130,6 +4763,21 @@
       use parrrsw, only : ng23, ngs22
       use rrsw_kg23, only : absa, ka, forref, selfref, &
                             sfluxref, rayl, layreffr, givfac
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4187,7 +4835,9 @@
       end subroutine taumol23
 
 !----------------------------------------------------------------------------
-      subroutine taumol24
+      subroutine taumol24(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 24:  12850-16000 cm-1 (low - h2o,o2; high - o2)
@@ -4200,6 +4850,21 @@
       use rrsw_kg24, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, abso3a, abso3b, rayla, raylb, &
                             layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4287,7 +4952,9 @@
       end subroutine taumol24
 
 !----------------------------------------------------------------------------
-      subroutine taumol25
+      subroutine taumol25(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 25:  16000-22650 cm-1 (low - h2o; high - nothing)
@@ -4299,6 +4966,21 @@
       use parrrsw, only : ng25, ngs24
       use rrsw_kg25, only : absa, ka, &
                             sfluxref, abso3a, abso3b, rayl, layreffr
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4349,7 +5031,9 @@
       end subroutine taumol25
 
 !----------------------------------------------------------------------------
-      subroutine taumol26
+      subroutine taumol26(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 26:  22650-29000 cm-1 (low - nothing; high - nothing)
@@ -4360,6 +5044,21 @@
 
       use parrrsw, only : ng26, ngs25
       use rrsw_kg26, only : sfluxref, rayl
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4400,7 +5099,9 @@
       end subroutine taumol26
 
 !----------------------------------------------------------------------------
-      subroutine taumol27
+      subroutine taumol27(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 27:  29000-38000 cm-1 (low - o3; high - o3)
@@ -4412,6 +5113,21 @@
       use parrrsw, only : ng27, ngs26
       use rrsw_kg27, only : absa, ka, absb, kb, &
                             sfluxref, rayl, layreffr, scalekur
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4468,7 +5184,9 @@
       end subroutine taumol27
 
 !----------------------------------------------------------------------------
-      subroutine taumol28
+      subroutine taumol28(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 28:  38000-50000 cm-1 (low - o3,o2; high - o3,o2)
@@ -4480,6 +5198,21 @@
       use parrrsw, only : ng28, ngs27
       use rrsw_kg28, only : absa, ka, absb, kb, &
                             sfluxref, rayl, layreffr, strrat
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4573,7 +5306,9 @@
       end subroutine taumol28
 
 !----------------------------------------------------------------------------
-      subroutine taumol29
+      subroutine taumol29(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                    indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                    sfluxzen, taug, taur)
 !----------------------------------------------------------------------------
 !
 !     band 29:  820-2600 cm-1 (low - h2o; high - co2)
@@ -4585,6 +5320,21 @@
       use parrrsw, only : ng29, ngs28
       use rrsw_kg29, only : absa, ka, absb, kb, forref, selfref, &
                             sfluxref, absh2o, absco2, rayl, layreffr
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable taumol band
+! PHASE RRTMG SW step 2: arguments made explicit. These were reached by HOST ASSOCIATION to
+! taumol_sw, which `!$acc routine` forbids. Types and ranks are copied verbatim from taumol_sw
+! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+      integer(kind=im), intent(in) :: nlayers
+      integer(kind=im), intent(in) :: laytrop
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+      real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+      real(kind=rb), intent(in) :: colo2(:), colmol(:)
+      integer(kind=im), intent(in) :: indself(:), indfor(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(inout) :: sfluxzen(:)
+      real(kind=rb), intent(inout) :: taug(:,:), taur(:,:)
 
 ! ------- Declarations -------
 
@@ -4650,7 +5400,6 @@
 
       end subroutine taumol29
 
-      end subroutine taumol_sw
 
       end module rrtmg_sw_taumol
 
@@ -8036,6 +8785,10 @@
                            pref, prefd, ptra, ptrad, &
                            pdbt, prdnd, prup, prupd, ptdbt, &
                            pfd, pfu)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 ! --------------------------------------------------------------------------
  
 ! Purpose: This routine performs the vertical quadrature integration
@@ -8316,6 +9069,10 @@
              selffac, selffrac, indself, forfac, forfrac, indfor, &
              pbbfd, pbbfu, pbbcd, pbbcu, puvfd, puvcd, pnifd, pnicd, &
              pbbfddir, pbbcddir, puvfddir, puvcddir, pnifddir, pnicddir, islot)
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 ! ---------------------------------------------------------------------------
 !
 ! Purpose: Contains spectral loop to compute the shortwave radiative fluxes, 
@@ -8925,7 +9682,7 @@
       use parkind, only : im => kind_im, rb => kind_rb
       use rrsw_vsn
       use mcica_subcol_gen_sw, only: mcica_subcol_sw
-      use rrtmg_sw_cldprmc, only: cldprmc_sw
+      use rrtmg_sw_cldprmc, only: cldprmc_sw, cldprmc_alloc_pool
 ! *** Move the required call to rrtmg_sw_ini below and the following 
 ! use association to GCM initialization area ***
 !      use rrtmg_sw_init, only: rrtmg_sw_ini
@@ -8963,7 +9720,8 @@
              swdkdir,swdkdif,                               & ! jararias, 2013/08/10
              swdkdirc,                                      & ! PAJ
              calc_clean_atm_diag,                           &
-             sw_zbbcddir, sw_dirdflux, sw_difdflux          & ! WRF-CMAQ twoway coupled model
+             sw_zbbcddir, sw_dirdflux, sw_difdflux,         & ! WRF-CMAQ twoway coupled model
+             ierr                                            & ! PHASE RRTMG SW step 2
                                                                 )
 
 
@@ -9163,6 +9921,10 @@
                                                       !    Dimensions: (ncol,nlay,naerec)
                                                       ! (non-delta scaled)      
       integer, intent(in)       :: calc_clean_atm_diag! Control for clean air diagnositic calls for WRF-Chem
+! PHASE RRTMG SW step 2: rrtmg_sw cannot abort -- it is about to become a device kernel
+! launcher, where formatted I/O and MPI_ABORT are unavailable. cldprmc_sw's code is propagated
+! out to RRTMG_SWRAD, which runs on the host and raises the fatality there.
+    integer, intent(out)      :: ierr
 
 ! ----- Output -----
 
@@ -9212,6 +9974,7 @@
       integer(kind=im) :: istart              ! beginning band of calculation
       integer(kind=im) :: iend                ! ending band of calculation
       integer(kind=im) :: icpr                ! cldprop/cldprmc use flag
+      integer(kind=im) :: cldprmc_ierr        ! PHASE RRTMG SW step 2: per-column error code
       integer(kind=im) :: iout                ! output option flag (inactive)
       integer(kind=im) :: iaer                ! aerosol option flag
       integer(kind=im) :: idelm               ! delta-m scaling flag (inactive)
@@ -9436,6 +10199,10 @@
 ! column, so it must hold at least ncol slots before the column loop runs. inatm_sw sets
 ! nlayers = nlay, so size on nlay. Grows on demand; a no-op once large enough.
       call spcvmc_alloc_pool(nlay, ncol)
+! PHASE RRTMG SW step 2: cldprmc_sw's per-column error diagnostics.
+      call cldprmc_alloc_pool(ncol)
+
+      ierr = 0
 
       do iplon = 1, ncol
 
@@ -9461,7 +10228,14 @@
 
          call cldprmc_sw(nlayers, inflag, iceflag, liqflag, cldfmc, &
                          ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
-                         taormc, taucmc, ssacmc, asmcmc, fsfcmc)
+                         taormc, taucmc, ssacmc, asmcmc, fsfcmc, cldprmc_ierr, iplon)
+! `cycle`, not `return`: this loop becomes an `!$acc parallel loop gang` at step 3, and
+! branching OUT of an accelerator region is illegal. Abandoning the column is harmless -- the
+! host aborts on this code before any of its outputs is read.
+         if (cldprmc_ierr .ne. 0) then
+            ierr = max(ierr, cldprmc_ierr)
+            cycle
+         endif
          icpr = 1
 
 ! Calculate coefficients for the temperature and pressure dependence of the 
@@ -9769,6 +10543,10 @@
                           jpband, jpb1, jpb2, rrsw_scon
       use rrsw_con, only : heatfac, oneminus, pi, grav, avogad
       use rrsw_wvn, only : ng, nspa, nspb, wavenum1, wavenum2, delwave
+!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+!                     routine vector alternating partitioned and redundant loops over shared
+!                     scratch is exactly the Volta independent-thread-scheduling race that
+!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
 
 ! ------- Declarations -------
 
@@ -10118,6 +10896,9 @@ USE module_state_description, ONLY : FER_MP_HIRES, FER_MP_HIRES_ADVECT
 use parrrsw, only : nbndsw, ngptsw, naerec
 use rrtmg_sw_init, only: rrtmg_sw_ini
 use rrtmg_sw_rad, only: rrtmg_sw
+! PHASE RRTMG SW step 2: cldprmc_sw's per-column error diagnostics, read on the host when
+! rrtmg_sw returns a nonzero code.
+use rrtmg_sw_cldprmc, only: cp_errval, cp_errwp, cp_errig, cp_errlay
 use mcica_subcol_gen_sw, only: mcica_subcol_sw
 
 use module_ra_rrtmg_lw, only : inirad, o3data, relcalc, reicalc, retab
@@ -10440,7 +11221,10 @@ CONTAINS
                                                          inflgsw, &
                                                         iceflgsw, &
                                                         liqflgsw
-! Latitude 
+! PHASE RRTMG SW step 2: cldprmc_sw's code, propagated out of rrtmg_sw and raised here on the host.
+    integer :: rrtmg_sw_ierr
+    character(len=256) :: errmsg_sw
+! Latitude
     real                                          ::         lat
 
 ! Dimension with extra layer from model top to TOA
@@ -11578,7 +12362,48 @@ CONTAINS
              ,loc_sw_zbbcddir                      &  ! WRF-CMAQ twoway coupled model
              ,loc_sw_dirdflux                      &  ! WRF-CMAQ twoway coupled model
              ,loc_sw_difdflux                      &  ! WRF-CMAQ twoway coupled model
+             ,rrtmg_sw_ierr                        &  ! PHASE RRTMG SW step 2
                                                    )
+
+! PHASE RRTMG SW step 2: rrtmg_sw returns cldprmc_sw's code instead of aborting in place, so
+! the fatality is raised HERE, on the host. Same fatality and the same message text as the
+! original STOPs -- but a Fortran STOP executed on a device becomes an assert that kills the
+! whole kernel (CUDA_ERROR_ASSERT 710) before any column can report which check failed.
+         if (rrtmg_sw_ierr .ne. 0) then
+!$acc update self(cp_errval, cp_errwp, cp_errig, cp_errlay)
+            write(errmsg_sw,'("CLDPRMC_SW code=",i3," observed=",e14.6," wp=",e14.6,&
+                 &" ig=",i5," lay=",i5," i,j=",2i6)') rrtmg_sw_ierr, &
+                 maxval(cp_errval), maxval(cp_errwp), maxval(cp_errig), maxval(cp_errlay), i, j
+            call wrf_message(trim(errmsg_sw))
+            if (rrtmg_sw_ierr .eq.  1) call wrf_error_fatal( &
+               'CLDPRMC_SW: INFLAG = 1 OPTION NOT AVAILABLE WITH MCICA')
+            if (rrtmg_sw_ierr .eq.  2) call wrf_error_fatal('CLDPRMC_SW: ICE EXTINCTION LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq.  3) call wrf_error_fatal('CLDPRMC_SW: ICE SSA GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq.  4) call wrf_error_fatal('CLDPRMC_SW: ICE SSA LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq.  5) call wrf_error_fatal('CLDPRMC_SW: ICE ASYM GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq.  6) call wrf_error_fatal('CLDPRMC_SW: ICE ASYM LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq.  7) call wrf_error_fatal( &
+               'CLDPRMC_SW: ICE RADIUS OUT OF BOUNDS (iceflag=2, valid 5-131 micron)')
+            if (rrtmg_sw_ierr .eq.  8) call wrf_error_fatal( &
+               'CLDPRMC_SW: ICE GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS')
+            if (rrtmg_sw_ierr .eq.  9) call wrf_error_fatal('CLDPRMC_SW: FDELTA LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 10) call wrf_error_fatal('CLDPRMC_SW: FDELTA GT THAN 1.0')
+            if (rrtmg_sw_ierr .eq. 11) call wrf_error_fatal( &
+               'CLDPRMC_SW: SNOW GENERALIZED EFFECTIVE SIZE OUT OF BOUNDS')
+            if (rrtmg_sw_ierr .eq. 12) call wrf_error_fatal('CLDPRMC_SW: SNOW EXTINCTION LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 13) call wrf_error_fatal('CLDPRMC_SW: SNOW SSA GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq. 14) call wrf_error_fatal('CLDPRMC_SW: SNOW SSA LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 15) call wrf_error_fatal('CLDPRMC_SW: SNOW ASYM GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq. 16) call wrf_error_fatal('CLDPRMC_SW: SNOW ASYM LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 17) call wrf_error_fatal( &
+               'CLDPRMC_SW: LIQUID EFFECTIVE RADIUS OUT OF BOUNDS (valid 1.5-60 micron)')
+            if (rrtmg_sw_ierr .eq. 18) call wrf_error_fatal('CLDPRMC_SW: LIQUID EXTINCTION LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 19) call wrf_error_fatal('CLDPRMC_SW: LIQUID SSA GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq. 20) call wrf_error_fatal('CLDPRMC_SW: LIQUID SSA LESS THAN 0.0')
+            if (rrtmg_sw_ierr .eq. 21) call wrf_error_fatal('CLDPRMC_SW: LIQUID ASYM GRTR THAN 1.0')
+            if (rrtmg_sw_ierr .eq. 22) call wrf_error_fatal('CLDPRMC_SW: LIQUID ASYM LESS THAN 0.0')
+            call wrf_error_fatal('RRTMG_SW: unknown error code')
+         endif
 
          ! WRF-CMAQ twoway coupled model
          if (present(sw_zbbcddir)) then
@@ -11710,6 +12535,31 @@ CONTAINS
                        ims, ime, jms, jme, kms, kme,                &
                        its, ite, jts, jte, kts, kte                 )
 !--------------------------------------------------------------------
+! PHASE RRTMG SW step 2: table->device pushers. Imported at SUBROUTINE scope, not module scope,
+! so the 20 table modules never share a namespace -- their data names collide wholesale (every
+! band module exports absa, absb, selfref, forref, sfluxref, rayl, layreffr). Only these
+! generated subroutine names are unique.
+   use rrsw_aer, only : rrsw_aer_acc_update
+   use rrsw_cld, only : rrsw_cld_acc_update
+   use rrsw_con, only : rrsw_con_acc_update
+   use rrsw_kg16, only : rrsw_kg16_acc_update
+   use rrsw_kg17, only : rrsw_kg17_acc_update
+   use rrsw_kg18, only : rrsw_kg18_acc_update
+   use rrsw_kg19, only : rrsw_kg19_acc_update
+   use rrsw_kg20, only : rrsw_kg20_acc_update
+   use rrsw_kg21, only : rrsw_kg21_acc_update
+   use rrsw_kg22, only : rrsw_kg22_acc_update
+   use rrsw_kg23, only : rrsw_kg23_acc_update
+   use rrsw_kg24, only : rrsw_kg24_acc_update
+   use rrsw_kg25, only : rrsw_kg25_acc_update
+   use rrsw_kg26, only : rrsw_kg26_acc_update
+   use rrsw_kg27, only : rrsw_kg27_acc_update
+   use rrsw_kg28, only : rrsw_kg28_acc_update
+   use rrsw_kg29, only : rrsw_kg29_acc_update
+   use rrsw_ref, only : rrsw_ref_acc_update
+   use rrsw_tbl, only : rrsw_tbl_acc_update
+   use rrsw_wvn, only : rrsw_wvn_acc_update
+!--------------------------------------------------------------------
    IMPLICIT NONE
 !--------------------------------------------------------------------
 
@@ -11726,6 +12576,38 @@ CONTAINS
 ! Perform g-point reduction and other initializations
 ! Specific heat of dry air (cp) used in flux to heating rate conversion factor.
    call rrtmg_sw_ini(cp)
+
+!--------------------------------------------------------------------
+! PHASE RRTMG SW step 2 -- push the coefficient tables to the device.
+!
+! ORDER MATTERS: this must come AFTER rrtmg_swlookuptable (the file reads, which fill the *o
+! "original" arrays) and AFTER rrtmg_sw_ini (which runs cmbgb16..29, the g-point reduction that
+! fills the COMBINED arrays taumol actually reads). Pushing earlier would copy garbage.
+!
+! Without this every `!$acc routine` reading a table gets whatever is in device memory --
+! nvfortran says so (NVFORTRAN-W-1054), but the WRF build passes -w, so the warning is
+! invisible in compile logs. Check the directives, not the log.
+!--------------------------------------------------------------------
+   call rrsw_aer_acc_update
+   call rrsw_cld_acc_update
+   call rrsw_con_acc_update
+   call rrsw_kg16_acc_update
+   call rrsw_kg17_acc_update
+   call rrsw_kg18_acc_update
+   call rrsw_kg19_acc_update
+   call rrsw_kg20_acc_update
+   call rrsw_kg21_acc_update
+   call rrsw_kg22_acc_update
+   call rrsw_kg23_acc_update
+   call rrsw_kg24_acc_update
+   call rrsw_kg25_acc_update
+   call rrsw_kg26_acc_update
+   call rrsw_kg27_acc_update
+   call rrsw_kg28_acc_update
+   call rrsw_kg29_acc_update
+   call rrsw_ref_acc_update
+   call rrsw_tbl_acc_update
+   call rrsw_wvn_acc_update
 
    END SUBROUTINE rrtmg_swinit
 
