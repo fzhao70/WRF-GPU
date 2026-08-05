@@ -10500,14 +10500,22 @@
               sr_taua(:,:,iplon), sr_ssaa(:,:,iplon), sr_asma(:,:,iplon))
       enddo
 
-! PHASE RRTMG SW step 3 -- THE KERNEL. inatm_sw is deliberately OUTSIDE it and stays on the host.
-! PHASE_RRTMG_DESIGN.md 4d-attempt bisected the identical NVVM backend failure in the LW port:
-! drop_inatm COMPILES, only_inatm FAILS, every other stage compiles alone AND together. It is not
-! kernel size and not strided descriptors (contiguous on all 43 dummies did not help). inatm is
-! profile marshalling anyway -- unit conversions, layer construction, buffer fill, no g-point
-! loops, none of the arithmetic density -- so leaving it on the host is the right split, not a
-! workaround. Its outputs already land in the sr_* pool (step 3a), so the split needs no plumbing.
+! PHASE RRTMG SW step 3 -- THE SOLVER KERNEL. inatm_sw is deliberately OUTSIDE it.
+!
+! OUTSIDE, NOT ON THE HOST. Step 3 kept inatm_sw on the host and this comment used to say that
+! was "the right split"; step 5 moved it to the device (its own kernel, just above) and the
+! whole chain is now resident. What must NEVER happen is FUSING inatm_sw into this loop:
+! PHASE_RRTMG_DESIGN.md 4d-attempt bisected the NVVM backend failure in the LW port to inatm
+! being necessary AND sufficient -- drop_inatm COMPILES, only_inatm FAILS, every other stage
+! compiles alone AND together. Not kernel size, not strided descriptors (contiguous on all 43
+! dummies did not help), not any flag knob. Two kernels compile; one does not.
+! So the constraint is kernel FUSION, not inatm-on-device. Keep them as two loops.
+!
 ! seq stages + vector_length(1): anything wider re-creates the Volta race that zeroed GLW in LW.
+! MEASURED 2026-08-05: this kernel is 21.5 s of the 35.4 s SW portion (61%) and vector_length(1)
+! means the gang count IS the thread count -- ~400 threads at 400-wide. It is the single biggest
+! remaining item in SW, far ahead of the driver's host staging loop (2.19 s) and scatter
+! (0.17 s), which together are only 6.7% of SW and are NOT worth porting.
 !$acc parallel loop gang num_gangs(ncol) vector_length(1) &
 !$acc   reduction(max:ierr)
       do iplon = 1, ncol
