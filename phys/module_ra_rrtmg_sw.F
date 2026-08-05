@@ -1790,7 +1790,12 @@
                                                       !    Dimensions: (ncol,nlay)
       integer(kind=im), intent(in) :: idcor           ! Decorrelation length type
       integer(kind=im), intent(in) :: juldat          ! Julian date (day of year, 1-365)
-      real(kind=rb),    intent(in) :: lat             ! latitude (degrees, -90 to 90)
+! PHASE RRTMG SW step 3b prep: lat is PER COLUMN, not a scalar. It was scalar only because the
+! driver has always called this with ncol = 1; the moment a batch spans more than one column,
+! a scalar silently applies one latitude to every column in the batch (LW's mcica_subcol_lw
+! already takes lat(ncol) for exactly this reason). With ncol = 1 this is exactly equivalent.
+      real(kind=rb),    intent(in) :: lat(:)          ! latitude (degrees, -90 to 90)
+                                                      !   Dimensions: (ncol)
 
 ! ----- Output -----
 ! Atmosphere/clouds - cldprmc [mcica]
@@ -1878,7 +1883,7 @@
 ! Latitude in radians, decorrelation length in meters
 !         decorr_len(:) = ( am1 + am2 * exp(-(lat*180._rb/pi - am3)**2 / (am4*am4)) ) * 1.e3_rb
 ! Latitude in degrees, decorrelation length in meters
-         decorr_len(:) = ( am1 + am2 * exp(-(lat - am3)**2 / (am4*am4)) ) * 1.e3_rb
+         decorr_len(1:ncol) = ( am1 + am2 * exp(-(lat(1:ncol) - am3)**2 / (am4*am4)) ) * 1.e3_rb
       else
 ! Spatially and temporally constant decorrelation length
          decorr_len(:) = Zo_default
@@ -11378,7 +11383,9 @@ CONTAINS
     integer :: rrtmg_sw_ierr
     character(len=256) :: errmsg_sw
 ! Latitude
-    real                                          ::         lat
+! PHASE RRTMG SW step 3b prep: one latitude per column of the batch. Sized for a whole i-row
+! so it is already correct when the batch becomes the row rather than a single column.
+    real, dimension( ite-its+1 )                  ::         lat
 
 ! Dimension with extra layer from model top to TOA
     real, dimension( 1, kts:kte+2 )  ::                     plev, &
@@ -12256,7 +12263,7 @@ CONTAINS
          permuteseed = 1
 
 ! Sub-column generator for McICA
-         lat = XLAT(i,j) !retrieve scalar latitude for column calculation
+         lat(ncol) = XLAT(i,j) ! per-column latitude; ncol is the batch slot (1 today)
          call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
                        hgt, idcor, juldat, lat, &
