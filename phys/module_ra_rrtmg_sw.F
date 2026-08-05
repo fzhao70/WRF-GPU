@@ -2044,18 +2044,25 @@
       real(kind=rb), parameter :: cldmin = 1.0e-20_rb ! min cloud fraction
 !      real(kind=rb), parameter :: qmin   = 1.0e-10_rb   ! min cloud water and cloud ice (not used)
 
-! Variables related to random number and seed 
-      real(kind=rb), dimension(nsubcol, ncol, nlay) :: CDF, CDF2       ! random numbers
+! Variables related to random number and seed
+! PHASE RRTMG SW step 4: CDF/CDF2/isCloudy are ALLOCATABLE now, not automatics. The fused
+! device walk below needs none of them, and at a whole-i-row batch each is ~100 MB of stack
+! (112 g-points * ~100 columns * 298 layers * 8 B) that an automatic would take on every call
+! whether the fused path uses it or not. Only the non-fused overlap options allocate them.
+      real(kind=rb), dimension(:,:,:), allocatable :: CDF, CDF2        ! random numbers
       integer(kind=im), dimension(ncol) :: seed1, seed2, seed3, seed4  ! seed to create random number
       real(kind=rb), dimension(ncol) :: rand_num       ! random number (kissvec)
       integer(kind=im) :: iseed                        ! seed to create random number (Mersenne Twister)
       real(kind=rb) :: rand_num_mt                     ! random number (Mersenne Twister)
 
 ! Flag to identify cloud fraction in subcolumns
-      logical,  dimension(nsubcol, ncol, nlay) :: isCloudy   ! flag that says whether a gridbox is cloudy
+      logical,  dimension(:,:,:), allocatable :: isCloudy    ! flag that says whether a gridbox is cloudy
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n, ngbm    ! indices
+! PHASE RRTMG SW step 4: per-thread state for the fused device walk.
+      integer(kind=im) :: ks1, ks2, ks3, ks4
+      real(kind=rb)    :: rnum, cdf_cur, cdf_prev
 
 !------------------------------------------------------------------------------------------ 
 
@@ -2101,8 +2108,78 @@
 
 ! ------ Apply overlap assumption --------
 
-! generate the random numbers  
+! generate the random numbers
 
+! PHASE RRTMG SW step 4 (2026-08-05): fused maximum-random walk ON THE DEVICE, one thread per
+! column. This is the transfer of the LW port's step 4 (module_ra_rrtmg_lw.F, the equivalent
+! block in generate_stochastic_clouds); the SW algorithm is the same, with ssac/asmc/fsfc added
+! and the `n = ngb(isubcol) - ngbm` band offset that LW does not need.
+!
+! BIT-IDENTICAL, and the reason is worth stating because it is the whole justification for
+! collapsing three big arrays into two scalars:
+!  - The walk at level ilev reads CDF only at (isubcol, i, ilev-1) -- the SAME subcolumn and the
+!    SAME column. It never looks across subcolumns or columns. So the entire CDF array collapses
+!    to one carried scalar, `cdf_prev`, and CDF2/isCloudy are not needed at all.
+!  - The draw ORDER is preserved. The host code fills CDF with `isubcol` outer and `ilev` inner,
+!    calling the VECTOR kissvec once per (isubcol,ilev) -- which advances every column's seed
+!    state exactly once. Column i therefore sees the kissvec stream from seed*(i) in
+!    (isubcol,ilev) lexicographic order, which is precisely the order the loop nest below draws
+!    it in with the SCALAR kissvec_s.
+!  - The RNG is order-independent across columns on this path (irng=0): seeds are derived per
+!    column from pmid(i,1:4) and kissvec is elementwise over the seed vectors, so a column's
+!    draw depends on nothing but its own seed. Batching and device execution cannot change it.
+!    This does NOT hold for irng=1 (Mersenne Twister), which draws from ONE shared sequence --
+!    hence the `irng .eq. 0` guard, not just `overlap .eq. 2`.
+      if (overlap .eq. 2 .and. irng .eq. 0) then
+         ngbm = ngb(1) - 1
+! `copyin(cldf)` is EXPLICIT on purpose. The walk reads cldf(i,ilev-1), and ilev starts at 1, so
+! the compiler infers the copy region cldf(:ncol,0:nlay) from the syntax and stages one row from
+! BEFORE the array -- harmless (the ilev-1 read is unreachable at ilev=1) but an out-of-range
+! staging region. Naming the whole array pins it to its real bounds.
+!$acc parallel loop gang vector &
+!$acc   copyin(cldf) &
+!$acc   private(ks1, ks2, ks3, ks4, rnum, cdf_cur, cdf_prev, isubcol, ilev, n)
+         do i = 1, ncol
+            ks1 = seed1(i) ; ks2 = seed2(i) ; ks3 = seed3(i) ; ks4 = seed4(i)
+            do isubcol = 1, nsubcol
+               n = ngb(isubcol) - ngbm
+               cdf_prev = 0._rb
+               do ilev = 1, nlay
+                  call kissvec_s(ks1, ks2, ks3, ks4, rnum)
+                  if (ilev .eq. 1) then
+                     cdf_cur = rnum
+                  else if (cdf_prev .gt. 1._rb - cldf(i,ilev-1)) then
+                     cdf_cur = cdf_prev
+                  else
+                     cdf_cur = rnum * (1._rb - cldf(i,ilev-1))
+                  endif
+                  cdf_prev = cdf_cur
+                  if (cdf_cur .ge. 1._rb - cldf(i,ilev)) then
+                     cld_stoch(isubcol,i,ilev)  = 1._rb
+                     clwp_stoch(isubcol,i,ilev) = clwp(i,ilev)
+                     ciwp_stoch(isubcol,i,ilev) = ciwp(i,ilev)
+                     cswp_stoch(isubcol,i,ilev) = cswp(i,ilev)
+                     tauc_stoch(isubcol,i,ilev) = tauc(n,i,ilev)
+                     ssac_stoch(isubcol,i,ilev) = ssac(n,i,ilev)
+                     asmc_stoch(isubcol,i,ilev) = asmc(n,i,ilev)
+                     fsfc_stoch(isubcol,i,ilev) = fsfc(n,i,ilev)
+                  else
+                     cld_stoch(isubcol,i,ilev)  = 0._rb
+                     clwp_stoch(isubcol,i,ilev) = 0._rb
+                     ciwp_stoch(isubcol,i,ilev) = 0._rb
+                     cswp_stoch(isubcol,i,ilev) = 0._rb
+                     tauc_stoch(isubcol,i,ilev) = 0._rb
+                     ssac_stoch(isubcol,i,ilev) = 1._rb
+                     asmc_stoch(isubcol,i,ilev) = 0._rb
+                     fsfc_stoch(isubcol,i,ilev) = 0._rb
+                  endif
+               enddo
+            enddo
+         enddo
+         return
+      endif
+
+      allocate(CDF(nsubcol,ncol,nlay), CDF2(nsubcol,ncol,nlay), isCloudy(nsubcol,ncol,nlay))
       select case (overlap)
 
       case(1) 
@@ -2328,6 +2405,8 @@
          enddo
       enddo
 
+      deallocate(CDF, CDF2, isCloudy)   ! PHASE RRTMG SW step 4: non-fused path only
+
 ! -- compute the means of the subcolumns ---
 !      mean_cld_stoch(:,:) = 0._rb
 !      mean_clwp_stoch(:,:) = 0._rb
@@ -2356,7 +2435,26 @@
       end subroutine generate_stochastic_clouds_sw
 
 
-!-------------------------------------------------------------------------------------------------- 
+!--------------------------------------------------------------------------------------------------
+! PHASE RRTMG SW step 4: the SCALAR kissvec, device-callable. `routine seq` -- one thread owns one
+! column's seed state, so there is nothing to partition and nothing to share. The arithmetic is
+! kissvec's inner-loop body copied verbatim (same statement function, same constants, same
+! integer kinds), so a column's stream is identical to what the vector form produced for it.
+      subroutine kissvec_s(s1, s2, s3, s4, ran)
+!$acc routine seq
+      real(kind=rb),    intent(inout) :: ran
+      integer(kind=im), intent(inout) :: s1, s2, s3, s4
+      integer(kind=im) :: kiss, mm, kk, nn
+      mm(kk, nn) = ieor (kk, ishft (kk, nn) )
+      s1 = 69069_im * s1 + 1327217885_im
+      s2 = mm (mm (mm (s2, 13_im), - 17_im), 5_im)
+      s3 = 18000_im * iand (s3, 65535_im) + ishft (s3, - 16_im)
+      s4 = 30903_im * iand (s4, 65535_im) + ishft (s4, - 16_im)
+      kiss = s1 + s2 + ishft (s3, 16_im) + s4
+      ran = kiss*2.328306e-10_rb + 0.5_rb
+      end subroutine kissvec_s
+
+!--------------------------------------------------------------------------------------------------
       subroutine kissvec(seed1,seed2,seed3,seed4,ran_arr)
 !-------------------------------------------------------------------------------------------------- 
 
@@ -9715,6 +9813,10 @@
       real(kind=rb), allocatable, save :: sr_pz(:,:)
       real(kind=rb), allocatable, save :: sr_tz(:,:)
       real(kind=rb), allocatable, save :: sr_pdp(:,:)
+! PHASE RRTMG SW step 5: surface temperature, per column. See the note at rrtmg_sw's
+! declarations -- this was a scalar and silently carried only the last column's value once
+! step 3 moved inatm_sw into its own loop.
+      real(kind=rb), allocatable, save :: sr_tbound(:)
       real(kind=rb), allocatable, save :: sr_coldry(:,:)
       real(kind=rb), allocatable, save :: sr_wkl(:,:,:)
       real(kind=rb), allocatable, save :: sr_adjflux(:,:)
@@ -9797,6 +9899,7 @@
       real(kind=rb), allocatable, save :: sr_difdnuv(:,:)
       real(kind=rb), allocatable, save :: sr_dirdnir(:,:)
       real(kind=rb), allocatable, save :: sr_difdnir(:,:)
+      !$acc declare create(sr_tbound)
       !$acc declare create(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl, sr_adjflux,  &
       !$acc        sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt, sr_jt1,  &
       !$acc        sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
@@ -9817,6 +9920,7 @@
       subroutine rrtmg_sw_alloc_pool(nlay, nslot)
       integer(kind=im), intent(in) :: nlay, nslot
       if (sr_nslot .ge. nslot) return
+      if (sr_nslot .gt. 0) deallocate(sr_tbound)
       if (sr_nslot .gt. 0) deallocate(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl,  &
       &          sr_adjflux, sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt,  &
       &          sr_jt1, sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
@@ -9829,6 +9933,7 @@
       &          sr_znicd, sr_znifddir, sr_znicddir, sr_zbbclnu, sr_zbbclnd, sr_zbbclnddir, sr_zuvclnd,  &
       &          sr_zuvclnddir, sr_zniclnd, sr_zniclnddir, sr_swnflx, sr_swnflxc, sr_dirdflux,  &
       &          sr_difdflux, sr_uvdflx, sr_nidflx, sr_dirdnuv, sr_difdnuv, sr_dirdnir, sr_difdnir)
+      allocate(sr_tbound(nslot))
       allocate(sr_pavel(nlay+1,nslot))
       allocate(sr_tavel(nlay+1,nslot))
       allocate(sr_pz(0:nlay+1,nslot))
@@ -10214,7 +10319,13 @@
       real(kind=rb) :: zdpgcp                 ! flux to heating conversion ratio
 
 ! Atmosphere
-      real(kind=rb) :: tbound                 ! surface temperature (K)
+! PHASE RRTMG SW step 5: `tbound` was a plain scalar here. That was correct only while inatm_sw
+! and the solver ran in the SAME column loop. Step 3 split inatm_sw into its own preceding loop,
+! and tbound is PER COLUMN (`tbound = tsfc(iplon)` in inatm_sw) -- so after that loop it held
+! tsfc(ncol) and the solver used the LAST column's surface temperature for every column. The
+! gates did not catch it because the idealized LES cases have a horizontally uniform tsfc.
+! It is also a write race the moment the inatm_sw loop goes on the device. It is a pool slot now,
+! exactly as LW's s_tbound(iplon) already was.
 
 !      real(kind=rb) :: earth_sun             ! function for Earth/Sun distance factor
       real(kind=rb) :: cossza                 ! Cosine of solar zenith angle
@@ -10341,6 +10452,35 @@
 
       ierr = 0
 
+! PHASE RRTMG SW step 5 (2026-08-05): inatm_sw runs ON THE DEVICE, one thread per column, so the
+! whole chain mcica -> inatm -> cldprmc -> setcoef -> taumol -> spcvmc is now device-resident and
+! the ~GB of McICA subcolumn arrays (cldfmcl/taucmcl/ssacmcl/asmcmcl/fsfcmcl, ngptsw x ncol x
+! nlay each) stop migrating back to a host-side consumer every radiation call. LW measured that
+! GPU McICA alone was WORSE than host McICA (183.9 vs 164.5 s/call) and device inatm alone was
+! worse too -- only the PAIR pays, because either half alone just moves where the migration
+! happens. Steps 4 and 5 are therefore one change and are judged together.
+!
+! It stays a SEPARATE kernel from the solver loop below. That is not stylistic: fusing inatm into
+! the solver kernel is exactly what triggers the NVVM backend failure
+!   nvvmCompileProgram: failed with error 9 ... parse '%lsym...' defined with type 'i8**'
+! which the LW port bisected to inatm being necessary AND sufficient (drop_inatm compiles,
+! only_inatm fails, every other stage compiles alone and together; marking all the assumed-shape
+! dummies `contiguous` did not help, and no flag knob did either). Two kernels compile; one does
+! not. Do not merge these loops.
+!
+! THE SCALARS. inatm_sw has five scalar intent(out) arguments. Four of them -- nlayers, inflag,
+! iceflag, liqflag -- are column-INVARIANT (nlay, inflgsw, iceflgsw, liqflgsw), but a scalar
+! written inside a parallel region is firstprivate: the device copies never reach the host, so
+! after this loop the host copies would be undefined and the solver kernel below would
+! firstprivate that garbage. They are set here on the host instead, which is what LW does with
+! its nlayers. The fifth, tbound, is genuinely PER COLUMN and is a pool slot now (sr_tbound) --
+! see the note at its declaration; as a scalar it was both a lost value and a write race.
+      nlayers = nlay
+      inflag  = inflgsw
+      iceflag = iceflgsw
+      liqflag = liqflgsw
+
+!$acc parallel loop gang vector
       do iplon = 1, ncol
 
 ! Prepare atmosphere profile from GCM for use in RRTMG, and define
@@ -10352,7 +10492,7 @@
               adjes, dyofyr, scon, inflgsw, iceflgsw, liqflgsw, &
               cldfmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl, ciwpmcl, clwpmcl, cswpmcl, &
               reicmcl, relqmcl, resnmcl, tauaer, ssaaer, asmaer, &
-              nlayers, sr_pavel(:,iplon), sr_pz(:,iplon), sr_pdp(:,iplon), sr_tavel(:,iplon), sr_tz(:,iplon), tbound, &
+              nlayers, sr_pavel(:,iplon), sr_pz(:,iplon), sr_pdp(:,iplon), sr_tavel(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), &
                    sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
               sr_adjflux(:,iplon), sr_solvar(:,iplon), inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), sr_taucmc(:,:,iplon), &
               sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), sr_fsfcmc(:,:,iplon), sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), &
@@ -10398,7 +10538,7 @@
 ! reference atmospheres.
 
          call setcoef_sw(nlayers, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
-                         sr_tz(:,iplon), tbound, sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+                         sr_tz(:,iplon), sr_tbound(iplon), sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
                          laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
                          sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
                               sr_coln2o(:,iplon), &
@@ -10530,7 +10670,7 @@
 
          call spcvmc_sw &
              (nlayers, istart, iend, icpr, iout, &
-              sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), tbound, sr_albdif(:,iplon), &
+              sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), sr_albdif(:,iplon), &
                    sr_albdir(:,iplon), &
               sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), sr_ztaormc(:,:,iplon), &
               sr_ztaua(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), cossza, sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
@@ -10618,7 +10758,7 @@
 
              call spcvmc_sw &
                  (nlayers, istart, iend, icpr, iout, &
-                  sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), tbound, sr_albdif(:,iplon), &
+                  sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), sr_albdif(:,iplon), &
                        sr_albdir(:,iplon), &
                   sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), &
                        sr_ztaormc(:,:,iplon), &
@@ -10666,6 +10806,9 @@
 
 !*************************************************************************
       real(kind=rb) function earth_sun(idn)
+!$acc routine seq   ! PHASE RRTMG SW step 5: inatm_sw calls this, and inatm_sw now runs on the
+!                     device. `pi` comes from rrsw_con, which is `!$acc declare create`d and
+!                     pushed once at init, so the device copy is the one this reads.
 !*************************************************************************
 !
 !  Purpose: Function to calculate the correction factor of Earth's orbit
