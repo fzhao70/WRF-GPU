@@ -8887,7 +8887,7 @@
       subroutine vrtqdr_sw(klev, kw, &
                            pref, prefd, ptra, ptrad, &
                            pdbt, prdnd, prup, prupd, ptdbt, &
-                           pfd, pfu)
+                           pfd, pfu, ztdn)
 !$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
 !                     routine vector alternating partitioned and redundant loops over shared
 !                     scratch is exactly the Volta independent-thread-scheduling race that
@@ -8947,7 +8947,14 @@
       integer(kind=im) :: ikp, ikx, jk
 
       real(kind=rb) :: zreflect
-      real(kind=rb) :: ztdn(klev+1)  
+! PHASE RRTMG SW step 6c: ztdn was an AUTOMATIC array, which nvfortran places in per-thread CUDA
+! global memory ("CUDA global memory used for ztdn" in -Minfo). That was survivable at
+! vector_length(1) -- one allocation per column -- and it is what the step 3b notes dismissed as
+! "fine for correctness, worth revisiting for performance". At vector_length(128) it is 112x more
+! allocations, twice per g-point, and the device heap runs out: malloc returns null and the
+! dereference is CUDA_ERROR_ILLEGAL_ADDRESS. It is a caller-supplied pool slice now, so there is
+! no device-side allocation left in this routine at all.
+      real(kind=rb), intent(inout) :: ztdn(:)  
 
 ! Definitions
 !
@@ -9056,6 +9063,7 @@
 ! automatics (~600 KB/column, of which ztaug+ztaur are ~86%), which a one-thread-per-column
 ! kernel cannot carry on a 512 KB/thread stack -- and which concurrent gangs would race on
 ! if left as shared module scratch. Mirrors LW's rtrnmc_alloc_pool.
+      real(kind=rb), allocatable, save :: sp_ztdn(:,:,:)
       real(kind=rb), allocatable, save :: sp_zdbt(:,:,:)
       real(kind=rb), allocatable, save :: sp_zdbt_nodel(:,:,:)
       real(kind=rb), allocatable, save :: sp_zrdnd(:,:,:)
@@ -9104,7 +9112,7 @@
       !$acc              sp_zdbtc, sp_ztdbtc, sp_zdbtc_nodel, sp_ztdbt_nodel, sp_ztdbtc_nodel, sp_zcd,  &
       !$acc              sp_zcu, sp_zfd, sp_zfu, sp_zgcc, sp_zgco, sp_zomcc, sp_zomco, sp_ztauc,  &
       !$acc              sp_ztauo, sp_zincflx, sp_zsflxzen, sp_ztaug, sp_ztaur, sp_lrtchkclr,  &
-      !$acc              sp_lrtchkcld)
+      !$acc              sp_lrtchkcld, sp_ztdn)
       integer(kind=im), save :: sp_nslot = 0
 
       contains
@@ -9114,12 +9122,14 @@
       subroutine spcvmc_alloc_pool(nlayers, nslot)
       integer(kind=im), intent(in) :: nlayers, nslot
       if (sp_nslot .ge. nslot) return
+      if (sp_nslot .gt. 0) deallocate(sp_ztdn)
       if (sp_nslot .gt. 0) deallocate(sp_zdbt, sp_zdbt_nodel, sp_zrdnd, sp_zrdndc, sp_zref, sp_zrefc,  &
       &          sp_zrefo, sp_zrefd, sp_zrefdc, sp_zrefdo, sp_zrup, sp_zrupd, sp_zrupc, sp_zrupdc, sp_ztdbt,  &
       &          sp_ztra, sp_ztrac, sp_ztrao, sp_ztrad, sp_ztradc, sp_ztrado, sp_zdbtc, sp_ztdbtc,  &
       &          sp_zdbtc_nodel, sp_ztdbt_nodel, sp_ztdbtc_nodel, sp_zcd, sp_zcu, sp_zfd, sp_zfu, sp_zgcc,  &
       &          sp_zgco, sp_zomcc, sp_zomco, sp_ztauc, sp_ztauo, sp_zincflx, sp_zsflxzen, sp_ztaug,  &
       &          sp_ztaur, sp_lrtchkclr, sp_lrtchkcld)
+      allocate(sp_ztdn(ngptsw,nlayers+1,nslot))
       allocate(sp_zdbt(ngptsw,nlayers+1,nslot))
       allocate(sp_zdbt_nodel(ngptsw,nlayers+1,nslot))
       allocate(sp_zrdnd(ngptsw,nlayers+1,nslot))
@@ -9166,6 +9176,44 @@
       end subroutine spcvmc_alloc_pool
 
 ! ---------------------------------------------------------------------------
+!------------------------------------------------------------------------------------------
+! PHASE RRTMG SW step 6c: taumol_sw, lifted out of spcvmc_sw so it can run in its OWN kernel.
+!
+! WHY THIS ROUTINE EXISTS. spcvmc_sw is `!$acc routine vector` from 6c onward, with one lane per
+! g-point. In OpenACC, any statement inside a vector routine that is NOT within an
+! `!$acc loop vector` executes REDUNDANTLY in every lane. taumol_sw is the most expensive stage
+! in the SW chain, so leaving it there would have run it 112 times per column -- almost certainly
+! net slower than the vector_length(1) baseline it was meant to beat, while still producing
+! correct answers. That failure mode is worse than a wrong answer: it would have read as
+! "g-point vectorisation does not work here".
+!
+! It is `routine seq` and rrtmg_sw calls it from a separate vector_length(1) kernel that runs to
+! completion before the solver kernel launches. No plumbing was needed either way: taumol's
+! outputs already land in the sp_* pool.
+!------------------------------------------------------------------------------------------
+      subroutine spcvmc_taumol_sw &
+            (nlayers, &
+             laytrop, jp, jt, jt1, &
+             colch4, colco2, colh2o, colmol, colo2, colo3, &
+             fac00, fac01, fac10, fac11, &
+             selffac, selffrac, indself, forfac, forfrac, indfor, islot)
+!$acc routine seq
+      use rrtmg_sw_taumol, only : taumol_sw
+      integer(kind=im), intent(in) :: nlayers, laytrop, islot
+      integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:), indself(:), indfor(:)
+      real(kind=rb), intent(in) :: colch4(:), colco2(:), colh2o(:), colmol(:), colo2(:), colo3(:)
+      real(kind=rb), intent(in) :: fac00(:), fac01(:), fac10(:), fac11(:)
+      real(kind=rb), intent(in) :: selffac(:), selffrac(:), forfac(:), forfrac(:)
+
+      call taumol_sw(nlayers, &
+                     colh2o, colco2, colch4, colo2, colo3, colmol, &
+                     laytrop, jp, jt, jt1, &
+                     fac00, fac01, fac10, fac11, &
+                     selffac, selffrac, indself, forfac, forfrac, indfor, &
+                     sp_zsflxzen(:,islot), sp_ztaug(:,:,islot), sp_ztaur(:,:,islot))
+
+      end subroutine spcvmc_taumol_sw
+
       subroutine spcvmc_sw &
             (nlayers, istart, iend, icpr, iout, &
              pavel, tavel, pz, tz, tbound, palbd, palbp, &
@@ -9177,13 +9225,24 @@
              selffac, selffrac, indself, forfac, forfrac, indfor, &
              pbbfd, pbbfu, pbbcd, pbbcu, puvfd, puvcd, pnifd, pnicd, &
              pbbfddir, pbbcddir, puvfddir, puvcddir, pnifddir, pnicddir, islot)
-!$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
-!                     routine vector alternating partitioned and redundant loops over shared
-!                     scratch is exactly the Volta independent-thread-scheduling race that
-!                     zeroed GLW in the LW port (rtrnmc, cc70). See PHASE_RRTMG_DESIGN.md.
+!$acc routine vector
+! PHASE RRTMG SW step 6c: `vector`, not `seq`. Steps 2-5 kept this `routine seq` because a
+! routine vector alternating PARTITIONED and REDUNDANT loops over SHARED scratch is exactly the
+! Volta independent-thread-scheduling race that zeroed GLW in the LW port (rtrnmc, cc70).
+! That hazard has been removed rather than risked, and by construction rather than by testing:
+!   6a  gave every per-g-point scratch array its own g-point slice, so lanes share no storage;
+!   6a-fix put the g-point dimension FIRST so those lane accesses coalesce;
+!   6b  collapsed the band/g-point nest, removing the carried `iw` counter, and lifted the one
+!       genuine cross-lane dependency -- the flux sums -- into its own level-parallel loop;
+!   6c  moved taumol_sw out entirely (see spcvmc_taumol_sw above), because it would otherwise
+!       run redundantly in all 112 lanes.
+! What remains outside an `!$acc loop vector` here is per-column scalar setup and the zeroing of
+! the output flux arrays -- redundant across lanes, but writing IDENTICAL values, never a
+! read-modify-write of shared state. That distinction is the whole difference from the LW race.
+! reftra_sw and vrtqdr_sw stay `routine seq`: each lane runs its own copy on its own slice.
 ! ---------------------------------------------------------------------------
 !
-! Purpose: Contains spectral loop to compute the shortwave radiative fluxes, 
+! Purpose: Contains spectral loop to compute the shortwave radiative fluxes,
 !          using the two-stream method of H. Barker and McICA, the Monte-Carlo
 !          Independent Column Approximation, for the representation of 
 !          sub-grid cloud variability (i.e. cloud overlap).
@@ -9407,13 +9466,13 @@
 
 
 ! Calculate the optical depths for gaseous absorption and Rayleigh scattering
-
-      call taumol_sw(klev, &
-                     colh2o, colco2, colch4, colo2, colo3, colmol, &
-                     laytrop, jp, jt, jt1, &
-                     fac00, fac01, fac10, fac11, &
-                     selffac, selffrac, indself, forfac, forfrac, indfor, &
-                     sp_zsflxzen(:,islot), sp_ztaug(:,:,islot), sp_ztaur(:,:,islot))
+! PHASE RRTMG SW step 6c: the taumol_sw call has MOVED OUT of this routine, into
+! spcvmc_taumol_sw, which rrtmg_sw invokes from a separate preceding kernel. See the comment on
+! that routine for why -- in one sentence: this routine is `!$acc routine vector` now, and
+! anything here outside an `!$acc loop vector` executes REDUNDANTLY in all 112 lanes, which for
+! taumol would be 112x the most expensive stage in the chain.
+! Its outputs (sp_zsflxzen, sp_ztaug, sp_ztaur) are pool arrays, so they are already waiting
+! here with no plumbing needed -- the same piece of luck that made the inatm_sw split free.
 
 ! Top of shortwave spectral band loop, jb = 16 -> 29; ibm = 1 -> 14
 
@@ -9429,6 +9488,7 @@
 !      `ibm` (24x) and `jb` (1x) are, and all three are derivable from iw.
 ! Removing the carried `iw = iw+1` is the whole point: it is the loop-carried dependency that
 ! makes the g-points look sequential when they are in fact mutually independent.
+!$acc loop vector private(jb, ibm)
 ! The iout guard is on the HOST, at the single place iout is set (search RRTMG_SW_IOUT_GUARD in
 ! rrtmg_sw) -- it cannot live here, because spcvmc_sw is `!$acc routine seq` and can neither
 ! stop nor write, and threading an ierr out of it for a condition the driver hardcodes would be
@@ -9678,14 +9738,14 @@
             call vrtqdr_sw(klev, iw, &
                            sp_zrefc(iw,:,islot), sp_zrefdc(iw,:,islot), sp_ztrac(iw,:,islot), sp_ztradc(iw,:,islot), &
                            sp_zdbtc(iw,:,islot), sp_zrdndc(iw,:,islot), sp_zrupc(iw,:,islot), sp_zrupdc(iw,:,islot), sp_ztdbtc(iw,:,islot), &
-                           sp_zcd(iw,:,islot), sp_zcu(iw,:,islot))
+                           sp_zcd(iw,:,islot), sp_zcu(iw,:,islot), sp_ztdn(iw,:,islot))
       
 ! Vertical quadrature for cloudy fluxes
 
             call vrtqdr_sw(klev, iw, &
                            sp_zref(iw,:,islot), sp_zrefd(iw,:,islot), sp_ztra(iw,:,islot), sp_ztrad(iw,:,islot), &
                            sp_zdbt(iw,:,islot), sp_zrdnd(iw,:,islot), sp_zrup(iw,:,islot), sp_zrupd(iw,:,islot), sp_ztdbt(iw,:,islot), &
-                           sp_zfd(iw,:,islot), sp_zfu(iw,:,islot))
+                           sp_zfd(iw,:,islot), sp_zfu(iw,:,islot), sp_ztdn(iw,:,islot))
 
 ! Upwelling and downwelling fluxes at levels
 !   Two-stream calculations go from top to bottom; 
@@ -9708,6 +9768,11 @@
 ! zero seed, which is exact in IEEE. The g-point summation ORDER is unchanged (1 -> ngptsw), so
 ! no other reassociation occurs. Had the arrays carried a nonzero value in, this restructure
 ! would NOT have been bit-identical and would have needed judging on magnitude instead.
+! PHASE RRTMG SW step 6c: parallel over LEVELS, g-point sum sequential within each lane. Each
+! lane owns one ikl and is the sole writer of pbb*/puv*/pni*(ikl), so no atomics are needed and
+! there is no cross-lane sharing. The accumulators are scalars, hence lane-private for free.
+!$acc loop vector private(ikl, ibm, zinc, zsbbfu, zsbbfd, zsbbcu, zsbbcd, zsbbfddir,  &
+!$acc   zsbbcddir, zsuvcd, zsuvfd, zsuvcddir, zsuvfddir, zsnicd, zsnifd, zsnicddir, zsnifddir)
       do jk = 1, klev+1
          ikl = klev+2-jk
          zsbbfu = 0._rb ; zsbbfd = 0._rb ; zsbbcu = 0._rb ; zsbbcd = 0._rb
@@ -9827,7 +9892,7 @@
 ! use association to GCM initialization area ***
 !      use rrtmg_sw_init, only: rrtmg_sw_ini
       use rrtmg_sw_setcoef, only: setcoef_sw
-      use rrtmg_sw_spcvmc, only: spcvmc_sw, spcvmc_alloc_pool
+      use rrtmg_sw_spcvmc, only: spcvmc_sw, spcvmc_taumol_sw, spcvmc_alloc_pool
 
       implicit none
 
@@ -9851,6 +9916,16 @@
 ! declarations -- this was a scalar and silently carried only the last column's value once
 ! step 3 moved inatm_sw into its own loop.
       real(kind=rb), allocatable, save :: sr_tbound(:)
+! PHASE RRTMG SW step 6c: five PER-COLUMN scalars that now cross a kernel boundary. Kernel A
+! computes them (setcoef outputs, the clamped zenith cosine, the cloud-property flag) and kernel
+! B consumes them. A gang-private scalar does NOT survive between kernels, so as plain locals
+! they would have arrived in kernel B undefined -- the same defect class as the tbound scalar
+! fixed at step 5, and equally invisible to the gates if the values happened to be uniform.
+      real(kind=rb), allocatable, save :: sr_cossza(:)
+      integer(kind=im), allocatable, save :: sr_icpr(:)
+      integer(kind=im), allocatable, save :: sr_laytrop(:)
+      integer(kind=im), allocatable, save :: sr_layswtch(:)
+      integer(kind=im), allocatable, save :: sr_laylow(:)
       real(kind=rb), allocatable, save :: sr_coldry(:,:)
       real(kind=rb), allocatable, save :: sr_wkl(:,:,:)
       real(kind=rb), allocatable, save :: sr_adjflux(:,:)
@@ -9933,7 +10008,7 @@
       real(kind=rb), allocatable, save :: sr_difdnuv(:,:)
       real(kind=rb), allocatable, save :: sr_dirdnir(:,:)
       real(kind=rb), allocatable, save :: sr_difdnir(:,:)
-      !$acc declare create(sr_tbound)
+      !$acc declare create(sr_tbound, sr_cossza, sr_icpr, sr_laytrop, sr_layswtch, sr_laylow)
       !$acc declare create(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl, sr_adjflux,  &
       !$acc        sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt, sr_jt1,  &
       !$acc        sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
@@ -9954,7 +10029,7 @@
       subroutine rrtmg_sw_alloc_pool(nlay, nslot)
       integer(kind=im), intent(in) :: nlay, nslot
       if (sr_nslot .ge. nslot) return
-      if (sr_nslot .gt. 0) deallocate(sr_tbound)
+      if (sr_nslot .gt. 0) deallocate(sr_tbound, sr_cossza, sr_icpr, sr_laytrop, sr_layswtch, sr_laylow)
       if (sr_nslot .gt. 0) deallocate(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl,  &
       &          sr_adjflux, sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt,  &
       &          sr_jt1, sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
@@ -9968,6 +10043,11 @@
       &          sr_zuvclnddir, sr_zniclnd, sr_zniclnddir, sr_swnflx, sr_swnflxc, sr_dirdflux,  &
       &          sr_difdflux, sr_uvdflx, sr_nidflx, sr_dirdnuv, sr_difdnuv, sr_dirdnir, sr_difdnir)
       allocate(sr_tbound(nslot))
+      allocate(sr_cossza(nslot))
+      allocate(sr_icpr(nslot))
+      allocate(sr_laytrop(nslot))
+      allocate(sr_layswtch(nslot))
+      allocate(sr_laylow(nslot))
       allocate(sr_pavel(nlay+1,nslot))
       allocate(sr_tavel(nlay+1,nslot))
       allocate(sr_pz(0:nlay+1,nslot))
@@ -10555,10 +10635,11 @@
 ! So the constraint is kernel FUSION, not inatm-on-device. Keep them as two loops.
 !
 ! seq stages + vector_length(1): anything wider re-creates the Volta race that zeroed GLW in LW.
-! MEASURED 2026-08-05: this kernel is 21.5 s of the 35.4 s SW portion (61%) and vector_length(1)
-! means the gang count IS the thread count -- ~400 threads at 400-wide. It is the single biggest
-! remaining item in SW, far ahead of the driver's host staging loop (2.19 s) and scatter
-! (0.17 s), which together are only 6.7% of SW and are NOT worth porting.
+! PHASE RRTMG SW step 6c -- KERNEL A of two. One thread per column, as before.
+! cldprmc / setcoef / taumol / the optical-property staging stay at vector_length(1): they have
+! no g-point parallelism to exploit, and putting them in the wide kernel would run them
+! REDUNDANTLY in all 112 lanes (see spcvmc_taumol_sw). The solver moved to kernel B below.
+! The two kernels hand off entirely through the sr_*/sp_* pools, so there is no plumbing.
 !$acc parallel loop gang num_gangs(ncol) vector_length(1) &
 !$acc   reduction(max:ierr)
       do iplon = 1, ncol
@@ -10582,7 +10663,7 @@
             ierr = max(ierr, cldprmc_ierr)
             cycle
          endif
-         icpr = 1
+         sr_icpr(iplon) = 1
 
 ! Calculate coefficients for the temperature and pressure dependence of the 
 ! molecular absorption coefficients by interpolating data from stored
@@ -10590,7 +10671,7 @@
 
          call setcoef_sw(nlayers, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
                          sr_tz(:,iplon), sr_tbound(iplon), sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
-                         laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                         sr_laytrop(iplon), sr_layswtch(iplon), sr_laylow(iplon), sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
                          sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
                               sr_coln2o(:,iplon), &
                          sr_colo2(:,iplon), sr_colo3(:,iplon), sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), &
@@ -10603,8 +10684,18 @@
 !  Prevent using value of zero; ideally, SW model is not called from host model when sun 
 !  is below horizon
 
-         cossza = coszen(iplon)
-         if (cossza .le. zepzen) cossza = zepzen
+         sr_cossza(iplon) = coszen(iplon)
+! PHASE RRTMG SW step 6c: taumol_sw, hoisted out of spcvmc_sw into kernel A. Its outputs land in
+! the sp_* pool, which kernel B reads.
+         call spcvmc_taumol_sw(nlayers, &
+              sr_laytrop(iplon), sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+              sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
+              sr_colo2(:,iplon), sr_colo3(:,iplon), &
+              sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
+              sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), &
+              sr_forfac(:,iplon), sr_forfrac(:,iplon), sr_indfor(:,iplon), iplon)
+
+         if (sr_cossza(iplon) .le. zepzen) sr_cossza(iplon) = zepzen
 
 ! Transfer albedo, cloud and aerosol properties into arrays for 2-stream radiative transfer 
 
@@ -10719,14 +10810,23 @@
             sr_znifddir(i,iplon) = 0._rb
          enddo
 
+      enddo
+!  ^^ end of KERNEL A.
+
+! PHASE RRTMG SW step 6c -- KERNEL B. vector_length(128): 112 lanes, ONE PER G-POINT, which is
+! the whole point of steps 6a/6a-fix/6b. This kernel was ~200 threads; it is now ~200 gangs x 112
+! lanes. spcvmc_sw is `routine vector` and carries the two `!$acc loop vector` loops.
+!$acc parallel loop gang num_gangs(ncol) vector_length(128)
+      do iplon = 1, ncol
+
          call spcvmc_sw &
-             (nlayers, istart, iend, icpr, iout, &
+             (nlayers, istart, iend, sr_icpr(iplon), iout, &
               sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), sr_albdif(:,iplon), &
                    sr_albdir(:,iplon), &
               sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), sr_ztaormc(:,:,iplon), &
-              sr_ztaua(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), cossza, sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+              sr_ztaua(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), sr_cossza(iplon), sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
                    sr_adjflux(:,iplon), &
-              laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+              sr_laytrop(iplon), sr_layswtch(iplon), sr_laylow(iplon), sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
               sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
                    sr_coln2o(:,iplon), sr_colo2(:,iplon), sr_colo3(:,iplon), &
               sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
@@ -10808,14 +10908,14 @@
              enddo         
 
              call spcvmc_sw &
-                 (nlayers, istart, iend, icpr, iout, &
+                 (nlayers, istart, iend, sr_icpr(iplon), iout, &
                   sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), sr_albdif(:,iplon), &
                        sr_albdir(:,iplon), &
                   sr_zcldfmc(:,:,iplon), sr_ztaucmc(:,:,iplon), sr_zasycmc(:,:,iplon), sr_zomgcmc(:,:,iplon), &
                        sr_ztaormc(:,:,iplon), &
-                  sr_ztauacln(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), cossza, sr_coldry(:,iplon), &
+                  sr_ztauacln(:,:,iplon), sr_zasya(:,:,iplon), sr_zomga(:,:,iplon), sr_cossza(iplon), sr_coldry(:,iplon), &
                        sr_wkl(:,:,iplon), sr_adjflux(:,iplon), &
-                  laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                  sr_laytrop(iplon), sr_layswtch(iplon), sr_laylow(iplon), sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
                   sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
                        sr_coln2o(:,iplon), sr_colo2(:,iplon), sr_colo3(:,iplon), &
                   sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
