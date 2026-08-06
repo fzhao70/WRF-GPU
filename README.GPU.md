@@ -36,20 +36,27 @@ between kernels: that creates a *second*, separate device copy and the kernel re
 ## 2. Configure
 
 ```bash
-./configure          # pick the nvhpc dm+sm-less GPU option used previously; then:
+./configure          # choose 86 (NVHPC OpenACC GPU, dmpar), nesting 1
 ```
 
-**`configure.wrf` is generated and needs one manual fix after every `./configure`:** the netcdf
-module's C library lives in `lib64`, not `lib`. In `LIB_EXTERNAL` (~line 120) make sure BOTH
-paths and BOTH libraries appear:
+**There is no separate V100 menu entry — that is deliberate.** Option 86's stanza emits a
+GPU TARGET SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at BUILD time
+(`a100` | `v100` | `portable`, **default `v100`**), so one configure serves both node types.
+The menu label lists both architectures.
 
-```
--L<netcdf-prefix>/lib -L<netcdf-prefix>/lib64 -lnetcdff -lnetcdf
+Since the commit that added this section, everything that used to need hand-patching after
+`./configure` is generated automatically (the switch block lives in `arch/configure.defaults`;
+the netcdf `lib64` path and the `-lnetcdf` detection fix live in `arch/Config.pl` and
+`configure`). After any configure, verify rather than patch:
+
+```bash
+grep -c 'WRF_GPU_ARCH' configure.wrf          # >0: switch block present
+grep 'lnetcdff -lnetcdf' configure.wrf        # BOTH libraries on the link line
 ```
 
-A pre-patched copy from the last working configure is kept as `configure.wrf.pre-lib64fix`'s
-sibling — diff against it if unsure. `external/io_netcdf/makefile` already carries the same
-`-L$(NETCDFPATH)/lib64` fix in-tree.
+If either check fails on a future WRF version bump, the reference is
+`phase0/configure.wrf.known-good-v100`. `external/io_netcdf/makefile` carries its own
+`-L$(NETCDFPATH)/lib64` in-tree.
 
 ## 3. Build
 

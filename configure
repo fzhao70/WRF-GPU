@@ -251,7 +251,11 @@ if [ -n "$NETCDF" ] ; then
   else
     USENETCDFF=" "
   fi
-  if [ -f "$NETCDF_C/lib/libnetcdf.a" -o -f "$NETCDF_C/lib/libnetcdf.so" -o -f "$NETCDF_C/lib/libnetcdf.dll.a" ] ; then
+  # NCAR spack stacks put the C library in lib64, and NETCDF_C may be unset (netcdf-c folded
+  # into the netcdf module).  Check lib64 and fall back to $NETCDF, or -lnetcdf silently
+  # disappears from LIB_EXTERNAL and the link dies with "cannot find -lnetcdf".
+  if [ -f "$NETCDF_C/lib/libnetcdf.a" -o -f "$NETCDF_C/lib/libnetcdf.so" -o -f "$NETCDF_C/lib/libnetcdf.dll.a" \
+       -o -f "$NETCDF_C/lib64/libnetcdf.so" -o -f "$NETCDF/lib64/libnetcdf.so" -o -f "$NETCDF/lib/libnetcdf.so" ] ; then
     USENETCDF="-lnetcdf"
   else
     USENETCDF=" "
