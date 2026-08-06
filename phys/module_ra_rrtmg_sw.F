@@ -9120,48 +9120,48 @@
       &          sp_zdbtc_nodel, sp_ztdbt_nodel, sp_ztdbtc_nodel, sp_zcd, sp_zcu, sp_zfd, sp_zfu, sp_zgcc,  &
       &          sp_zgco, sp_zomcc, sp_zomco, sp_ztauc, sp_ztauo, sp_zincflx, sp_zsflxzen, sp_ztaug,  &
       &          sp_ztaur, sp_lrtchkclr, sp_lrtchkcld)
-      allocate(sp_zdbt(nlayers+1,ngptsw,nslot))
-      allocate(sp_zdbt_nodel(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrdnd(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrdndc(nlayers+1,ngptsw,nslot))
-      allocate(sp_zref(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrefc(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrefo(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrefd(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrefdc(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrefdo(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrup(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrupd(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrupc(nlayers+1,ngptsw,nslot))
-      allocate(sp_zrupdc(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztdbt(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztra(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztrac(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztrao(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztrad(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztradc(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztrado(nlayers+1,ngptsw,nslot))
-      allocate(sp_zdbtc(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztdbtc(nlayers+1,ngptsw,nslot))
-      allocate(sp_zdbtc_nodel(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztdbt_nodel(nlayers+1,ngptsw,nslot))
-      allocate(sp_ztdbtc_nodel(nlayers+1,ngptsw,nslot))
-      allocate(sp_zcd(nlayers+1,ngptsw,nslot))
-      allocate(sp_zcu(nlayers+1,ngptsw,nslot))
-      allocate(sp_zfd(nlayers+1,ngptsw,nslot))
-      allocate(sp_zfu(nlayers+1,ngptsw,nslot))
-      allocate(sp_zgcc(nlayers,ngptsw,nslot))
-      allocate(sp_zgco(nlayers,ngptsw,nslot))
-      allocate(sp_zomcc(nlayers,ngptsw,nslot))
-      allocate(sp_zomco(nlayers,ngptsw,nslot))
-      allocate(sp_ztauc(nlayers,ngptsw,nslot))
-      allocate(sp_ztauo(nlayers,ngptsw,nslot))
+      allocate(sp_zdbt(ngptsw,nlayers+1,nslot))
+      allocate(sp_zdbt_nodel(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrdnd(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrdndc(ngptsw,nlayers+1,nslot))
+      allocate(sp_zref(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrefc(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrefo(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrefd(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrefdc(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrefdo(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrup(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrupd(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrupc(ngptsw,nlayers+1,nslot))
+      allocate(sp_zrupdc(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztdbt(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztra(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztrac(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztrao(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztrad(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztradc(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztrado(ngptsw,nlayers+1,nslot))
+      allocate(sp_zdbtc(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztdbtc(ngptsw,nlayers+1,nslot))
+      allocate(sp_zdbtc_nodel(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztdbt_nodel(ngptsw,nlayers+1,nslot))
+      allocate(sp_ztdbtc_nodel(ngptsw,nlayers+1,nslot))
+      allocate(sp_zcd(ngptsw,nlayers+1,nslot))
+      allocate(sp_zcu(ngptsw,nlayers+1,nslot))
+      allocate(sp_zfd(ngptsw,nlayers+1,nslot))
+      allocate(sp_zfu(ngptsw,nlayers+1,nslot))
+      allocate(sp_zgcc(ngptsw,nlayers,nslot))
+      allocate(sp_zgco(ngptsw,nlayers,nslot))
+      allocate(sp_zomcc(ngptsw,nlayers,nslot))
+      allocate(sp_zomco(ngptsw,nlayers,nslot))
+      allocate(sp_ztauc(ngptsw,nlayers,nslot))
+      allocate(sp_ztauo(ngptsw,nlayers,nslot))
       allocate(sp_zincflx(ngptsw,nslot))
       allocate(sp_zsflxzen(ngptsw,nslot))
       allocate(sp_ztaug(nlayers,ngptsw,nslot))
       allocate(sp_ztaur(nlayers,ngptsw,nslot))
-      allocate(sp_lrtchkclr(nlayers,ngptsw,nslot))
-      allocate(sp_lrtchkcld(nlayers,ngptsw,nslot))
+      allocate(sp_lrtchkclr(ngptsw,nlayers,nslot))
+      allocate(sp_lrtchkcld(ngptsw,nlayers,nslot))
       sp_nslot = nslot
       end subroutine spcvmc_alloc_pool
 
@@ -9465,29 +9465,29 @@
 
 ! Clear-sky    
 !   TOA direct beam    
-            sp_ztdbtc(1,iw,islot)=1.0_rb
-            sp_ztdbtc_nodel(1,iw,islot)=1.0_rb
+            sp_ztdbtc(iw,1,islot)=1.0_rb
+            sp_ztdbtc_nodel(iw,1,islot)=1.0_rb
 !   Surface values
-            sp_zdbtc(klev+1,iw,islot) =0.0_rb
-            sp_ztrac(klev+1,iw,islot) =0.0_rb
-            sp_ztradc(klev+1,iw,islot)=0.0_rb
-            sp_zrefc(klev+1,iw,islot) =palbp(ibm)
-            sp_zrefdc(klev+1,iw,islot)=palbd(ibm)
-            sp_zrupc(klev+1,iw,islot) =palbp(ibm)
-            sp_zrupdc(klev+1,iw,islot)=palbd(ibm)
+            sp_zdbtc(iw,klev+1,islot) =0.0_rb
+            sp_ztrac(iw,klev+1,islot) =0.0_rb
+            sp_ztradc(iw,klev+1,islot)=0.0_rb
+            sp_zrefc(iw,klev+1,islot) =palbp(ibm)
+            sp_zrefdc(iw,klev+1,islot)=palbd(ibm)
+            sp_zrupc(iw,klev+1,islot) =palbp(ibm)
+            sp_zrupdc(iw,klev+1,islot)=palbd(ibm)
            
 ! Total sky    
 !   TOA direct beam    
-            sp_ztdbt(1,iw,islot)=1.0_rb
-            sp_ztdbt_nodel(1,iw,islot)=1.0_rb
+            sp_ztdbt(iw,1,islot)=1.0_rb
+            sp_ztdbt_nodel(iw,1,islot)=1.0_rb
 !   Surface values
-            sp_zdbt(klev+1,iw,islot) =0.0_rb
-            sp_ztra(klev+1,iw,islot) =0.0_rb
-            sp_ztrad(klev+1,iw,islot)=0.0_rb
-            sp_zref(klev+1,iw,islot) =palbp(ibm)
-            sp_zrefd(klev+1,iw,islot)=palbd(ibm)
-            sp_zrup(klev+1,iw,islot) =palbp(ibm)
-            sp_zrupd(klev+1,iw,islot)=palbd(ibm)
+            sp_zdbt(iw,klev+1,islot) =0.0_rb
+            sp_ztra(iw,klev+1,islot) =0.0_rb
+            sp_ztrad(iw,klev+1,islot)=0.0_rb
+            sp_zref(iw,klev+1,islot) =palbp(ibm)
+            sp_zrefd(iw,klev+1,islot)=palbd(ibm)
+            sp_zrup(iw,klev+1,islot) =palbp(ibm)
+            sp_zrupd(iw,klev+1,islot)=palbd(ibm)
     
 ! Top of layer loop
             do jk=1,klev
@@ -9499,11 +9499,11 @@
 
 ! Set logical flag to do REFTRA calculation
 !   Do REFTRA for all clear layers
-               sp_lrtchkclr(jk,iw,islot)=.true.
+               sp_lrtchkclr(iw,jk,islot)=.true.
 
 !   Do REFTRA only for cloudy layers in profile, since already done for clear layers
-               sp_lrtchkcld(jk,iw,islot)=.false.
-               sp_lrtchkcld(jk,iw,islot)=(pcldfmc(ikl,iw) > repclc)
+               sp_lrtchkcld(iw,jk,islot)=.false.
+               sp_lrtchkcld(iw,jk,islot)=(pcldfmc(ikl,iw) > repclc)
 
 ! Clear-sky optical parameters - this section inactive     
 !   Original
@@ -9518,10 +9518,10 @@
 !               zomco(jk) = zomco(jk) / ztauo(jk)
 
 ! Clear-sky optical parameters including aerosols
-               sp_ztauc(jk,iw,islot) = sp_ztaur(ikl,iw,islot) + sp_ztaug(ikl,iw,islot) + ptaua(ikl,ibm)
-               sp_zomcc(jk,iw,islot) = sp_ztaur(ikl,iw,islot) * 1.0_rb + ptaua(ikl,ibm) * pomga(ikl,ibm)
-               sp_zgcc(jk,iw,islot) = pasya(ikl,ibm) * pomga(ikl,ibm) * ptaua(ikl,ibm) / sp_zomcc(jk,iw,islot)
-               sp_zomcc(jk,iw,islot) = sp_zomcc(jk,iw,islot) / sp_ztauc(jk,iw,islot)
+               sp_ztauc(iw,jk,islot) = sp_ztaur(ikl,iw,islot) + sp_ztaug(ikl,iw,islot) + ptaua(ikl,ibm)
+               sp_zomcc(iw,jk,islot) = sp_ztaur(ikl,iw,islot) * 1.0_rb + ptaua(ikl,ibm) * pomga(ikl,ibm)
+               sp_zgcc(iw,jk,islot) = pasya(ikl,ibm) * pomga(ikl,ibm) * ptaua(ikl,ibm) / sp_zomcc(iw,jk,islot)
+               sp_zomcc(iw,jk,islot) = sp_zomcc(iw,jk,islot) / sp_ztauc(iw,jk,islot)
 
 ! Pre-delta-scaling clear and cloudy direct beam transmittance (must use 'orig', unscaled cloud OD)       
 !   \/\/\/ This block of code is only needed for direct beam calculation
@@ -9534,7 +9534,7 @@
 
 ! Use exponential lookup table for transmittance, or expansion of 
 ! exponential for low tau
-               ze1 = sp_ztauc(jk,iw,islot) / prmu0
+               ze1 = sp_ztauc(iw,jk,islot) / prmu0
                if (ze1 .le. od_lo) then
                   zdbtmc = 1._rb - ze1 + 0.5_rb * ze1 * ze1
                else 
@@ -9543,11 +9543,11 @@
                   zdbtmc = exp_tbl(itind)
                endif
 
-               sp_zdbtc_nodel(jk,iw,islot) = zdbtmc
-               sp_ztdbtc_nodel(jk+1,iw,islot) = sp_zdbtc_nodel(jk,iw,islot) * sp_ztdbtc_nodel(jk,iw,islot)
+               sp_zdbtc_nodel(iw,jk,islot) = zdbtmc
+               sp_ztdbtc_nodel(iw,jk+1,islot) = sp_zdbtc_nodel(iw,jk,islot) * sp_ztdbtc_nodel(iw,jk,islot)
 
 ! Clear + Cloud
-               tauorig = sp_ztauc(jk,iw,islot) + ptaormc(ikl,iw)
+               tauorig = sp_ztauc(iw,jk,islot) + ptaormc(ikl,iw)
 !                zdbtmo = exp(-tauorig / prmu0)
 
 ! Use exponential lookup table for transmittance, or expansion of 
@@ -9561,19 +9561,19 @@
                   zdbtmo = exp_tbl(itind)
                endif
 
-               sp_zdbt_nodel(jk,iw,islot) = zclear*zdbtmc + zcloud*zdbtmo
-               sp_ztdbt_nodel(jk+1,iw,islot) = sp_zdbt_nodel(jk,iw,islot) * sp_ztdbt_nodel(jk,iw,islot)
+               sp_zdbt_nodel(iw,jk,islot) = zclear*zdbtmc + zcloud*zdbtmo
+               sp_ztdbt_nodel(iw,jk+1,islot) = sp_zdbt_nodel(iw,jk,islot) * sp_ztdbt_nodel(iw,jk,islot)
 !   /\/\/\ Above code only needed for direct beam calculation
             enddo
 
 ! to vectorize the following loop
             do jk=1, klev
 ! Delta scaling - clear   
-               zf = sp_zgcc(jk,iw,islot) * sp_zgcc(jk,iw,islot)
-               zwf = sp_zomcc(jk,iw,islot) * zf
-               sp_ztauc(jk,iw,islot) = (1.0_rb - zwf) * sp_ztauc(jk,iw,islot)
-               sp_zomcc(jk,iw,islot) = (sp_zomcc(jk,iw,islot) - zwf) / (1.0_rb - zwf)
-               sp_zgcc(jk,iw,islot) = (sp_zgcc(jk,iw,islot) - zf) / (1.0_rb - zf)
+               zf = sp_zgcc(iw,jk,islot) * sp_zgcc(iw,jk,islot)
+               zwf = sp_zomcc(iw,jk,islot) * zf
+               sp_ztauc(iw,jk,islot) = (1.0_rb - zwf) * sp_ztauc(iw,jk,islot)
+               sp_zomcc(iw,jk,islot) = (sp_zomcc(iw,jk,islot) - zwf) / (1.0_rb - zwf)
+               sp_zgcc(iw,jk,islot) = (sp_zgcc(iw,jk,islot) - zf) / (1.0_rb - zf)
             enddo
 
 
@@ -9582,11 +9582,11 @@
                if (icpr .ge. 1) then
             do jk=1,klev
                   ikl=klev+1-jk
-                  sp_ztauo(jk,iw,islot) = sp_ztauc(jk,iw,islot) + ptaucmc(ikl,iw)
-                  sp_zomco(jk,iw,islot) = sp_ztauc(jk,iw,islot) * sp_zomcc(jk,iw,islot) + ptaucmc(ikl,iw) * pomgcmc(ikl,iw) 
-                  sp_zgco(jk,iw,islot) = (ptaucmc(ikl,iw) * pomgcmc(ikl,iw) * pasycmc(ikl,iw) + &
-                              sp_ztauc(jk,iw,islot) * sp_zomcc(jk,iw,islot) * sp_zgcc(jk,iw,islot)) / sp_zomco(jk,iw,islot)
-                  sp_zomco(jk,iw,islot) = sp_zomco(jk,iw,islot) / sp_ztauo(jk,iw,islot)
+                  sp_ztauo(iw,jk,islot) = sp_ztauc(iw,jk,islot) + ptaucmc(ikl,iw)
+                  sp_zomco(iw,jk,islot) = sp_ztauc(iw,jk,islot) * sp_zomcc(iw,jk,islot) + ptaucmc(ikl,iw) * pomgcmc(ikl,iw) 
+                  sp_zgco(iw,jk,islot) = (ptaucmc(ikl,iw) * pomgcmc(ikl,iw) * pasycmc(ikl,iw) + &
+                              sp_ztauc(iw,jk,islot) * sp_zomcc(iw,jk,islot) * sp_zgcc(iw,jk,islot)) / sp_zomco(iw,jk,islot)
+                  sp_zomco(iw,jk,islot) = sp_zomco(iw,jk,islot) / sp_ztauo(iw,jk,islot)
             enddo
 
 ! Total sky optical parameters (if cloud properties not delta scaled)
@@ -9594,20 +9594,20 @@
                elseif (icpr .eq. 0) then
             do jk=1,klev
                   ikl=klev+1-jk
-                  sp_ztauo(jk,iw,islot) = sp_ztaur(ikl,iw,islot) + sp_ztaug(ikl,iw,islot) + ptaua(ikl,ibm) + ptaucmc(ikl,iw)
-                  sp_zomco(jk,iw,islot) = ptaua(ikl,ibm) * pomga(ikl,ibm) + ptaucmc(ikl,iw) * pomgcmc(ikl,iw) + &
+                  sp_ztauo(iw,jk,islot) = sp_ztaur(ikl,iw,islot) + sp_ztaug(ikl,iw,islot) + ptaua(ikl,ibm) + ptaucmc(ikl,iw)
+                  sp_zomco(iw,jk,islot) = ptaua(ikl,ibm) * pomga(ikl,ibm) + ptaucmc(ikl,iw) * pomgcmc(ikl,iw) + &
                               sp_ztaur(ikl,iw,islot) * 1.0_rb
-                  sp_zgco(jk,iw,islot) = (ptaucmc(ikl,iw) * pomgcmc(ikl,iw) * pasycmc(ikl,iw) + &
-                              ptaua(ikl,ibm)*pomga(ikl,ibm)*pasya(ikl,ibm)) / sp_zomco(jk,iw,islot)
-                  sp_zomco(jk,iw,islot) = sp_zomco(jk,iw,islot) / sp_ztauo(jk,iw,islot)
+                  sp_zgco(iw,jk,islot) = (ptaucmc(ikl,iw) * pomgcmc(ikl,iw) * pasycmc(ikl,iw) + &
+                              ptaua(ikl,ibm)*pomga(ikl,ibm)*pasya(ikl,ibm)) / sp_zomco(iw,jk,islot)
+                  sp_zomco(iw,jk,islot) = sp_zomco(iw,jk,islot) / sp_ztauo(iw,jk,islot)
 
 ! Delta scaling - clouds 
 !   Use only if subroutine rrtmg_sw_cldprop is not used to get cloud properties and to apply delta scaling
-                  zf = sp_zgco(jk,iw,islot) * sp_zgco(jk,iw,islot)
-                  zwf = sp_zomco(jk,iw,islot) * zf
-                  sp_ztauo(jk,iw,islot) = (1._rb - zwf) * sp_ztauo(jk,iw,islot)
-                  sp_zomco(jk,iw,islot) = (sp_zomco(jk,iw,islot) - zwf) / (1.0_rb - zwf)
-                  sp_zgco(jk,iw,islot) = (sp_zgco(jk,iw,islot) - zf) / (1.0_rb - zf)
+                  zf = sp_zgco(iw,jk,islot) * sp_zgco(iw,jk,islot)
+                  zwf = sp_zomco(iw,jk,islot) * zf
+                  sp_ztauo(iw,jk,islot) = (1._rb - zwf) * sp_ztauo(iw,jk,islot)
+                  sp_zomco(iw,jk,islot) = (sp_zomco(iw,jk,islot) - zwf) / (1.0_rb - zwf)
+                  sp_zgco(iw,jk,islot) = (sp_zgco(iw,jk,islot) - zf) / (1.0_rb - zf)
             enddo
                endif 
 
@@ -9615,13 +9615,13 @@
 
 ! Clear sky reflectivities
             call reftra_sw (klev, &
-                            sp_lrtchkclr(:,iw,islot), sp_zgcc(:,iw,islot), prmu0, sp_ztauc(:,iw,islot), sp_zomcc(:,iw,islot), &
-                            sp_zrefc(:,iw,islot), sp_zrefdc(:,iw,islot), sp_ztrac(:,iw,islot), sp_ztradc(:,iw,islot))
+                            sp_lrtchkclr(iw,:,islot), sp_zgcc(iw,:,islot), prmu0, sp_ztauc(iw,:,islot), sp_zomcc(iw,:,islot), &
+                            sp_zrefc(iw,:,islot), sp_zrefdc(iw,:,islot), sp_ztrac(iw,:,islot), sp_ztradc(iw,:,islot))
 
 ! Total sky reflectivities      
             call reftra_sw (klev, &
-                            sp_lrtchkcld(:,iw,islot), sp_zgco(:,iw,islot), prmu0, sp_ztauo(:,iw,islot), sp_zomco(:,iw,islot), &
-                            sp_zrefo(:,iw,islot), sp_zrefdo(:,iw,islot), sp_ztrao(:,iw,islot), sp_ztrado(:,iw,islot))
+                            sp_lrtchkcld(iw,:,islot), sp_zgco(iw,:,islot), prmu0, sp_ztauo(iw,:,islot), sp_zomco(iw,:,islot), &
+                            sp_zrefo(iw,:,islot), sp_zrefdo(iw,:,islot), sp_ztrao(iw,:,islot), sp_ztrado(iw,:,islot))
 
             do jk=1,klev
 
@@ -9630,10 +9630,10 @@
                zclear = 1.0_rb - pcldfmc(ikl,iw)
                zcloud = pcldfmc(ikl,iw)
 
-               sp_zref(jk,iw,islot) = zclear*sp_zrefc(jk,iw,islot) + zcloud*sp_zrefo(jk,iw,islot)
-               sp_zrefd(jk,iw,islot)= zclear*sp_zrefdc(jk,iw,islot) + zcloud*sp_zrefdo(jk,iw,islot)
-               sp_ztra(jk,iw,islot) = zclear*sp_ztrac(jk,iw,islot) + zcloud*sp_ztrao(jk,iw,islot)
-               sp_ztrad(jk,iw,islot)= zclear*sp_ztradc(jk,iw,islot) + zcloud*sp_ztrado(jk,iw,islot)
+               sp_zref(iw,jk,islot) = zclear*sp_zrefc(iw,jk,islot) + zcloud*sp_zrefo(iw,jk,islot)
+               sp_zrefd(iw,jk,islot)= zclear*sp_zrefdc(iw,jk,islot) + zcloud*sp_zrefdo(iw,jk,islot)
+               sp_ztra(iw,jk,islot) = zclear*sp_ztrac(iw,jk,islot) + zcloud*sp_ztrao(iw,jk,islot)
+               sp_ztrad(iw,jk,islot)= zclear*sp_ztradc(iw,jk,islot) + zcloud*sp_ztrado(iw,jk,islot)
 
 ! Direct beam transmittance        
 
@@ -9642,7 +9642,7 @@
 
 ! Use exponential lookup table for transmittance, or expansion of 
 ! exponential for low tau
-               ze1 = sp_ztauc(jk,iw,islot) / prmu0
+               ze1 = sp_ztauc(iw,jk,islot) / prmu0
                if (ze1 .le. od_lo) then
                   zdbtmc = 1._rb - ze1 + 0.5_rb * ze1 * ze1
                else
@@ -9651,15 +9651,15 @@
                   zdbtmc = exp_tbl(itind)
                endif
 
-               sp_zdbtc(jk,iw,islot) = zdbtmc
-               sp_ztdbtc(jk+1,iw,islot) = sp_zdbtc(jk,iw,islot)*sp_ztdbtc(jk,iw,islot)
+               sp_zdbtc(iw,jk,islot) = zdbtmc
+               sp_ztdbtc(iw,jk+1,islot) = sp_zdbtc(iw,jk,islot)*sp_ztdbtc(iw,jk,islot)
 
 ! Clear + Cloud
 !                zdbtmo = exp(-ztauo(jk) / prmu0)
 
 ! Use exponential lookup table for transmittance, or expansion of 
 ! exponential for low tau
-               ze1 = sp_ztauo(jk,iw,islot) / prmu0
+               ze1 = sp_ztauo(iw,jk,islot) / prmu0
                if (ze1 .le. od_lo) then
                   zdbtmo = 1._rb - ze1 + 0.5_rb * ze1 * ze1
                else
@@ -9668,24 +9668,24 @@
                   zdbtmo = exp_tbl(itind)
                endif
 
-               sp_zdbt(jk,iw,islot) = zclear*zdbtmc + zcloud*zdbtmo
-               sp_ztdbt(jk+1,iw,islot) = sp_zdbt(jk,iw,islot)*sp_ztdbt(jk,iw,islot)
+               sp_zdbt(iw,jk,islot) = zclear*zdbtmc + zcloud*zdbtmo
+               sp_ztdbt(iw,jk+1,islot) = sp_zdbt(iw,jk,islot)*sp_ztdbt(iw,jk,islot)
         
             enddo           
                  
 ! Vertical quadrature for clear-sky fluxes
 
             call vrtqdr_sw(klev, iw, &
-                           sp_zrefc(:,iw,islot), sp_zrefdc(:,iw,islot), sp_ztrac(:,iw,islot), sp_ztradc(:,iw,islot), &
-                           sp_zdbtc(:,iw,islot), sp_zrdndc(:,iw,islot), sp_zrupc(:,iw,islot), sp_zrupdc(:,iw,islot), sp_ztdbtc(:,iw,islot), &
-                           sp_zcd(:,iw,islot), sp_zcu(:,iw,islot))
+                           sp_zrefc(iw,:,islot), sp_zrefdc(iw,:,islot), sp_ztrac(iw,:,islot), sp_ztradc(iw,:,islot), &
+                           sp_zdbtc(iw,:,islot), sp_zrdndc(iw,:,islot), sp_zrupc(iw,:,islot), sp_zrupdc(iw,:,islot), sp_ztdbtc(iw,:,islot), &
+                           sp_zcd(iw,:,islot), sp_zcu(iw,:,islot))
       
 ! Vertical quadrature for cloudy fluxes
 
             call vrtqdr_sw(klev, iw, &
-                           sp_zref(:,iw,islot), sp_zrefd(:,iw,islot), sp_ztra(:,iw,islot), sp_ztrad(:,iw,islot), &
-                           sp_zdbt(:,iw,islot), sp_zrdnd(:,iw,islot), sp_zrup(:,iw,islot), sp_zrupd(:,iw,islot), sp_ztdbt(:,iw,islot), &
-                           sp_zfd(:,iw,islot), sp_zfu(:,iw,islot))
+                           sp_zref(iw,:,islot), sp_zrefd(iw,:,islot), sp_ztra(iw,:,islot), sp_ztrad(iw,:,islot), &
+                           sp_zdbt(iw,:,islot), sp_zrdnd(iw,:,islot), sp_zrup(iw,:,islot), sp_zrupd(iw,:,islot), sp_ztdbt(iw,:,islot), &
+                           sp_zfd(iw,:,islot), sp_zfu(iw,:,islot))
 
 ! Upwelling and downwelling fluxes at levels
 !   Two-stream calculations go from top to bottom; 
@@ -9719,25 +9719,25 @@
             zinc = sp_zincflx(iw,islot)
 
 ! Accumulate spectral fluxes over whole spectrum
-            zsbbfu    = zsbbfu    + zinc*sp_zfu(jk,iw,islot)
-            zsbbfd    = zsbbfd    + zinc*sp_zfd(jk,iw,islot)
-            zsbbcu    = zsbbcu    + zinc*sp_zcu(jk,iw,islot)
-            zsbbcd    = zsbbcd    + zinc*sp_zcd(jk,iw,islot)
-            zsbbfddir = zsbbfddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
-            zsbbcddir = zsbbcddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
+            zsbbfu    = zsbbfu    + zinc*sp_zfu(iw,jk,islot)
+            zsbbfd    = zsbbfd    + zinc*sp_zfd(iw,jk,islot)
+            zsbbcu    = zsbbcu    + zinc*sp_zcu(iw,jk,islot)
+            zsbbcd    = zsbbcd    + zinc*sp_zcd(iw,jk,islot)
+            zsbbfddir = zsbbfddir + zinc*sp_ztdbt_nodel(iw,jk,islot)
+            zsbbcddir = zsbbcddir + zinc*sp_ztdbtc_nodel(iw,jk,islot)
 
 ! Accumulate direct fluxes for UV/visible bands
             if (ibm >= 10 .and. ibm <= 13) then
-               zsuvcd    = zsuvcd    + zinc*sp_zcd(jk,iw,islot)
-               zsuvfd    = zsuvfd    + zinc*sp_zfd(jk,iw,islot)
-               zsuvcddir = zsuvcddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
-               zsuvfddir = zsuvfddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
+               zsuvcd    = zsuvcd    + zinc*sp_zcd(iw,jk,islot)
+               zsuvfd    = zsuvfd    + zinc*sp_zfd(iw,jk,islot)
+               zsuvcddir = zsuvcddir + zinc*sp_ztdbtc_nodel(iw,jk,islot)
+               zsuvfddir = zsuvfddir + zinc*sp_ztdbt_nodel(iw,jk,islot)
 ! Accumulate direct fluxes for near-IR bands
             else if (ibm == 14 .or. ibm <= 9) then
-               zsnicd    = zsnicd    + zinc*sp_zcd(jk,iw,islot)
-               zsnifd    = zsnifd    + zinc*sp_zfd(jk,iw,islot)
-               zsnicddir = zsnicddir + zinc*sp_ztdbtc_nodel(jk,iw,islot)
-               zsnifddir = zsnifddir + zinc*sp_ztdbt_nodel(jk,iw,islot)
+               zsnicd    = zsnicd    + zinc*sp_zcd(iw,jk,islot)
+               zsnifd    = zsnifd    + zinc*sp_zfd(iw,jk,islot)
+               zsnicddir = zsnicddir + zinc*sp_ztdbtc_nodel(iw,jk,islot)
+               zsnifddir = zsnifddir + zinc*sp_ztdbt_nodel(iw,jk,islot)
             endif
          enddo
 
