@@ -2154,24 +2154,27 @@
                      cdf_cur = rnum * (1._rb - cldf(i,ilev-1))
                   endif
                   cdf_prev = cdf_cur
+! PHASE RRTMG SW step 7: (isubcol, ilev, i) -- the LAYOUT change, and ONLY the layout. The
+! values written, the order they are drawn in, and the RNG stream are all untouched, so this
+! stays bit-identical to step 4's fused walk.
                   if (cdf_cur .ge. 1._rb - cldf(i,ilev)) then
-                     cld_stoch(isubcol,i,ilev)  = 1._rb
-                     clwp_stoch(isubcol,i,ilev) = clwp(i,ilev)
-                     ciwp_stoch(isubcol,i,ilev) = ciwp(i,ilev)
-                     cswp_stoch(isubcol,i,ilev) = cswp(i,ilev)
-                     tauc_stoch(isubcol,i,ilev) = tauc(n,i,ilev)
-                     ssac_stoch(isubcol,i,ilev) = ssac(n,i,ilev)
-                     asmc_stoch(isubcol,i,ilev) = asmc(n,i,ilev)
-                     fsfc_stoch(isubcol,i,ilev) = fsfc(n,i,ilev)
+                     cld_stoch(isubcol,ilev,i)  = 1._rb
+                     clwp_stoch(isubcol,ilev,i) = clwp(i,ilev)
+                     ciwp_stoch(isubcol,ilev,i) = ciwp(i,ilev)
+                     cswp_stoch(isubcol,ilev,i) = cswp(i,ilev)
+                     tauc_stoch(isubcol,ilev,i) = tauc(n,i,ilev)
+                     ssac_stoch(isubcol,ilev,i) = ssac(n,i,ilev)
+                     asmc_stoch(isubcol,ilev,i) = asmc(n,i,ilev)
+                     fsfc_stoch(isubcol,ilev,i) = fsfc(n,i,ilev)
                   else
-                     cld_stoch(isubcol,i,ilev)  = 0._rb
-                     clwp_stoch(isubcol,i,ilev) = 0._rb
-                     ciwp_stoch(isubcol,i,ilev) = 0._rb
-                     cswp_stoch(isubcol,i,ilev) = 0._rb
-                     tauc_stoch(isubcol,i,ilev) = 0._rb
-                     ssac_stoch(isubcol,i,ilev) = 1._rb
-                     asmc_stoch(isubcol,i,ilev) = 0._rb
-                     fsfc_stoch(isubcol,i,ilev) = 0._rb
+                     cld_stoch(isubcol,ilev,i)  = 0._rb
+                     clwp_stoch(isubcol,ilev,i) = 0._rb
+                     ciwp_stoch(isubcol,ilev,i) = 0._rb
+                     cswp_stoch(isubcol,ilev,i) = 0._rb
+                     tauc_stoch(isubcol,ilev,i) = 0._rb
+                     ssac_stoch(isubcol,ilev,i) = 1._rb
+                     asmc_stoch(isubcol,ilev,i) = 0._rb
+                     fsfc_stoch(isubcol,ilev,i) = 0._rb
                   endif
                enddo
             enddo
@@ -2381,25 +2384,30 @@
       do ilev = 1,nlay
          do i = 1, ncol
             do isubcol = 1, nsubcol
+! PHASE RRTMG SW step 7: the NON-fused fallback path (overlap /= 2 or irng /= 0) writes the same
+! new (isubcol, ilev, i) layout. It is dead on the path this build runs, but leaving it in the
+! old order would make the two paths disagree about the shape of the same array -- a latent trap
+! for whoever first sets irng=1. iscloudy keeps its own (isubcol,i,ilev) shape: it is a local
+! scratch array of this routine, not one of the eight that cross into inatm_sw.
                if ( iscloudy(isubcol,i,ilev) ) then
-                  cld_stoch(isubcol,i,ilev) = 1._rb
-                  clwp_stoch(isubcol,i,ilev) = clwp(i,ilev)
-                  ciwp_stoch(isubcol,i,ilev) = ciwp(i,ilev)
-                  cswp_stoch(isubcol,i,ilev) = cswp(i,ilev)
+                  cld_stoch(isubcol,ilev,i) = 1._rb
+                  clwp_stoch(isubcol,ilev,i) = clwp(i,ilev)
+                  ciwp_stoch(isubcol,ilev,i) = ciwp(i,ilev)
+                  cswp_stoch(isubcol,ilev,i) = cswp(i,ilev)
                   n = ngb(isubcol) - ngbm
-                  tauc_stoch(isubcol,i,ilev) = tauc(n,i,ilev)
-                  ssac_stoch(isubcol,i,ilev) = ssac(n,i,ilev)
-                  asmc_stoch(isubcol,i,ilev) = asmc(n,i,ilev)
-                  fsfc_stoch(isubcol,i,ilev) = fsfc(n,i,ilev)
+                  tauc_stoch(isubcol,ilev,i) = tauc(n,i,ilev)
+                  ssac_stoch(isubcol,ilev,i) = ssac(n,i,ilev)
+                  asmc_stoch(isubcol,ilev,i) = asmc(n,i,ilev)
+                  fsfc_stoch(isubcol,ilev,i) = fsfc(n,i,ilev)
                else
-                  cld_stoch(isubcol,i,ilev) = 0._rb
-                  clwp_stoch(isubcol,i,ilev) = 0._rb
-                  ciwp_stoch(isubcol,i,ilev) = 0._rb
-                  cswp_stoch(isubcol,i,ilev) = 0._rb
-                  tauc_stoch(isubcol,i,ilev) = 0._rb
-                  ssac_stoch(isubcol,i,ilev) = 1._rb
-                  asmc_stoch(isubcol,i,ilev) = 0._rb
-                  fsfc_stoch(isubcol,i,ilev) = 0._rb
+                  cld_stoch(isubcol,ilev,i) = 0._rb
+                  clwp_stoch(isubcol,ilev,i) = 0._rb
+                  ciwp_stoch(isubcol,ilev,i) = 0._rb
+                  cswp_stoch(isubcol,ilev,i) = 0._rb
+                  tauc_stoch(isubcol,ilev,i) = 0._rb
+                  ssac_stoch(isubcol,ilev,i) = 1._rb
+                  asmc_stoch(isubcol,ilev,i) = 0._rb
+                  fsfc_stoch(isubcol,ilev,i) = 0._rb
                endif
             enddo
          enddo
@@ -10500,6 +10508,59 @@
               sr_taua(:,:,iplon), sr_ssaa(:,:,iplon), sr_asma(:,:,iplon))
       enddo
 
+! PHASE RRTMG SW step 8 -- THE CLOUD STAGING IS ITS OWN WIDE KERNEL NOW.
+!
+! WHY. The loop above is `gang vector` over `do iplon = 1, ncol`, which is ncol ITERATIONS and
+! therefore ~200 THREADS at 400^3/4 ranks -- on a device with 163,840 slots. The optimisation
+! plan asserted inatm was "already gang vector(128), so its cost is bandwidth, not thread
+! starvation"; that inference is wrong. `vector(128)` in -Minfo describes how the compiler tiles
+! 200 iterations (2 gangs x 128 lanes), not extra parallelism. inatm has the SAME occupancy
+! problem as the solver kernel.
+!
+! That is why step 7 bought nothing. Step 7 deleted a dimension-2/3 transpose of these same
+! arrays and measured 68.79/68.72 (base) vs 68.91/68.89 (step 7) [MEASURED, job 5525798] -- zero,
+! at a 0.2% noise floor. You cannot fix a latency-bound kernel with a bandwidth optimisation.
+!
+! This nest was ~90% of inatm's element count (nlayers x ngptsw x 8 arrays vs nlayers-sized loops
+! for everything else) and it is a pure elementwise copy with NO cross-iteration dependency, so
+! collapse(3) is exact. It goes from ~200 threads to ncol*nlay*ngptsw = ~2.3M.
+!
+! IT IS A SEPARATE KERNEL, NOT `routine vector` INSIDE inatm. Making inatm a vector routine would
+! widen the other loops too, but the profile loop carries a real dependency (`pdp(l)` reads
+! `pz(l-1)` written at l-1) and cc70 `routine vector` is what silently zeroed GLW in the LW port.
+! Hoisting the one dependency-free nest needs neither, and it is independently timeable -- the
+! lesson of 6a-6c being landed as untimed "enabling" steps.
+      if (icld .ge. 1) then
+!$acc parallel loop gang vector collapse(3)
+         do iplon = 1, ncol
+            do i = 1, nlay
+               do ig = 1, ngptsw
+                  sr_cldfmc(ig,i,iplon) = cldfmcl(ig,i,iplon)
+                  sr_taucmc(ig,i,iplon) = taucmcl(ig,i,iplon)
+                  sr_ssacmc(ig,i,iplon) = ssacmcl(ig,i,iplon)
+                  sr_asmcmc(ig,i,iplon) = asmcmcl(ig,i,iplon)
+                  sr_fsfcmc(ig,i,iplon) = fsfcmcl(ig,i,iplon)
+                  sr_ciwpmc(ig,i,iplon) = ciwpmcl(ig,i,iplon)
+                  sr_clwpmc(ig,i,iplon) = clwpmcl(ig,i,iplon)
+                  if (iceflgsw .eq. 5) then
+                     sr_cswpmc(ig,i,iplon) = cswpmcl(ig,i,iplon)
+                  endif
+               enddo
+            enddo
+         enddo
+! The three per-layer radii were in the same nest but are ngptsw times smaller; collapse(2).
+!$acc parallel loop gang vector collapse(2)
+         do iplon = 1, ncol
+            do i = 1, nlay
+               sr_reicmc(i,iplon) = reicmcl(iplon,i)
+               sr_relqmc(i,iplon) = relqmcl(iplon,i)
+               if (iceflgsw .eq. 5) then
+                  sr_resnmc(i,iplon) = resnmcl(iplon,i)
+               endif
+            enddo
+         enddo
+      endif
+
 ! PHASE RRTMG SW step 3 -- THE SOLVER KERNEL. inatm_sw is deliberately OUTSIDE it.
 !
 ! OUTSIDE, NOT ON THE HOST. Step 3 kept inatm_sw on the host and this comment used to say that
@@ -10977,6 +11038,12 @@
       integer(kind=im), intent(out) :: iceflag        ! flag for ice cloud properties
       integer(kind=im), intent(out) :: liqflag        ! flag for liquid cloud properties
 
+! PHASE RRTMG SW step 8: these eleven keep intent(out). The COPY that filled them moved to the
+! wide kernel in rrtmg_sw, but this routine still ZEROES them (the initialisation block below),
+! so they are genuinely assigned here and intent(out) remains correct. That zeroing is also why
+! the wide kernel must run AFTER this one: inatm zeroes the whole array including the unused
+! extra layer nlay+1 (ssacmc to 1.0, the rest to 0.0), then the wide kernel fills 1..nlay --
+! exactly the order that held when both were inside this routine.
       real(kind=rb), intent(out) :: cldfmc(:,:)       ! layer cloud fraction
                                                       ! Dimensions: (ngptsw,nlay)
       real(kind=rb), intent(out) :: taucmc(:,:)       ! in-cloud optical depth (non-delta scaled)
@@ -11166,25 +11233,27 @@
 ! Move incoming GCM cloud arrays to RRTMG cloud arrays.
 ! For GCM input, incoming reicmcl is defined based on selected ice parameterization (inflgsw)
 
-         do l = 1, nlayers
-            do ig = 1, ngptsw
-               cldfmc(ig,l) = cldfmcl(ig,iplon,l)
-               taucmc(ig,l) = taucmcl(ig,iplon,l)
-               ssacmc(ig,l) = ssacmcl(ig,iplon,l)
-               asmcmc(ig,l) = asmcmcl(ig,iplon,l)
-               fsfcmc(ig,l) = fsfcmcl(ig,iplon,l)
-               ciwpmc(ig,l) = ciwpmcl(ig,iplon,l)
-               clwpmc(ig,l) = clwpmcl(ig,iplon,l)
-               if (iceflag.eq.5) then
-                  cswpmc(ig,l)=cswpmcl(ig,iplon,l)
-               endif 
-            enddo
-            reicmc(l) = reicmcl(iplon,l)
-            relqmc(l) = relqmcl(iplon,l)
-            if (iceflag.eq.5) then
-               resnmc(l) = resnmcl(iplon,l)
-            endif 
-         enddo
+! PHASE RRTMG SW step 7 -- THE TRANSPOSE IS GONE. This nest used to read cldfmcl(ig,iplon,l) and
+! write cldfmc(ig,l) -- i.e. sr_cldfmc(ig,l,iplon) -- a dimension-2/3 transpose of eight arrays.
+! The producer (generate_stochastic_clouds_sw) now writes the consumer's layout directly.
+!
+! PHASE RRTMG SW step 8 -- AND THEN THE WHOLE NEST MOVED OUT OF HERE, into the collapse(3) and
+! collapse(2) kernels in rrtmg_sw immediately after the inatm launch. See the comment there.
+! Short version: this routine runs one thread per COLUMN (~200 threads at 400^3/4 ranks), this
+! nest was ~90% of its element count, and it has no cross-iteration dependency -- so it was
+! paying an occupancy penalty for nothing. Step 7 is what makes the hoisted form a clean
+! collapse: with producer and consumer agreeing on (ngptsw, nlay, ncol) the loop is elementwise
+! in all three indices.
+!
+! Step 7 measured ZERO on its own [MEASURED, job 5525798: 68.79/68.72 base vs 68.91/68.89], which
+! is the evidence that this nest was never bandwidth-bound and that the plan's "inatm is already
+! gang vector(128), so its cost is bandwidth" was a misreading. -Minfo's vector(128) describes
+! how 200 iterations get tiled, not extra parallelism.
+!
+! The three scalars above stay: they are this routine's intent(out) dummies. rrtmg_sw also sets
+! its own inflag/iceflag/liqflag on the HOST before the kernel, because a scalar written inside a
+! parallel region is firstprivate and never reaches the host -- those host copies are the ones
+! the solver kernel uses.
 
 ! If an extra layer is being used in RRTMG, set all cloud properties to zero in the extra layer.
 
@@ -11813,14 +11882,26 @@ CONTAINS
       allocate(ssacld(nbndsw,ite-its+1,kts:kte+1))
       allocate(asmcld(nbndsw,ite-its+1,kts:kte+1))
       allocate(fsfcld(nbndsw,ite-its+1,kts:kte+1))
-      allocate(cldfmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(clwpmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(ciwpmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(cswpmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(taucmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(ssacmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(asmcmcl(ngptsw,ite-its+1,kts:kte+1))
-      allocate(fsfcmcl(ngptsw,ite-its+1,kts:kte+1))
+! PHASE RRTMG SW step 7 -- THE McICA SUBCOLUMN ARRAYS ARE (ngptsw, nlay, ncol) NOW, not
+! (ngptsw, ncol, nlay). These eight are the ~GB of the radiation call, and the ONLY reason the
+! old order existed is that nothing had ever needed the other one. inatm_sw's consumer wants
+! (ig, l, iplon) -- its destination sr_cldfmc is (ngptsw, nlay, ncol) -- so every radiation call
+! was paying for a dimension-2/3 TRANSPOSE of ~GB, read and written, purely to reconcile two
+! layouts that disagreed for no reason. Matching them deletes the transpose outright.
+!
+! COALESCING IS UNCHANGED, which is the part worth checking rather than assuming. The McICA
+! kernel is one thread per COLUMN, so the inter-thread stride on these writes was already
+! ngptsw*4 = 448 B and becomes ngptsw*nlay*4 = ~45 KB. Both are far past a 128 B cache line, so
+! each thread touched its own sector before and still does: equally uncoalesced, not worse.
+! The win is the deleted pass over ~GB, not a better access pattern.
+      allocate(cldfmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(clwpmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(ciwpmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(cswpmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(taucmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(ssacmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(asmcmcl(ngptsw,kts:kte+1,ite-its+1))
+      allocate(fsfcmcl(ngptsw,kts:kte+1,ite-its+1))
       allocate(tauaer(ite-its+1,kts:kte+1,nbndsw))
       allocate(ssaaer(ite-its+1,kts:kte+1,nbndsw))
       allocate(asmaer(ite-its+1,kts:kte+1,nbndsw))
