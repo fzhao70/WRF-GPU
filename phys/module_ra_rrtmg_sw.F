@@ -10488,6 +10488,54 @@
       iceflag = iceflgsw
       liqflag = liqflgsw
 
+! PHASE RRTMG SW step 9 -- THE ZEROING, WIDE. Lifted out of inatm_sw, where it was 89% of what
+! that routine still did after step 8 and was running one thread per column: the eight cloud
+! arrays are (ngptsw, nlay+1), so `cldfmc(:,:) = 0` and its seven siblings were 8 x 112 x 102 =
+! 91,392 element stores per column. Everything else left in inatm -- profile, wkl, aerosol,
+! adjflux -- is 11% of the element count put together, and the profile loop that carries the
+! pz(l-1) dependency is 1.2% of it. Widen the initialisation, not the interesting-looking loop.
+!
+! THIS RUNS BEFORE inatm, and the ordering is load-bearing in both directions:
+!   - it must precede inatm, because inatm's aerosol section writes taua/ssaa/asma only when
+!     iaer >= 1 and relies on the zero/1.0 underneath otherwise;
+!   - it must precede the cloud copy kernel below, which fills only 1..nlay and only when
+!     icld >= 1, leaving the extra layer nlay+1 and the whole icld=0 case at these values.
+! Note ssacmc and ssaa initialise to 1.0, not 0.0 -- a single-scattering albedo of zero is not a
+! harmless default, and the gates run with cloud, so a mistake here would show up as radiation
+! that is wrong rather than as a crash.
+!$acc parallel loop gang vector collapse(3)
+      do iplon = 1, ncol
+         do i = 1, nlay+1
+            do ig = 1, ngptsw
+               sr_cldfmc(ig,i,iplon) = 0.0_rb
+               sr_taucmc(ig,i,iplon) = 0.0_rb
+               sr_ssacmc(ig,i,iplon) = 1.0_rb
+               sr_asmcmc(ig,i,iplon) = 0.0_rb
+               sr_fsfcmc(ig,i,iplon) = 0.0_rb
+               sr_ciwpmc(ig,i,iplon) = 0.0_rb
+               sr_clwpmc(ig,i,iplon) = 0.0_rb
+               sr_cswpmc(ig,i,iplon) = 0.0_rb
+            enddo
+         enddo
+      enddo
+! The per-layer arrays: radii, the molecular amounts, and the aerosol optical properties.
+!$acc parallel loop gang vector collapse(2)
+      do iplon = 1, ncol
+         do i = 1, nlay+1
+            sr_reicmc(i,iplon) = 0.0_rb
+            sr_relqmc(i,iplon) = 0.0_rb
+            sr_resnmc(i,iplon) = 0.0_rb
+            do ig = 1, mxmol
+               sr_wkl(ig,i,iplon) = 0.0_rb
+            enddo
+            do ig = 1, nbndsw
+               sr_taua(i,ig,iplon) = 0.0_rb
+               sr_ssaa(i,ig,iplon) = 1.0_rb
+               sr_asma(i,ig,iplon) = 0.0_rb
+            enddo
+         enddo
+      enddo
+
 !$acc parallel loop gang vector
       do iplon = 1, ncol
 
@@ -11018,7 +11066,7 @@
                                                       ! Dimensions: (nlay)
       real(kind=rb), intent(out) :: coldry(:)         ! dry air column density (mol/cm2)
                                                       ! Dimensions: (nlay)
-      real(kind=rb), intent(out) :: wkl(:,:)          ! molecular amounts (mol/cm-2)
+      real(kind=rb), intent(inout) :: wkl(:,:)          ! molecular amounts (mol/cm-2)
                                                       ! Dimensions: (mxmol,nlay)
 
       real(kind=rb), intent(out) :: adjflux(:)        ! adjustment for current Earth/Sun distance
@@ -11026,11 +11074,11 @@
       real(kind=rb), intent(out) :: solvar(:)         ! solar constant scaling factor from rrtmg_sw
                                                       ! Dimensions: (jpband)
                                                       !  default value of 1368.22 Wm-2 at 1 AU
-      real(kind=rb), intent(out) :: taua(:,:)         ! Aerosol optical depth
+      real(kind=rb), intent(inout) :: taua(:,:)         ! Aerosol optical depth
                                                       ! Dimensions: (nlay,nbndsw)
-      real(kind=rb), intent(out) :: ssaa(:,:)         ! Aerosol single scattering albedo
+      real(kind=rb), intent(inout) :: ssaa(:,:)         ! Aerosol single scattering albedo
                                                       ! Dimensions: (nlay,nbndsw)
-      real(kind=rb), intent(out) :: asma(:,:)         ! Aerosol asymmetry parameter
+      real(kind=rb), intent(inout) :: asma(:,:)         ! Aerosol asymmetry parameter
                                                       ! Dimensions: (nlay,nbndsw)
 
 ! Atmosphere/clouds - cldprop
@@ -11038,33 +11086,36 @@
       integer(kind=im), intent(out) :: iceflag        ! flag for ice cloud properties
       integer(kind=im), intent(out) :: liqflag        ! flag for liquid cloud properties
 
-! PHASE RRTMG SW step 8: these eleven keep intent(out). The COPY that filled them moved to the
-! wide kernel in rrtmg_sw, but this routine still ZEROES them (the initialisation block below),
-! so they are genuinely assigned here and intent(out) remains correct. That zeroing is also why
-! the wide kernel must run AFTER this one: inatm zeroes the whole array including the unused
-! extra layer nlay+1 (ssacmc to 1.0, the rest to 0.0), then the wide kernel fills 1..nlay --
-! exactly the order that held when both were inside this routine.
-      real(kind=rb), intent(out) :: cldfmc(:,:)       ! layer cloud fraction
+! PHASE RRTMG SW step 9: intent(inout), NOT intent(out) -- and this is a correctness fix, not
+! bookkeeping. At step 8 these stayed intent(out) because inatm still zeroed them. Step 9 moved
+! the zeroing to a wide kernel that runs BEFORE this routine, so inatm now assigns them either
+! partially (wkl, taua/ssaa/asma under `iaer >= 1`) or not at all (the eight cloud arrays).
+! intent(out) declares the actual argument UNDEFINED on entry, which would entitle the compiler
+! to treat the zeroing kernel's stores as dead and discard them -- silently, and producing
+! plausible-looking radiation rather than a crash. Fifteen dummies were converted here for that
+! reason. Anything inatm still assigns in full (pavel, tavel, pz, tz, pdp, coldry, adjflux,
+! solvar, tbound) correctly keeps intent(out).
+      real(kind=rb), intent(inout) :: cldfmc(:,:)       ! layer cloud fraction
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: taucmc(:,:)       ! in-cloud optical depth (non-delta scaled)
+      real(kind=rb), intent(inout) :: taucmc(:,:)       ! in-cloud optical depth (non-delta scaled)
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: ssacmc(:,:)       ! in-cloud single scattering albedo (non-delta-scaled)
+      real(kind=rb), intent(inout) :: ssacmc(:,:)       ! in-cloud single scattering albedo (non-delta-scaled)
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: asmcmc(:,:)       ! in-cloud asymmetry parameter (non-delta scaled)
+      real(kind=rb), intent(inout) :: asmcmc(:,:)       ! in-cloud asymmetry parameter (non-delta scaled)
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: fsfcmc(:,:)       ! in-cloud forward scattering fraction (non-delta scaled)
+      real(kind=rb), intent(inout) :: fsfcmc(:,:)       ! in-cloud forward scattering fraction (non-delta scaled)
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: ciwpmc(:,:)       ! in-cloud ice water path
+      real(kind=rb), intent(inout) :: ciwpmc(:,:)       ! in-cloud ice water path
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: clwpmc(:,:)       ! in-cloud liquid water path
+      real(kind=rb), intent(inout) :: clwpmc(:,:)       ! in-cloud liquid water path
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: cswpmc(:,:)       ! in-cloud snow path
+      real(kind=rb), intent(inout) :: cswpmc(:,:)       ! in-cloud snow path
                                                       ! Dimensions: (ngptsw,nlay)
-      real(kind=rb), intent(out) :: relqmc(:)         ! liquid particle effective radius (microns)
+      real(kind=rb), intent(inout) :: relqmc(:)         ! liquid particle effective radius (microns)
                                                       ! Dimensions: (nlay)
-      real(kind=rb), intent(out) :: reicmc(:)         ! ice particle effective size (microns)
+      real(kind=rb), intent(inout) :: reicmc(:)         ! ice particle effective size (microns)
                                                       ! Dimensions: (nlay)
-      real(kind=rb), intent(out) :: resnmc(:)         ! snow particle effective size (microns)
+      real(kind=rb), intent(inout) :: resnmc(:)         ! snow particle effective size (microns)
                                                       ! Dimensions: (nlay)
 
 ! ----- Local -----
@@ -11097,21 +11148,19 @@
 !  Initialize all molecular amounts to zero here, then pass input amounts
 !  into RRTM array WKL below.
 
-       wkl(:,:) = 0.0_rb
-       cldfmc(:,:) = 0.0_rb
-       taucmc(:,:) = 0.0_rb
-       ssacmc(:,:) = 1.0_rb
-       asmcmc(:,:) = 0.0_rb
-       fsfcmc(:,:) = 0.0_rb
-       ciwpmc(:,:) = 0.0_rb
-       clwpmc(:,:) = 0.0_rb
-       cswpmc(:,:) = 0.0_rb
-       reicmc(:) = 0.0_rb
-       relqmc(:) = 0.0_rb
-       resnmc(:) = 0.0_rb
-       taua(:,:) = 0.0_rb
-       ssaa(:,:) = 1.0_rb
-       asma(:,:) = 0.0_rb
+! PHASE RRTMG SW step 9: THE ZEROING HAS MOVED OUT, into the wide kernels in rrtmg_sw that run
+! BEFORE the inatm launch. It looked like cheap initialisation and was in fact 89% of everything
+! this routine still did after step 8: the eight cloud arrays are (ngptsw, nlay+1) each, so these
+! whole-array assignments were 8 x 112 x 102 = 91,392 element stores PER COLUMN, executed by one
+! thread per column. The profile loop below -- the one that carries a real dependency and looks
+! like the interesting target -- is 1.2% of the same total.
+!
+! ORDER, and it is the whole correctness argument: zero (wide, before inatm) -> inatm (this
+! routine, profile + aerosol) -> cloud copy (wide, after inatm). inatm's aerosol section writes
+! taua/ssaa/asma only when iaer >= 1, and the cloud copy fills only 1..nlay and only when
+! icld >= 1, so BOTH still rely on the zeroed/1.0 values underneath them, and both must therefore
+! run after the zeroing kernel. That is why the zeroing kernel is placed before this launch
+! rather than merged into the copy kernel after it.
  
 ! Set flux adjustment for current Earth/Sun distance (two options).
 ! 1) Use Earth/Sun distance flux adjustment provided by GCM (input as adjes);
