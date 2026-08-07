@@ -183,6 +183,12 @@ the ranked remaining optimization targets are in the handoff §26/§28.
 
 ## 7. Where the detail lives
 
+**If you are here to make radiation faster, start with
+`phase0/RRTMG_OPTIMIZATION_PLAN.md`** — the consolidated plan: measured time budget, what has
+already been tried and reverted (so you do not repeat it), the four phases in order, and the
+options already checked and closed. It is self-contained.
+
+
 - `phase0/SESSION_2026-08-05_HANDOFF.md` — current state, per-phase measurements, every trap
   with its evidence, and §29 on the reverted 6a–6c g-point attempt.
 - `phase0/PROJECT_LOG.md` — the whole port history.
