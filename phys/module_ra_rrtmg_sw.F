@@ -11668,11 +11668,23 @@ CONTAINS
     integer :: rrtmg_sw_ierr
     character(len=256) :: errmsg_sw
     integer :: ic, nbatch
-    integer, allocatable, dimension(:) :: ib2i
+! PHASE RRTMG SW step 10 (J-BATCHING): the batch spans several j-rows, so a slot needs BOTH grid
+! indices to scatter back. LW gets away with ib2i alone because it stages every column densely
+! (ic = joff + i - its + 1 is invertible); SW COMPRESSES the batch to daylit columns only
+! (nbatch counts coszrs > 0), so the slot -> (i,j) map cannot be recomputed and must be stored.
+    integer, allocatable, dimension(:) :: ib2i, ib2j
+! Bound the batch by COLUMN COUNT, not by row count. This is LW's measured lesson
+! (RRTMG_LW_COLMAX, module_ra_rrtmg_lw.F): a fixed j-row count makes the staging footprint scale
+! with domain WIDTH, and at 400-wide LW's fixed JCHUNK=8 went 341 -> 549 s per call and dragged the
+! ordinary step 5.57 -> 9.04 s on managed-memory thrashing. Staging as many WHOLE j-rows as fit in
+! RRTMG_SW_COLMAX columns caps the footprint at any domain width. 1024 matches LW.
+    integer, parameter :: RRTMG_SW_COLMAX = 1024
+    integer :: jc0, jc1, nrowmax, niw, nslot
 ! Latitude
 ! PHASE RRTMG SW step 3b prep: one latitude per column of the batch. Sized for a whole i-row
 ! so it is already correct when the batch becomes the row rather than a single column.
-    real, dimension( ite-its+1 )                  ::         lat
+! Step 10: now sized for the whole j-chunk, like every other staging array.
+    real, allocatable, dimension(:)                ::         lat
 
 ! Dimension with extra layer from model top to TOA
     real, allocatable, dimension(:,:)  ::                     plev, &
@@ -11901,36 +11913,61 @@ CONTAINS
 ! latitude loop
 ! PHASE RRTMG SW step 3b: driver staging arrays carry a whole i-row instead of a literal 1.
 ! Heap, not automatics, so they are under -gpu=mem:managed for the device later.
-      allocate(ib2i(ite-its+1))
-      allocate(plev(ite-its+1,kts:kte+2))
-      allocate(tlev(ite-its+1,kts:kte+2))
-      allocate(play(ite-its+1,kts:kte+1))
-      allocate(tlay(ite-its+1,kts:kte+1))
-      allocate(h2ovmr(ite-its+1,kts:kte+1))
-      allocate(o3vmr(ite-its+1,kts:kte+1))
-      allocate(co2vmr(ite-its+1,kts:kte+1))
-      allocate(o2vmr(ite-its+1,kts:kte+1))
-      allocate(ch4vmr(ite-its+1,kts:kte+1))
-      allocate(n2ovmr(ite-its+1,kts:kte+1))
-      allocate(hgt(ite-its+1,kts:kte+1))
-      allocate(asdir(ite-its+1))
-      allocate(asdif(ite-its+1))
-      allocate(aldir(ite-its+1))
-      allocate(aldif(ite-its+1))
-      allocate(clwpth(ite-its+1,kts:kte+1))
-      allocate(ciwpth(ite-its+1,kts:kte+1))
-      allocate(cswpth(ite-its+1,kts:kte+1))
-      allocate(rel(ite-its+1,kts:kte+1))
-      allocate(rei(ite-its+1,kts:kte+1))
-      allocate(res(ite-its+1,kts:kte+1))
-      allocate(cldfrac(ite-its+1,kts:kte+1))
-      allocate(relqmcl(ite-its+1,kts:kte+1))
-      allocate(reicmcl(ite-its+1,kts:kte+1))
-      allocate(resnmcl(ite-its+1,kts:kte+1))
-      allocate(taucld(nbndsw,ite-its+1,kts:kte+1))
-      allocate(ssacld(nbndsw,ite-its+1,kts:kte+1))
-      allocate(asmcld(nbndsw,ite-its+1,kts:kte+1))
-      allocate(fsfcld(nbndsw,ite-its+1,kts:kte+1))
+! PHASE RRTMG SW step 10 (J-BATCHING): they now carry a whole J-CHUNK.
+!
+! WHY. Every kernel in the SW chain launches `gang` over ncol alone and rrtmg_sw is called once per
+! j-row, so the whole chain ran ~niw threads wide (~200 at 400^3/4 ranks) on a device with 163,840
+! slots -- 200 times per radiation call. MEASURED in the same build, same node, same call: the SW
+! solver kernel is 21.96 s/call over 112 g-points at ~200 threads, while the LW solver -- which is
+! j-batched at ~1024 -- does MORE arithmetic (140 g-points) over the same 40,000 columns in
+! 14.71 s. Per g-point LW is ~1.9x more efficient and the only structural difference is launch
+! width. Steps 8 and 9 already showed that on this chain occupancy pays and bandwidth does not
+! (same loop, same data: a bandwidth fix bought 0.00 s, a collapse(3) bought -3.5 s).
+!
+! BIT-IDENTITY. Columns are independent, so widening the batch cannot change the arithmetic; LW
+! demonstrated exactly this across chunk widths (jobs 5497940 vs 5498122). The two device pools
+! (sr_/sp_ inside rrtmg_sw, via *_alloc_pool) are grow-only and keyed on ncol, so they resize
+! themselves; nothing else is sized by the batch.
+!
+! nslot is the SLOT COUNT, and it must bound niw*nrowmax for every niw: if niw <= COLMAX then
+! nrowmax = COLMAX/niw and niw*nrowmax <= COLMAX; if niw > COLMAX then nrowmax = 1 and it is niw.
+! max() covers both. nrowmax is the DO STRIDE and must stay constant -- see LW's note on why
+! reusing the per-chunk row count for the stride corrupts jc1 on a partial chunk.
+      niw     = ite - its + 1
+      nrowmax = max(1, RRTMG_SW_COLMAX / niw)
+      nslot   = max(niw, RRTMG_SW_COLMAX)
+      allocate(ib2i(nslot))
+      allocate(ib2j(nslot))
+      allocate(lat(nslot))
+      allocate(plev(nslot,kts:kte+2))
+      allocate(tlev(nslot,kts:kte+2))
+      allocate(play(nslot,kts:kte+1))
+      allocate(tlay(nslot,kts:kte+1))
+      allocate(h2ovmr(nslot,kts:kte+1))
+      allocate(o3vmr(nslot,kts:kte+1))
+      allocate(co2vmr(nslot,kts:kte+1))
+      allocate(o2vmr(nslot,kts:kte+1))
+      allocate(ch4vmr(nslot,kts:kte+1))
+      allocate(n2ovmr(nslot,kts:kte+1))
+      allocate(hgt(nslot,kts:kte+1))
+      allocate(asdir(nslot))
+      allocate(asdif(nslot))
+      allocate(aldir(nslot))
+      allocate(aldif(nslot))
+      allocate(clwpth(nslot,kts:kte+1))
+      allocate(ciwpth(nslot,kts:kte+1))
+      allocate(cswpth(nslot,kts:kte+1))
+      allocate(rel(nslot,kts:kte+1))
+      allocate(rei(nslot,kts:kte+1))
+      allocate(res(nslot,kts:kte+1))
+      allocate(cldfrac(nslot,kts:kte+1))
+      allocate(relqmcl(nslot,kts:kte+1))
+      allocate(reicmcl(nslot,kts:kte+1))
+      allocate(resnmcl(nslot,kts:kte+1))
+      allocate(taucld(nbndsw,nslot,kts:kte+1))
+      allocate(ssacld(nbndsw,nslot,kts:kte+1))
+      allocate(asmcld(nbndsw,nslot,kts:kte+1))
+      allocate(fsfcld(nbndsw,nslot,kts:kte+1))
 ! PHASE RRTMG SW step 7 -- THE McICA SUBCOLUMN ARRAYS ARE (ngptsw, nlay, ncol) NOW, not
 ! (ngptsw, ncol, nlay). These eight are the ~GB of the radiation call, and the ONLY reason the
 ! old order existed is that nothing had ever needed the other one. inatm_sw's consumer wants
@@ -11943,52 +11980,57 @@ CONTAINS
 ! ngptsw*4 = 448 B and becomes ngptsw*nlay*4 = ~45 KB. Both are far past a 128 B cache line, so
 ! each thread touched its own sector before and still does: equally uncoalesced, not worse.
 ! The win is the deleted pass over ~GB, not a better access pattern.
-      allocate(cldfmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(clwpmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(ciwpmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(cswpmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(taucmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(ssacmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(asmcmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(fsfcmcl(ngptsw,kts:kte+1,ite-its+1))
-      allocate(tauaer(ite-its+1,kts:kte+1,nbndsw))
-      allocate(ssaaer(ite-its+1,kts:kte+1,nbndsw))
-      allocate(asmaer(ite-its+1,kts:kte+1,nbndsw))
-      allocate(ecaer(ite-its+1,kts:kte+1,naerec))
-      allocate(swuflx(ite-its+1,kts:kte+2))
-      allocate(swdflx(ite-its+1,kts:kte+2))
-      allocate(swuflxc(ite-its+1,kts:kte+2))
-      allocate(swdflxc(ite-its+1,kts:kte+2))
-      allocate(swuflxcln(ite-its+1,kts:kte+2))
-      allocate(swdflxcln(ite-its+1,kts:kte+2))
-      allocate(sibvisdir(ite-its+1,kts:kte+2))
-      allocate(sibvisdif(ite-its+1,kts:kte+2))
-      allocate(sibnirdir(ite-its+1,kts:kte+2))
-      allocate(sibnirdif(ite-its+1,kts:kte+2))
-      allocate(swdkdir(ite-its+1,kts:kte+2))
-      allocate(swdkdif(ite-its+1,kts:kte+2))
-      allocate(swdkdirc(ite-its+1,kts:kte+2))
-      allocate(swhr(ite-its+1,kts:kte+1))
-      allocate(swhrc(ite-its+1,kts:kte+1))
-      allocate(tsfc(ite-its+1))
-      allocate(ps(ite-its+1))
-      allocate(coszen(ite-its+1))
-      allocate(pdel(ite-its+1,1:kte-kts+1))
-      allocate(cicewp(ite-its+1,1:kte-kts+1))
-      allocate(cliqwp(ite-its+1,1:kte-kts+1))
-      allocate(csnowp(ite-its+1,1:kte-kts+1))
-      allocate(reliq(ite-its+1,1:kte-kts+1))
-      allocate(reice(ite-its+1,1:kte-kts+1))
-      allocate(recloud1d(ite-its+1,1:kte-kts+1))
-      allocate(reice1d(ite-its+1,1:kte-kts+1))
-      allocate(resnow1d(ite-its+1,1:kte-kts+1))
-      allocate(landfrac(ite-its+1))
-      allocate(landm(ite-its+1))
-      allocate(snowh(ite-its+1))
-      allocate(icefrac(ite-its+1))
-  j_loop: do j = jts,jte
+      allocate(cldfmcl(ngptsw,kts:kte+1,nslot))
+      allocate(clwpmcl(ngptsw,kts:kte+1,nslot))
+      allocate(ciwpmcl(ngptsw,kts:kte+1,nslot))
+      allocate(cswpmcl(ngptsw,kts:kte+1,nslot))
+      allocate(taucmcl(ngptsw,kts:kte+1,nslot))
+      allocate(ssacmcl(ngptsw,kts:kte+1,nslot))
+      allocate(asmcmcl(ngptsw,kts:kte+1,nslot))
+      allocate(fsfcmcl(ngptsw,kts:kte+1,nslot))
+      allocate(tauaer(nslot,kts:kte+1,nbndsw))
+      allocate(ssaaer(nslot,kts:kte+1,nbndsw))
+      allocate(asmaer(nslot,kts:kte+1,nbndsw))
+      allocate(ecaer(nslot,kts:kte+1,naerec))
+      allocate(swuflx(nslot,kts:kte+2))
+      allocate(swdflx(nslot,kts:kte+2))
+      allocate(swuflxc(nslot,kts:kte+2))
+      allocate(swdflxc(nslot,kts:kte+2))
+      allocate(swuflxcln(nslot,kts:kte+2))
+      allocate(swdflxcln(nslot,kts:kte+2))
+      allocate(sibvisdir(nslot,kts:kte+2))
+      allocate(sibvisdif(nslot,kts:kte+2))
+      allocate(sibnirdir(nslot,kts:kte+2))
+      allocate(sibnirdif(nslot,kts:kte+2))
+      allocate(swdkdir(nslot,kts:kte+2))
+      allocate(swdkdif(nslot,kts:kte+2))
+      allocate(swdkdirc(nslot,kts:kte+2))
+      allocate(swhr(nslot,kts:kte+1))
+      allocate(swhrc(nslot,kts:kte+1))
+      allocate(tsfc(nslot))
+      allocate(ps(nslot))
+      allocate(coszen(nslot))
+      allocate(pdel(nslot,1:kte-kts+1))
+      allocate(cicewp(nslot,1:kte-kts+1))
+      allocate(cliqwp(nslot,1:kte-kts+1))
+      allocate(csnowp(nslot,1:kte-kts+1))
+      allocate(reliq(nslot,1:kte-kts+1))
+      allocate(reice(nslot,1:kte-kts+1))
+      allocate(recloud1d(nslot,1:kte-kts+1))
+      allocate(reice1d(nslot,1:kte-kts+1))
+      allocate(resnow1d(nslot,1:kte-kts+1))
+      allocate(landfrac(nslot))
+      allocate(landm(nslot))
+      allocate(snowh(nslot))
+      allocate(icefrac(nslot))
+! PHASE RRTMG SW step 10 (J-BATCHING): stage nrowmax whole j-rows per launch instead of one.
+! nbatch is now reset per J-CHUNK, not per row -- it is the slot cursor for the whole chunk.
+  jchunk_loop: do jc0 = jts, jte, nrowmax
+     jc1 = min(jc0 + nrowmax - 1, jte)
 
       nbatch = 0
+
+     row_loop: do j = jc0, jc1
 
 ! longitude loop
      i_loop: do i = its,ite
@@ -12008,9 +12050,12 @@ CONTAINS
 ! Perform shortwave calculation if sun above horizon
          if (dorrsw) then
 ! PHASE RRTMG SW step 3b: this column takes the next batch slot; ib2i remembers its grid i.
+! Step 10: and ib2j its grid j, since the batch now spans several rows and is compressed to the
+! daylit columns, so ic -> (i,j) is not recomputable from ic alone.
             nbatch = nbatch + 1
             ic = nbatch
             ib2i(ic) = i
+            ib2j(ic) = j
 
          do k=kts,kte+1
             Pw1D(K) = p8w(I,K,J)/100.
@@ -12950,6 +12995,8 @@ CONTAINS
       endif
 !
       end do i_loop
+      end do row_loop
+!  ^^ end of the per-column SETUP loop. A whole J-CHUNK of daylit columns is now staged.
 
 ! PHASE RRTMG SW step 3b: ONE call for the whole batch of daylit columns.
 ! mcica_subcol_sw and rrtmg_sw both operate on columns 1..ncol, so calling them per column
@@ -13028,9 +13075,10 @@ CONTAINS
             call wrf_error_fatal('RRTMG_SW: unknown error code')
          endif
 
-! Scatter the batch back to the (i,j) grid; ib2i recovers each slot's grid index.
+! Scatter the batch back to the (i,j) grid; ib2i/ib2j recover each slot's grid indices.
       out_loop: do ic = 1, nbatch
          i = ib2i(ic)
+         j = ib2j(ic)
 
          ! WRF-CMAQ twoway coupled model
 ! PHASE RRTMG SW step 3b: loc_sw_* are SCALAR intent(out) of rrtmg_sw, so after batching they
@@ -13070,12 +13118,19 @@ CONTAINS
             	swdnbcln(i,j)  = swdflxcln(ic,1)
             end if
          endif
+! PHASE RRTMG SW step 10: `coszrs` is a PER-COLUMN scalar set in the setup loop, so reading it
+! here gave every slot the LAST column's cosine -- latent since step 3b batched the i-row, and it
+! would have become last-column-of-the-CHUNK under j-batching. The staged per-column value is
+! coszen(ic), which is what rrtmg_sw itself was given. This is the same class of defect as
+! `tbound = tsfc(iplon)` (fixed in 91d9da6): any per-column scalar read after a batched loop.
+! It is invisible to the gates, which score GLW/SWDOWN/OLR/RTHRATEN* and not SWDDNI/SWDDNIC, and
+! it is inert in the idealized cases because their cosine is horizontally uniform.
             swddir(i,j)    = swdkdir(ic,1)          ! jararias 2013/08/10
-            swddni(i,j)    = swddir(i,j) / coszrs  ! jararias 2013/08/10
+            swddni(i,j)    = swddir(i,j) / coszen(ic)  ! jararias 2013/08/10
             swddif(i,j)    = swdkdif(ic,1)          ! jararias 2013/08/10
             swdownc(i, j)  = swdflxc(ic,1)          ! PAJ: clear-sky GHI
             swddirc(i,j)   = swdkdirc(ic,1)         ! PAJ: clear-sky direct normal irradiance
-            swddnic(i,j)   = swddirc(i,j) / coszrs ! PAJ: clear-sky direct normal irradiance
+            swddnic(i,j)   = swddirc(i,j) / coszen(ic) ! PAJ: clear-sky direct normal irradiance
 
 ! Output up and down layer fluxes for total and clear sky.
 ! Vertical ordering is from bottom to top in units of W m-2. 
@@ -13099,8 +13154,8 @@ CONTAINS
       end do out_loop
       endif
 
-   end do j_loop                                           
-      deallocate(ib2i, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
+   end do jchunk_loop
+      deallocate(ib2i, ib2j, lat, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
       &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
       &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld, cldfmcl, clwpmcl, ciwpmcl, cswpmcl,  &
       &          taucmcl, ssacmcl, asmcmcl, fsfcmcl, tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
