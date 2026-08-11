@@ -11957,13 +11957,33 @@ CONTAINS
 ! (sr_/sp_ inside rrtmg_sw, via *_alloc_pool) are grow-only and keyed on ncol, so they resize
 ! themselves; nothing else is sized by the batch.
 !
-! nslot is the SLOT COUNT, and it must bound niw*nrowmax for every niw: if niw <= COLMAX then
-! nrowmax = COLMAX/niw and niw*nrowmax <= COLMAX; if niw > COLMAX then nrowmax = 1 and it is niw.
-! max() covers both. nrowmax is the DO STRIDE and must stay constant -- see LW's note on why
-! reusing the per-chunk row count for the stride corrupts jc1 on a partial chunk.
+! nslot is the SLOT COUNT, and it is EXACTLY the largest batch that can occur: nbatch counts only
+! daylit columns, so nbatch <= niw*nrow <= niw*nrowmax = nslot for every niw. nrowmax is the DO
+! STRIDE and must stay constant -- see LW's note on why reusing the per-chunk row count for the
+! stride corrupts jc1 on a partial chunk.
+!
+! STEP 12: nslot WAS max(niw, RRTMG_SW_COLMAX), AND THE SLACK WAS EXPENSIVE. At COLMAX=512 with
+! niw=200 that allocated 512 slots for a batch that can never exceed niw*nrowmax = 400 -- 22% of
+! every staging array allocated, first-touched and never read. It is not free because the slot index
+! is the LEADING dimension of these arrays, so nslot sets the k-loop stride (nslot*4 B) and the
+! page footprint the host setup loop walks; and because they are allocate'd/deallocate'd every
+! radiation call (:11967 / :13200), every page is a fresh managed-memory first touch each call.
+!
+! MEASURED [job 5549940]. Instrumented, same node, batch and arithmetic held FIXED at 400 columns,
+! nslot 512 -> 400 the only difference:
+!     SW driver staging  3.39 -> 2.24 s      SW prep 0.52 -> 0.41 s
+!     SW solver kernel  15.48 -> 15.38 s     SW McICA 2.55 -> 2.54 s   (both unchanged, as expected)
+! and in a clean build, A/B/A/B interleaved: radiation call 52.74 -> 51.45 s, -1.29 s (-2.4%),
+! ordinary step -0.51%, all 92 gate field rows identical.
+!
+! HONEST LIMIT ON THE ATTRIBUTION: LW driver staging, which nothing here touches, itself varied
+! 5.42-6.75 s across the three arms of that job. So these staging buckets carry ~0.7 s of
+! arm-to-arm noise and the -1.15 s attributed to SW staging is consistent-with rather than
+! proven-to-be the whole story. The -1.29 s TOTAL is the solid number: it comes from the clean
+! A/B/A/B, where the arm spreads were 0.42 and 0.26 s.
       niw     = ite - its + 1
       nrowmax = max(1, RRTMG_SW_COLMAX / niw)
-      nslot   = max(niw, RRTMG_SW_COLMAX)
+      nslot   = niw * nrowmax
       allocate(ib2i(nslot))
       allocate(ib2j(nslot))
       allocate(lat(nslot))
