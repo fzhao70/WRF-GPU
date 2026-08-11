@@ -2063,6 +2063,51 @@
 ! PHASE RRTMG SW step 4: per-thread state for the fused device walk.
       integer(kind=im) :: ks1, ks2, ks3, ks4
       real(kind=rb)    :: rnum, cdf_cur, cdf_prev
+!
+! PHASE RRTMG SW step 13: RNG JUMP-AHEAD TABLES, so the fused walk can run one thread per
+! (column, SUBCOLUMN) instead of one per column.
+!
+! WHY. Step 4's walk is `gang vector` over `do i = 1, ncol` -- ~400 threads at 400^3/4 ranks -- and
+! each thread draws nsubcol*nlay random numbers SEQUENTIALLY. Parallelising over subcolumns too takes
+! that to ncol*nsubcol (~44,800) with the per-thread state still just ks1..ks4 and cdf_prev, i.e.
+! O(1) IN LAYERS. That is the distinction that decides whether widening works on this chain: steps
+! 8/9 won by widening loops with no per-thread state, and 6a lost by creating O(nlayers) per-lane
+! scratch (16.3 KB/thread, 3.3 MB -> 374 MB working set, MEASURED 3.2x slower). This is the former.
+! It also improves COALESCING rather than degrading it: the destination is (isubcol, ilev, i), so
+! consecutive threads now write consecutive addresses instead of striding by ngptsw*nlay.
+!
+! THE OBSTACLE AND WHY IT IS SOLVED. Thread (i, isubcol) must begin from the KISS state after
+! (isubcol-1)*nlay draws. All four KISS components admit an exact jump:
+!   s1  LCG          f(s) = A1*s + C1 mod 2^32 -- compose the affine map; the modulus IS the machine
+!                    word, so there is no choice-of-representative question.
+!   s2  xorshift32   GF(2)-linear, so a 32x32 bit matrix; again the word IS the state.
+!   s3  MWC a=18000  s_n = s_0 * a^n mod m, m = a*b-1, b = 2^16. Note b^{-1} == a (mod m) because
+!   s4  MWC a=30903  a*b = m+1 == 1, so NO modular inverse is needed -- the multiplier is a itself.
+! The MWC identity holds only MODULO m, so it is exact only if no iterate ever reaches m. PROVED,
+! not assumed (phase0/kiss_jump_proof.py, and see its TEST 4): s <= m implies c = s>>16 <= floor(m/b)
+! implies s' <= a*(b-1) + floor(m/b) = m, so [0,m] is closed; and within [0,m] the ONLY preimage of m
+! is m itself, so m is an isolated fixed point. Seeds are frac(pmid)*1e9 < 1e9 < m, so no chain can
+! start at or reach m and every iterate is canonical. The proof also checks the jump against the
+! sequential recurrence directly: 0 mismatches over n = 1..300 x 200 seed sets, and 0 state and 0
+! draw-sequence mismatches for (nlay,nsubcol) = (102,112), (400,112), (297,140).
+!
+! WHY TABLES RATHER THAN PER-THREAD BINARY EXPONENTIATION. The jumps needed are only the nsubcol
+! multiples of nlay, so the HOST builds one operator per subcolumn in O(nsubcol) work and each thread
+! applies exactly ONE of them: a multiply-add (s1), a 32-XOR mat-vec (s2), two 64-bit modular
+! multiplies (s3, s4). No thread does a modexp, and no new subroutine with array dummies is called
+! from the kernel -- that last point matters, because assumed-shape dummies taking strided sections
+! is precisely what put 6a's descriptors on the device heap and made it crash.
+! The tables are ~4 KB, so they are `copyin` per launch rather than `declare create`d -- which also
+! avoids the second-device-copy trap that produced CUDA_ERROR_LAUNCH_FAILED in the LW port.
+      integer(kind=im), parameter :: JT_A1 = 69069_im, JT_C1 = 1327217885_im
+      integer(kind=im), parameter :: JT_A3 = 18000_im, JT_A4 = 30903_im
+      integer(kind=im), save :: jt_nlay = -1, jt_nsub = -1
+      integer(kind=im), save :: jt_m3, jt_m4
+      integer(kind=im), allocatable, save, dimension(:)   :: jt_a, jt_c, jt_p3, jt_p4
+      integer(kind=im), allocatable, save, dimension(:,:) :: jt_mat
+      integer(kind=im) :: jb, jbb, jw, ja_s, jc_s, jp3_s, jp4_s
+      integer(kind=im), dimension(32) :: jmstep, jcur, jtmp
+      integer(kind=8)  :: jacc, jbase, jexp, jmod
 
 !------------------------------------------------------------------------------------------ 
 
@@ -2132,16 +2177,112 @@
 !    hence the `irng .eq. 0` guard, not just `overlap .eq. 2`.
       if (overlap .eq. 2 .and. irng .eq. 0) then
          ngbm = ngb(1) - 1
+
+! ---- PHASE RRTMG SW step 13, HOST: build the per-subcolumn RNG jump operators. -----------------
+! Entry k holds the operator for a jump of (k-1)*nlay draws, so entry 1 is the identity. CACHED on
+! (nlay, nsubcol): mcica_subcol_sw is called once per J-CHUNK -- 100 times per radiation call at
+! 400^3/4 ranks with COLMAX=512 -- and the 32x32 GF(2) matrix power costs nlay*1024 XORs, which
+! must not be paid per chunk. Everything here is O(nsubcol + nlay), on the host, once per geometry.
+         if (jt_nlay .ne. nlay .or. jt_nsub .ne. nsubcol) then
+            if (allocated(jt_a)) deallocate(jt_a, jt_c, jt_p3, jt_p4, jt_mat)
+            allocate(jt_a(nsubcol), jt_c(nsubcol), jt_p3(nsubcol), jt_p4(nsubcol), jt_mat(32,nsubcol))
+            jt_m3 = JT_A3 * 65536_im - 1_im
+            jt_m4 = JT_A4 * 65536_im - 1_im
+! (ja_s, jc_s) = the nlay-fold composition of s -> A1*s + C1, from f^(n+1) = f o f^n.
+! 32-bit wraparound throughout -- which is not a liberty taken here: kissvec_s's own
+! `s1 = 69069*s1 + 1327217885` overflows on essentially every call and has always relied on it.
+            ja_s = 1_im ; jc_s = 0_im
+            do ilev = 1, nlay
+               ja_s = JT_A1 * ja_s
+               jc_s = JT_A1 * jc_s + JT_C1
+            enddo
+! jmstep = the xorshift32 step as a 32x32 GF(2) matrix; column j is the image of basis vector e_j.
+            do jb = 1, 32
+               jw = ibset(0_im, jb-1)
+               jw = ieor(jw, ishft(jw,  13))
+               jw = ieor(jw, ishft(jw, -17))
+               jw = ieor(jw, ishft(jw,   5))
+               jmstep(jb) = jw
+            enddo
+! jcur = jmstep^nlay. Column j of (X*Y) is X applied to column j of Y.
+            jcur = jmstep
+            do ilev = 2, nlay
+               do jb = 1, 32
+                  jw = 0_im
+                  do jbb = 1, 32
+                     if (btest(jcur(jb), jbb-1)) jw = ieor(jw, jmstep(jbb))
+                  enddo
+                  jtmp(jb) = jw
+               enddo
+               jcur = jtmp
+            enddo
+! MWC: b^{-1} == a (mod m) because a*b = m+1 == 1, so the nlay-step multiplier is a^nlay mod m and
+! no modular inverse is needed. Modexp in 64-bit; m^2 ~ 4e18 < 2^63 so no intermediate overflows.
+            jmod = int(jt_m3, 8) ; jbase = int(JT_A3, 8) ; jexp = int(nlay, 8) ; jacc = 1_8
+            do while (jexp .gt. 0_8)
+               if (iand(jexp, 1_8) .eq. 1_8) jacc = mod(jacc * jbase, jmod)
+               jbase = mod(jbase * jbase, jmod) ; jexp = ishft(jexp, -1)
+            enddo
+            jp3_s = int(jacc, im)
+            jmod = int(jt_m4, 8) ; jbase = int(JT_A4, 8) ; jexp = int(nlay, 8) ; jacc = 1_8
+            do while (jexp .gt. 0_8)
+               if (iand(jexp, 1_8) .eq. 1_8) jacc = mod(jacc * jbase, jmod)
+               jbase = mod(jbase * jbase, jmod) ; jexp = ishft(jexp, -1)
+            enddo
+            jp4_s = int(jacc, im)
+! Accumulate the per-subcolumn operators.
+            jt_a(1) = 1_im ; jt_c(1) = 0_im ; jt_p3(1) = 1_im ; jt_p4(1) = 1_im
+            do jb = 1, 32
+               jt_mat(jb,1) = ibset(0_im, jb-1)
+            enddo
+            do isubcol = 2, nsubcol
+               jt_a(isubcol)  = ja_s * jt_a(isubcol-1)
+               jt_c(isubcol)  = ja_s * jt_c(isubcol-1) + jc_s
+               jt_p3(isubcol) = int(mod(int(jt_p3(isubcol-1),8) * int(jp3_s,8), int(jt_m3,8)), im)
+               jt_p4(isubcol) = int(mod(int(jt_p4(isubcol-1),8) * int(jp4_s,8), int(jt_m4,8)), im)
+               do jb = 1, 32
+                  jw = 0_im
+                  do jbb = 1, 32
+                     if (btest(jt_mat(jb,isubcol-1), jbb-1)) jw = ieor(jw, jcur(jbb))
+                  enddo
+                  jt_mat(jb,isubcol) = jw
+               enddo
+            enddo
+            jt_nlay = nlay ; jt_nsub = nsubcol
+         endif
+! ------------------------------------------------------------------------------------------------
 ! `copyin(cldf)` is EXPLICIT on purpose. The walk reads cldf(i,ilev-1), and ilev starts at 1, so
 ! the compiler infers the copy region cldf(:ncol,0:nlay) from the syntax and stages one row from
 ! BEFORE the array -- harmless (the ilev-1 read is unreachable at ilev=1) but an out-of-range
-! staging region. Naming the whole array pins it to its real bounds.
-!$acc parallel loop gang vector &
-!$acc   copyin(cldf) &
-!$acc   private(ks1, ks2, ks3, ks4, rnum, cdf_cur, cdf_prev, isubcol, ilev, n)
+! staging region. Naming the whole array pins it to its real bounds. The jump tables are named for
+! the same reason and because they are ~4 KB, so a per-launch copyin is cheaper than the
+! declare-create plumbing that produced a second device copy in the LW port.
+!
+! collapse(2) IS THE POINT OF THIS STEP: ncol -> ncol*nsubcol threads (~400 -> ~44,800), with the
+! per-thread state still ks1..ks4 + cdf_prev, i.e. O(1) in layers. `isubcol` is now a collapsed loop
+! index and MUST NOT be listed private -- OpenACC owns it; listing it would be a second, private
+! copy shadowing the loop variable.
+!$acc parallel loop gang vector collapse(2) &
+!$acc   copyin(cldf, jt_a, jt_c, jt_p3, jt_p4, jt_mat) &
+!$acc   private(ks1, ks2, ks3, ks4, rnum, cdf_cur, cdf_prev, ilev, n, jb)
          do i = 1, ncol
-            ks1 = seed1(i) ; ks2 = seed2(i) ; ks3 = seed3(i) ; ks4 = seed4(i)
             do isubcol = 1, nsubcol
+! Jump this column's stream to the state after (isubcol-1)*nlay draws. Exactness proved offline in
+! phase0/kiss_jump_proof.py; the MWC halves are exact only because every iterate is < m, which that
+! proof establishes analytically rather than by sampling.
+               ks1 = jt_a(isubcol) * seed1(i) + jt_c(isubcol)
+               ks2 = 0_im
+! `loop seq` is EXPLICIT and load-bearing. -Minfo reports this loop as "parallelizable" and infers
+! `reduction(xor:ks2)` for it; nvhpc 25.9 happens to emit `loop seq` anyway, but leaving that to the
+! compiler is exactly the bet that lost in the LW port, where a cc70 vector-level construct silently
+! zeroed GLW. The vector lanes are already spent on the collapsed (i, isubcol) space, so there is
+! nothing to gain from vectorising 32 XORs and a whole class of races to avoid.
+!$acc loop seq
+               do jb = 1, 32
+                  if (btest(seed2(i), jb-1)) ks2 = ieor(ks2, jt_mat(jb,isubcol))
+               enddo
+               ks3 = int(mod(int(seed3(i),8) * int(jt_p3(isubcol),8), int(jt_m3,8)), im)
+               ks4 = int(mod(int(seed4(i),8) * int(jt_p4(isubcol),8), int(jt_m4,8)), im)
                n = ngb(isubcol) - ngbm
                cdf_prev = 0._rb
                do ilev = 1, nlay
