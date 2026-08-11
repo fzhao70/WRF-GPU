@@ -12248,7 +12248,21 @@ CONTAINS
          ENDDO
 
 ! Set up input for shortwave
-         ncol = 1
+! PHASE RRTMG SW step 11: `ncol = 1` USED TO LIVE HERE, AND IT WAS A FATAL BUG. Step 3b (ad41744)
+! batched the driver over the i-row and converted the READS of the three effective-radius staging
+! arrays to the batch slot `ic`, but left all 17 WRITES at `ncol` -- a literal 1. Slots 2..nbatch
+! were therefore never written and were read as raw heap. Upstream WRF is self-consistent here
+! (it uses `ncol` on BOTH sides at ncol=1); LW uses `ic` on both sides at all 21 equivalent sites.
+! This branch alone was inconsistent.
+! MEASURED consequence [job 5549127, run_wsm6rad = radcloud geometry with mp_physics=6]:
+!   CLDPRMC_SW code=17 observed=0.000000E+00 ... i,j=51,21 -> FATAL, on both of two runs.
+! i.e. WSM6 + RRTMG-SW did not run at all, and neither did any of the other ~18 mp_physics options
+! that set has_reqc/has_reqi/has_reqs (Thompson, TEMPO, WSM3/5/7, WDM5/6/7, P3, NSSL, ...). Only
+! Kessler escaped, which is exactly why every gate passed: module_physics_init.F:1075-1112 leaves
+! the flags at 0 for mp_physics=1, so inflgsw stays 2 and these reads are unreachable.
+! The assignment is DELETED rather than left set, because a live `ncol = 1` inside the column loop
+! is the trap that let this survive step 3b: any new staging line written with `ncol` silently
+! targets slot 1. `ncol` is now assigned exactly once, as nbatch, after the setup loop closes.
 ! Add extra layer from top of model to top of atmosphere
          nlay = (kte - kts + 1) + 1
 
@@ -12272,21 +12286,21 @@ CONTAINS
             IF ( has_reqc .ne. 0) THEN
                inflgsw = 3
                DO K=kts,kte
-                  recloud1D(ncol,K) = MAX(2.5, re_cloud(I,K,J)*1.E6)
-                  if (recloud1D(ncol,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
+                  recloud1D(ic,K) = MAX(2.5, re_cloud(I,K,J)*1.E6)
+                  if (recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
      &                            .AND. (XLAND(I,J)-1.5).GT.0.) then      !--- Ocean
-                     recloud1D(ncol,K) = 10.5
-                  elseif (recloud1D(ncol,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
+                     recloud1D(ic,K) = 10.5
+                  elseif (recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
      &                            .AND. (XLAND(I,J)-1.5).LT.0.) then      !--- Land
-                     recloud1D(ncol,K) = 7.5
+                     recloud1D(ic,K) = 7.5
                   endif
                ENDDO
             ELSE
                DO K=kts,kte
 #if (EM_CORE==1)
-                  recloud1D(ncol,K) = 5.0
+                  recloud1D(ic,K) = 5.0
 #else
-                  recloud1D(ncol,K) = 10.0  ! was 5.0
+                  recloud1D(ic,K) = 10.0  ! was 5.0
 #endif
                ENDDO
             ENDIF
@@ -12295,19 +12309,19 @@ CONTAINS
                inflgsw  = 4
                iceflgsw = 4
                DO K=kts,kte
-                  reice1D(ncol,K) = MAX(5., re_ice(I,K,J)*1.E6)
-                  if (reice1D(ncol,K).LE.5..AND.cldfra3d(i,k,j).gt.0.) then
+                  reice1D(ic,K) = MAX(5., re_ice(I,K,J)*1.E6)
+                  if (reice1D(ic,K).LE.5..AND.cldfra3d(i,k,j).gt.0.) then
                      idx_rei = int(t3d(i,k,j)-179.)
                      idx_rei = min(max(idx_rei,1),75)
                      corr = t3d(i,k,j) - int(t3d(i,k,j))
-                     reice1D(ncol,K) = retab(idx_rei)*(1.-corr) +      &
+                     reice1D(ic,K) = retab(idx_rei)*(1.-corr) +      &
      &                                 retab(idx_rei+1)*corr
-                     reice1D(ncol,K) = MAX(reice1D(ncol,K), 5.0)
+                     reice1D(ic,K) = MAX(reice1D(ic,K), 5.0)
                   endif
                ENDDO
             ELSE
                DO K=kts,kte
-                  reice1D(ncol,K) = 10.
+                  reice1D(ic,K) = 10.
                ENDDO
             ENDIF
 
@@ -12315,12 +12329,12 @@ CONTAINS
                inflgsw  = 5
                iceflgsw = 5
                DO K=kts,kte
-                  resnow1D(ncol,K) = MAX(10., re_snow(I,K,J)*1.E6)
+                  resnow1D(ic,K) = MAX(10., re_snow(I,K,J)*1.E6)
                ENDDO
             ELSE
                DO K=kts,kte
 #if (EM_CORE==1) 
-                  resnow1D(ncol,K) = 10.0
+                  resnow1D(ic,K) = 10.0
 #else
                  tem2 = 25.0  !- was 10.0
                  tem3=1.e3*rho1d(k)*qi1d(k)  !- IWC (g m^-3)
@@ -12337,7 +12351,7 @@ CONTAINS
                    endif
                     tem2 = max(25.,tem2)
                  endif
-                 reice1D(ncol,K) = min(tem2, 135.72)   !- 1.0315*reice <= 140 microns 
+                 reice1D(ic,K) = min(tem2, 135.72)   !- 1.0315*reice <= 140 microns 
 #endif
                ENDDO
             ENDIF
@@ -12348,10 +12362,10 @@ CONTAINS
                inflgsw  = 5
                iceflgsw = 5
                DO K=kts,kte
-                  resnow1D(ncol,K) = MAX(10., re_ice(I,K,J)*1.E6)
+                  resnow1D(ic,K) = MAX(10., re_ice(I,K,J)*1.E6)
                   QS1D(K)=QI3D(I,K,J)
                   QI1D(K)=0.
-                  reice1D(ncol,K)=10.
+                  reice1D(ic,K)=10.
                END DO
 
             END IF
