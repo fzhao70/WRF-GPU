@@ -2811,7 +2811,8 @@ contains
 ! cldf(:ncol,0:nlay) from the syntax and stages one row from BEFORE the array -- unreachable at
 ! ilev=1 and therefore harmless, but an out-of-range staging region. Naming the array pins it to its
 ! real bounds, which matters more now that the loop nest is collapsed.
-! The jump tables are copyin for the same reason and because they are ~4 KB, so a per-launch copy is
+! The jump tables are copyin for the same reason and because they are ~20 KB (36 int32 per subcolumn
+! at ngptlw=140), so a per-launch copy is
 ! cheaper than declare-create plumbing -- and declare create on module arrays passed into another
 ! module's kernels is the second-device-copy trap that produced CUDA_ERROR_LAUNCH_FAILED in this very
 ! port.

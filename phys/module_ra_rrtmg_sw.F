@@ -2097,7 +2097,8 @@
 ! multiplies (s3, s4). No thread does a modexp, and no new subroutine with array dummies is called
 ! from the kernel -- that last point matters, because assumed-shape dummies taking strided sections
 ! is precisely what put 6a's descriptors on the device heap and made it crash.
-! The tables are ~4 KB, so they are `copyin` per launch rather than `declare create`d -- which also
+! The tables are 36 int32 per subcolumn (jt_a, jt_c, jt_p3, jt_p4 and 32 matrix words) = ~16 KB at
+! ngptsw=112, so they are `copyin` per launch rather than `declare create`d -- which also
 ! avoids the second-device-copy trap that produced CUDA_ERROR_LAUNCH_FAILED in the LW port.
       integer(kind=im), parameter :: JT_A1 = 69069_im, JT_C1 = 1327217885_im
       integer(kind=im), parameter :: JT_A3 = 18000_im, JT_A4 = 30903_im
@@ -2255,7 +2256,8 @@
 ! the compiler infers the copy region cldf(:ncol,0:nlay) from the syntax and stages one row from
 ! BEFORE the array -- harmless (the ilev-1 read is unreachable at ilev=1) but an out-of-range
 ! staging region. Naming the whole array pins it to its real bounds. The jump tables are named for
-! the same reason and because they are ~4 KB, so a per-launch copyin is cheaper than the
+! the same reason and because they are ~16 KB (36 int32 per subcolumn at ngptsw=112), so a per-launch
+! copyin is cheaper than the
 ! declare-create plumbing that produced a second device copy in the LW port.
 !
 ! collapse(2) IS THE POINT OF THIS STEP: ncol -> ncol*nsubcol threads (~400 -> ~44,800), with the
