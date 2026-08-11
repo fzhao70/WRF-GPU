@@ -11677,8 +11677,36 @@ CONTAINS
 ! (RRTMG_LW_COLMAX, module_ra_rrtmg_lw.F): a fixed j-row count makes the staging footprint scale
 ! with domain WIDTH, and at 400-wide LW's fixed JCHUNK=8 went 341 -> 549 s per call and dragged the
 ! ordinary step 5.57 -> 9.04 s on managed-memory thrashing. Staging as many WHOLE j-rows as fit in
-! RRTMG_SW_COLMAX columns caps the footprint at any domain width. 1024 matches LW.
-    integer, parameter :: RRTMG_SW_COLMAX = 1024
+! RRTMG_SW_COLMAX columns caps the footprint at any domain width.
+!
+! STEP 10b: THE VALUE IS 512, AND 1024 (WHICH IS WHAT LW USES) WAS MEASURABLY WORSE.
+! Step 10 shipped 1024 on the assumption that SW needs LW's launch width. It does not. Swept in one
+! job on one node, A/B interleaved, steady-state calls [MEASURED, job 5549112, 400^3/4 ranks so
+! niw=200, i.e. caps of 512/1024/2048 stage 2/5/10 rows = 400/1000/2000 columns]:
+!
+!   COLMAX    s/call   vs sw9     peak GPU MiB   run-to-run spread
+!     --       60.84      --          8535            0.25          (sw9, not j-batched)
+!    512       52.90   -13.0%         8663  (+128)    0.02
+!   1024       54.38   -10.6%        10659 (+2124)    0.60
+!   2048       52.76   -13.3%        11295 (+2760)    0.33
+!
+! 512 is 1.48 s FASTER than 1024 at 1/16th the memory cost, and 2048 buys nothing beyond 512
+! (-0.14 s, inside the spread) for another 2.6 GB. So THE SW CHAIN'S OCCUPANCY PLATEAU IS ~400
+! COLUMNS, NOT ~1024 -- which is also why step 10's win came in under the band predicted from LW's
+! per-g-point efficiency: that prediction assumed SW had to reach LW's width to reach its
+! efficiency, and the plateau arrives earlier than that.
+!
+! TWO HONEST CAVEATS. (1) The sweep is NON-MONOTONIC -- 1024 is worse than both its neighbours --
+! and that is unexplained. The 1.48 s gap is 2.5x the largest arm spread so it is not noise, but no
+! mechanism has been identified, so do not extrapolate the curve between measured points.
+! (2) The memory column is nvidia-smi RESIDENT pages under mem:managed, not allocations; +128 MiB
+! for 400 columns is well under the ~283 MB the sr_ pool arithmetic predicts, so treat the memory
+! ranking as ordinal, not quantitative.
+!
+! NOTE THE COUPLING TO DECOMPOSITION: nrowmax = COLMAX/niw, so the ROW count this cap buys depends
+! on the rank's i-extent. The plateau measured here is in COLUMNS (~400), which is the quantity the
+! cap controls directly and the reason it is a column cap rather than a row count.
+    integer, parameter :: RRTMG_SW_COLMAX = 512
     integer :: jc0, jc1, nrowmax, niw, nslot
 ! Latitude
 ! PHASE RRTMG SW step 3b prep: one latitude per column of the batch. Sized for a whole i-row
