@@ -12348,6 +12348,11 @@ contains
       integer(kind=im) :: ims                 ! value for changing mcica permute seed
       integer(kind=im) :: k                   ! layer loop index
       integer(kind=im) :: ig                  ! g-point loop index
+! PHASE RRTMG LW step 15: layer and band indices for the hoisted zero-fill/transfer kernels.
+! `k` already exists as a layer index but is used by the copy-out loops further down; a separate
+! name keeps the hoisted nests from sharing an induction variable with unrelated code.
+      integer(kind=im) :: l                   ! layer loop index (step 15 kernels)
+      integer(kind=im) :: ib                  ! band loop index  (step 15 kernels)
 
 ! Atmosphere
 !POOLED       real(kind=rb) :: pavel(nlay+1)          ! layer pressures (mb) 
@@ -12512,6 +12517,65 @@ contains
 ! nlayers is an inatm OUTPUT and is read on the HOST in the copy-out loop, so it is set here
 ! explicitly -- a device-written gang-private copy would never reach the host.
       nlayers = nlay
+
+! PHASE RRTMG LW step 15 -- THE ZERO-FILL, HOISTED OUT OF inatm INTO ITS OWN WIDE KERNELS.
+!
+! WHY. MEASURED, job 5554734 (nsys CUPTI activity records, no performance counters -- ncu is
+! admin-blocked on Casper and this project is V100-only): the inatm launch
+! `rrtmg_lw_rad_rrtmg_lw_12504_gpu` runs with
+!       grid = 8 blocks, block = 128, 255 registers, 3.65 s over 40 launches
+! Eight blocks on an EIGHTY-SM device. **0.6% occupancy: 72 of 80 SMs have no work at all.**
+! `!$acc parallel loop gang vector` over `do iplon = 1, ncol` is ncol=1000 ITERATIONS, which
+! nvhpc tiles as 8 gangs x 128 lanes -- that is how it schedules a thousand iterations, not extra
+! parallelism. Every one of those 1000 threads then walks the whole per-column profile serially.
+!
+! This is the SAME defect SW step 8 fixed, and the fix is the same shape: the elementwise nests
+! have NO cross-iteration dependency, so collapsing them over (column, layer, g-point) is exact.
+! The zero-fill alone is 5 x ngptlw x (nlay+1) = ~70,700 elements per column; as one thread per
+! column that is ~1000 threads, and as collapse(3) it is ncol*(nlay+1)*ngptlw = ~14.1M.
+!
+! SEPARATE KERNELS, NOT `routine vector` INSIDE inatm. Two independent reasons, both already paid
+! for on this branch: (a) inatm's profile loop carries a real dependency (`pdp(l)` reads `pz(l-1)`
+! written at l-1), so widening inatm wholesale is not legal; (b) a cc70 `routine vector` construct
+! in the wrong place is exactly what silently zeroed GLW in this file (the Volta independent-thread
+! -scheduling race behind the vector_length(1) fix documented below). Hoisting the dependency-free
+! nests needs neither.
+!
+! ORDERING IS LOAD-BEARING, same as SW: this must precede inatm, because inatm's aerosol and cloud
+! sections write only when iaer/icld are set and rely on the zeros underneath otherwise; and the
+! transfer kernels after inatm fill only 1..nlay, leaving layer nlay+1 at the zeros set here.
+!$acc parallel loop gang vector collapse(3)
+      do iplon = 1, ncol
+         do l = 1, nlay+1
+            do ig = 1, ngptlw
+               s_cldfmc(ig,l,iplon) = 0.0_rb
+               s_taucmc(ig,l,iplon) = 0.0_rb
+               s_ciwpmc(ig,l,iplon) = 0.0_rb
+               s_clwpmc(ig,l,iplon) = 0.0_rb
+               s_cswpmc(ig,l,iplon) = 0.0_rb
+            enddo
+         enddo
+      enddo
+! The per-layer arrays: the three radii, the molecular amounts, and the aerosol optical depth.
+! ngptlw times smaller than the nest above, so collapse(2) with short inner loops.
+!$acc parallel loop gang vector collapse(2)
+      do iplon = 1, ncol
+         do l = 1, nlay+1
+            s_reicmc(l,iplon) = 0.0_rb
+            s_relqmc(l,iplon) = 0.0_rb
+            s_resnmc(l,iplon) = 0.0_rb
+            do ig = 1, mxmol
+               s_wkl(ig,l,iplon) = 0.0_rb
+            enddo
+            do ig = 1, maxxsec
+               s_wx(ig,l,iplon) = 0.0_rb
+            enddo
+            do ib = 1, nbndlw
+               s_taua(l,ib,iplon) = 0.0_rb
+            enddo
+         enddo
+      enddo
+
 !$acc parallel loop gang vector
       do iplon = 1, ncol
          call inatm (iplon, nlay, icld, iaer, &
@@ -12533,6 +12597,54 @@ contains
 !$acc update device(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss,  &
 !$acc        s_taua, s_cldfmc, s_taucmc, s_ciwpmc, s_clwpmc, s_cswpmc, s_reicmc, s_relqmc,  &
 !$acc        s_resnmc, s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
+
+! PHASE RRTMG LW step 15 -- THE AEROSOL AND CLOUD TRANSFERS, HOISTED OUT OF inatm.
+!
+! DELIBERATELY PLACED AFTER THE `update device` ABOVE, not before it. That directive is a leftover
+! from when inatm ran on the HOST; inatm has run on the DEVICE since 2026-08-04, so the comment
+! above it is stale and the copy must be a no-op today (host and device hold the same managed
+! pointer under -gpu=mem:managed, making it a self-copy) -- otherwise it would already be
+! clobbering what the device inatm writes, and the gates would not be passing. I did NOT rely on
+! that reasoning: putting these kernels after it means they are safe whether it is a no-op or not.
+! Removing the stale directive is a separate change and is not bundled into a step that has to be
+! bit-identical.
+!
+! The nests below write 1..nlay only. Layer nlay+1 keeps the zeros from the pre-inatm kernels,
+! which is what the (commented-out) "extra layer" block in inatm would otherwise have done.
+      if (iaer .ge. 1) then
+!$acc parallel loop gang vector collapse(3)
+         do iplon = 1, ncol
+            do l = 1, nlay
+               do ib = 1, nbndlw
+                  s_taua(l,ib,iplon) = tauaer(iplon,l,ib)
+               enddo
+            enddo
+         enddo
+      endif
+
+      if (icld .ge. 1) then
+!$acc parallel loop gang vector collapse(3)
+         do iplon = 1, ncol
+            do l = 1, nlay
+               do ig = 1, ngptlw
+                  s_cldfmc(ig,l,iplon) = cldfmcl(ig,iplon,l)
+                  s_taucmc(ig,l,iplon) = taucmcl(ig,iplon,l)
+                  s_ciwpmc(ig,l,iplon) = ciwpmcl(ig,iplon,l)
+                  s_clwpmc(ig,l,iplon) = clwpmcl(ig,iplon,l)
+                  s_cswpmc(ig,l,iplon) = cswpmcl(ig,iplon,l)
+               enddo
+            enddo
+         enddo
+! The three radii were inside the same nest but are ngptlw times smaller; collapse(2).
+!$acc parallel loop gang vector collapse(2)
+         do iplon = 1, ncol
+            do l = 1, nlay
+               s_reicmc(l,iplon) = reicmcl(iplon,l)
+               s_relqmc(l,iplon) = relqmcl(iplon,l)
+               s_resnmc(l,iplon) = resnmcl(iplon,l)
+            enddo
+         enddo
+      endif
 !
 !  PHASE RRTMG step 6c -- THE DEVICE KERNEL.
 !  inatm stays on the HOST deliberately: bisecting the NVVM backend failure showed inatm is
@@ -12826,9 +12938,9 @@ contains
                                                       !    Dimensions: (nlay)
       real(kind=rb), intent(out) :: wbrodl(:)         ! broadening gas column density (mol/cm2)
                                                       !    Dimensions: (nlay)
-      real(kind=rb), intent(out) :: wkl(:,:)          ! molecular amounts (mol/cm-2)
+      real(kind=rb), intent(inout) :: wkl(:,:)          ! molecular amounts (mol/cm-2)
                                                       !    Dimensions: (mxmol,nlay)
-      real(kind=rb), intent(out) :: wx(:,:)           ! cross-section amounts (mol/cm-2)
+      real(kind=rb), intent(inout) :: wx(:,:)           ! cross-section amounts (mol/cm-2)
                                                       !    Dimensions: (maxxsec,nlay)
       real(kind=rb), intent(out) :: pwvcm             ! precipitable water vapor (cm)
       real(kind=rb), intent(out) :: semiss(:)         ! lw surface emissivity
@@ -12839,23 +12951,23 @@ contains
       integer(kind=im), intent(out) :: iceflag        ! flag for ice cloud properties
       integer(kind=im), intent(out) :: liqflag        ! flag for liquid cloud properties
 
-      real(kind=rb), intent(out) :: cldfmc(:,:)       ! cloud fraction [mcica]
+      real(kind=rb), intent(inout) :: cldfmc(:,:)       ! cloud fraction [mcica]
                                                       !    Dimensions: (ngptlw,nlay)
-      real(kind=rb), intent(out) :: ciwpmc(:,:)       ! in-cloud ice water path [mcica]
+      real(kind=rb), intent(inout) :: ciwpmc(:,:)       ! in-cloud ice water path [mcica]
                                                       !    Dimensions: (ngptlw,nlay)
-      real(kind=rb), intent(out) :: clwpmc(:,:)       ! in-cloud liquid water path [mcica]
+      real(kind=rb), intent(inout) :: clwpmc(:,:)       ! in-cloud liquid water path [mcica]
                                                       !    Dimensions: (ngptlw,nlay)
-      real(kind=rb), intent(out) :: cswpmc(:,:)       ! in-cloud snow path [mcica]
+      real(kind=rb), intent(inout) :: cswpmc(:,:)       ! in-cloud snow path [mcica]
                                                       !    Dimensions: (ngptlw,nlay)
-      real(kind=rb), intent(out) :: relqmc(:)         ! liquid particle effective radius (microns)
+      real(kind=rb), intent(inout) :: relqmc(:)         ! liquid particle effective radius (microns)
                                                       !    Dimensions: (nlay)
-      real(kind=rb), intent(out) :: reicmc(:)         ! ice particle effective size (microns)
+      real(kind=rb), intent(inout) :: reicmc(:)         ! ice particle effective size (microns)
                                                       !    Dimensions: (nlay)
-      real(kind=rb), intent(out) :: resnmc(:)         ! snow effective size (microns)
+      real(kind=rb), intent(inout) :: resnmc(:)         ! snow effective size (microns)
                                                       !    Dimensions: (nlay)
-      real(kind=rb), intent(out) :: taucmc(:,:)       ! in-cloud optical depth [mcica]
+      real(kind=rb), intent(inout) :: taucmc(:,:)       ! in-cloud optical depth [mcica]
                                                       !    Dimensions: (ngptlw,nlay)
-      real(kind=rb), intent(out) :: taua(:,:)         ! aerosol optical depth
+      real(kind=rb), intent(inout) :: taua(:,:)         ! aerosol optical depth
                                                       !    Dimensions: (nlay,nbndlw)
 
 
@@ -12891,18 +13003,17 @@ contains
 
 !  Initialize all molecular amounts and cloud properties to zero here, then pass input amounts
 !  into RRTM arrays below.
-
-      wkl(:,:) = 0.0_rb
-      wx(:,:) = 0.0_rb
-      cldfmc(:,:) = 0.0_rb
-      taucmc(:,:) = 0.0_rb
-      ciwpmc(:,:) = 0.0_rb
-      clwpmc(:,:) = 0.0_rb
-      cswpmc(:,:) = 0.0_rb
-      reicmc(:) = 0.0_rb
-      relqmc(:) = 0.0_rb
-      resnmc(:) = 0.0_rb
-      taua(:,:) = 0.0_rb
+!
+! PHASE RRTMG LW step 15 -- THE ZERO-FILL MOVED OUT, into the collapse(3)/collapse(2) kernels in
+! rrtmg_lw immediately BEFORE the inatm launch. See the comment there for why.
+!
+! What used to be here: eleven whole-array assignments, executed by ONE THREAD per column. The
+! five (ngptlw, nlay+1) cloud arrays alone are 5 x 140 x 101 = 70,700 elements, so this block was
+! the single largest piece of inatm's element count and it is pure elementwise store with no
+! cross-iteration dependency of any kind.
+!
+! amttl and wvttl STAY: they are scalar accumulators for the wvsh/pwvcm reduction further down,
+! not array state, and they must be zeroed inside the per-column thread that accumulates them.
       amttl = 0.0_rb
       wvttl = 0.0_rb
  
@@ -13016,39 +13127,26 @@ contains
 ! Transfer aerosol optical properties to RRTM variable;
 ! modify to reverse layer indexing here if necessary.
 
-     if (iaer .ge. 1) then
-        do l = 1, nlayers
-           do ib = 1, nbndlw
-              taua(l,ib) = tauaer(iplon,l,ib)
-           enddo
-        enddo
-      endif
+! PHASE RRTMG LW step 15 -- THE AEROSOL TRANSFER MOVED OUT (see rrtmg_lw, after the inatm launch).
 
 ! Transfer cloud fraction and cloud optical properties to RRTM variables,
 ! modify to reverse layer indexing here if necessary.
 
-      if (icld .ge. 1) then 
+      if (icld .ge. 1) then
          inflag = inflglw
          iceflag = iceflglw
          liqflag = liqflglw
 
-! Move incoming GCM cloud arrays to RRTMG cloud arrays.
-! For GCM input, incoming reicmcl is defined based on selected ice parameterization (inflglw)
-
-         do l = 1, nlayers
-            do ig = 1, ngptlw
-               cldfmc(ig,l) = cldfmcl(ig,iplon,l)
-               taucmc(ig,l) = taucmcl(ig,iplon,l)
-               ciwpmc(ig,l) = ciwpmcl(ig,iplon,l)
-               clwpmc(ig,l) = clwpmcl(ig,iplon,l)
-               cswpmc(ig,l) = cswpmcl(ig,iplon,l)
-            enddo
-            reicmc(l) = reicmcl(iplon,l)
-            relqmc(l) = relqmcl(iplon,l)
-            resnmc(l) = resnmcl(iplon,l)
-         enddo
+! PHASE RRTMG LW step 15 -- THE CLOUD ARRAY TRANSFER MOVED OUT TOO, to the collapse(3)/collapse(2)
+! kernels after the inatm launch. Only the three per-column SCALARS are still set here: they are
+! one store each, they are what the `if (icld .ge. 1)` guard exists for, and leaving them means
+! the guard's semantics are unchanged for the icld=0 case (where inflag/iceflag/liqflag are left
+! untouched exactly as before -- that is pre-existing behaviour and step 15 does not alter it).
 
 ! If an extra layer is being used in RRTMG, set all cloud properties to zero in the extra layer.
+! (Unchanged, and still commented out upstream: the hoisted zero-fill covers 1..nlay+1 while the
+! hoisted transfer writes only 1..nlay, so layer nlay+1 keeps its zeros -- which is exactly what
+! this dead block would have done. Same invariant SW relies on after step 8.)
 
 !         cldfmc(:,nlayers) = 0.0_rb
 !         taucmc(:,nlayers) = 0.0_rb
@@ -13059,7 +13157,7 @@ contains
 !         taua(nlayers,:) = 0.0_rb
 
       endif
-      
+
       end subroutine inatm
 
       end module rrtmg_lw_rad
