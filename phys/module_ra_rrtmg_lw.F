@@ -13199,6 +13199,34 @@ use mcica_subcol_gen_lw, only: mcica_subcol_lw
          205.728, 214.055, 222.694, 231.661, 240.971, 250.639/  
     !
     save retab
+! PHASE RRTMG LW step 16: the two ozone climatology tables, promoted from O3DATA's locals to
+! module scope.  RRTMG_LWRAD now performs O3DATA's column-invariant reduction itself, once per
+! call instead of once per column, and it and O3DATA must read the SAME constants -- a second
+! copy of 124 numbers in a second place is exactly what diverges silently later.
+    real :: O3SUM(31), PPSUM(31), O3WIN(31), PPWIN(31)
+    DATA O3SUM  /5.297E-8,5.852E-8,6.579E-8,7.505E-8,             &
+         8.577E-8,9.895E-8,1.175E-7,1.399E-7,1.677E-7,2.003E-7,   &
+         2.571E-7,3.325E-7,4.438E-7,6.255E-7,8.168E-7,1.036E-6,   &
+         1.366E-6,1.855E-6,2.514E-6,3.240E-6,4.033E-6,4.854E-6,   &
+         5.517E-6,6.089E-6,6.689E-6,1.106E-5,1.462E-5,1.321E-5,   &
+         9.856E-6,5.960E-6,5.960E-6/
+    DATA PPSUM  /955.890,850.532,754.599,667.742,589.841,         &
+         519.421,455.480,398.085,347.171,301.735,261.310,225.360, &
+         193.419,165.490,141.032,120.125,102.689, 87.829, 75.123, &
+          64.306, 55.086, 47.209, 40.535, 34.795, 29.865, 19.122, &
+           9.277,  4.660,  2.421,  1.294,  0.647/
+    DATA O3WIN  /4.629E-8,4.686E-8,5.017E-8,5.613E-8,             &
+         6.871E-8,8.751E-8,1.138E-7,1.516E-7,2.161E-7,3.264E-7,   &
+         4.968E-7,7.338E-7,1.017E-6,1.308E-6,1.625E-6,2.011E-6,   &
+         2.516E-6,3.130E-6,3.840E-6,4.703E-6,5.486E-6,6.289E-6,   &
+         6.993E-6,7.494E-6,8.197E-6,9.632E-6,1.113E-5,1.146E-5,   &
+         9.389E-6,6.135E-6,6.135E-6/
+    DATA PPWIN  /955.747,841.783,740.199,649.538,568.404,         &
+         495.815,431.069,373.464,322.354,277.190,237.635,203.433, &
+         174.070,148.949,127.408,108.915, 93.114, 79.551, 67.940, &
+          58.072, 49.593, 42.318, 36.138, 30.907, 26.362, 16.423, &
+           7.583,  3.620,  1.807,  0.938,  0.469/
+    save O3SUM, PPSUM, O3WIN, PPWIN
     ! For buffer layer adjustment.  Steven Cavallo, Dec 2010.
     integer , save    :: nlayers    
     real, PARAMETER :: deltap = 4.  ! Pressure interval for buffer layer in mb
@@ -13516,6 +13544,44 @@ CONTAINS
                                                               dz
     real:: snow_mass_factor
 
+! PHASE RRTMG LW step 16 -- WIDENED PER-COLUMN SCRATCH.
+! Every array below was a 1-D (k) automatic that the HOST column loop refilled once per column,
+! ~2500 times per radiation call per rank. On the device each column is a different thread, so
+! the slot index comes first and the arrays are staged in parallel instead of in sequence.
+! Cost: 19 arrays x nslot x ~nlayers x 4 B = ~7.9 MB at nslot=1024, against the 8663 MiB peak
+! measured in step 15's A/B -- 0.09%. Guard 16h re-checks peak GPU memory in the A/B.
+    integer :: nslot, jrel
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:kte+1 ) ::               pw1d_b, &
+                                                                                   tw1d_b
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:kte )   ::               qv1d_b, &
+                                                          qc1d_b, qr1d_b, qi1d_b, qs1d_b,  &
+                                                          qg1d_b, cldfra1d_b, qndrop1d_b,  &
+                                                          t1d_b, p1d_b, rho1d_b, dz1d_b,   &
+                                                          o31d_b,                          &
+                                                          clwp_b, ciwp_b, plwp_b, piwp_b
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )   ::           o3mmr_b
+    real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers+1 ) ::          varint_b
+! The PRESENT() results, hoisted. PRESENT is a property of the CALL, not of the column, so testing
+! it per column was always redundant -- but it cannot be tested inside a kernel at all, because an
+! absent optional dummy has no device address. Each pair below reproduces the original's nested
+! `IF (PRESENT(x)) THEN ; IF (x) THEN` exactly; a single .AND. would be non-conforming, since
+! Fortran does not specify evaluation order and F_QC must not be read when it is absent.
+    logical :: l_cldfra3d, l_qc, l_qr, l_qi, l_qs, l_qg, l_qndrop, l_mp5, l_fer
+    logical :: l_progn1, l_qndrop_p
+! The column-invariant half of O3DATA, reduced once per call on the host instead of once per
+! column on the host. o3wrk/ppwrkh are what the kernel actually needs; the other three are the
+! intermediate steps of the original reduction, kept with the same names for auditability.
+    real    :: o3wrk(31), ppwrkh(32), o3ann_h(31), ppann_h(31), ppwrk_h(31)
+    real    :: o3acc, o3fac, pb1, pb2, pt1, pt2
+    real    :: o3s1, o3s2, o3s3, o3s4, o3s5, o3s6, o3s7, o3s8
+    real    :: o3b1, o3b2, o3b3, o3b4
+    integer :: jj, o3block, o3lane, n_snowclamp
+! relcalc's four locals, hoisted out of the inlined kernel so their values are visibly the callee's
+    real    :: tmelt_rel, rliqocean, rliqice, rliqland
+! the scatter kernels' hoisted PRESENT() results and per-thread heating-rate temporaries
+    logical :: l_lwupt, l_lwupflx
+    real    :: tten_l, tten_c
+
 !..We can use message interface regardless of what options are running,
 !.. so let us ask for it here.
       CHARACTER(LEN=256)                           :: message
@@ -13684,272 +13750,379 @@ CONTAINS
 ! `nrow` for both the stride and the actual per-chunk count corrupts jc1 once a partial chunk
 ! shrinks it.
   nrowmax = max(1, RRTMG_LW_COLMAX / niw)
+
+! =============================================================================================
+! PHASE RRTMG LW step 16 -- THE HOST PROLOGUE. Everything the staging kernels need that a kernel
+! cannot compute for itself. All of it is loop-INVARIANT: it was being recomputed once per column
+! (~2500 times per call per rank) purely because it sat inside the column loop.
+! =============================================================================================
+  nslot = max(ite-its+1, RRTMG_LW_COLMAX)
+
+! ---- the optional-argument tests -------------------------------------------------------------
+! PRESENT() cannot appear in a kernel: an absent optional dummy has no device address. The nesting
+! is the original's and is required -- "IF (PRESENT(F_QC) .AND. F_QC)" is non-conforming because
+! Fortran does not specify the evaluation order of .AND. operands.
+  l_cldfra3d = PRESENT( CLDFRA3D )
+
+  l_qc = .false.
+  IF (PRESENT(F_QC) .AND. PRESENT(QC3D)) THEN
+     IF (F_QC) l_qc = .true.
+  ENDIF
+  l_qr = .false.
+  IF (PRESENT(F_QR) .AND. PRESENT(QR3D)) THEN
+     IF (F_QR) l_qr = .true.
+  ENDIF
+  l_qndrop = .false.
+  IF (PRESENT(F_QNDROP) .AND. PRESENT(QNDROP3D)) THEN
+     IF (F_QNDROP) l_qndrop = .true.
+  ENDIF
+  l_qi = .false.
+  IF (PRESENT(F_QI) .AND. PRESENT(QI3D)) THEN
+     IF (F_QI) l_qi = .true.
+  ENDIF
+  l_qs = .false.
+  IF (PRESENT(F_QS) .AND. PRESENT(QS3D)) THEN
+     IF (F_QS) l_qs = .true.
+  ENDIF
+  l_qg = .false.
+  IF (PRESENT(F_QG) .AND. PRESENT(QG3D)) THEN
+     IF (F_QG) l_qg = .true.
+  ENDIF
+
+! This logic is tortured because cannot test F_QI unless it is present, and order of evaluation
+! of expressions is not specified in Fortran
+  IF ( PRESENT ( F_QI ) ) THEN
+     predicate = F_QI
+  ELSE
+     predicate = .FALSE.
+  ENDIF
+
+! mji - For MP option 5
+  l_mp5 = .false.
+  IF ( PRESENT(F_QI) .and. PRESENT(F_QC) .and. PRESENT(F_QS) .and. PRESENT(F_ICE_PHY) ) THEN
+     IF ( F_QC .and. .not. F_QI .and. F_QS ) l_mp5 = .true.
+  ENDIF
+
+!   For mp option=5 or 85  (new Ferrier-Aligo or fer_hires scheme), QI3D saves all
+#if (HWRF == 1)
+  l_fer = ( mp_physics == FER_MP_HIRES .OR. &
+            mp_physics == FER_MP_HIRES_ADVECT .OR. &
+            mp_physics == ETAMP_HWRF )
+#else
+  l_fer = ( mp_physics == FER_MP_HIRES .OR. &
+            mp_physics == FER_MP_HIRES_ADVECT )
+#endif
+
+!link the aerosol feedback to cloud  -czhao
+  l_progn1 = .false.
+  IF ( PRESENT( progn ) ) THEN
+     IF (progn == 1) l_progn1 = .true.
+  ENDIF
+  l_qndrop_p = .false.
+  IF ( PRESENT( F_QNDROP ) ) THEN
+     IF ( F_QNDROP ) l_qndrop_p = .true.
+  ENDIF
+
+! the two optional-output groups the SCATTER kernels test (fluxes and layer-flux diagnostics)
+  l_lwupt   = PRESENT( lwupt )
+  l_lwupflx = PRESENT( lwupflx )
+
+! ---- the scalars that were assigned inside the column loop ------------------------------------
+! Each of these was written by EVERY column with the SAME value, because it depends only on
+! ICLOUD / has_req* / namelist state -- none of which varies with (i,j). The loop simply exited
+! carrying the last column's copy, and that copy is what was passed to rrtmg_lw. Setting them
+! once here is therefore identical, and it is also REQUIRED: a scalar written inside a kernel is
+! a race, and inflglw/iceflglw are read on the host afterwards.
+! Add extra layer from top of model to top of atmosphere (nlayers = kte + 1). Steven Cavallo, 2010
+  nlay = nlayers
+! Select cloud overlap assumption (1 = random, 2 = maximum-random, 3 = maximum,
+! 4 = exponential, 5 = exponential-random). J. Henderson AER: namelist cldovrlp -> icld
+  icld = cldovrlp
+! Set julian date
+  juldat = julian
+! For passing in cloud physical properties; cloud optics parameterized in RRTMG:
+  inflglw  = 2
+  iceflglw = 3
+  liqflglw = 1
+!Mukul change the flags here with reference to the new effective cloud/ice/snow radius
+  IF (ICLOUD .ne. 0) THEN
+     IF ( has_reqc .ne. 0 ) inflglw = 3
+     IF ( has_reqi .ne. 0 ) THEN
+        inflglw  = 4
+        iceflglw = 4
+     ENDIF
+     IF ( has_reqs .ne. 0 ) THEN
+        inflglw  = 5
+        iceflglw = 5
+     ENDIF
+! special case for P3 microphysics: put ice into snow category for optics, then set ice to zero
+     IF ( has_reqs .eq. 0 .and. has_reqi .ne. 0 .and. has_reqc .ne. 0 ) THEN
+        inflglw  = 5
+        iceflglw = 5
+     ENDIF
+  ENDIF
+  pcols   = 1
+  pver    = kte - kts + 1
+  gravmks = g
+
+! relcalc's own constants (module_ra_cam lineage), hoisted out of the inlined kernel
+  tmelt_rel = 273.16
+  rliqocean = 14.0
+  rliqice   = 14.0
+  rliqland  = 8.0
+! and the progn branch's
+  pi       = 4.*atan(1.0)
+  third    = 1./3.
+  rhoh2o   = 1.e3
+  relconst = 3/(4.*pi*rhoh2o)
+!     minimun liquid water path to calculate rel
+!     corresponds to optical depth of 1.e-3 for radius 4 microns.
+  lwpmin   = 3.e-5
+
+! ---- O3DATA's column-invariant reduction ------------------------------------------------------
+! Lines identical to O3DATA's, which is still in this file and still correct; only the caller has
+! changed. Everything here depends solely on the four DATA tables, so the original was rebuilding
+! the same 31-element answer for every column of every call.
+  DO k = 1, 31
+     PPANN_H(k) = PPSUM(k)
+  ENDDO
+  O3ANN_H(1) = 0.5*(O3SUM(1)+O3WIN(1))
+  DO k = 2, 31
+     O3ANN_H(k) = O3WIN(k-1)+(O3WIN(k)-O3WIN(k-1))/(PPWIN(k)-PPWIN(k-1))* &
+                  (PPSUM(k)-PPWIN(k-1))
+  ENDDO
+  DO k = 2, 31
+     O3ANN_H(k) = 0.5*(O3ANN_H(k)+O3SUM(k))
+  ENDDO
+  DO k = 1, 31
+     O3WRK(k)   = O3ANN_H(k)
+     PPWRK_H(k) = PPANN_H(k)
+  ENDDO
+!  CALCULATE HALF PRESSURE LEVELS FOR MODEL AND DATA LEVELS
+  PPWRKH(1) = 1100.
+  DO k = 2, 31
+     PPWRKH(k) = (PPWRK_H(k)+PPWRK_H(k-1))/2.
+  ENDDO
+  PPWRKH(32) = 0.
+! =============================================================================================
   jchunk_loop: do jc0 = jts, jte, nrowmax
      jc1 = min(jc0 + nrowmax - 1, jte)
      nrow = jc1 - jc0 + 1
+! PHASE RRTMG LW step 16 -- THE DRIVER STAGING LOOP, PORTED TO THE DEVICE.
+!
+! WHY. MEASURED, job 5554682 (attribution run 4, three repeats, by-call-index statistics):
+! LW driver staging is 5.90 s median of a 42.23 s radiation call -- 14.0%, and the largest
+! single HOST item left in the whole call. Run-to-run reproducibility at fixed call index is
+! 0.05 s, so this is a real bucket and not sampling noise.
+!
+! Part of that 5.90 s is NOT staging arithmetic. Under -gpu=mem:managed a page fault is charged
+! to whoever touches the page NEXT, and this loop is the first HOST code after the previous
+! call's device work. SESSION_2026-08-11 3.3/3.4: changing SW-side allocations moved this LW
+! bucket by 1.33 s across arms that never touched it, against a 0.05 s reproducibility -- that
+! swing is migration, not arithmetic. Writing these arrays from the DEVICE removes the migration
+! as well as the arithmetic, so the win is not bounded by the arithmetic share.
+!
+! WHAT THIS IS NOT. It is NOT one thread per column. Two measurements say that pattern fails on
+! this kernel family: 6a (g-point vectorisation, 3.2x SLOWER, diagnosed as per-lane scratch) and
+! the step-15 geometry probe (inatm at grid=8 blocks on 80 SMs, 0.6% occupancy, because
+! `parallel loop gang vector` over ncol is ncol ITERATIONS, not ncol threads). The discriminator
+! recorded in 7.1 is PER-THREAD STATE, not thread count. So every per-column 1-D scratch array
+! below is WIDENED to (slot, k) and the nests are collapsed over (column, layer) -- the step-15
+! shape, which measured -6.0%.
+!
+! FOUR THINGS CARRY A REAL DEPENDENCY and are therefore the only per-column (collapse(1)) kernels:
+!   K6  dzsum   -- running sum of layer thickness, and `dz` survives the loop into the buffer loop
+!   K6  plev(ic,L+1) = plev(ic,L) - deltap  -- a recurrence in L above model top
+!   K9  tlay(ic,L-1) reads tlev(ic,L-1) written by the same loop -> SPLIT into K9a/K9b instead
+!   K11 the o3 sum over the 31 table entries -- uses the explicit eight-lane tree emitted for
+!       the old host O3DATA loop; `seq` alone does not preserve a vectorized host reduction tree
+!
+! HOST WORK THAT CANNOT GO TO A KERNEL, hoisted ABOVE it instead of being re-evaluated per column:
+!   - every PRESENT() test on an optional dummy               -> l_* logicals
+!   - inflglw / iceflglw / liqflglw / icld / nlay / pcols /   -> plain scalars; these were assigned
+!     pver / gravmks / juldat                                    INSIDE the column loop but depend
+!                                                                only on ICLOUD/has_req*, so every
+!                                                                column wrote the same value and
+!                                                                the loop exited with it
+!   - the o3data table reduction (O3WRK/PPWRKH)               -> column-invariant, computed once
+!   - wrf_debug on the snow-radius clamp                      -> counted on the device, one
+!                                                                summary line on the host (154)
+!
+! EXPECTATION: BIT-IDENTICAL WITH FMA DISABLED ON BOTH HOST AND DEVICE. The only floating-point
+! accumulation in the whole loop is the o3 table sum, whose old host reduction tree is reproduced
+! explicitly below. Normal builds retain their target-specific FMA contraction policy.
+      nbatch = niw * nrow
 
-! PHASE RRTMG BUGFIX (2026-07-31): define the per-column staging arrays before the column loop.
-! These are AUTOMATIC arrays, so their contents are undefined on entry. That was harmless before
-! batching, because the leading extent was 1 (`ncol = 1`) and every column completely overwrote
-! the single slot. Batching widened them to max(ite-its+1, RRTMG_LW_COLMAX) slots, and any path that does not write all
-! of them now leaks undefined memory into the radiation input.
+! PHASE RRTMG BUGFIX (2026-07-31), now on the device: define the per-column staging arrays before
+! the column loop. These are AUTOMATIC arrays, so their contents are undefined on entry. That was
+! harmless before batching, because the leading extent was 1 (`ncol = 1`) and every column
+! completely overwrote the single slot. Batching widened them to nslot slots, and any path that
+! does not write all of them now leaks undefined memory into the radiation input.
 ! MEASURED, and this is why it had to be fixed rather than reasoned away: radcloud crashed in
 ! cldprmc's liquid-radius bounds check at i=51 with observed=248.12 micron on one run and
-! observed=0.0 on the next -- different garbage each time, from the SAME binary and input, while
-! the runs that survived were bit-identical to the reference on every field. Different values from
-! run to run is the signature of undefined memory, not of a wrong formula.
+! observed=0.0 on the next -- different garbage each time, from the SAME binary and input.
 ! The values below are the scheme's own defaults for "no cloud here": zero water paths, and radii
 ! in the middle of the valid ranges (liquid 2.5-60, ice/snow 5-140) so a slot that is somehow read
 ! without being set cannot trip a bounds check.
-! These defaults are now set once per J-CHUNK, not once per row. They must NOT be inside the row
-! loop any more: the arrays span nrow rows, so re-running them per row would wipe the rows already
-! staged. Slots never written keep the default, which is the same guarantee as before.
-     cicewp = 0.0 ; cliqwp = 0.0 ; csnowp = 0.0
-     reliq  = 10.0 ; reice = 25.0
-     recloud1d = 10.0 ; reice1d = 25.0 ; resnow1d = 25.0
-     pdel = 0.0
-     xlat_b = 0.0
-
-     row_loop: do j = jc0, jc1
-        joff = (j - jc0) * niw
-
-! longitude loop
-     i_loop_setup: do i = its,ite
-
-         do k=kts,kte+1
-            Pw1D(K) = p8w(I,K,J)/100.
-            Tw1D(K) = t8w(I,K,J)
+! These defaults are set once per J-CHUNK, not once per row, and they cover ALL nslot slots --
+! not just the nbatch that this chunk fills. Both properties are load-bearing and guard 16b pins
+! the extent: a kernel over 1..nbatch would leave the tail slots undefined on the last chunk.
+!$acc parallel loop gang vector collapse(2)
+      do k = 1, kte-kts+1
+         do ic = 1, nslot
+            cicewp(ic,k) = 0.0
+            cliqwp(ic,k) = 0.0
+            csnowp(ic,k) = 0.0
+            reliq(ic,k)  = 10.0
+            reice(ic,k)  = 25.0
+            recloud1d(ic,k) = 10.0
+            reice1d(ic,k)   = 25.0
+            resnow1d(ic,k)  = 25.0
+            pdel(ic,k) = 0.0
          enddo
+      enddo
+!$acc parallel loop gang vector
+      do ic = 1, nslot
+         xlat_b(ic) = 0.0
+      enddo
 
-         DO K=kts,kte
-            QV1D(K)=0.
-            QC1D(K)=0.
-            QR1D(K)=0.
-            QI1D(K)=0.
-            QS1D(K)=0.
-            CLDFRA1D(k)=0.
-         ENDDO
+! ---------------------------------------------------------------------------------------------
+! K1 -- the interface-level and layer-level gather from the WRF (i,k,j) grid.
+! `ic` is this column's SLOT in the batch. The (i,j) it came from is recovered by inverting the
+! staging map the host loop used to build it: ic-1 = (j-jc0)*niw + (i-its). One flat loop over ic
+! therefore covers the whole (row, column) rectangle, which is what makes collapse legal here.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+      do k = kts, kte+1
+         do ic = 1, nbatch
+            jrel = (ic-1)/niw
+            j    = jc0 + jrel
+            i    = its + (ic-1) - jrel*niw
+            pw1d_b(ic,k) = p8w(i,k,j)/100.
+            tw1d_b(ic,k) = t8w(i,k,j)
+         enddo
+      enddo
 
-         DO K=kts,kte
-            QV1D(K)=QV3D(I,K,J)
-            QV1D(K)=max(0.,QV1D(K))
-         ENDDO
+! ---------------------------------------------------------------------------------------------
+! K2 -- the moist prologue. Every branch below is the ORIGINAL branch with the PRESENT() tests
+! replaced by the l_* logicals hoisted above the loop; the assignments run in the same order for
+! a given (ic,k) as they did for a given (i,j,k), so the last writer of each element is unchanged.
+! The MP-option-3 branch reads t1d_b(ic,k), which is why the temperature gather precedes it.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+      do k = kts, kte
+         do ic = 1, nbatch
+            jrel = (ic-1)/niw
+            j    = jc0 + jrel
+            i    = its + (ic-1) - jrel*niw
 
-         IF (o3input.eq.2) THEN
-            DO K=kts,kte
-               O31D(K)=O33D(I,K,J)
-            ENDDO
-         ELSE
-            DO K=kts,kte
-               O31D(K)=0.0
-            ENDDO
-         ENDIF
+            qv1d_b(ic,k) = 0.
+            qc1d_b(ic,k) = 0.
+            qr1d_b(ic,k) = 0.
+            qi1d_b(ic,k) = 0.
+            qs1d_b(ic,k) = 0.
+            cldfra1d_b(ic,k) = 0.
 
-         DO K=kts,kte
-            TTEN1D(K)=0.
-            T1D(K)=T3D(I,K,J)
-            P1D(K)=P3D(I,K,J)/100.
-            RHO1D(K)=RHO3D(I,K,J)
-            DZ1D(K)=dz8w(I,K,J)
-         ENDDO
+            qv1d_b(ic,k) = max(0., qv3d(i,k,j))
+
+            if (o3input .eq. 2) then
+               o31d_b(ic,k) = o33d(i,k,j)
+            else
+               o31d_b(ic,k) = 0.0
+            endif
+
+            t1d_b(ic,k)   = t3d(i,k,j)
+            p1d_b(ic,k)   = p3d(i,k,j)/100.
+            rho1d_b(ic,k) = rho3d(i,k,j)
+            dz1d_b(ic,k)  = dz8w(i,k,j)
 
 ! moist variables
+            if (icloud .ne. 0) then
+               if (l_cldfra3d) cldfra1d_b(ic,k) = cldfra3d(i,k,j)
 
-         IF (ICLOUD .ne. 0) THEN
-            IF ( PRESENT( CLDFRA3D ) ) THEN
-              DO K=kts,kte
-                 CLDFRA1D(k)=CLDFRA3D(I,K,J)
-              ENDDO
-            ENDIF
-
-            IF (PRESENT(F_QC) .AND. PRESENT(QC3D)) THEN
-              IF ( F_QC) THEN
-                 DO K=kts,kte
-                    QC1D(K)=QC3D(I,K,J)
-                    QC1D(K)=max(0.,QC1D(K))
-                 ENDDO
-              ENDIF
-            ENDIF
-
-            IF (PRESENT(F_QR) .AND. PRESENT(QR3D)) THEN
-              IF ( F_QR) THEN
-                 DO K=kts,kte
-                    QR1D(K)=QR3D(I,K,J)
-                    QR1D(K)=max(0.,QR1D(K))
-                 ENDDO
-              ENDIF
-            ENDIF
-
-            IF ( PRESENT(F_QNDROP).AND.PRESENT(QNDROP3D)) THEN
-             IF (F_QNDROP) THEN
-              DO K=kts,kte
-               qndrop1d(K)=qndrop3d(I,K,J)
-              ENDDO
-             ENDIF
-            ENDIF
-
-! This logic is tortured because cannot test F_QI unless
-! it is present, and order of evaluation of expressions
-! is not specified in Fortran
-
-            IF ( PRESENT ( F_QI ) ) THEN
-              predicate = F_QI
-            ELSE
-              predicate = .FALSE.
-            ENDIF
+               if (l_qc) qc1d_b(ic,k) = max(0., qc3d(i,k,j))
+               if (l_qr) qr1d_b(ic,k) = max(0., qr3d(i,k,j))
+               if (l_qndrop) qndrop1d_b(ic,k) = qndrop3d(i,k,j)
 
 ! For MP option 3
-            IF (.NOT. predicate .and. .not. warm_rain) THEN
-               DO K=kts,kte
-                  IF (T1D(K) .lt. 273.15) THEN
-                  QI1D(K)=QC1D(K)
-                  QS1D(K)=QR1D(K)
-                  QC1D(K)=0.
-                  QR1D(K)=0.
-                  ENDIF
-               ENDDO
-            ENDIF
+               if (.not. predicate .and. .not. warm_rain) then
+                  if (t1d_b(ic,k) .lt. 273.15) then
+                     qi1d_b(ic,k) = qc1d_b(ic,k)
+                     qs1d_b(ic,k) = qr1d_b(ic,k)
+                     qc1d_b(ic,k) = 0.
+                     qr1d_b(ic,k) = 0.
+                  endif
+               endif
 
-            IF (PRESENT(F_QI) .AND. PRESENT(QI3D)) THEN
-               IF (F_QI) THEN
-                  DO K=kts,kte
-                     QI1D(K)=QI3D(I,K,J)
-                     QI1D(K)=max(0.,QI1D(K))
-                  ENDDO
-               ENDIF
-            ENDIF
-
-            IF (PRESENT(F_QS) .AND. PRESENT(QS3D)) THEN
-               IF (F_QS) THEN
-                  DO K=kts,kte
-                     QS1D(K)=QS3D(I,K,J)
-                     QS1D(K)=max(0.,QS1D(K))
-                  ENDDO
-               ENDIF
-            ENDIF
-
-            IF (PRESENT(F_QG) .AND. PRESENT(QG3D)) THEN
-               IF (F_QG) THEN
-                  DO K=kts,kte
-                     QG1D(K)=QG3D(I,K,J)
-                     QG1D(K)=max(0.,QG1D(K))
-                  ENDDO
-               ENDIF
-            ENDIF
+               if (l_qi) qi1d_b(ic,k) = max(0., qi3d(i,k,j))
+               if (l_qs) qs1d_b(ic,k) = max(0., qs3d(i,k,j))
+               if (l_qg) qg1d_b(ic,k) = max(0., qg3d(i,k,j))
 
 ! mji - For MP option 5
-            IF ( PRESENT(F_QI) .and. PRESENT(F_QC) .and. PRESENT(F_QS) .and. PRESENT(F_ICE_PHY) ) THEN
-               IF ( F_QC .and. .not. F_QI .and. F_QS ) THEN
-                  DO K=kts,kte
-                     qi1d(k) = 0.1*qs3d(i,k,j)
-                     qs1d(k) = 0.9*qs3d(i,k,j)
-                     qc1d(k) = qc3d(i,k,j)
-                     qi1d(k) = max(0.,qi1d(k))
-                     qc1d(k) = max(0.,qc1d(k))
-                  ENDDO
-               ENDIF
-            ENDIF
+               if (l_mp5) then
+                  qi1d_b(ic,k) = max(0., 0.1*qs3d(i,k,j))
+                  qs1d_b(ic,k) = 0.9*qs3d(i,k,j)
+                  qc1d_b(ic,k) = max(0., qc3d(i,k,j))
+               endif
+            endif
 
-        ENDIF
+!   For mp option=5 or 85  (new Ferrier-Aligo or fer_hires scheme), QI3D saves all
+            if (l_fer) then
+               qi1d_b(ic,k) = max(0., qi3d(i,k,j))
+               qs1d_b(ic,k) = 0.0
+               qc1d_b(ic,k) = max(0., qc3d(i,k,j))
+            endif
 
-!   For mp option=5 or 85  (new Ferrier- Aligo or fer_hires scheme), QI3D saves all
-#if (HWRF == 1)
-        IF ( mp_physics == FER_MP_HIRES .OR. &
-             mp_physics == FER_MP_HIRES_ADVECT .OR. &
-             mp_physics == ETAMP_HWRF ) THEN
-#else
-        IF ( mp_physics == FER_MP_HIRES .OR. &
-             mp_physics == FER_MP_HIRES_ADVECT) THEN
-#endif
-                  DO K=kts,kte
-                     qi1d(k) = qi3d(i,k,j)
-                     qs1d(k) = 0.0
-                     qc1d(k) = qc3d(i,k,j)
-                     qi1d(k) = max(0.,qi1d(k))
-                     qc1d(k) = max(0.,qc1d(k))
-                  ENDDO
-        ENDIF
+            qv1d_b(ic,k) = amax1(qv1d_b(ic,k), 1.e-12)
+         enddo
+      enddo
 
-!         EMISS0=EMISS(I,J)
-!         GLW0=0. 
-!         OLR0=0. 
-!         TSFC=TSK(I,J)
-         DO K=kts,kte
-            QV1D(K)=AMAX1(QV1D(K),1.E-12) 
-         ENDDO
+! ---------------------------------------------------------------------------------------------
+! K3 -- the effective radii. The four `inflglw`/`iceflglw` assignments that lived here are gone:
+! they depend only on ICLOUD and has_req*, so every column stored the same constant and the loop
+! simply exited with it. They are set once above (guard 16d pins that they are no longer written
+! inside a kernel, which would be a race on a shared scalar).
+! ---------------------------------------------------------------------------------------------
+      if (icloud .ne. 0) then
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel,idx_rei,corr,tem1,tem2,tem3)  &
+!$acc         copyin(retab)
+         do k = kts, kte
+            do ic = 1, nbatch
+               jrel = (ic-1)/niw
+               j    = jc0 + jrel
+               i    = its + (ic-1) - jrel*niw
 
-! Set up input for longwave
-! PHASE RRTMG step 6c-batch: `ic` is this column's SLOT in the batch, not a column count.
-! Before batching this was `ncol = 1` and every array had leading extent 1; now one whole
-! j-row (nbatch = max(ite-its+1, RRTMG_LW_COLMAX) columns) is prepared, then handed to rrtmg_lw in ONE call so the
-! GPU kernel launches nbatch gangs instead of one.
-         ic = joff + (i - its + 1)
-         xlat_b(ic) = xlat(i,j)
-! Add extra layer from top of model to top of atmosphere
-!         nlay = (kte - kts + 1) + 1
-! Edited for top of model adjustment (nlayers = kte + 1).  
-! Steven Cavallo, December 2010
-          nlay = nlayers ! Keep these indices the same
-
-! Select cloud overlap assumption (1 = random, 2 = maximum-random, 3 = maximum, 4 = exponential, 5 = exponential-random
-         icld=cldovrlp ! J. Henderson AER assign namelist variable cldovrlp to existing icld
-
-! Set julian date
-         juldat = julian
-! Select cloud liquid and ice optics parameterization options
-! For passing in cloud optical properties directly:
-!         icld = 2
-!         inflglw = 0
-!         iceflglw = 0
-!         liqflglw = 0
-! For passing in cloud physical properties; cloud optics parameterized in RRTMG:
-         inflglw = 2
-         iceflglw = 3
-         liqflglw = 1
-
-!Mukul change the flags here with reference to the new effective cloud/ice/snow radius
-         IF (ICLOUD .ne. 0) THEN
-            IF ( has_reqc .ne. 0) THEN
-               inflglw = 3
-               DO K=kts,kte
-                  recloud1D(ic,K) = MAX(2.5, re_cloud(I,K,J)*1.E6)
-                  if (recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
-     &                            .AND. (XLAND(I,J)-1.5).GT.0.) then     !--- Ocean
-                     recloud1D(ic,K) = 10.5
-                  elseif(recloud1D(ic,K).LE.2.5.AND.cldfra3d(i,k,j).gt.0. &
-     &                            .AND. (XLAND(I,J)-1.5).LT.0.) then     !--- Land
-                     recloud1D(ic,K) = 7.5
+               if (has_reqc .ne. 0) then
+                  recloud1d(ic,k) = max(2.5, re_cloud(i,k,j)*1.e6)
+                  if (recloud1d(ic,k).le.2.5 .and. cldfra3d(i,k,j).gt.0. &
+     &                            .and. (xland(i,j)-1.5).gt.0.) then     !--- Ocean
+                     recloud1d(ic,k) = 10.5
+                  elseif (recloud1d(ic,k).le.2.5 .and. cldfra3d(i,k,j).gt.0. &
+     &                            .and. (xland(i,j)-1.5).lt.0.) then     !--- Land
+                     recloud1d(ic,k) = 7.5
                   endif
-               ENDDO
-            ELSE
-               DO K=kts,kte
-                  recloud1D(ic,K) = 5.0
-               ENDDO
-            ENDIF
+               else
+                  recloud1d(ic,k) = 5.0
+               endif
 
-            IF ( has_reqi .ne. 0) THEN
-               inflglw  = 4
-               iceflglw = 4
-               DO K=kts,kte
-                  reice1D(ic,K) = MAX(5., re_ice(I,K,J)*1.E6)
-                  if (reice1D(ic,K).LE.5..AND.cldfra3d(i,k,j).gt.0.) then
+               if (has_reqi .ne. 0) then
+                  reice1d(ic,k) = max(5., re_ice(i,k,j)*1.e6)
+                  if (reice1d(ic,k).le.5. .and. cldfra3d(i,k,j).gt.0.) then
                      idx_rei = int(t3d(i,k,j)-179.)
                      idx_rei = min(max(idx_rei,1),75)
                      corr = t3d(i,k,j) - int(t3d(i,k,j))
-                     reice1D(ic,K) = retab(idx_rei)*(1.-corr) +       &
+                     reice1d(ic,k) = retab(idx_rei)*(1.-corr) +       &
      &                                 retab(idx_rei+1)*corr
-                     reice1D(ic,K) = MAX(reice1D(ic,K), 5.0)
+                     reice1d(ic,k) = max(reice1d(ic,k), 5.0)
                   endif
-               ENDDO
-            ELSE
-               DO K=kts,kte
-#if (EM_CORE==1) 
-                  reice1D(ic,K) = 10.0
+               else
+#if (EM_CORE==1)
+                  reice1d(ic,k) = 10.0
 #else
                   tem2 = 25.0  !- was 10.0
-                  tem3=1.e3*rho1d(k)*qi1d(k)  !- IWC (g m^-3)
-                  if (tem3>thresh) then       !- Only when IWC>1.e-9 gm^-3
-                    tem1=t1d(k)-273.15
+                  tem3 = 1.e3*rho1d_b(ic,k)*qi1d_b(ic,k)  !- IWC (g m^-3)
+                  if (tem3 > thresh) then     !- Only when IWC>1.e-9 gm^-3
+                    tem1 = t1d_b(ic,k)-273.15
                     if (tem1 < -50.0) then
                       tem2 = re_50C*tem3**0.109
                     elseif (tem1 < -40.0) then
@@ -13961,469 +14134,625 @@ CONTAINS
                     endif
                     tem2 = max(25.,tem2)
                   endif
-                  reice1D(ic,K) = min(tem2, 135.72)   !- 1.0315*reice<= 140 microns
+                  reice1d(ic,k) = min(tem2, 135.72)   !- 1.0315*reice<= 140 microns
 #endif
-               ENDDO
-            ENDIF
+               endif
 
-            IF ( has_reqs .ne. 0) THEN
-               inflglw  = 5
-               iceflglw = 5
-               DO K=kts,kte
-                  resnow1D(ic,K) = MAX(10., re_snow(I,K,J)*1.E6)
-               ENDDO
-            ELSE
-               DO K=kts,kte
-                  resnow1D(ic,K) = 10.0
-               ENDDO
-            ENDIF
+               if (has_reqs .ne. 0) then
+                  resnow1d(ic,k) = max(10., re_snow(i,k,j)*1.e6)
+               else
+                  resnow1d(ic,k) = 10.0
+               endif
 
-! special case for P3 microphysics
-! put ice into snow category for optics, then set ice to zero
-            IF (has_reqs .eq. 0 .and. has_reqi .ne. 0 .and. has_reqc .ne. 0) THEN
-               inflglw  = 5
-               iceflglw = 5
-               DO K=kts,kte
-                  resnow1D(ic,K) = MAX(10., re_ice(I,K,J)*1.E6)
-                  QS1D(K)=QI3D(I,K,J)
-                  QI1D(K)=0.
-                  reice1D(ic,K)=10.
-               END DO
-            END IF
+! special case for P3 microphysics: put ice into snow category for optics, then set ice to zero
+               if (has_reqs .eq. 0 .and. has_reqi .ne. 0 .and. has_reqc .ne. 0) then
+                  resnow1d(ic,k) = max(10., re_ice(i,k,j)*1.e6)
+                  qs1d_b(ic,k)   = qi3d(i,k,j)
+                  qi1d_b(ic,k)   = 0.
+                  reice1d(ic,k)  = 10.
+               endif
+            enddo
+         enddo
+      endif
 
-         ENDIF
+! ---------------------------------------------------------------------------------------------
+! K4 -- the column profile proper. Layer indexing goes bottom to top here for all fields.
+! Water vapor and ozone are converted from mmr to vmr. Pressures are in units of mb here.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector private(i,j,jrel)
+      do ic = 1, nbatch
+         jrel = (ic-1)/niw
+         j    = jc0 + jrel
+         i    = its + (ic-1) - jrel*niw
+         plev(ic,1) = pw1d_b(ic,1)
+         tlev(ic,1) = tw1d_b(ic,1)
+         tsfc(ic)   = tsk(i,j)
+         xlat_b(ic) = xlat(i,j)
+      enddo
 
-! Layer indexing goes bottom to top here for all fields.
-! Water vapor and ozone are converted from mmr to vmr. 
-! Pressures are in units of mb here. 
-         plev(ic,1) = pw1d(1)
-         tlev(ic,1) = tw1d(1)
-         tsfc(ic) = tsk(i,j)
-         do k = kts, kte
-            play(ic,k) = p1d(k)
-            plev(ic,k+1) = pw1d(k+1)
-            pdel(ic,k) = plev(ic,k) - plev(ic,k+1)
-            tlay(ic,k) = t1d(k)
-            tlev(ic,k+1) = tw1d(k+1)
-            h2ovmr(ic,k) = qv1d(k) * amdw
+! `pdel` reads pw1d_b, NOT plev, and that substitution is what makes this nest collapsible.
+! The original is `pdel(ic,k) = plev(ic,k) - plev(ic,k+1)` inside the same loop that writes
+! plev(ic,k+1) -- so at iteration k it reads the plev element iteration k-1 stored, a genuine
+! loop-carried read-after-write. But plev(ic,k) IS pw1d_b(ic,k) for every k in kts..kte+1
+! (plev(ic,1)=pw1d(1) above, plev(ic,k+1)=pw1d(k+1) here), so reading the source array instead of
+! the destination is the same VALUE with no dependency. Not an approximation -- the same bits.
+!$acc parallel loop gang vector collapse(2)
+      do k = kts, kte
+         do ic = 1, nbatch
+            play(ic,k)   = p1d_b(ic,k)
+            plev(ic,k+1) = pw1d_b(ic,k+1)
+            pdel(ic,k)   = pw1d_b(ic,k) - pw1d_b(ic,k+1)
+            tlay(ic,k)   = t1d_b(ic,k)
+            tlev(ic,k+1) = tw1d_b(ic,k+1)
+            h2ovmr(ic,k) = qv1d_b(ic,k) * amdw
             co2vmr(ic,k) = co2
-            o2vmr(ic,k) = o2
+            o2vmr(ic,k)  = o2
             ch4vmr(ic,k) = ch4
             n2ovmr(ic,k) = n2o
             cfc11vmr(ic,k) = cfc11
             cfc12vmr(ic,k) = cfc12
             cfc22vmr(ic,k) = cfc22
-            ccl4vmr(ic,k) = ccl4
+            ccl4vmr(ic,k)  = ccl4
          enddo
+      enddo
 
+! ---------------------------------------------------------------------------------------------
+! K6 -- THE ONE GENUINELY SEQUENTIAL COLUMN KERNEL. Three carried quantities, all real:
+!   dzsum  accumulates layer thickness and must be summed in k order (a reassociated sum is not
+!          bit-identical), and it CROSSES from the model-layer loop into the buffer loop;
+!   dz     is read in the buffer loop holding dz1d(kte) -- the value the previous loop left in it,
+!          which is why the buffer loop's hgt uses the model-top thickness for every buffer layer;
+!   plev   above model top is a recurrence: plev(L+1) = plev(L) - deltap.
+! Kept `loop seq` deliberately. It is ~140 iterations of ~4 flops per column; widening it would
+! need a scan and would change the summation order.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector private(dzsum,dz,k,l)
+      do ic = 1, nbatch
 ! Derive height of each layer mid-point from layer thickness.
 ! Needed for exponential (icld=4) and exponential-random overlap (icld=5) options only.
          dzsum = 0.0
+         dz    = 0.0
+!$acc loop seq
          do k = kts, kte
-            dz = dz1d(k)
+            dz = dz1d_b(ic,k)
             hgt(ic,k) = dzsum + 0.5*dz
             dzsum = dzsum + dz
          enddo
 
-! This section is replaced with a new method to deal with model top
-         if ( 1 == 0 ) then
-
-!  Define profile values for extra layer from model top to top of atmosphere. 
-!  The top layer temperature for all gridpoints is set to the top layer-1 
-!  temperature plus a constant (0 K) that represents an isothermal layer    
-!  above ptop.  Top layer interface temperatures are linearly interpolated 
-!  from the layer temperatures.  
-
-         play(ic,kte+1) = 0.5 * plev(ic,kte+1)
-         tlay(ic,kte+1) = tlev(ic,kte+1) + 0.0
-         plev(ic,kte+2) = 1.0e-5
-         tlev(ic,kte+2) = tlev(ic,kte+1) + 0.0
-         h2ovmr(ic,kte+1) = h2ovmr(ic,kte) 
-         co2vmr(ic,kte+1) = co2vmr(ic,kte) 
-         o2vmr(ic,kte+1) = o2vmr(ic,kte) 
-         ch4vmr(ic,kte+1) = ch4vmr(ic,kte) 
-         n2ovmr(ic,kte+1) = n2ovmr(ic,kte) 
-         cfc11vmr(ic,kte+1) = cfc11vmr(ic,kte) 
-         cfc12vmr(ic,kte+1) = cfc12vmr(ic,kte) 
-         cfc22vmr(ic,kte+1) = cfc22vmr(ic,kte) 
-         ccl4vmr(ic,kte+1) = ccl4vmr(ic,kte) 
-
-         endif
-
-!  Set up values for extra layers to the top of the atmosphere.                       
+!  Set up values for extra layers to the top of the atmosphere.
 !  Temperature is calculated based on an average temperature profile given
 !  here in a table.  The input table data is linearly interpolated to the
-!  column pressure.  Mixing ratios are held constant except for ozone.  
+!  column pressure.  Mixing ratios are held constant except for ozone.
 !  Caution should be used if model top pressure is less than 5 hPa.
 !  Steven Cavallo, NCAR/MMM, December 2010
-       ! Calculate the column pressure buffer levels above the 
-       ! model top       
-       do L=kte+1,nlayers,1
-          plev(ic,L+1) = plev(ic,L) - deltap
-          play(ic,L) = 0.5*(plev(ic,L) + plev(ic,L+1))
-! Fill in height array above model top to top of atmosphere using
-! dz from model top layer for completeness, though this information is not
-! likely to be used by the exponential-random cloud overlap method.
-          hgt(ic,L) = dzsum + 0.5*dz
-          dzsum = dzsum + dz
-       enddo          
-       ! Add zero as top level.  This gets the temperature max at the
-       ! stratopause, reducing the downward flux errors in the top 
-       ! levels.  If zero happened to be the top level already,
-       ! this will add another level with zero, but will not affect
-       ! the radiative transfer calculation.
-       plev(ic,nlayers+1) = 0.00
-       play(ic,nlayers) =  0.5*(plev(ic,nlayers) + plev(ic,nlayers+1))
+!$acc loop seq
+         do l = kte+1, nlayers
+            plev(ic,l+1) = plev(ic,l) - deltap
+            play(ic,l)   = 0.5*(plev(ic,l) + plev(ic,l+1))
+! Fill in height array above model top to top of atmosphere using dz from the model top layer.
+            hgt(ic,l) = dzsum + 0.5*dz
+            dzsum = dzsum + dz
+         enddo
+! Add zero as top level.  This gets the temperature max at the stratopause, reducing the downward
+! flux errors in the top levels.  Overwrites what the loop above wrote at L=nlayers -- deliberate,
+! and the order matters.
+         plev(ic,nlayers+1) = 0.00
+         play(ic,nlayers)   = 0.5*(plev(ic,nlayers) + plev(ic,nlayers+1))
+      enddo
 
-       ! Interpolate the table temperatures to column pressure levels    
-       do L=1,nlayers+1,1
-          if ( PPROF(nproflevs) .lt. plev(ic,L) ) then
-             do LL=2,nproflevs,1       
-                if ( PPROF(LL) .lt. plev(ic,L) ) then           
-                   klev = LL - 1
-                   exit
-                endif
-             enddo
-          
-          else
-             klev = nproflevs
-          endif  
-  
-          if (klev .ne. nproflevs ) then
-             vark  = TPROF(klev) 
-             vark1 = TPROF(klev+1)
-             wght=(plev(ic,L)-PPROF(klev) )/( PPROF(klev+1)-PPROF(klev))
-          else
-             vark  = TPROF(klev) 
-             vark1 = TPROF(klev)
-             wght = 0.0
-          endif
-          varint(L) = wght*(vark1-vark)+vark
-
-       enddo                   
-       
-       ! Match the interpolated table temperature profile to WRF column                    
-       do L=kte+1,nlayers+1,1
-          tlev(ic,L) = varint(L) + (tlev(ic,kte) - varint(kte))
-          !if ( L .le. nlay ) then
-          tlay(ic,L-1) = 0.5*(tlev(ic,L) + tlev(ic,L-1))  
-          !endif
-       enddo 
-
-       ! Now the chemical species (except for ozone)
-       do L=kte+1,nlayers,1
-          h2ovmr(ic,L) = h2ovmr(ic,kte) 
-          co2vmr(ic,L) = co2vmr(ic,kte) 
-          o2vmr(ic,L) = o2vmr(ic,kte) 
-          ch4vmr(ic,L) = ch4vmr(ic,kte) 
-          n2ovmr(ic,L) = n2ovmr(ic,kte) 
-          cfc11vmr(ic,L) = cfc11vmr(ic,kte) 
-          cfc12vmr(ic,L) = cfc12vmr(ic,kte) 
-          cfc22vmr(ic,L) = cfc22vmr(ic,kte) 
-          ccl4vmr(ic,L) = ccl4vmr(ic,kte) 
-       enddo     
-! End top of model buffer 
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! 
-! Get ozone profile including amount in extra layer above model top.
-! Steven Cavallo: Must pass nlay-1 into subroutine to get nlayers 
-! dimension for o3mmr
-! PHASE RRTMG BUGFIX: INIRAD's Plev dummy is RANK 1 but `plev` here is rank 2. Sequence
-! association flattens column-major -- correct by accident at leading extent 1, garbage at batch
-! width. Pass an explicit rank-1 section.
-         call inirad (o3mmr,plev(ic,:),kts,nlay-1)
-
-! Steven Cavallo: Changed to nlayers from kte+1
-        if(o3input.eq.2) then
-         do k = kts, nlayers
-            o3vmr(ic,k) = o3mmr(k) * amdo
-            if(k.le.kte)then
-               o3vmr(ic,k) = o31d(k)
+! ---------------------------------------------------------------------------------------------
+! K7 -- interpolate the table temperatures to column pressure levels.
+! COLLAPSED OVER L, which is legal only because klev is always assigned on every iteration, and
+! that is a property of the table, not an assumption: PPROF is strictly DECREASING (1000.00,
+! 855.47, 731.82, ...), so `PPROF(nproflevs) < plev` guarantees that LL = nproflevs satisfies
+! `PPROF(LL) < plev`, and the search cannot fall through to the previous iteration's klev.
+! If PPROF is ever replaced by a non-monotone table this must go back to `loop seq`.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2) private(klev,ll,vark,vark1,wght)  &
+!$acc         copyin(pprof,tprof)
+      do l = 1, nlayers+1
+         do ic = 1, nbatch
+            klev = nproflevs
+            if ( pprof(nproflevs) .lt. plev(ic,l) ) then
+!$acc loop seq
+               do ll = 2, nproflevs
+                  if ( pprof(ll) .lt. plev(ic,l) ) then
+                     klev = ll - 1
+                     exit
+                  endif
+               enddo
             else
-! apply shifted climatology profile above model top
-               o3vmr(ic,k) = o31d(kte) - o3mmr(kte)*amdo + o3mmr(k)*amdo
-               if(o3vmr(ic,k) .le. 0.)o3vmr(ic,k) = o3mmr(k)*amdo
+               klev = nproflevs
             endif
+
+            if (klev .ne. nproflevs ) then
+               vark  = tprof(klev)
+               vark1 = tprof(klev+1)
+               wght  = (plev(ic,l)-pprof(klev)) / (pprof(klev+1)-pprof(klev))
+            else
+               vark  = tprof(klev)
+               vark1 = tprof(klev)
+               wght  = 0.0
+            endif
+            varint_b(ic,l) = wght*(vark1-vark)+vark
          enddo
-        else
-         do k = kts, nlayers
-            o3vmr(ic,k) = o3mmr(k) * amdo
-            if (k.le.kte) o31d(k) = o3vmr(ic,k)
+      enddo
+
+! ---------------------------------------------------------------------------------------------
+! K8 -- match the interpolated table temperature profile to the WRF column.
+! SPLIT INTO TWO KERNELS, and this is the one real restructuring in the whole step. The original
+! nest is
+!       do L=kte+1,nlayers+1 ;  tlev(ic,L) = ...  ;  tlay(ic,L-1) = 0.5*(tlev(ic,L)+tlev(ic,L-1))
+! and at iteration L the second statement reads tlev(ic,L-1) WRITTEN BY ITERATION L-1. Collapsing
+! it as one nest would race. Filling every tlev first and then reading them is exact: the value
+! tlay(ic,L-1) consumes is the same one iteration L-1 wrote, because tlev(ic,L) depends only on
+! varint and on tlev(ic,kte), neither of which this nest modifies.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2)
+      do l = kte+1, nlayers+1
+         do ic = 1, nbatch
+            tlev(ic,l) = varint_b(ic,l) + (tlev(ic,kte) - varint_b(ic,kte))
          enddo
-        endif
-
-! output o3 for o3input=0
-        IF (o3input.ne.2) THEN
-            DO K=kts,kte
-               O33D(I,K,J)=O31D(K)
-            ENDDO
-        ENDIF
-
-! Set surface emissivity in each RRTMG longwave band
-         do nb = 1, nbndlw
-            emis(ic, nb) = emiss(i,j)
+      enddo
+!$acc parallel loop gang vector collapse(2)
+      do l = kte+1, nlayers+1
+         do ic = 1, nbatch
+            tlay(ic,l-1) = 0.5*(tlev(ic,l) + tlev(ic,l-1))
          enddo
+      enddo
 
-! Define cloud optical properties for radiation (inflglw = 0)
-! This is approach used with older RRTM_LW;
-! Cloud and precipitation paths in g/m2 
-! qi=0 if no ice phase
-! qs=0 if no ice phase
-         if (inflglw .eq. 0) then
-            do k = kts,kte
-               ro = p1d(k) / (r * t1d(k))*100. 
-               dz = dz1d(k)
-               clwp(k) = ro*qc1d(k)*dz*1000.         
-               ciwp(k) = ro*qi1d(k)*dz*1000.         
-               plwp(k) = (ro*qr1d(k))**0.75*dz*1000. 
-               piwp(k) = (ro*qs1d(k))**0.75*dz*1000. 
-            enddo
+! Now the chemical species (except for ozone)
+!$acc parallel loop gang vector collapse(2)
+      do l = kte+1, nlayers
+         do ic = 1, nbatch
+            h2ovmr(ic,l) = h2ovmr(ic,kte)
+            co2vmr(ic,l) = co2vmr(ic,kte)
+            o2vmr(ic,l)  = o2vmr(ic,kte)
+            ch4vmr(ic,l) = ch4vmr(ic,kte)
+            n2ovmr(ic,l) = n2ovmr(ic,kte)
+            cfc11vmr(ic,l) = cfc11vmr(ic,kte)
+            cfc12vmr(ic,l) = cfc12vmr(ic,kte)
+            cfc22vmr(ic,l) = cfc22vmr(ic,kte)
+            ccl4vmr(ic,l)  = ccl4vmr(ic,kte)
+         enddo
+      enddo
+! End top of model buffer
 
-! Cloud fraction and cloud optical depth; old approach used with RRTM_LW
-            do k = kts, kte
-               cldfrac(ic,k) = cldfra1d(k)
-               do nb = 1, nbndlw
-                  taucld(nb,ic,k) = abcw*clwp(k) + abice*ciwp(k) & 
-                            +abrn*plwp(k) + absn*piwp(k) 
-                  if (taucld(nb,ic,k) .gt. 0.01) cldfrac(ic,k) = 1. 
+! ---------------------------------------------------------------------------------------------
+! K11 -- the ozone profile, i.e. INIRAD/O3DATA inlined.
+!
+! WHY INLINED RATHER THAN `acc routine seq`. O3DATA's only per-column work is the 31-term table
+! sum; everything above it (O3ANN/O3WRK/PPWRKH from the two DATA tables) is COLUMN-INVARIANT and
+! was being recomputed for all ~2500 columns of every radiation call. That part is now done once
+! on the host, above the jchunk loop. What is left needs no local arrays at all -- PRLEVH was
+! only ever a copy of plev -- which also keeps this off the device heap: an automatic array sized
+! by a dummy is exactly the descriptor pattern that made 6a 3.2x slower.
+!
+! THE TREE IS EXPLICIT ON PURPOSE. NVHPC vectorizes the old host O3DATA loop into eight lanes:
+! each lane accumulates three terms from 1:24, the lanes are reduced in a fixed horizontal tree,
+! and terms 25:31 are appended serially. A `seq` GPU loop was left-to-right instead and caused
+! deterministic 1--2 ULP TOA flux differences. Named scalars keep the lanes in registers; a
+! private eight-element array makes NVHPC use local memory. The strict micro-test exercises over
+! 1.2 million layer cases and isolates the numerator tree from the (already matching) division.
+! Original: INIRAD zeroes O3PROF(kts:kte+1) with kte=nlay-1, then O3DATA writes every one of
+! kts..nlay, so the zero-fill is dead and is not reproduced.
+! ---------------------------------------------------------------------------------------------
+!$acc parallel loop gang vector collapse(2)                                   &
+!$acc         private(jj,o3block,o3lane,pb1,pb2,pt1,pt2,o3fac,o3acc,          &
+!$acc                 o3s1,o3s2,o3s3,o3s4,o3s5,o3s6,o3s7,o3s8,               &
+!$acc                 o3b1,o3b2,o3b3,o3b4)                                   &
+!$acc         copyin(o3wrk,ppwrkh)
+      do k = kts, nlay
+         do ic = 1, nbatch
+            o3s1 = 0.
+            o3s2 = 0.
+            o3s3 = 0.
+            o3s4 = 0.
+            o3s5 = 0.
+            o3s6 = 0.
+            o3s7 = 0.
+            o3s8 = 0.
+!$acc loop seq
+            do o3block = 0, 2
+!$acc loop seq
+               do o3lane = 1, 8
+                  jj = 8*o3block + o3lane
+                  if ((-(plev(ic,k)-ppwrkh(jj))) .ge. 0.) then
+                    pb1 = 0.
+                  else
+                    pb1 = plev(ic,k)-ppwrkh(jj)
+                  endif
+                  if ((-(plev(ic,k)-ppwrkh(jj+1))) .ge. 0.) then
+                    pb2 = 0.
+                  else
+                    pb2 = plev(ic,k)-ppwrkh(jj+1)
+                  endif
+                  if ((-(plev(ic,k+1)-ppwrkh(jj))) .ge. 0.) then
+                    pt1 = 0.
+                  else
+                    pt1 = plev(ic,k+1)-ppwrkh(jj)
+                  endif
+                  if ((-(plev(ic,k+1)-ppwrkh(jj+1))) .ge. 0.) then
+                    pt2 = 0.
+                  else
+                    pt2 = plev(ic,k+1)-ppwrkh(jj+1)
+                  endif
+                  o3fac = pb2-pb1-pt2+pt1
+                  select case (o3lane)
+                  case (1)
+                     o3s1 = o3s1 + o3fac*o3wrk(jj)
+                  case (2)
+                     o3s2 = o3s2 + o3fac*o3wrk(jj)
+                  case (3)
+                     o3s3 = o3s3 + o3fac*o3wrk(jj)
+                  case (4)
+                     o3s4 = o3s4 + o3fac*o3wrk(jj)
+                  case (5)
+                     o3s5 = o3s5 + o3fac*o3wrk(jj)
+                  case (6)
+                     o3s6 = o3s6 + o3fac*o3wrk(jj)
+                  case (7)
+                     o3s7 = o3s7 + o3fac*o3wrk(jj)
+                  case (8)
+                     o3s8 = o3s8 + o3fac*o3wrk(jj)
+                  end select
                enddo
             enddo
 
-! Zero out cloud physical property arrays; not used when passing optical properties
-! into radiation
-            do k = kts, kte
+            o3b1 = o3s1 + o3s5
+            o3b2 = o3s2 + o3s6
+            o3b3 = o3s3 + o3s7
+            o3b4 = o3s4 + o3s8
+            o3s1 = o3b1 + o3b3
+            o3s2 = o3b2 + o3b4
+            o3acc = o3s1 + o3s2
+
+!$acc loop seq
+            do jj = 25, 31
+               if ((-(plev(ic,k)-ppwrkh(jj))) .ge. 0.) then
+                 pb1 = 0.
+               else
+                 pb1 = plev(ic,k)-ppwrkh(jj)
+               endif
+               if ((-(plev(ic,k)-ppwrkh(jj+1))) .ge. 0.) then
+                 pb2 = 0.
+               else
+                 pb2 = plev(ic,k)-ppwrkh(jj+1)
+               endif
+               if ((-(plev(ic,k+1)-ppwrkh(jj))) .ge. 0.) then
+                 pt1 = 0.
+               else
+                 pt1 = plev(ic,k+1)-ppwrkh(jj)
+               endif
+               if ((-(plev(ic,k+1)-ppwrkh(jj+1))) .ge. 0.) then
+                 pt2 = 0.
+               else
+                 pt2 = plev(ic,k+1)-ppwrkh(jj+1)
+               endif
+               o3fac = pb2-pb1-pt2+pt1
+               o3acc = o3acc + o3fac*o3wrk(jj)
+            enddo
+            o3mmr_b(ic,k) = o3acc/(plev(ic,k)-plev(ic,k+1))
+         enddo
+      enddo
+
+! Steven Cavallo: Changed to nlayers from kte+1
+      if (o3input .eq. 2) then
+!$acc parallel loop gang vector collapse(2)
+         do k = kts, nlayers
+            do ic = 1, nbatch
+               o3vmr(ic,k) = o3mmr_b(ic,k) * amdo
+               if (k .le. kte) then
+                  o3vmr(ic,k) = o31d_b(ic,k)
+               else
+! apply shifted climatology profile above model top
+                  o3vmr(ic,k) = o31d_b(ic,kte) - o3mmr_b(ic,kte)*amdo + o3mmr_b(ic,k)*amdo
+                  if (o3vmr(ic,k) .le. 0.) o3vmr(ic,k) = o3mmr_b(ic,k)*amdo
+               endif
+            enddo
+         enddo
+      else
+!$acc parallel loop gang vector collapse(2)
+         do k = kts, nlayers
+            do ic = 1, nbatch
+               o3vmr(ic,k) = o3mmr_b(ic,k) * amdo
+               if (k .le. kte) o31d_b(ic,k) = o3vmr(ic,k)
+            enddo
+         enddo
+! output o3 for o3input=0
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+         do k = kts, kte
+            do ic = 1, nbatch
+               jrel = (ic-1)/niw
+               j    = jc0 + jrel
+               i    = its + (ic-1) - jrel*niw
+               o33d(i,k,j) = o31d_b(ic,k)
+            enddo
+         enddo
+      endif
+
+! Set surface emissivity in each RRTMG longwave band
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+      do nb = 1, nbndlw
+         do ic = 1, nbatch
+            jrel = (ic-1)/niw
+            j    = jc0 + jrel
+            i    = its + (ic-1) - jrel*niw
+            emis(ic,nb) = emiss(i,j)
+         enddo
+      enddo
+
+! ---------------------------------------------------------------------------------------------
+! Define cloud optical properties for radiation (inflglw = 0). This is the approach used with the
+! older RRTM_LW; cloud and precipitation paths in g/m2, qi=0 and qs=0 if no ice phase.
+! UNREACHABLE IN THIS BUILD -- inflglw is 2..5 after the hoist above -- but kept and ported rather
+! than deleted, because deleting a branch is a behaviour change and this step must not carry one.
+! ---------------------------------------------------------------------------------------------
+      if (inflglw .eq. 0) then
+!$acc parallel loop gang vector collapse(2) private(ro,dz)
+         do k = kts, kte
+            do ic = 1, nbatch
+               ro = p1d_b(ic,k) / (r * t1d_b(ic,k))*100.
+               dz = dz1d_b(ic,k)
+               clwp_b(ic,k) = ro*qc1d_b(ic,k)*dz*1000.
+               ciwp_b(ic,k) = ro*qi1d_b(ic,k)*dz*1000.
+               plwp_b(ic,k) = (ro*qr1d_b(ic,k))**0.75*dz*1000.
+               piwp_b(ic,k) = (ro*qs1d_b(ic,k))**0.75*dz*1000.
+            enddo
+         enddo
+
+! Cloud fraction and cloud optical depth; old approach used with RRTM_LW
+!$acc parallel loop gang vector collapse(2)
+         do k = kts, kte
+            do ic = 1, nbatch
+               cldfrac(ic,k) = cldfra1d_b(ic,k)
+!$acc loop seq
+               do nb = 1, nbndlw
+                  taucld(nb,ic,k) = abcw*clwp_b(ic,k) + abice*ciwp_b(ic,k) &
+                            +abrn*plwp_b(ic,k) + absn*piwp_b(ic,k)
+                  if (taucld(nb,ic,k) .gt. 0.01) cldfrac(ic,k) = 1.
+               enddo
+! Zero out cloud physical property arrays; not used when passing optical properties into radiation
                clwpth(ic,k) = 0.0
                ciwpth(ic,k) = 0.0
                rel(ic,k) = 10.0
                rei(ic,k) = 10.0
             enddo
-         endif
+         enddo
+      endif
 
-! Define cloud physical properties for radiation (inflglw = 1 or 2)
-! Cloud fraction
-! Set cloud arrays if passing cloud physical properties into radiation
-         if (inflglw .gt. 0) then 
-            do k = kts, kte
-               cldfrac(ic,k) = cldfra1d(k)
-            enddo
+! ---------------------------------------------------------------------------------------------
+! Define cloud physical properties for radiation (inflglw = 1 or 2) -- the live path.
+! ---------------------------------------------------------------------------------------------
+      if (inflglw .gt. 0) then
+!$acc parallel loop gang vector private(i,j,jrel)
+         do ic = 1, nbatch
+            jrel = (ic-1)/niw
+            j    = jc0 + jrel
+            i    = its + (ic-1) - jrel*niw
+            landfrac(ic) = 2.-xland(i,j)
+            landm(ic)    = landfrac(ic)
+            snowh(ic)    = 0.001*snow(i,j)
+            icefrac(ic)  = xice(i,j)
+         enddo
 
-! Compute cloud water/ice paths and particle sizes for input to radiation (CAM method)
-! PHASE RRTMG BUGFIX (2026-07-31): pcols is an EXTENT, not an index. Pre-port this read
-! `pcols = ncol` where ncol was the literal 1, so every relcalc/reicalc dummy -- rel(pcols,pver),
-! t(pcols,pver), landfrac(pcols), snowh(pcols) -- was extent 1 and matched its actual exactly.
-! The ncol->ic rename turned it into a column INDEX, so the dummies became (ic,pver) while the
-! actuals are one column wide. The callee then addresses rel(i+(k-1)*pcols) with stride ic and
-! writes far past the one-row temporary the compiler builds for the non-contiguous slice.
-! -Mbounds cannot see this: it validates against the DUMMY's declared pcols, which is why a
-! whole-model bounds build reported nothing while memory was being corrupted. The damage only
-! turned fatal when history output walked the heap -- crash at the first write, every time.
-! These calls process exactly ONE column, so the extent is 1 and every actual is sliced to ic.
-            pcols = 1
-            pver = kte - kts + 1
-            gravmks = g
-            landfrac(ic) = 2.-XLAND(I,J)
-            landm(ic) = landfrac(ic)
-            snowh(ic) = 0.001*SNOW(I,J)
-            icefrac(ic) = XICE(I,J)
-
-! From module_ra_cam: Convert liquid and ice mixing ratios to water paths;
-! pdel is in mb here; convert back to Pa (*100.)
-! Water paths are in units of g/m2
-! snow added as ice cloud (JD 091022)
-            do k = kts, kte
-               gicewp = (qi1d(k)+qs1d(k)) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-               gliqwp = qc1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box liquid water path.
-               cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
-               cliqwp(ic,k) = gliqwp / max(0.01,cldfrac(ic,k))               ! In-cloud liquid water path.
+! From module_ra_cam: Convert liquid and ice mixing ratios to water paths; pdel is in mb here,
+! convert back to Pa (*100.). Water paths are in units of g/m2. Snow added as ice cloud (JD 091022)
+!$acc parallel loop gang vector collapse(2) private(gicewp,gliqwp)
+         do k = kts, kte
+            do ic = 1, nbatch
+               cldfrac(ic,k) = cldfra1d_b(ic,k)
+               gicewp = (qi1d_b(ic,k)+qs1d_b(ic,k)) * pdel(ic,k)*100.0 / gravmks * 1000.0
+               gliqwp = qc1d_b(ic,k) * pdel(ic,k)*100.0 / gravmks * 1000.0
+               cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))     ! In-cloud ice water path.
+               cliqwp(ic,k) = gliqwp / max(0.01,cldfrac(ic,k))     ! In-cloud liquid water path.
             end do
-
+         end do
 
 ! Mukul
 !..The ice water path is already sum of cloud ice and snow, but when we have explicit
 !.. ice effective radius, overwrite the ice path with only the cloud ice variable,
 !.. leaving out the snow for its own effect.
-           if(iceflglw.ge.4)then
-              do k = kts, kte
-                     gicewp = qi1d(k) * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box ice water path.
-                     cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))               ! In-cloud ice water path.
-              end do
-           end if
+         if (iceflglw .ge. 4) then
+!$acc parallel loop gang vector collapse(2) private(gicewp)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  gicewp = qi1d_b(ic,k) * pdel(ic,k)*100.0 / gravmks * 1000.0
+                  cicewp(ic,k) = gicewp / max(0.01,cldfrac(ic,k))
+               end do
+            end do
+         end if
 
-!..Here the snow path is adjusted if (radiation) effective radius of snow is
-!.. larger than what we currently have in the lookup tables.  Since mass goes
-!.. rather close to diameter squared, adjust the mixing ratio of snow used
-!.. to compute its water path in combination with the max diameter.  Not a
-!.. perfect fix, but certainly better than using all snow mass when diameter is
-!.. far larger than table currently contains and crystal sizes much larger than
-!.. about 140 microns have lesser impact than those much smaller sizes.
-
-           if(iceflglw.eq.5)then
-              do k = kts, kte
-                 snow_mass_factor = 0.99        ! Assume 1% of snow overlaps the cloud ice category
-                 gicewp = gicewp + (qs1d(k)*(1.0-snow_mass_factor) * pdel(ic,k)*100.0 / gravmks * 1000.0)
-                 if (resnow1d(ic,k) .gt. 130.)then
-                     snow_mass_factor = MIN(snow_mass_factor,                       &
-     &                         (130.0/resnow1d(ic,k))*(130.0/resnow1d(ic,k)))
-                     resnow1d(ic,k)   = 130.0
-                     IF ( wrf_dm_on_monitor() ) THEN
-                       WRITE(message,*)'RRTMG:  reducing snow mass (cloud path) to ', &
-                                       nint(snow_mass_factor*100.), ' percent of full value'
-                       call wrf_debug(150, message)
-                     ENDIF
-                 endif
-                 gsnowp = qs1d(k) * snow_mass_factor * pdel(ic,k)*100.0 / gravmks * 1000.0     ! Grid box snow water path.
-                 csnowp(ic,k) = gsnowp / max(0.01,cldfrac(ic,k))
-              end do
-           end if
-
+!..Here the snow path is adjusted if (radiation) effective radius of snow is larger than what we
+!.. currently have in the lookup tables.  Since mass goes rather close to diameter squared, adjust
+!.. the mixing ratio of snow used to compute its water path in combination with the max diameter.
+!
+! THE ORIGINAL'S `gicewp = gicewp + (...)` IS NOT REPRODUCED, and that is not an oversight.
+! In the host loop gicewp entered this nest holding the k=kte value the PREVIOUS nest left in it
+! and then accumulated across k -- but nothing in this nest or after it ever reads gicewp again
+! (csnowp is built from gsnowp). The statement is dead in the original, so dropping it changes no
+! stored value; keeping it would have forced this nest to stay one-thread-per-column.
+!
+! The wrf_debug(150) that fired once per clamped (i,k) is replaced by a counted summary on the
+! host below -- same debug level, same information, one line instead of up to nbatch*nlay.
+         if (iceflglw .eq. 5) then
+            n_snowclamp = 0
+!$acc parallel loop gang vector collapse(2) private(snow_mass_factor,gsnowp)  &
+!$acc         reduction(+:n_snowclamp)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  snow_mass_factor = 0.99   ! Assume 1% of snow overlaps the cloud ice category
+                  if (resnow1d(ic,k) .gt. 130.) then
+                      snow_mass_factor = min(snow_mass_factor,                       &
+     &                          (130.0/resnow1d(ic,k))*(130.0/resnow1d(ic,k)))
+                      resnow1d(ic,k)   = 130.0
+                      n_snowclamp = n_snowclamp + 1
+                  endif
+                  gsnowp = qs1d_b(ic,k) * snow_mass_factor * pdel(ic,k)*100.0 / gravmks * 1000.0
+                  csnowp(ic,k) = gsnowp / max(0.01,cldfrac(ic,k))
+               end do
+            end do
+            if (n_snowclamp .gt. 0) then
+               if (wrf_dm_on_monitor()) then
+                  write(message,*)'RRTMG: reduced snow mass (cloud path) at ', &
+                                  n_snowclamp,' points in this chunk'
+                  call wrf_debug(150, message)
+               endif
+            endif
+         end if
 
 !link the aerosol feedback to cloud  -czhao
-  if( PRESENT( progn ) ) then
-    if (progn == 1) then
+         if (l_progn1) then
 !jdfcz     if(prescribe==0) then
-
-      pi = 4.*atan(1.0)
-      third=1./3.
-      rhoh2o=1.e3
-      relconst=3/(4.*pi*rhoh2o)
-!     minimun liquid water path to calculate rel
+!     minimum liquid water path to calculate rel
 !     corresponds to optical depth of 1.e-3 for radius 4 microns.
-      lwpmin=3.e-5
-      do k = kts, kte
-         reliq(ic,k) = 10.
-         if( PRESENT( F_QNDROP ) ) then
-            if( F_QNDROP ) then
-              if ( qc1d(k)*pdel(ic,k).gt.lwpmin.and. &
-                   qndrop1d(k).gt.1000. ) then
-               reliq(ic,k)=(relconst*qc1d(k)/qndrop1d(k))**third ! effective radius in m
+!$acc parallel loop gang vector collapse(2)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  reliq(ic,k) = 10.
+                  if (l_qndrop_p) then
+                     if ( qc1d_b(ic,k)*pdel(ic,k).gt.lwpmin .and. &
+                          qndrop1d_b(ic,k).gt.1000. ) then
+                        reliq(ic,k)=(relconst*qc1d_b(ic,k)/qndrop1d_b(ic,k))**third ! radius in m
 !           apply scaling from Martin et al., JAS 51, 1830.
-               reliq(ic,k)=1.1*reliq(ic,k)
-               reliq(ic,k)=reliq(ic,k)*1.e6 ! convert from m to microns
-               reliq(ic,k)=max(reliq(ic,k),4.)
-               reliq(ic,k)=min(reliq(ic,k),20.)
-              end if
-            end if
-         end if
-      end do
-!jdfcz     else ! prescribe 
-! following Kiehl
-!     call relcalc(ncol, pcols, pver, tlay, landfrac, landm, icefrac, reliq, snowh)
-!     write(0,*) 'lw prescribe aerosol',maxval(qndrop3d)
-!jdfcz     endif
-    else  ! progn   
-      call relcalc(1, pcols, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), reliq(ic:ic,:), snowh(ic:ic))
-    endif
-  else   !present(progn) 
-      call relcalc(1, pcols, pver, tlay(ic:ic,:), landfrac(ic:ic), landm(ic:ic), icefrac(ic:ic), reliq(ic:ic,:), snowh(ic:ic))
-  endif
+                        reliq(ic,k)=1.1*reliq(ic,k)
+                        reliq(ic,k)=reliq(ic,k)*1.e6 ! convert from m to microns
+                        reliq(ic,k)=max(reliq(ic,k),4.)
+                        reliq(ic,k)=min(reliq(ic,k),20.)
+                     end if
+                  end if
+               end do
+            end do
+         else
+! following Kiehl -- relcalc, inlined.
+! The callee is a bare elementwise formula over (column, layer) with no state; inlining it avoids
+! passing rank-2 array SECTIONS to a routine, which is what puts descriptors on the device heap.
+! The pcols/pver/ncol=1 slicing the host call needed exists only because relcalc addresses
+! rel(i+(k-1)*pcols) -- with one thread per (ic,k) there is no slicing left to get wrong. This is
+! the fourth bug this file has had from that slicing (see the 2026-07-31 BUGFIX notes above).
+!
+! THE LOOP BOUND IS kts..kte, NOT 1..pver, AND THAT IS THE SLICING SUBTLETY MADE EXPLICIT.
+! relcalc's dummy is t(pcols,pver) and its loop is `do k=1,pver`; the actual is the SECTION
+! tlay(ic:ic,:), whose k-th element is tlay(ic, kts+k-1). Since pver = kte-kts+1, k=1..pver maps
+! to exactly kts..kte. Writing `do k = 1, pver` here and indexing tlay(ic,k) directly would be
+! off by kts-1 -- correct only because kts happens to be 1, and silently wrong the day it is not.
+!$acc parallel loop gang vector collapse(2)
+            do k = kts, kte
+               do ic = 1, nbatch
+! jrm Reworked effective radius algorithm
+                  reliq(ic,k) = rliqland + (rliqocean-rliqland) *  &
+                                min(1.0,max(0.0,(tmelt_rel-tlay(ic,k))*0.05))
+                  reliq(ic,k) = reliq(ic,k) + (rliqocean-reliq(ic,k)) *  &
+                                min(1.0,max(0.0,snowh(ic)*10.))
+                  reliq(ic,k) = reliq(ic,k) + (rliqocean-reliq(ic,k)) *  &
+                                min(1.0,max(0.0,1.0-landm(ic)))
+                  reliq(ic,k) = reliq(ic,k) + (rliqice-reliq(ic,k)) *  &
+                                min(1.0,max(0.0,icefrac(ic)))
+! end jrm
+               end do
+            end do
+         endif
 
-! following Kristjansson and Mitchell
-! PHASE RRTMG BUGFIX (2026-07-31): the OUTPUT array must be sliced to this column's slot too.
-! relcalc/reicalc take a column COUNT as their first argument and write rows 1..count, so with
-! count=1 they always wrote reliq(1,:)/reice(1,:) -- slot 1 -- while the caller below reads
-! reliq(ic,k)/reice(ic,k) for ic = 1..nbatch. Slot 1 was right; every other column read
-! uninitialised memory. MEASURED: liquid radius 248.12 micron at i=51 (valid 2.5-60), which
-! tripped cldprmc's bounds check. Invisible to radshort, which is clear-sky and never uses
-! relqmc. This is the same ncol->ic rename trap as the tlay argument, fixed only on the input
-! side at the time.
-            call reicalc(1, pcols, pver, tlay(ic:ic,:), reice(ic:ic,:))
-
+! following Kristjansson and Mitchell -- reicalc, inlined for the same reason as relcalc.
+!$acc parallel loop gang vector collapse(2) private(idx_rei,corr) copyin(retab)
+         do k = kts, kte      ! = 1..pver through the tlay(ic:ic,:) section; see the note above
+            do ic = 1, nbatch
+               idx_rei = int(tlay(ic,k)-179.)
+               idx_rei = min(max(idx_rei,1),94)
+               corr = tlay(ic,k) - int(tlay(ic,k))
+               reice(ic,k) = retab(idx_rei)*(1.-corr) + retab(idx_rei+1)*corr
+            end do
+         end do
 
 !..If we already have effective radius of cloud and ice, then just overwrite what
 !.. was computed in the relcalc and reicalc subroutines above.
-
-      if (inflglw .ge. 3) then
-         do k = kts, kte
-            reliq(ic,k) = recloud1d(ic,k)
-         end do
-      endif
-#if (EM_CORE==1) 
-      if (iceflglw .ge. 4) then
+         if (inflglw .ge. 3) then
+!$acc parallel loop gang vector collapse(2)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  reliq(ic,k) = recloud1d(ic,k)
+               end do
+            end do
+         endif
+#if (EM_CORE==1)
+         if (iceflglw .ge. 4) then
 #else
-      if (iceflglw .ge. 3) then    !BSF: was .ge. 4
+         if (iceflglw .ge. 3) then    !BSF: was .ge. 4
 #endif
-
-         do k = kts, kte
-            reice(ic,k) = reice1d(ic,k)
-         end do
-      endif
+!$acc parallel loop gang vector collapse(2)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  reice(ic,k) = reice1d(ic,k)
+               end do
+            end do
+         endif
 
 ! Limit upper bound of reice for Fu ice parameterization and convert
 ! from effective radius to generalized effective size (*1.0315; Fu, 1996)
-            if (iceflglw .eq. 3) then
-               do k = kts, kte
+         if (iceflglw .eq. 3) then
+!$acc parallel loop gang vector collapse(2)
+            do k = kts, kte
+               do ic = 1, nbatch
                   reice(ic,k) = reice(ic,k) * 1.0315
                   reice(ic,k) = min(140.0,reice(ic,k))
                end do
-            endif
+            end do
+         endif
 !if CAMMGMP is used, use output from CAMMGMP
-            if(is_CAMMGMP_used) then
-               do k = kts, kte
-                  if ( qi1d(k) .gt. 1.e-20 .or. qs1d(k) .gt. 1.e-20) then
+         if (is_CAMMGMP_used) then
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+            do k = kts, kte
+               do ic = 1, nbatch
+                  jrel = (ic-1)/niw
+                  j    = jc0 + jrel
+                  i    = its + (ic-1) - jrel*niw
+                  if ( qi1d_b(ic,k) .gt. 1.e-20 .or. qs1d_b(ic,k) .gt. 1.e-20) then
                      reice(ic,k) = iradius(i,k,j)
                   else
                      reice(ic,k) = 25.
                   end if
                   reice(ic,k) = max(5., min(140.0,reice(ic,k)))
-                  if ( qc1d(k) .gt. 1.e-20) then
+                  if ( qc1d_b(ic,k) .gt. 1.e-20) then
                      reliq(ic,k) = lradius(i,k,j)
                   else
                      reliq(ic,k) = 10.
                   end if
                   reliq(ic,k) = max(2.5, min(60.0,reliq(ic,k)))
                enddo
-            endif
-
+            enddo
+         endif
 
 ! Set cloud physical property arrays
-            do k = kts, kte
+!$acc parallel loop gang vector collapse(2)
+         do k = kts, kte
+            do ic = 1, nbatch
                clwpth(ic,k) = cliqwp(ic,k)
                ciwpth(ic,k) = cicewp(ic,k)
                rel(ic,k) = reliq(ic,k)
                rei(ic,k) = reice(ic,k)
-            enddo
-
 !Mukul
-            if (inflglw .eq. 5) then
-               do k = kts, kte
+               if (inflglw .eq. 5) then
                   cswpth(ic,k) = csnowp(ic,k)
                   res(ic,k) = resnow1d(ic,k)
-               end do
-            else
-               do k = kts, kte
+               else
                   cswpth(ic,k) = 0.
                   res(ic,k) = 10.
-               end do
-            endif
-
+               endif
 ! Zero out cloud optical properties here; not used when passing physical properties
-! to radiation and taucld is calculated in radiation 
-            do k = kts, kte
+! to radiation and taucld is calculated in radiation
+!$acc loop seq
                do nb = 1, nbndlw
                   taucld(nb,ic,k) = 0.0
                enddo
             enddo
-         endif
-
-! No clouds are allowed in the extra layer from model top to TOA
-         ! Steven Cavallo: Edited out for buffer adjustment below
-         if ( 1 == 0 ) then
-
-
-         clwpth(ic,kte+1) = 0.
-         ciwpth(ic,kte+1) = 0.
-         cswpth(ic,kte+1) = 0.
-         rel(ic,kte+1) = 10.
-         rei(ic,kte+1) = 10.
-         res(ic,kte+1) = 10.
-         cldfrac(ic,kte+1) = 0.
-         do nb = 1, nbndlw
-            taucld(nb,ic,kte+1) = 0.
          enddo
+      endif
 
-         endif
-
-         ! Buffer adjustment. Steven Cavallo December 2010
-         do k=kte+1,nlayers
+! Buffer adjustment. Steven Cavallo December 2010.
+! No clouds are allowed in the extra layers from model top to TOA.
+!$acc parallel loop gang vector collapse(2)
+      do k = kte+1, nlayers
+         do ic = 1, nbatch
             clwpth(ic,k) = 0.
             ciwpth(ic,k) = 0.
             cswpth(ic,k) = 0.
@@ -14431,88 +14760,30 @@ CONTAINS
             rei(ic,k) = 10.
             res(ic,k) = 10.
             cldfrac(ic,k) = 0.
+!$acc loop seq
             do nb = 1,nbndlw
                taucld(nb,ic,k) = 0.
             enddo
-         enddo   
-
-! PHASE RRTMG step 6c-batch: the McICA sub-column generator moved OUT of this loop -- see the
-! single batched call after the loop closes. Left here it was passed `ic` as a COLUMN COUNT while
-! `ic` is a slot index, so iteration `ic` regenerated columns 1..ic. The final iteration happened
-! to leave the right answer, but it did O(nbatch^2) work to get there.
+         enddo
+      enddo
 
 !--------------------------------------------------------------------------
 ! Aerosol optical depth, single scattering albedo and asymmetry parameter -czhao 03/2010
+! Aerosol optical depth by layer for each RRTMG longwave band.
+! No aerosols in layer above model top; upper bound is nlayers (Steven Cavallo).
+! WRF_CHEM's AER_RA_FEEDBACK block is not reproduced here because WRF_CHEM=0 in this build and the
+! block is inside `#if ( WRF_CHEM == 1 )`; it contains a wrf_error_fatal and two wrf_message calls
+! that cannot run in a kernel, so re-enabling WRF_CHEM requires porting it deliberately. Guard 16g
+! asserts WRF_CHEM is still 0 so this cannot rot silently.
 !--------------------------------------------------------------------------
-! Aerosol optical depth by layer for each RRTMG longwave band
-! No aerosols in layer above model top (kte+1)
-! Steven Cavallo: Upper bound of loop changed to nlayers from kte+1
-!        do nb = 1, nbndlw
-!           do k = kts, kte+1
-!              tauaer(ncol,k,nb) = 0.
-!           enddo
-!        enddo
-
-! ... Aerosol effects. Added aerosol feedbacks from Chem , 03/2010 -czhao
-!
+!$acc parallel loop gang vector collapse(3)
       do nb = 1, nbndlw
-      do k = kts,nlayers
-         tauaer(ic,k,nb) = 0.
-      end do
-      end do
-
-#if ( WRF_CHEM == 1 )
-   IF ( AER_RA_FEEDBACK == 1) then
-!     do nb = 1, nbndlw 
-      do k = kts,kte      !wig
-        if(tauaerlw1(i,k,j).gt.thresh .and. tauaerlw16(i,k,j).gt.thresh) then
-          tauaer(ic,k,1)=tauaerlw1(i,k,j)
-          tauaer(ic,k,2)=tauaerlw2(i,k,j)
-          tauaer(ic,k,3)=tauaerlw3(i,k,j)
-          tauaer(ic,k,4)=tauaerlw4(i,k,j)
-          tauaer(ic,k,5)=tauaerlw5(i,k,j)
-          tauaer(ic,k,6)=tauaerlw6(i,k,j)
-          tauaer(ic,k,7)=tauaerlw7(i,k,j)
-          tauaer(ic,k,8)=tauaerlw8(i,k,j)
-          tauaer(ic,k,9)=tauaerlw9(i,k,j)
-          tauaer(ic,k,10)=tauaerlw10(i,k,j)
-          tauaer(ic,k,11)=tauaerlw11(i,k,j)
-          tauaer(ic,k,12)=tauaerlw12(i,k,j)
-          tauaer(ic,k,13)=tauaerlw13(i,k,j)
-          tauaer(ic,k,14)=tauaerlw14(i,k,j)
-          tauaer(ic,k,15)=tauaerlw15(i,k,j)
-          tauaer(ic,k,16)=tauaerlw16(i,k,j)
-        endif
-      enddo ! k
-!     end do ! nb
-
-!wig beg
-      do nb = 1, nbndlw
-         slope = 0.  !use slope as a sum holder
-         do k = kts,kte
-            slope = slope + tauaer(ic,k,nb)
-         end do
-         if( slope < 0. ) then
-            write(msg,'("ERROR: Negative total lw optical depth of ",f8.2," at point i,j,nb=",3i5)') slope,i,j,nb
-            call wrf_error_fatal(msg)
-         else if( slope > 5. ) then
-            call wrf_message("-------------------------")
-            write(msg,'("WARNING: Large total lw optical depth of ",f8.2," at point i,j,nb=",3i5)') slope,i,j,nb
-            call wrf_message(msg)
-
-            call wrf_message("Diagnostics 1: k, tauaerlw1, tauaerlw16")
-            do k=kts,kte
-               write(msg,'(i4,2f8.2)') k, tauaerlw1(i,k,j), tauaerlw16(i,k,j)
-               call wrf_message(msg)
+         do k = kts, nlayers
+            do ic = 1, nbatch
+               tauaer(ic,k,nb) = 0.
             end do
-            call wrf_message("-------------------------")
-         endif
-      enddo  ! nb
-      endif  ! aer_ra_feedback
-#endif
-
-      end do i_loop_setup
-     end do row_loop
+         end do
+      end do
 !  ^^ end of the per-column SETUP loop. One whole j-row is now staged in the batch arrays.
 
 ! Sub-column generator for McICA -- once for the whole j-row.
@@ -14593,24 +14864,36 @@ CONTAINS
             call wrf_error_fatal('RRTMG_LW: unknown error code')
          endif
 
-!  PHASE RRTMG step 6c-batch: second per-column loop, scattering the batched results back to
-!  the (i,j) grid. `ic` is re-derived here exactly as in the setup loop.
-      row_loop_out: do j = jc0, jc1
-         joff = (j - jc0) * niw
-      i_loop_out: do i = its,ite
-         ic = joff + (i - its + 1)
+! PHASE RRTMG LW step 16 -- THE SCATTER, ALSO ON THE DEVICE.
+!
+! Measured at only 0.31 s for both schemes (attribution run 4), so this is NOT here for its own
+! arithmetic. It is here because it was the LAST HOST READER of uflx/dflx/uflxc/dflxc/hr/hrc --
+! arrays the solver had just written on the device. Leaving it on the host would drag all six
+! back across the link every call and re-create exactly the migration cost that 3.4 traced in
+! the staging bucket, which would eat most of what the staging kernels above just recovered.
+! It also removes the last host code between the solver and the dycore, which is the actual
+! precondition for the overlap plan (PLAN_ELIMINATE_THEN_OVERLAP.md): host radiation work cannot
+! overlap with host dynamics no matter how cheap it is.
+!
+! `ic` is re-derived here exactly as in the setup kernels: ic-1 = (j-jc0)*niw + (i-its).
+! l_lwupt / l_lwupflx are hoisted into the prologue above the jchunk loop, for the same reason as
+! the setup flags: an absent optional dummy has no device address, so PRESENT cannot be tested
+! inside a kernel. Guard 16c asserts no executable PRESENT survives anywhere in the jchunk loop.
+!$acc parallel loop gang vector private(i,j,jrel)
+      do ic = 1, nbatch
+         jrel = (ic-1)/niw
+         j    = jc0 + jrel
+         i    = its + (ic-1) - jrel*niw
 
 ! Output downard surface flux, and outgoing longwave flux and cloud forcing
 ! at the top of atmosphere (W/m2)
          glw(i,j) = dflx(ic,1)
-!         olr(i,j) = uflx(1,kte+2)
-!         lwcf(i,j) = uflxc(1,kte+2) - uflx(1,kte+2)
-! Steven Cavallo: Changed OLR to be valid at the top of atmosphere instead 
+! Steven Cavallo: Changed OLR to be valid at the top of atmosphere instead
 ! of top of model.  Dec 2010.
          olr(i,j) = uflx(ic,nlayers+1)
          lwcf(i,j) = uflxc(ic,nlayers+1) - uflx(ic,nlayers+1)
 
-         if (present(lwupt)) then 
+         if (l_lwupt) then
 ! Output up and down toa fluxes for total and clear sky
 ! nlayers+1 represents value at 0 mb
             lwupt(i,j)     = uflx(ic,nlayers+1)
@@ -14622,40 +14905,52 @@ CONTAINS
             lwupbc(i,j)    = uflxc(ic,1)
             lwdnb(i,j)     = dflx(ic,1)
             lwdnbc(i,j)    = dflxc(ic,1)
-			if(calc_clean_atm_diag .gt. 0)then
+            if (calc_clean_atm_diag .gt. 0) then
 ! Output up and down toa fluxes for clean sky
-            	lwuptcln(i,j)  = uflxcln(ic,nlayers+1)
-            	lwdntcln(i,j)  = dflxcln(ic,nlayers+1)
+               lwuptcln(i,j)  = uflxcln(ic,nlayers+1)
+               lwdntcln(i,j)  = dflxcln(ic,nlayers+1)
 ! Output up and down surface fluxes for clean sky
-            	lwupbcln(i,j)  = uflxcln(ic,1)
-            	lwdnbcln(i,j)  = dflxcln(ic,1)
-			end if
+               lwupbcln(i,j)  = uflxcln(ic,1)
+               lwdnbcln(i,j)  = dflxcln(ic,1)
+            end if
          endif
+      end do
 
 ! Output up and down layer fluxes for total and clear sky.
-! Vertical ordering is from bottom to top in units of W m-2. 
-         if ( present (lwupflx) ) then
-         do k=kts,kte+2
-            lwupflx(i,k,j)  = uflx(ic,k)
-            lwupflxc(i,k,j) = uflxc(ic,k)
-            lwdnflx(i,k,j)  = dflx(ic,k)
-            lwdnflxc(i,k,j) = dflxc(ic,k)
+! Vertical ordering is from bottom to top in units of W m-2.
+      if ( l_lwupflx ) then
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel)
+         do k = kts, kte+2
+            do ic = 1, nbatch
+               jrel = (ic-1)/niw
+               j    = jc0 + jrel
+               i    = its + (ic-1) - jrel*niw
+               lwupflx(i,k,j)  = uflx(ic,k)
+               lwupflxc(i,k,j) = uflxc(ic,k)
+               lwdnflx(i,k,j)  = dflx(ic,k)
+               lwdnflxc(i,k,j) = dflxc(ic,k)
+            enddo
          enddo
-         endif
+      endif
 
 ! Output heating rate tendency; convert heating rate from K/d to K/s
-! Heating rate arrays are ordered vertically from bottom to top here. 
-         do k=kts,kte
-            tten1d(k) = hr(ic,k)/86400.
-            rthratenlw(i,k,j) = tten1d(k)/pi3d(i,k,j)
-            tten1d(k) = hrc(ic,k)/86400.
-            rthratenlwc(i,k,j) = tten1d(k)/pi3d(i,k,j)
+! Heating rate arrays are ordered vertically from bottom to top here.
+! tten1d was a (k) scratch array used as a one-element temporary -- it is written and read within
+! the same iteration and never survives it, so per-thread scalars are the same computation.
+!$acc parallel loop gang vector collapse(2) private(i,j,jrel,tten_l,tten_c)
+      do k = kts, kte
+         do ic = 1, nbatch
+            jrel = (ic-1)/niw
+            j    = jc0 + jrel
+            i    = its + (ic-1) - jrel*niw
+            tten_l = hr(ic,k)/86400.
+            rthratenlw(i,k,j) = tten_l/pi3d(i,k,j)
+            tten_c = hrc(ic,k)/86400.
+            rthratenlwc(i,k,j) = tten_c/pi3d(i,k,j)
          enddo
+      enddo
 
-!
-      end do i_loop_out
-      end do row_loop_out
-   end do jchunk_loop                                           
+   end do jchunk_loop
 
 !-------------------------------------------------------------------
 
@@ -14704,36 +14999,11 @@ CONTAINS
    INTEGER :: K, JJ
 
    REAL    ::  PRLEVH(kts:kte+2),PPWRKH(32),                     &
-               O3WRK(31),PPWRK(31),O3SUM(31),PPSUM(31),          &
-               O3WIN(31),PPWIN(31),O3ANN(31),PPANN(31)                                                       
+               O3WRK(31),PPWRK(31),O3ANN(31),PPANN(31)
+! O3SUM/PPSUM/O3WIN/PPWIN moved to module scope by LW step 16 -- see the note next to `save retab`.
 
    REAL    ::  PB1, PB2, PT1, PT2
 
-   DATA O3SUM  /5.297E-8,5.852E-8,6.579E-8,7.505E-8,             &                    
-        8.577E-8,9.895E-8,1.175E-7,1.399E-7,1.677E-7,2.003E-7,   &                 
-        2.571E-7,3.325E-7,4.438E-7,6.255E-7,8.168E-7,1.036E-6,   &                 
-        1.366E-6,1.855E-6,2.514E-6,3.240E-6,4.033E-6,4.854E-6,   &                 
-        5.517E-6,6.089E-6,6.689E-6,1.106E-5,1.462E-5,1.321E-5,   &                 
-        9.856E-6,5.960E-6,5.960E-6/                                              
-
-   DATA PPSUM  /955.890,850.532,754.599,667.742,589.841,         &  
-        519.421,455.480,398.085,347.171,301.735,261.310,225.360, &               
-        193.419,165.490,141.032,120.125,102.689, 87.829, 75.123, &            
-         64.306, 55.086, 47.209, 40.535, 34.795, 29.865, 19.122, &               
-          9.277,  4.660,  2.421,  1.294,  0.647/                                 
-!                                                                                
-   DATA O3WIN  /4.629E-8,4.686E-8,5.017E-8,5.613E-8,             &
-        6.871E-8,8.751E-8,1.138E-7,1.516E-7,2.161E-7,3.264E-7,   &               
-        4.968E-7,7.338E-7,1.017E-6,1.308E-6,1.625E-6,2.011E-6,   &               
-        2.516E-6,3.130E-6,3.840E-6,4.703E-6,5.486E-6,6.289E-6,   &               
-        6.993E-6,7.494E-6,8.197E-6,9.632E-6,1.113E-5,1.146E-5,   &               
-        9.389E-6,6.135E-6,6.135E-6/                                              
-
-   DATA PPWIN  /955.747,841.783,740.199,649.538,568.404,         &
-        495.815,431.069,373.464,322.354,277.190,237.635,203.433, &               
-        174.070,148.949,127.408,108.915, 93.114, 79.551, 67.940, &               
-         58.072, 49.593, 42.318, 36.138, 30.907, 26.362, 16.423, &               
-          7.583,  3.620,  1.807,  0.938,  0.469/                                 
 !                                                                                
 
    DO K=1,31                                                              
