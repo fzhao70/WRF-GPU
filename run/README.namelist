@@ -619,6 +619,8 @@ use_rap_aero_icbc                   = .false.   ! Set to .true. to ingest real-t
                                               use the same value for all nests.                      
  cldovrlp                            = 2,   ! cloud overlapping option for RRTMG only. 1=random, 2=maximum-random (default), 
                                               3=maximum, 4=exponential, 5=exponential-random
+ rrtmg_irng                          = 0,   ! random number generator for RRTMG McICA cloud subcolumns
+                                              0=KISS (default), 1=Mersenne Twister
  idcor                               = 0,   ! decorrelation length flag for cldovrlp=4 or 5
                                               0 = constant decorrelation length, 2500 m;
                                               1 = latitude-varying decorrelation length

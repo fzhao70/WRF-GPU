@@ -17,7 +17,7 @@ CONTAINS
               ,GMT    ,GSW    ,HBOT                                       &
               ,HTOP   ,HBOTR  ,HTOPR                                      &
               ,ICLOUD                                                     &
-              ,cldovrlp ,idcor                                            & 
+              ,cldovrlp ,rrtmg_irng ,idcor                                &
               ,ITIMESTEP,JULDAY, JULIAN                                   &
               ,JULYR  ,LW_PHYSICS                                         &
               ,NCFRCV ,NCFRST ,NPHS                                       &
@@ -516,7 +516,7 @@ CONTAINS
                 i_start,i_end,j_start,j_end
 
    INTEGER,      INTENT(IN   )    ::   STEPRA,ICLOUD,ra_call_offset
-   INTEGER,      INTENT(IN   )    ::   cldovrlp, idcor           ! J. Henderson AER
+   INTEGER,      INTENT(IN   )    ::   cldovrlp, rrtmg_irng, idcor ! RRTMG McICA controls
    INTEGER,      INTENT(IN   )    ::   alevsiz, no_src_types
    INTEGER,      INTENT(IN   )    ::   levsiz, n_ozmixm
    INTEGER,      INTENT(IN   )    ::   paerlev, n_aerosolc, cam_abs_dim1, cam_abs_dim2
@@ -1066,6 +1066,19 @@ CONTAINS
 !  WRITE ( wrf_err_message , * ) 'itimestep = ',itimestep,', dt = ',dt,', lw and sw options = ',lw_physics,sw_physics
 !  CALL wrf_debug (1, wrf_err_message )
    if (lw_physics .eq. 0 .and. sw_physics .eq. 0)         return
+
+   IF (lw_physics .EQ. RRTMG_LWSCHEME .OR. &
+       sw_physics .EQ. RRTMG_SWSCHEME) THEN
+      IF (rrtmg_irng .LT. 0 .OR. rrtmg_irng .GT. 1) THEN
+         CALL wrf_error_fatal('rrtmg_irng must be 0 (KISS) or 1 (Mersenne Twister)')
+      END IF
+      IF (cldovrlp .LT. 0 .OR. cldovrlp .GT. 5) THEN
+         CALL wrf_error_fatal('cldovrlp must be between 0 and 5 for RRTMG')
+      END IF
+      IF (idcor .LT. 0 .OR. idcor .GT. 1) THEN
+         CALL wrf_error_fatal('idcor must be 0 or 1 for RRTMG')
+      END IF
+   END IF
 
 ! amontornes-bcodina (2014-05-02) :: improving the namelist settings consistency for the FLG scheme
 !  if (lw_physics .ne. FLGLWSCHEME .and. sw_physics .eq. FLGSWSCHEME)  then
@@ -2057,7 +2070,8 @@ CONTAINS
                   P8W=p8w,P3D=p,PI3D=pi,DZ8W=dz8w,TSK=tsk,T3D=t,    &
                   T8W=t8w,RHO3D=rho,R=R_d,G=G,                      &
                   ICLOUD=icloud,WARM_RAIN=warm_rain,CLDFRA3D=CLDFRA,&
-                  cldovrlp=cldovrlp,idcor=idcor,XLAT=XLAT,          &
+                  cldovrlp=cldovrlp,rrtmg_irng=rrtmg_irng,          &
+                  idcor=idcor,XLAT=XLAT,                            &
 #if (EM_CORE == 1)
                   LRADIUS=lradius, IRADIUS=iradius,                 &
 #endif
@@ -2593,7 +2607,8 @@ CONTAINS
 !ckay
 !                    CLDFRA_KF3D=cldfra_KF,QC_KF3D=qc_KF,QI_KF3D=qi_KF,&
                      ICLOUD=icloud,WARM_RAIN=warm_rain,                &
-                     cldovrlp=cldovrlp,idcor=idcor,                    &
+                     cldovrlp=cldovrlp,rrtmg_irng=rrtmg_irng,          &
+                     idcor=idcor,                                      &
                      F_ICE_PHY=F_ICE_PHY,F_RAIN_PHY=F_RAIN_PHY,        &
                      XLAND=XLAND,XICE=XICE,SNOW=SNOW,                  &
                      QV3D=qv,QC3D=qc,QR3D=qr,                          &

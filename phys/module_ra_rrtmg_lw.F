@@ -2323,7 +2323,7 @@ contains
 !
 ! PHASE RRTMG: `ierr` replaces the internal `stop`s -- neither `stop` nor wrf_error_fatal is
 ! executable on the device. Codes: 0 ok, 1 invalid icld, 2 KISSVEC seed needs pmid ordered from
-! the bottom four layers. The HOST caller raises the error.
+! the bottom four layers, 3 host cache allocation failed. The HOST caller raises the error.
 !
 ! ----- Input -----
 ! Control
@@ -2641,7 +2641,7 @@ contains
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n         ! indices
       integer(kind=im) :: ks1, ks2, ks3, ks4
-      real(kind=rb)    :: rnum, cdf_cur, cdf_prev
+      real(kind=rb)    :: rnum, rnum2, cdf_cur, cdf_prev
 !
 ! PHASE RRTMG LW step 14: RNG JUMP-AHEAD TABLES. This is the transfer of SW step 13 (7c12317), which
 ! MEASURED -2.02 s of a 2.54 s bucket -- 80% of SW McICA -- and was bit-identical on all 92 gate
@@ -2677,6 +2677,19 @@ contains
       integer(kind=im) :: jb, jbb, jw, ja_s, jc_s, jp3_s, jp4_s
       integer(kind=im), dimension(32) :: jmstep, jcur, jtmp
       integer(kind=8)  :: jacc, jbase, jexp, jmod
+      integer(kind=im) :: jump_stride, alloc_stat, mt_draws, mt_idx
+! The default mode-2/KISS tables above and its proven kernel remain isolated. These generic tables
+! serve only the other KISS overlap modes, whose stream stride is mode-dependent.
+      integer(kind=im), save :: gj_stride = -1, gj_nsub = -1
+      integer(kind=im), save :: gj_m3, gj_m4
+      integer(kind=im), allocatable, save, dimension(:)   :: gj_a, gj_c, gj_p3, gj_p4
+      integer(kind=im), allocatable, save, dimension(:,:) :: gj_mat
+! PHASE RRTMG non-default overlap: the historical driver called McICA with ncol=1. Therefore
+! Mersenne Twister seed 150 was reset for EVERY physical column and every column consumed the same
+! immutable prefix. Batching exposed a different (column-interleaved) stream. Cache that exact host
+! prefix once and index it identically in every device thread; do not port the large MT state machine.
+      integer(kind=im), save :: mt_seed = -1_im, mt_nrand = -1_im
+      real(kind=rb), allocatable, save, dimension(:) :: mt_prefix
 
 !------------------------------------------------------------------------------------------ 
 
@@ -2684,6 +2697,11 @@ contains
 
 ! Check that irng is in bounds; if not, set to default
       if (irng .ne. 0) irng = 1
+
+! changeSeed is optional in the public generator interface. Every WRF caller supplies it, but
+! normalise it here so direct callers retain the historical default seed/advance of one.
+      iseed = 1_im
+      if (present(changeSeed)) iseed = changeSeed
 
 ! Pass input cloud overlap setting to local variable
       overlap = icld
@@ -2716,11 +2734,17 @@ contains
             seed3(i) = (pmid(i,3) - int(pmid(i,3)))  * 1000000000_im
             seed4(i) = (pmid(i,4) - int(pmid(i,4)))  * 1000000000_im
           enddo
-         do i=1,changeSeed
+         do i=1,iseed
             call kissvec(seed1, seed2, seed3, seed4, rand_num)
          enddo
       elseif (irng.eq.1) then
-         randomNumbers = new_RandomNumberSequence(seed = changeSeed)
+         seed1(:) = 0_im
+         seed2(:) = 0_im
+         seed3(:) = 0_im
+         seed4(:) = 0_im
+#ifdef RRTMG_LW_OVERLAP_HOST_ORACLE
+         randomNumbers = new_RandomNumberSequence(seed = iseed)
+#endif
       endif 
 
 
@@ -2728,6 +2752,7 @@ contains
 
 ! generate the random numbers  
 
+#ifndef RRTMG_LW_OVERLAP_HOST_ORACLE
 ! PHASE RRTMG PERF (2026-08-04): fused maximum-random walk ON THE DEVICE, one thread per column.
 ! Bit-identical: the walk needs only CDF at ilev-1 for the same (isubcol,i) -> one carried scalar,
 ! and a column's draws arrive in the same order the vector kissvec produced them.
@@ -2874,6 +2899,214 @@ contains
          return
       endif
 
+! ---- PHASE RRTMG LW non-default overlap: host setup for one generic device walk. ---------------
+! KISS consumes nlay draws/subcolumn in modes 1/2, one draw/subcolumn in mode 3, and two ordered
+! draws/layer in modes 4/5. Entry k is therefore the state after (k-1)*jump_stride draws. The
+! already-validated mode-2/KISS path above deliberately retains its private tables and kernel.
+      jump_stride = nlay
+      if (overlap .eq. 3) jump_stride = 1
+      if (overlap .ge. 4) jump_stride = 2 * nlay
+
+      if (irng .eq. 0) then
+         if (gj_stride .ne. jump_stride .or. gj_nsub .ne. nsubcol) then
+            if (allocated(gj_a)) deallocate(gj_a, gj_c, gj_p3, gj_p4, gj_mat)
+            allocate(gj_a(nsubcol), gj_c(nsubcol), gj_p3(nsubcol), gj_p4(nsubcol), &
+                     gj_mat(32,nsubcol), stat=alloc_stat)
+            if (alloc_stat .ne. 0) then
+               ierr = 3
+               return
+            endif
+            gj_m3 = JT_A3 * 65536_im - 1_im
+            gj_m4 = JT_A4 * 65536_im - 1_im
+            ja_s = 1_im ; jc_s = 0_im
+            do ilev = 1, jump_stride
+               ja_s = JT_A1 * ja_s
+               jc_s = JT_A1 * jc_s + JT_C1
+            enddo
+            do jb = 1, 32
+               jw = ibset(0_im, jb-1)
+               jw = ieor(jw, ishft(jw,  13))
+               jw = ieor(jw, ishft(jw, -17))
+               jw = ieor(jw, ishft(jw,   5))
+               jmstep(jb) = jw
+            enddo
+            jcur = jmstep
+            do ilev = 2, jump_stride
+               do jb = 1, 32
+                  jw = 0_im
+                  do jbb = 1, 32
+                     if (btest(jcur(jb), jbb-1)) jw = ieor(jw, jmstep(jbb))
+                  enddo
+                  jtmp(jb) = jw
+               enddo
+               jcur = jtmp
+            enddo
+            jmod = int(gj_m3,8) ; jbase = int(JT_A3,8) ; jexp = int(jump_stride,8) ; jacc = 1_8
+            do while (jexp .gt. 0_8)
+               if (iand(jexp,1_8) .eq. 1_8) jacc = mod(jacc*jbase,jmod)
+               jbase = mod(jbase*jbase,jmod) ; jexp = ishft(jexp,-1)
+            enddo
+            jp3_s = int(jacc,im)
+            jmod = int(gj_m4,8) ; jbase = int(JT_A4,8) ; jexp = int(jump_stride,8) ; jacc = 1_8
+            do while (jexp .gt. 0_8)
+               if (iand(jexp,1_8) .eq. 1_8) jacc = mod(jacc*jbase,jmod)
+               jbase = mod(jbase*jbase,jmod) ; jexp = ishft(jexp,-1)
+            enddo
+            jp4_s = int(jacc,im)
+            gj_a(1) = 1_im ; gj_c(1) = 0_im ; gj_p3(1) = 1_im ; gj_p4(1) = 1_im
+            do jb = 1, 32
+               gj_mat(jb,1) = ibset(0_im,jb-1)
+            enddo
+            do isubcol = 2, nsubcol
+               gj_a(isubcol)  = ja_s * gj_a(isubcol-1)
+               gj_c(isubcol)  = ja_s * gj_c(isubcol-1) + jc_s
+               gj_p3(isubcol) = int(mod(int(gj_p3(isubcol-1),8)*int(jp3_s,8),int(gj_m3,8)),im)
+               gj_p4(isubcol) = int(mod(int(gj_p4(isubcol-1),8)*int(jp4_s,8),int(gj_m4,8)),im)
+               do jb = 1, 32
+                  jw = 0_im
+                  do jbb = 1, 32
+                     if (btest(gj_mat(jb,isubcol-1),jbb-1)) jw = ieor(jw,jcur(jbb))
+                  enddo
+                  gj_mat(jb,isubcol) = jw
+               enddo
+            enddo
+            gj_stride = jump_stride ; gj_nsub = nsubcol
+         endif
+! A one-element MT allocation makes the single data clause valid without generating/copying a
+! production MT stream on KISS calls. It is never indexed in the KISS branch.
+         if (.not. allocated(mt_prefix)) then
+            allocate(mt_prefix(1),stat=alloc_stat)
+            if (alloc_stat .ne. 0) then
+               ierr = 3
+               return
+            endif
+            mt_prefix(1) = 0._rb
+         endif
+      else
+! Legacy MT semantics are seed-reset-per-physical-column. Generate one prefix on the host and let
+! every (column,subcolumn) device thread index that same immutable prefix. The two exponential
+! modes preserve the original first-draw/second-draw ordering at every level.
+         mt_draws = nsubcol * jump_stride
+         if (mt_seed .ne. iseed .or. mt_nrand .ne. mt_draws) then
+            if (allocated(mt_prefix)) deallocate(mt_prefix)
+            allocate(mt_prefix(mt_draws),stat=alloc_stat)
+            if (alloc_stat .ne. 0) then
+               ierr = 3
+               return
+            endif
+            randomNumbers = new_RandomNumberSequence(seed=iseed)
+            do mt_idx = 1, mt_draws
+               mt_prefix(mt_idx) = getRandomReal(randomNumbers)
+            enddo
+            mt_seed = iseed ; mt_nrand = mt_draws
+         endif
+! As above, dummy generic KISS tables make the data clause well-defined; the MT branch never reads
+! them. A later KISS call replaces them because gj_stride/gj_nsub remain invalid.
+         if (.not. allocated(gj_a)) then
+            allocate(gj_a(1),gj_c(1),gj_p3(1),gj_p4(1),gj_mat(32,1),stat=alloc_stat)
+            if (alloc_stat .ne. 0) then
+               ierr = 3
+               return
+            endif
+            gj_a=1_im ; gj_c=0_im ; gj_p3=1_im ; gj_p4=1_im ; gj_mat=0_im
+            gj_m3=1_im ; gj_m4=1_im
+         endif
+      endif
+
+! Keep EXP on the host to preserve the legacy host libm arithmetic exactly. Mode 5's alpha reset
+! predicate is intentionally exact (`== 0` below a `> 0` layer), as in the reference source.
+      alpha(:,:) = 0._rb
+      if (overlap .eq. 4 .or. overlap .eq. 5) then
+         do i = 1, ncol
+            alpha(i,1) = 0._rb
+            do ilev = 2, nlay
+               alpha(i,ilev) = exp(-(hgt(i,ilev)-hgt(i,ilev-1))*Zo_inv(i))
+               if (overlap .eq. 5) then
+                  if (cldf(i,ilev) .eq. 0._rb .and. cldf(i,ilev-1) .gt. 0._rb) &
+                     alpha(i,ilev) = 0._rb
+               endif
+            enddo
+         enddo
+      endif
+
+! One thread owns one (physical column, g-point subcolumn), so its vertical dependence is scalar
+! and explicitly sequential. It writes the five final stochastic arrays directly: no production
+! CDF/CDF2/iscloudy allocation or separate host scatter loop remains. The standalone OpenACC
+! construct still has compiler-managed mappings for the final arrays.
+!$acc parallel loop gang vector collapse(2) &
+!$acc   copyin(cldf, alpha, mt_prefix, gj_a, gj_c, gj_p3, gj_p4, gj_mat) &
+!$acc   private(ks1,ks2,ks3,ks4,rnum,rnum2,cdf_cur,cdf_prev,ilev,n,jb,mt_idx)
+      do i = 1, ncol
+         do isubcol = 1, nsubcol
+            if (irng .eq. 0) then
+               ks1 = gj_a(isubcol)*seed1(i) + gj_c(isubcol)
+               ks2 = 0_im
+!$acc loop seq
+               do jb = 1, 32
+                  if (btest(seed2(i),jb-1)) ks2 = ieor(ks2,gj_mat(jb,isubcol))
+               enddo
+               ks3 = int(mod(int(seed3(i),8)*int(gj_p3(isubcol),8),int(gj_m3,8)),im)
+               ks4 = int(mod(int(seed4(i),8)*int(gj_p4(isubcol),8),int(gj_m4,8)),im)
+            endif
+            n = ngb(isubcol)
+            cdf_prev = 0._rb
+!$acc loop seq
+            do ilev = 1, nlay
+               if (irng .eq. 0) then
+                  if (overlap .ne. 3 .or. ilev .eq. 1) &
+                     call kissvec_s(ks1,ks2,ks3,ks4,rnum)
+                  if (overlap .ge. 4) call kissvec_s(ks1,ks2,ks3,ks4,rnum2)
+               else
+                  if (overlap .eq. 3) then
+                     mt_idx = isubcol
+                  else if (overlap .ge. 4) then
+                     mt_idx = (isubcol-1)*2*nlay + 2*(ilev-1) + 1
+                  else
+                     mt_idx = (isubcol-1)*nlay + ilev
+                  endif
+                  rnum = mt_prefix(mt_idx)
+                  if (overlap .ge. 4) rnum2 = mt_prefix(mt_idx+1)
+               endif
+
+               if (overlap .eq. 2) then
+                  if (ilev .eq. 1) then
+                     cdf_cur = rnum
+                  else if (cdf_prev .gt. 1._rb-cldf(i,ilev-1)) then
+                     cdf_cur = cdf_prev
+                  else
+                     cdf_cur = rnum*(1._rb-cldf(i,ilev-1))
+                  endif
+               else if (overlap .eq. 3) then
+                  cdf_cur = rnum
+               else if (overlap .ge. 4) then
+                  cdf_cur = rnum
+                  if (ilev .gt. 1 .and. rnum2 .lt. alpha(i,ilev)) cdf_cur = cdf_prev
+               else
+                  cdf_cur = rnum
+               endif
+               cdf_prev = cdf_cur
+
+               if (cdf_cur .ge. 1._rb-cldf(i,ilev)) then
+                  cld_stoch(isubcol,i,ilev)  = 1._rb
+                  clwp_stoch(isubcol,i,ilev) = clwp(i,ilev)
+                  ciwp_stoch(isubcol,i,ilev) = ciwp(i,ilev)
+                  cswp_stoch(isubcol,i,ilev) = cswp(i,ilev)
+                  tauc_stoch(isubcol,i,ilev) = tauc(n,i,ilev)
+               else
+                  cld_stoch(isubcol,i,ilev)  = 0._rb
+                  clwp_stoch(isubcol,i,ilev) = 0._rb
+                  ciwp_stoch(isubcol,i,ilev) = 0._rb
+                  cswp_stoch(isubcol,i,ilev) = 0._rb
+                  tauc_stoch(isubcol,i,ilev) = 0._rb
+               endif
+            enddo
+         enddo
+      enddo
+      return
+
+#else
+! Checksum oracle only: retain the original allocating host implementation behind a scheme-specific
+! macro. Production preprocessing excludes this entire executable fallback.
       allocate(CDF(nsubcol,ncol,nlay), CDF2(nsubcol,ncol,nlay), iscloudy(nsubcol,ncol,nlay))
       select case (overlap)
 
@@ -3098,6 +3331,7 @@ contains
       enddo
 
       deallocate(CDF, CDF2, iscloudy)
+#endif
 
 ! -- compute the means of the subcolumns ---
 !      mean_cld_stoch(:,:) = 0._rb
@@ -13244,7 +13478,7 @@ CONTAINS
                        p8w, p3d, pi3d,                            &
                        dz8w, tsk, t3d, t8w, rho3d, r, g,          &
                        icloud, warm_rain, cldfra3d,               &
-                       cldovrlp,idcor,xlat,                       & 
+                       cldovrlp,rrtmg_irng,idcor,xlat,            &
                        lradius,iradius,                           & 
                        is_cammgmp_used,                           & 
                        f_ice_phy, f_rain_phy,                     &
@@ -13422,6 +13656,7 @@ CONTAINS
                                                             nlay, &
                                                             icld, &
                                                         cldovrlp, &
+                                                      rrtmg_irng, &
                                                            idcor, &
                                                           juldat, &
                                                          inflglw, &
@@ -14789,18 +15024,43 @@ CONTAINS
 ! Sub-column generator for McICA -- once for the whole j-row.
          nbatch = niw * nrow
          iplon = 1
-         irng = 0
+         irng = rrtmg_irng
          permuteseed = 150
+#ifdef RRTMG_LW_OVERLAP_HOST_ORACLE
+! The historical MT implementation reset seed 150 in every physical-column call. Restore that
+! call geometry for the checksum oracle only; KISS remains one batched host call so its baseline is
+! the same batched non-default path present immediately before this port.
+         if (irng .eq. 1) then
+            do ic = 1, nbatch
+               call mcica_subcol_lw(iplon, 1, nlay, icld, permuteseed, irng, &
+                          play(ic:ic,:), cldfrac(ic:ic,:), ciwpth(ic:ic,:), clwpth(ic:ic,:), &
+                          cswpth(ic:ic,:), rei(ic:ic,:), rel(ic:ic,:), res(ic:ic,:), taucld(:,ic:ic,:), &
+                          hgt(ic:ic,:), idcor, juldat, xlat_b(ic:ic), &
+                          cldfmcl(:,ic:ic,:), ciwpmcl(:,ic:ic,:), clwpmcl(:,ic:ic,:), &
+                          cswpmcl(:,ic:ic,:), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
+                          taucmcl(:,ic:ic,:), mcica_ierr)
+               if (mcica_ierr .ne. 0) exit
+            enddo
+         else
+            call mcica_subcol_lw(iplon, nbatch, nlay, icld, permuteseed, irng, play, &
+                          cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
+                          hgt, idcor, juldat, xlat_b(1:nbatch), &
+                          cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
+                          mcica_ierr)
+         endif
+#else
          call mcica_subcol_lw(iplon, nbatch, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
                        hgt, idcor, juldat, xlat_b(1:nbatch), &
                        cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
                        mcica_ierr)
+#endif
 ! PHASE RRTMG: mcica_subcol_lw no longer aborts internally. Raise on the host, same fatality.
          if (mcica_ierr .ne. 0) then
             if (mcica_ierr .eq. 1) call wrf_error_fatal('MCICA_SUBCOL: INVALID ICLD')
             if (mcica_ierr .eq. 2) call wrf_error_fatal( &
                'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.')
+            if (mcica_ierr .eq. 3) call wrf_error_fatal('MCICA_SUBCOL: HOST RNG CACHE ALLOCATION FAILED.')
             call wrf_error_fatal('MCICA_SUBCOL: unknown error code')
          endif
 

@@ -407,6 +407,7 @@ BENCH_START(rad_driver_tim)
      &        , CLDFRA_SH=grid%cldfra_sh                                  &
      &        , icloud_bl=config_flags%icloud_bl                          &
      &        , cldovrlp=config_flags%cldovrlp                            &
+     &        , rrtmg_irng=config_flags%rrtmg_irng                        &
      &        , idcor=config_flags%idcor                                  &
      &        , qc_bl=grid%qc_bl,qi_bl=grid%qi_bl,cldfra_bl=grid%cldfra_bl&
      &        , re_cloud=grid%re_cloud, re_ice=grid%re_ice, re_snow=grid%re_snow & ! G. Thompson

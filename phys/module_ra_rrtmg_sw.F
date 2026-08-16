@@ -1800,13 +1800,13 @@
 ! ----- Output -----
 ! Atmosphere/clouds - cldprmc [mcica]
       real(kind=rb), intent(out) :: cldfmcl(:,:,:)    ! cloud fraction [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: ciwpmcl(:,:,:)    ! in-cloud ice water path [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: clwpmcl(:,:,:)    ! in-cloud liquid water path [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: cswpmcl(:,:,:)    ! in-cloud snow water path [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: relqmcl(:,:)      ! liquid particle size (microns)
                                                       !    Dimensions: (ncol,nlay)
       real(kind=rb), intent(out) :: reicmcl(:,:)      ! ice partcle size (microns)
@@ -1814,13 +1814,13 @@
       real(kind=rb), intent(out) :: resnmcl(:,:)      ! snow partcle size (microns)
                                                       !    Dimensions: (ncol,nlay)
       real(kind=rb), intent(out) :: taucmcl(:,:,:)    ! in-cloud optical depth [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: ssacmcl(:,:,:)    ! in-cloud single scattering albedo [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: asmcmcl(:,:,:)    ! in-cloud asymmetry parameter [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: fsfcmcl(:,:,:)    ! in-cloud forward scattering fraction [mcica]
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
 
 ! ----- Local -----
 
@@ -2004,21 +2004,21 @@
                                                       !    Dimensions: (ncol)
 
       real(kind=rb), intent(out) :: cld_stoch(:,:,:)  ! subcolumn cloud fraction 
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: clwp_stoch(:,:,:) ! subcolumn in-cloud liquid water path
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: ciwp_stoch(:,:,:) ! subcolumn in-cloud ice water path
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: cswp_stoch(:,:,:) ! subcolumn in-cloud snow water path
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: tauc_stoch(:,:,:) ! subcolumn in-cloud optical depth
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: ssac_stoch(:,:,:) ! subcolumn in-cloud single scattering albedo
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: asmc_stoch(:,:,:) ! subcolumn in-cloud asymmetry parameter
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
       real(kind=rb), intent(out) :: fsfc_stoch(:,:,:) ! subcolumn in-cloud forward scattering fraction
-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+                                                      !    Dimensions: (ngptsw,nlay,ncol)
 
 ! -- Local variables
       real(kind=rb) :: cldf(ncol,nlay)                ! cloud fraction 
@@ -2045,24 +2045,35 @@
 !      real(kind=rb), parameter :: qmin   = 1.0e-10_rb   ! min cloud water and cloud ice (not used)
 
 ! Variables related to random number and seed
-! PHASE RRTMG SW step 4: CDF/CDF2/isCloudy are ALLOCATABLE now, not automatics. The fused
-! device walk below needs none of them, and at a whole-i-row batch each is ~100 MB of stack
-! (112 g-points * ~100 columns * 298 layers * 8 B) that an automatic would take on every call
-! whether the fused path uses it or not. Only the non-fused overlap options allocate them.
+! PHASE RRTMG SW step 4: CDF/CDF2/isCloudy are ALLOCATABLE now, not automatics. Production
+! needs none of them. They remain declared solely for RRTMG_SW_OVERLAP_HOST_ORACLE, where each
+! is ~100 MB at a whole-i-row batch (112 g-points * ~100 columns * 298 layers * 4/8 B).
+#ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
       real(kind=rb), dimension(:,:,:), allocatable :: CDF, CDF2        ! random numbers
+#endif
       integer(kind=im), dimension(ncol) :: seed1, seed2, seed3, seed4  ! seed to create random number
       real(kind=rb), dimension(ncol) :: rand_num       ! random number (kissvec)
       integer(kind=im) :: iseed                        ! seed to create random number (Mersenne Twister)
+#ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
       real(kind=rb) :: rand_num_mt                     ! random number (Mersenne Twister)
+#endif
+! The legacy MT path constructed a new seed-changeSeed sequence for every physical column because
+! the radiation driver called McICA with ncol=1.  The batched driver must therefore NOT partition a
+! single MT stream among columns: every column reads the same immutable prefix.  Cache that prefix
+! on the host, keyed by seed and length, and copy it read-only for the device walk.
+      real(kind=rb), allocatable, save, dimension(:) :: mt_prefix
+      integer(kind=im), save :: mt_prefix_seed = -huge(0_im), mt_prefix_nval = 0_im
 
 ! Flag to identify cloud fraction in subcolumns
+#ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
       logical,  dimension(:,:,:), allocatable :: isCloudy    ! flag that says whether a gridbox is cloudy
+#endif
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n, ngbm    ! indices
 ! PHASE RRTMG SW step 4: per-thread state for the fused device walk.
-      integer(kind=im) :: ks1, ks2, ks3, ks4
-      real(kind=rb)    :: rnum, cdf_cur, cdf_prev
+      integer(kind=im) :: ks1, ks2, ks3, ks4, mt_index
+      real(kind=rb)    :: rnum, rnum2, cdf_cur, cdf_prev
 !
 ! PHASE RRTMG SW step 13: RNG JUMP-AHEAD TABLES, so the fused walk can run one thread per
 ! (column, SUBCOLUMN) instead of one per column.
@@ -2092,7 +2103,7 @@
 ! draw-sequence mismatches for (nlay,nsubcol) = (102,112), (400,112), (297,140).
 !
 ! WHY TABLES RATHER THAN PER-THREAD BINARY EXPONENTIATION. The jumps needed are only the nsubcol
-! multiples of nlay, so the HOST builds one operator per subcolumn in O(nsubcol) work and each thread
+! multiples of the mode's draw stride, so the HOST builds one operator per subcolumn and each thread
 ! applies exactly ONE of them: a multiply-add (s1), a 32-XOR mat-vec (s2), two 64-bit modular
 ! multiplies (s3, s4). No thread does a modexp, and no new subroutine with array dummies is called
 ! from the kernel -- that last point matters, because assumed-shape dummies taking strided sections
@@ -2102,18 +2113,24 @@
 ! avoids the second-device-copy trap that produced CUDA_ERROR_LAUNCH_FAILED in the LW port.
       integer(kind=im), parameter :: JT_A1 = 69069_im, JT_C1 = 1327217885_im
       integer(kind=im), parameter :: JT_A3 = 18000_im, JT_A4 = 30903_im
-      integer(kind=im), save :: jt_nlay = -1, jt_nsub = -1
+      integer(kind=im), save :: jt_stride = -1, jt_nsub = -1
       integer(kind=im), save :: jt_m3, jt_m4
       integer(kind=im), allocatable, save, dimension(:)   :: jt_a, jt_c, jt_p3, jt_p4
       integer(kind=im), allocatable, save, dimension(:,:) :: jt_mat
       integer(kind=im) :: jb, jbb, jw, ja_s, jc_s, jp3_s, jp4_s
       integer(kind=im), dimension(32) :: jmstep, jcur, jtmp
       integer(kind=8)  :: jacc, jbase, jexp, jmod
+      integer(kind=im) :: jstride, nrng
 
 !------------------------------------------------------------------------------------------ 
 
 ! Check that irng is in bounds; if not, set to default
       if (irng .ne. 0) irng = 1
+
+! changeSeed is optional in the public interface, although every WRF caller supplies it.  Retain
+! the historical default seed/advance of one without referencing an absent optional argument.
+      iseed = 1_im
+      if (present(changeSeed)) iseed = changeSeed
 
 ! Pass input cloud overlap setting to local variable
       overlap = icld
@@ -2144,11 +2161,17 @@
             seed3(i) = (pmid(i,3) - int(pmid(i,3)))  * 1000000000_im
             seed4(i) = (pmid(i,4) - int(pmid(i,4)))  * 1000000000_im
           enddo
-         do i=1,changeSeed
+         do i=1,iseed
             call kissvec(seed1, seed2, seed3, seed4, rand_num)
          enddo
       elseif (irng.eq.1) then
-         randomNumbers = new_RandomNumberSequence(seed = changeSeed)
+         seed1(:) = 0_im
+         seed2(:) = 0_im
+         seed3(:) = 0_im
+         seed4(:) = 0_im
+#ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
+         randomNumbers = new_RandomNumberSequence(seed = iseed)
+#endif
       endif 
 
 
@@ -2174,26 +2197,40 @@
 !  - The RNG is order-independent across columns on this path (irng=0): seeds are derived per
 !    column from pmid(i,1:4) and kissvec is elementwise over the seed vectors, so a column's
 !    draw depends on nothing but its own seed. Batching and device execution cannot change it.
-!    This does NOT hold for irng=1 (Mersenne Twister), which draws from ONE shared sequence --
-!    hence the `irng .eq. 0` guard, not just `overlap .eq. 2`.
-      if (overlap .eq. 2 .and. irng .eq. 0) then
-         ngbm = ngb(1) - 1
+!    A naively batched irng=1 would instead draw from one shared sequence. The generic kernel below
+!    preserves the historical ncol=1 semantics by reusing one immutable MT prefix for every column.
+#ifndef RRTMG_SW_OVERLAP_HOST_ORACLE
+! The draw count owned by one subcolumn depends on overlap.  It is also the exact KISS jump
+! stride between adjacent collapsed-loop threads: modes 1/2 draw once per layer, mode 3 once
+! per subcolumn, and modes 4/5 draw the (CDF,CDF2) pair at every layer.
+      select case (overlap)
+      case (1,2)
+         jstride = nlay
+      case (3)
+         jstride = 1
+      case (4,5)
+         jstride = 2*nlay
+      case default
+         jstride = nlay
+      end select
+      ngbm = ngb(1) - 1
 
 ! ---- PHASE RRTMG SW step 13, HOST: build the per-subcolumn RNG jump operators. -----------------
-! Entry k holds the operator for a jump of (k-1)*nlay draws, so entry 1 is the identity. CACHED on
-! (nlay, nsubcol): mcica_subcol_sw is called once per J-CHUNK -- 100 times per radiation call at
+! Entry k holds the operator for a jump of (k-1)*jstride draws, so entry 1 is the identity. CACHED
+! on (jstride, nsubcol): mcica_subcol_sw is called once per J-CHUNK -- 100 times per radiation call at
 ! 400^3/4 ranks with COLMAX=512 -- and the 32x32 GF(2) matrix power costs nlay*1024 XORs, which
 ! must not be paid per chunk. Everything here is O(nsubcol + nlay), on the host, once per geometry.
-         if (jt_nlay .ne. nlay .or. jt_nsub .ne. nsubcol) then
+      if (irng .eq. 0) then
+         if (jt_stride .ne. jstride .or. jt_nsub .ne. nsubcol) then
             if (allocated(jt_a)) deallocate(jt_a, jt_c, jt_p3, jt_p4, jt_mat)
             allocate(jt_a(nsubcol), jt_c(nsubcol), jt_p3(nsubcol), jt_p4(nsubcol), jt_mat(32,nsubcol))
             jt_m3 = JT_A3 * 65536_im - 1_im
             jt_m4 = JT_A4 * 65536_im - 1_im
-! (ja_s, jc_s) = the nlay-fold composition of s -> A1*s + C1, from f^(n+1) = f o f^n.
+! (ja_s, jc_s) = the jstride-fold composition of s -> A1*s + C1, from f^(n+1) = f o f^n.
 ! 32-bit wraparound throughout -- which is not a liberty taken here: kissvec_s's own
 ! `s1 = 69069*s1 + 1327217885` overflows on essentially every call and has always relied on it.
             ja_s = 1_im ; jc_s = 0_im
-            do ilev = 1, nlay
+            do ilev = 1, jstride
                ja_s = JT_A1 * ja_s
                jc_s = JT_A1 * jc_s + JT_C1
             enddo
@@ -2205,9 +2242,9 @@
                jw = ieor(jw, ishft(jw,   5))
                jmstep(jb) = jw
             enddo
-! jcur = jmstep^nlay. Column j of (X*Y) is X applied to column j of Y.
+! jcur = jmstep^jstride. Column j of (X*Y) is X applied to column j of Y.
             jcur = jmstep
-            do ilev = 2, nlay
+            do ilev = 2, jstride
                do jb = 1, 32
                   jw = 0_im
                   do jbb = 1, 32
@@ -2217,15 +2254,15 @@
                enddo
                jcur = jtmp
             enddo
-! MWC: b^{-1} == a (mod m) because a*b = m+1 == 1, so the nlay-step multiplier is a^nlay mod m and
+! MWC: b^{-1} == a (mod m) because a*b = m+1 == 1, so the stride multiplier is a^jstride mod m and
 ! no modular inverse is needed. Modexp in 64-bit; m^2 ~ 4e18 < 2^63 so no intermediate overflows.
-            jmod = int(jt_m3, 8) ; jbase = int(JT_A3, 8) ; jexp = int(nlay, 8) ; jacc = 1_8
+            jmod = int(jt_m3, 8) ; jbase = int(JT_A3, 8) ; jexp = int(jstride, 8) ; jacc = 1_8
             do while (jexp .gt. 0_8)
                if (iand(jexp, 1_8) .eq. 1_8) jacc = mod(jacc * jbase, jmod)
                jbase = mod(jbase * jbase, jmod) ; jexp = ishft(jexp, -1)
             enddo
             jp3_s = int(jacc, im)
-            jmod = int(jt_m4, 8) ; jbase = int(JT_A4, 8) ; jexp = int(nlay, 8) ; jacc = 1_8
+            jmod = int(jt_m4, 8) ; jbase = int(JT_A4, 8) ; jexp = int(jstride, 8) ; jacc = 1_8
             do while (jexp .gt. 0_8)
                if (iand(jexp, 1_8) .eq. 1_8) jacc = mod(jacc * jbase, jmod)
                jbase = mod(jbase * jbase, jmod) ; jexp = ishft(jexp, -1)
@@ -2249,9 +2286,18 @@
                   jt_mat(jb,isubcol) = jw
                enddo
             enddo
-            jt_nlay = nlay ; jt_nsub = nsubcol
+            jt_stride = jstride ; jt_nsub = nsubcol
          endif
+      else if (.not. allocated(jt_a)) then
+! The generic data clause names the KISS tables on both RNG arms. Give an MT-only process a small,
+! fully defined table with valid subcolumn indices; the MT branch never reads it. A later KISS call
+! replaces it because the cache keys remain invalid.
+         allocate(jt_a(nsubcol), jt_c(nsubcol), jt_p3(nsubcol), jt_p4(nsubcol), jt_mat(32,nsubcol))
+         jt_a = 0_im ; jt_c = 0_im ; jt_p3 = 0_im ; jt_p4 = 0_im ; jt_mat = 0_im
+         jt_m3 = 1_im ; jt_m4 = 1_im
+      endif
 ! ------------------------------------------------------------------------------------------------
+      if (overlap .eq. 2 .and. irng .eq. 0) then
 ! `copyin(cldf)` is EXPLICIT on purpose. The walk reads cldf(i,ilev-1), and ilev starts at 1, so
 ! the compiler infers the copy region cldf(:ncol,0:nlay) from the syntax and stages one row from
 ! BEFORE the array -- harmless (the ilev-1 read is unreachable at ilev=1) but an out-of-range
@@ -2325,6 +2371,158 @@
          return
       endif
 
+! All non-default overlap/RNG combinations use one collapsed (column,subcolumn) kernel.  Keeping
+! this separate from the tuned mode-2/KISS kernel above prevents the default path from inheriting
+! the MT/mode branches and their register pressure.
+!
+! Compute alpha on the HOST: the legacy result uses the host EXP implementation and strict
+! comparisons against it.  Modes 1--3 define it as zero only so the explicit whole-array copyin
+! below never transfers undefined storage; those modes never read it in the kernel.
+      if (overlap .eq. 4 .or. overlap .eq. 5) then
+         do i = 1, ncol
+            alpha(i,1) = 0._rb
+            do ilev = 2, nlay
+               alpha(i,ilev) = exp(-(hgt(i,ilev) - hgt(i,ilev-1))*Zo_inv(i))
+               if (overlap .eq. 5) then
+                  if (cldf(i,ilev) .eq. 0.0_rb .and. cldf(i,ilev-1) .gt. 0.0_rb) then
+                     alpha(i,ilev) = 0.0_rb
+                  endif
+               endif
+            enddo
+         enddo
+      else
+         alpha(:,:) = 0._rb
+      endif
+
+! Generate the immutable MT prefix once per (seed,draw-count).  Historical WRF reset a seed-1 MT
+! sequence for EVERY physical column (ncol=1 calls), so every batched column intentionally indexes
+! the same prefix.  KISS needs only a one-element placeholder for the common copyin clause.
+      if (irng .eq. 1) then
+         nrng = jstride*nsubcol
+         if (.not. allocated(mt_prefix) .or. mt_prefix_seed .ne. iseed .or. &
+             mt_prefix_nval .ne. nrng) then
+            if (allocated(mt_prefix)) deallocate(mt_prefix)
+            allocate(mt_prefix(nrng))
+            randomNumbers = new_RandomNumberSequence(seed = iseed)
+            do i = 1, nrng
+               mt_prefix(i) = getRandomReal(randomNumbers)
+            enddo
+            mt_prefix_seed = iseed
+            mt_prefix_nval = nrng
+         endif
+      else
+         nrng = 1
+         if (.not. allocated(mt_prefix)) then
+            allocate(mt_prefix(1))
+            mt_prefix(1) = 0._rb
+         endif
+      endif
+
+! Indexing of the prefix, and the KISS jump stride above, reproduce the legacy isubcol-outer draw
+! order exactly:
+!   modes 1/2: (s-1)*nlay+k; mode 3: s; modes 4/5: (s-1)*2*nlay+2*(k-1)+{1,2}.
+! CDF/CDF2/isCloudy never exist on this production path; cdf_prev is the only vertical state.
+!$acc parallel loop gang vector collapse(2) &
+!$acc   copyin(cldf, alpha, mt_prefix, jt_a, jt_c, jt_p3, jt_p4, jt_mat) &
+!$acc   private(ks1, ks2, ks3, ks4, rnum, rnum2, cdf_cur, cdf_prev, &
+!$acc           ilev, n, jb, mt_index)
+      do i = 1, ncol
+         do isubcol = 1, nsubcol
+            if (irng .eq. 0) then
+               ks1 = jt_a(isubcol)*seed1(i) + jt_c(isubcol)
+               ks2 = 0_im
+!$acc loop seq
+               do jb = 1, 32
+                  if (btest(seed2(i),jb-1)) ks2 = ieor(ks2,jt_mat(jb,isubcol))
+               enddo
+               ks3 = int(mod(int(seed3(i),8)*int(jt_p3(isubcol),8),int(jt_m3,8)),im)
+               ks4 = int(mod(int(seed4(i),8)*int(jt_p4(isubcol),8),int(jt_m4,8)),im)
+            else
+               mt_index = (isubcol-1)*jstride
+            endif
+
+            n = ngb(isubcol) - ngbm
+            cdf_prev = 0._rb
+!$acc loop seq
+            do ilev = 1, nlay
+               select case (overlap)
+               case (1)
+                  if (irng .eq. 0) then
+                     call kissvec_s(ks1,ks2,ks3,ks4,rnum)
+                  else
+                     rnum = mt_prefix(mt_index+ilev)
+                  endif
+                  cdf_cur = rnum
+
+               case (2)
+                  if (irng .eq. 0) then
+                     call kissvec_s(ks1,ks2,ks3,ks4,rnum)
+                  else
+                     rnum = mt_prefix(mt_index+ilev)
+                  endif
+                  if (ilev .eq. 1) then
+                     cdf_cur = rnum
+                  else if (cdf_prev .gt. 1._rb-cldf(i,ilev-1)) then
+                     cdf_cur = cdf_prev
+                  else
+                     cdf_cur = rnum*(1._rb-cldf(i,ilev-1))
+                  endif
+
+               case (3)
+                  if (ilev .eq. 1) then
+                     if (irng .eq. 0) then
+                        call kissvec_s(ks1,ks2,ks3,ks4,rnum)
+                     else
+                        rnum = mt_prefix(mt_index+1)
+                     endif
+                  endif
+                  cdf_cur = rnum
+
+               case (4,5)
+! Both draws happen at every level, including level one where CDF2 is deliberately unused.
+                  if (irng .eq. 0) then
+                     call kissvec_s(ks1,ks2,ks3,ks4,rnum)
+                     call kissvec_s(ks1,ks2,ks3,ks4,rnum2)
+                  else
+                     rnum  = mt_prefix(mt_index+2*ilev-1)
+                     rnum2 = mt_prefix(mt_index+2*ilev)
+                  endif
+                  cdf_cur = rnum
+                  if (ilev .gt. 1) then
+                     if (rnum2 .lt. alpha(i,ilev)) cdf_cur = cdf_prev
+                  endif
+               end select
+               cdf_prev = cdf_cur
+
+! The cloud predicate, SW band offset, clear defaults, and output order are byte-for-byte the
+! historical scatter, fused into the vertical walk.
+               if (cdf_cur .ge. 1._rb-cldf(i,ilev)) then
+                  cld_stoch(isubcol,ilev,i)  = 1._rb
+                  clwp_stoch(isubcol,ilev,i) = clwp(i,ilev)
+                  ciwp_stoch(isubcol,ilev,i) = ciwp(i,ilev)
+                  cswp_stoch(isubcol,ilev,i) = cswp(i,ilev)
+                  tauc_stoch(isubcol,ilev,i) = tauc(n,i,ilev)
+                  ssac_stoch(isubcol,ilev,i) = ssac(n,i,ilev)
+                  asmc_stoch(isubcol,ilev,i) = asmc(n,i,ilev)
+                  fsfc_stoch(isubcol,ilev,i) = fsfc(n,i,ilev)
+               else
+                  cld_stoch(isubcol,ilev,i)  = 0._rb
+                  clwp_stoch(isubcol,ilev,i) = 0._rb
+                  ciwp_stoch(isubcol,ilev,i) = 0._rb
+                  cswp_stoch(isubcol,ilev,i) = 0._rb
+                  tauc_stoch(isubcol,ilev,i) = 0._rb
+                  ssac_stoch(isubcol,ilev,i) = 1._rb
+                  asmc_stoch(isubcol,ilev,i) = 0._rb
+                  fsfc_stoch(isubcol,ilev,i) = 0._rb
+               endif
+            enddo
+         enddo
+      enddo
+      return
+
+#else
+! Full-WRF validation oracle only.  Production excludes these three O(nsubcol*ncol*nlay)
+! temporaries and every executable statement that fills or scatters them.
       allocate(CDF(nsubcol,ncol,nlay), CDF2(nsubcol,ncol,nlay), isCloudy(nsubcol,ncol,nlay))
       select case (overlap)
 
@@ -2556,7 +2754,8 @@
          enddo
       enddo
 
-      deallocate(CDF, CDF2, isCloudy)   ! PHASE RRTMG SW step 4: non-fused path only
+      deallocate(CDF, CDF2, isCloudy)   ! host-oracle builds only
+#endif
 
 ! -- compute the means of the subcolumns ---
 !      mean_cld_stoch(:,:) = 0._rb
@@ -11519,7 +11718,7 @@ CONTAINS
                        re_cloud,re_ice,re_snow,                   &
                        has_reqc,has_reqi,has_reqs,                &
                        icloud, warm_rain,                         &
-                       cldovrlp,idcor,                            & ! J. Henderson AER: cldovrlp namelist value
+                       cldovrlp,rrtmg_irng,idcor,                 & ! RRTMG McICA namelist controls
                        f_ice_phy, f_rain_phy,                     &
                        xland, xice, snow,                         &
                        qv3d, qc3d, qr3d,                          &
@@ -11809,6 +12008,7 @@ CONTAINS
                                                             nlay, &
                                                             icld, &
                                                         cldovrlp, & ! J. Henderson AER
+                                                      rrtmg_irng, &
                                                            idcor, &
                                                           juldat, &
                                                          inflgsw, &
@@ -12381,7 +12581,7 @@ CONTAINS
   dyofyr = 0
   adjes  = 1.0
   iplon  = 1
-  irng   = 0
+  irng   = rrtmg_irng
   permuteseed = 1
 ! pcols is the DECLARED LEADING EXTENT of relcalc's and reicalc's explicit-shape dummies, not a
 ! column count. Both are now inlined, so it survives only as a value passed onward.
@@ -13294,15 +13494,39 @@ CONTAINS
 ! mcica_subcol_sw and rrtmg_sw both operate on columns 1..ncol, so calling them per column
 ! with ncol=1 -- as the driver always did -- launched one gang and threw the parallelism away.
 ! mcica's RNG is order-independent here (seeds come from pmid(i,1:4) per column and kissvec is
-! elementwise), so batching it is bit-identical on the irng=0 path the driver uses.
+! elementwise), so batching it is bit-identical on the irng=0 path.
       ncol = nbatch
       if (nbatch .gt. 0) then
 
+#ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
+! The historical MT generator reset seed=permuteseed on every physical-column call.  The oracle
+! must therefore restore ncol=1 calls for MT; KISS remains batched because its per-column seeds
+! make batching order-independent.  Production always uses the batched device generator below.
+         if (irng .eq. 1) then
+            do ic = 1, nbatch
+               call mcica_subcol_sw(iplon, 1, nlay, icld, permuteseed, irng, play(ic:ic,:), &
+                       cldfrac(ic:ic,:), ciwpth(ic:ic,:), clwpth(ic:ic,:), cswpth(ic:ic,:), &
+                       rei(ic:ic,:), rel(ic:ic,:), res(ic:ic,:), taucld(:,ic:ic,:), &
+                       ssacld(:,ic:ic,:), asmcld(:,ic:ic,:), fsfcld(:,ic:ic,:), &
+                       hgt(ic:ic,:), idcor, juldat, lat(ic:ic), &
+                       cldfmcl(:,:,ic:ic), ciwpmcl(:,:,ic:ic), clwpmcl(:,:,ic:ic), &
+                       cswpmcl(:,:,ic:ic), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
+                       taucmcl(:,:,ic:ic), ssacmcl(:,:,ic:ic), asmcmcl(:,:,ic:ic), fsfcmcl(:,:,ic:ic))
+            enddo
+         else
+            call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
+                       cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
+                       hgt, idcor, juldat, lat, &
+                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
+                       taucmcl, ssacmcl, asmcmcl, fsfcmcl)
+         endif
+#else
          call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
                        hgt, idcor, juldat, lat, &
                        cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
                        taucmcl, ssacmcl, asmcmcl, fsfcmcl)
+#endif
 
          call rrtmg_sw &
             (ncol    ,nlay    ,icld    , &
