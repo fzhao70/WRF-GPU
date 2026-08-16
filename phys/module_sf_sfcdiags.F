@@ -41,6 +41,22 @@ CONTAINS
       INTEGER ::  I,J
       REAL    ::  RHO
 
+!-------------------------------------------------------------------
+! GPU PORT (2026-08-16).  This nest is already column-local -- RHO is the only temporary
+! and it never crosses an iteration -- so parallelising it is one directive with no
+! restructuring at all: the arithmetic, the branch structure and the order of operations
+! are untouched.  It runs immediately after SLAB in the surface driver, over the same 2-D
+! managed fields the ported scheme just wrote, so leaving it on the host would fault every
+! one of those pages straight back off the device and undo the point of porting SLAB.
+!
+! Blast radius: SFCDIAGS is called from the SLAB, LSM and PX branches of the surface
+! driver.  The configuration this project actually validates, sf_surface_physics = 0, has
+! no matching CASE and never calls it, so no existing gate changes.  The paths that do
+! change are covered by the slab gates in phase0/slab_port; the LSM and PX branches are
+! not exercised anywhere in this tree.
+!-------------------------------------------------------------------
+
+      !$acc parallel loop gang vector collapse(2) private(RHO)
       DO J=jts,jte
         DO I=its,ite
           RHO = PSFC(I,J)/(R_d * TSK(I,J))

@@ -2658,6 +2658,19 @@ CONTAINS
        IF (PRESENT(qv_curr)                            .AND.    &
            PRESENT(capg)        .AND.    &
                                                       .TRUE. ) THEN
+!  GPU PORT (2026-08-16).  The three elementwise nests bracketing the SLAB call are the
+!  rest of the slab path's host holdout: each one walks the whole tile of 2-D managed
+!  fields that the surface layer and the ported SLAB kernel just produced on the device,
+!  so on the host each one faults those pages straight back.  They have no cross-point
+!  dependence, so each becomes one collapse(2) kernel with the arithmetic untouched.
+!
+!  ACHFX and ACLHF are OPTIONAL.  present() cannot be evaluated inside a kernel, and an
+!  absent argument cannot be referenced there at all -- not even under a false branch,
+!  because the compiler still builds a data clause for it.  So the single fused nest below
+!  is split into three independent kernels, each guarded by its own host-side present()
+!  test.  The three statements were already independent, so this changes nothing.
+
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
 !          CQS2 ACCOUNTS FOR MAVAIL FOR SFCDIAGS 2M Q
@@ -2677,13 +2690,30 @@ CONTAINS
              ims,ime, jms,jme, kms,kme,                           &
              i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte)
 
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
               SFCEVP(I,J)= SFCEVP(I,J) + QFX(I,J)*DTBL
-              IF(PRESENT(ACHFX))ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
-              IF(PRESENT(ACLHF))ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
            ENDDO
            ENDDO
+
+           IF(PRESENT(ACHFX))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
+
+           IF(PRESENT(ACLHF))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
 
         CALL wrf_debug(100,'in SFCDIAGS')
           CALL SFCDIAGS(hfx,qfx,tsk,qsfc,chs2,cqs2,t2,th2,q2,      &

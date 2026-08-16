@@ -600,6 +600,44 @@ CONTAINS
       END DO
    END DO
 
+!  L0 LAND-SURFACE FIXTURE (2026-08-16, GPU slab/Noah port).
+!
+!  The LES case sets only tsk and tmn; it never initialised xland or the soil state, and
+!  slabinit has an empty body, so running sf_surface_physics /= 0 on this case would
+!  integrate an uninitialised soil column.  This block and the process_soil_ideal call at
+!  the end of ideal_surfacet supply what is missing.
+!
+!  EVERYTHING HERE IS GUARDED BY sf_surface_physics /= 0 and is therefore inert for the
+!  sf_surface_physics = 0 configuration.  That guard is load-bearing, not cosmetic: every
+!  RRTMG and microphysics gate in this project pins a wrfinput_d01 SHA-256, and an
+!  unguarded change to xland would invalidate all of them at once.
+!
+!  xland is set from the `ideal_xland` namelist scalar, NOT from a spatial pattern, and
+!  that is forced, not a choice.  mminlu is blank for the LES case, so landuse_init never
+!  runs; instead phy_init does
+!        XLAND(i,j) = float(config_flags%ideal_xland)
+!  unconditionally for every non-restart, non-moved domain (module_physics_init.F:1259).
+!  So whatever xland an ideal case writes into wrfinput_d01 is overwritten at model start
+!  by a single domain-wide value.  A mixed land/water LES mask is therefore impossible
+!  through the fixture; the only runtime control is `ideal_xland` (1 = land, 2 = water).
+!  Matching it here keeps wrfinput_d01 consistent with what the model will actually use,
+!  and gives init_soil_2_ideal -- which reads xland -- the right value for the Noah path.
+!
+!  Consequence for validation: SLAB's ocean mask cannot be exercised by a mixed whole-model
+!  fixture.  It is covered two other ways -- a second whole-model fixture with
+!  `ideal_xland = 2` (every column water, so the scheme must leave TSK and TSLB untouched),
+!  and the direct oracle in phase0/slab_port/oracle, which drives all-land, all-water and
+!  mixed rows in one call.  That matters because the port replaces the scheme's whole-j-row
+!  early exit (XLDCOL = MIN over i of XLAND) with a per-column mask.
+
+   IF ( model_config_rec%sf_surface_physics(grid%id) .NE. 0 ) THEN
+      DO j = jts, jte
+         DO i = its, ite
+            grid%xland(i,j) = float(model_config_rec%ideal_xland)
+         END DO
+      END DO
+   END IF
+
    END SELECT ideal_landmap
 
     DO j = jts, jte
@@ -1642,6 +1680,29 @@ CONTAINS
          grid%tmn(i,j) = grid%tsk(i,j)-0.5
   ENDDO
   ENDDO
+
+!  L0 LAND-SURFACE FIXTURE (2026-08-16), second half; see the guarded xland block in
+!  ideal_landmap for the rationale and for why the guard must not be removed.
+!
+!  This call has to sit HERE and not in ideal_landmap: init_soil_1_ideal interpolates tslb
+!  between tsk and tmn, which are only assigned in this SELECT.  (CASE(convrad) and
+!  CASE(seabreeze2d_x) do call process_soil_ideal from ideal_landmap, i.e. before their own
+!  tsk/tmn are set -- do not copy that placement.)
+!
+!  process_soil_ideal dispatches on sf_surface_physics: SLABSCHEME gets init_soil_depth_1 +
+!  init_soil_1_ideal (5 layers, tslb linear in zs between tsk and tmn), LSMSCHEME and
+!  NOAHMPSCHEME get init_soil_depth_2 + init_soil_2_ideal (4 layers).  It also fills zs and
+!  dzs, which the LES case previously left at zero.
+
+  IF ( model_config_rec%sf_surface_physics(grid%id) .NE. 0 ) THEN
+     CALL process_soil_ideal(grid%xland,grid%xice,grid%vegfra,grid%snow,grid%canwat, &
+                    grid%ivgtyp,grid%isltyp,grid%tslb,grid%smois, &
+                    grid%tsk,grid%tmn,grid%zs,grid%dzs,model_config_rec%num_soil_layers, &
+                    model_config_rec%sf_surface_physics(grid%id), &
+                                  ids,ide, jds,jde, kds,kde,&
+                                  ims,ime, jms,jme, kms,kme,&
+                                  its,ite, jts,jte, kts,kte )
+  END IF
 
   END SELECT ideal_surfacet
 
