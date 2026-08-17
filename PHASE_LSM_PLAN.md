@@ -80,7 +80,7 @@ chain (Noah).
 | `slabinit` | **empty body** — it does not initialise `TSLB` | `module_sf_slab.F:518–553` |
 | Noah size | driver 5,447 lines; core 4,759 lines, 31 subroutines under `SFLX` | `module_sf_noahdrv.F`, `module_sf_noahlsm.F` |
 | Noah entry | `lsm` at line 38 (`JLOOP` 767, `CALL SFLX` 1125).  `lsm_mosaic` (line 2387) is a different option and is out of scope | `module_sf_noahdrv.F` |
-| Noah abort sites | 1 `wrf_error_fatal` in the core, 16 in the driver (most in init/urban paths) | grep |
+| Noah abort sites | **7** `FATAL_ERROR` in the core, 16 `wrf_error_fatal` in the driver | grep 2026-08-16 |
 | Noah shared state | `iloc, jloc` are declared `private` + `threadprivate` at `module_sf_noahlsm.F:63–64` but are **not referenced anywhere else** — vestigial, not a race | grep, 2 occurrences total |
 | Noah tables | `NROTBL/SNUPTBL/RSTBL/…`, `BB/DRYSMC/F11/…`, `SLOPE_DATA` are module-level arrays filled once from `VEGPARM.TBL`/`SOILPARM.TBL`/`GENPARM.TBL`, then read-only | `module_sf_noahlsm.F:29–59` |
 | iteration | `FRH2O` is a Newton solve (1–4 iterations); `ROSR12` is a tridiagonal sweep over 4 layers | `module_sf_noahlsm.F:1447, 2537` |
@@ -241,6 +241,36 @@ It was the easiest physics port in the project so far, as expected.
 ## 4. Phase B — unified Noah, `sf_surface_physics = 2`
 
 Only start after A is landed and gated.  Roughly 5× the work of A.
+
+### 4.0 TASK L0-B — the fixture blocker Noah hits before any kernel work
+
+**The L0 fixture committed with slab (`02d6e63`) does NOT cover `sf_surface_physics = 2`.**
+Verified against the source 2026-08-16, three independent reasons:
+
+1. `init_soil_2_ideal` (`share/module_soil_pre.F:1766`) declares `ivgtyp, isltyp, vegfra,
+   canwat, xice, snow` as `INTENT(OUT)` and assigns **only `smois` and `tslb`**.  `CASE(les)`
+   does not set them either, so Noah would index its parameter tables with type 0.
+2. `mminlu` is blank for the LES case.  `phy_init CASE(LSMSCHEME)` → `LSMINIT`
+   (`module_sf_noahdrv.F:1895`) → `SOIL_VEG_GEN_PARM(MMINLU,'STAS')` scans `VEGPARM.TBL` for a
+   `LUTYPE` equal to `MMINLU` and reads to end-of-file when none matches.  Blank matches
+   nothing.
+3. `VEGPARM.TBL`, `SOILPARM.TBL`, `GENPARM.TBL` and `LANDUSE.TBL` are not linked into any slab
+   fixture directory.
+
+Fix inside the existing `sf_surface_physics /= 0` guard, mirroring `CASE(convrad)`
+(lines ~437–457): set `mminlu='USGS'`, `iswater=16`, `isice=24`, then per point `lu_index`,
+`ivgtyp`/`isltyp` (18/8 land, 16/14 water), `vegfra`, `canwat`, `xice`, `snow`.
+
+**Acceptance is the same bit-identity proof as L0** — the `sf_surface_physics = 0`
+`wrfinput_d01` must remain `7387dbbd…efffee5`.  L0-B edits the same file slab depends on, so
+slab's own gates must be re-run and must still pass.
+
+**Setting `mminlu` lifts the `ideal_xland` constraint of §2.1.**  That constraint holds only
+while `mminlu` is blank; `landuse_init` runs later (`module_physics_init.F:1426`) and sets
+`XLAND` from `lu_index` (line 2098).  So Noah can have a genuine mixed land/water mask, and
+real `THC`/`EMISS`/`MAVAIL`/`ZNT` variation from `LANDUSE.TBL` — which means Noah's ocean and
+ice `CYCLE ILOOP` masks get exercised by the whole-model gate directly, not only by the
+direct oracle.  Use it.
 
 - **B1. Device call chain.**  `!$acc routine seq` on `SFLX` and its call tree
   (`ALCALC, CANRES, CSNOW, DEVAP, EVAPO, FRH2O, HRT, HSTEP, NOPAC, PENMAN, REDPRM, ROSR12,

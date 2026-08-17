@@ -104,7 +104,7 @@
   },
   "format": "port-result-reference-v1",
   "harness": {
-    "PHASE_LSM_PLAN.md": "5bf58ad17cd7387654ae4ca95af31f206d1d6bcdd536fb3ffc506d7d7b75636a",
+    "PHASE_LSM_PLAN.md": "f0a7254205e6c930e9992c1f69ce99d58ef40469d2db3fbb654771880f3209ef",
     "SLAB_PORT_RESULTS.md": "d39bf80ed6e159d53c26f801774bae850a407d3342b95458a3a3661969954f69",
     "UNIVERSAL_PORT_GATE.md": "c6df9538fe84ce136f0ffa0e7fc2149a26ea6f2d1276df464e7a5bd5a1e0012d",
     "diagnostics/slab_port/audit_slab_port.py": "1328a83b73ef83e2616f5d6939f8b999623b7d52461c31263361e0e301cc67a0",
@@ -128,7 +128,7 @@
     "diagnostics/slab_port/perf_slab.pbs": "1d747fed1ef33643b2cee1e44dc596ff206f200272ebeffc48bd6c4bae125dfa",
     "diagnostics/slab_port/validate_slab.pbs": "3ceaa2df3b7228566c498ab69a9375b921a359af35476cfb0fa14b273cbf5649"
   },
-  "head_commit": "02d6e63900d9633c58934a8b15025d99b638a913",
+  "head_commit": "8f0d921c5d8b75927e7aeeabe2a80f616979ae1f",
   "records": {
     "build": {
       "job": "5617468",
