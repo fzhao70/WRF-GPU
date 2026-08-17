@@ -1,5 +1,26 @@
 # WRF GPU Port — Benchmark & Evaluation Tables (all measurements)
 
+
+> ## STATUS 2026-08-16 — read this before trusting anything below
+>
+> Ported and validated since this document was last accurate: all four microphysics schemes
+> (Kessler, WSM5, WSM6, WSM7), the full RRTMG longwave+shortwave chain including every
+> cloud-overlap mode and both McICA RNGs, and the **thermal-diffusion slab land surface
+> (`sf_surface_physics=1`, commit `02d6e63`, −7.404% on the 400³ step)**.
+>
+> Current documents, in reading order:
+> - `SLAB_PORT_RESULTS.md` — the slab port, its evidence and its traps (newest work)
+> - `UNIVERSAL_PORT_GATE.md` — **the acceptance procedure for any port in this tree**, which
+>   replaced the seven-gate durable-packet chain on 2026-08-16
+> - `PHASE_LSM_PLAN.md` — slab (done) and unified Noah (not started)
+> - `phase0/SESSION_2026-08-16_HANDOFF.md` — state of the combined-build integration
+> - `diagnostics/slab_port/` — the tracked slab harness and its result packet
+> **New row, 2026-08-16 (job 5618127, 400³ LES, 4 ranks / 4 V100, node verified private):**
+> the slab land-surface port, sole estimand candidate-host vs candidate-GPU —
+> **0.24466 → 0.22655 s/step, −7.404001%**, effect 27.4× the repeat span, arms
+> non-overlapping. Configuration `sf_surface_physics=1, isfflx=1, mp_physics=0, ra_*=0`,
+> which is *not* the configuration of Table 0; do not pool the two.
+
 > ## ⚠️ SUPERSEDED, 2026-07-26 — Table 1's headline is now WRONG
 >
 > **"A full CPU node beats 4 A100s by ~1.3×" no longer holds.** Measured 2026-07-26 at

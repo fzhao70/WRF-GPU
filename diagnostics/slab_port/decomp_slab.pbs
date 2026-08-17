@@ -1,0 +1,190 @@
+#!/bin/bash
+#PBS -N slab_decomp
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=8:mpiprocs=4:ngpus=4:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+
+# =====================================================================================
+# SLAB GPU PORT -- decomposition gate.  Closes the gap recorded in PHASE_LSM_PLAN §7:
+# the whole-model gate ran 4 ranks in one geometry only, so rule 4 of §5 -- "test
+# decompositions, not just rank counts; 1x2 specifically" -- had not been applied.
+#
+# 1x2 is the orientation where the upstream module_bc defect lived, and that defect
+# passed at 1x1, 2x1, 2x2 and rank-4.  A per-column kernel has no halo and no horizontal
+# dependence, so it SHOULD be decomposition-invariant; that is the claim being tested,
+# not assumed.
+#
+# ACCEPTANCE IS PER-GEOMETRY, NOT CROSS-GEOMETRY.  WRF's own results legitimately differ
+# between rank layouts (the RRTMG decomposition gate records 1-vs-2 DIFFERENT and 1-vs-4
+# SAME as an upstream property, identical before and after its repair and identical
+# between host oracle and GPU port).  So at EACH geometry:
+#     P vs H   must be exact   -- the restructured code on the host
+#     sP vs sH must be exact   -- the same, contraction removed
+#     P vs G / H vs G          -- reported, device-vs-host envelope
+# Cross-geometry agreement is retained as a DIAGNOSTIC only, and is reported for the
+# pre-port arm P as well so any difference can be attributed to WRF, not to this port.
+#
+# G4 interlock: the arm binaries must hash to the ones the model gate passed.
+#   qsub -v EXPECTED_P_SHA=..,EXPECTED_H_SHA=..,EXPECTED_G_SHA=..,\
+#           EXPECTED_SP_SHA=..,EXPECTED_SH_SHA=..,EXPECTED_SG_SHA=.. decomp_slab.pbs
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "SLAB DECOMP ABORT: $*" >&2; echo "SLAB_DECOMPOSITION: FAIL"; exit 1; }
+
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+SLAB_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+SLAB_P=/glade/derecho/scratch/fzhao/WRF-GPU/phase0
+SLAB_BASE=$SLAB_P/slab_port
+SLAB_BUILD=$SLAB_BASE/build
+SLAB_OUT=$SLAB_BASE/decomp
+SLAB_CMP=$SLAB_TREE/diagnostics/microphysics_1_4_6_24
+
+rm -rf "$SLAB_OUT"; mkdir -p "$SLAB_OUT/runs" "$SLAB_OUT/compare" || abort "cannot create $SLAB_OUT"
+
+NPL_PYTHON=$(
+  module load conda > /dev/null 2>&1
+  conda activate npl > /dev/null 2>&1
+  command -v python3
+)
+[ -x "$NPL_PYTHON" ] || abort "cannot resolve NPL Python"
+
+# ---------------------------------------------------------------------------------
+# G4 interlock
+# ---------------------------------------------------------------------------------
+declare -A EXPECT=( [P]="${EXPECTED_P_SHA:-}"  [H]="${EXPECTED_H_SHA:-}"  [G]="${EXPECTED_G_SHA:-}"
+                    [sP]="${EXPECTED_SP_SHA:-}" [sH]="${EXPECTED_SH_SHA:-}" [sG]="${EXPECTED_SG_SHA:-}" )
+declare -A ARMSHA
+for a in P H G sP sH sG; do
+  [ -x "$SLAB_BUILD/bin/wrf.exe.$a" ] || abort "missing wrf.exe.$a"
+  case "${EXPECT[$a]}" in AUTO_*|"") abort "EXPECTED_${a}_SHA is unpinned" ;; esac
+  ARMSHA[$a]=$(sha256sum "$SLAB_BUILD/bin/wrf.exe.$a" | awk '{print $1}')
+  [ "${ARMSHA[$a]}" = "${EXPECT[$a]}" ] \
+    || abort "wrf.exe.$a is not the binary the model gate passed"
+  echo "arm $a sha256=${ARMSHA[$a]}"
+done
+echo "G4 interlock: all six arms match the model-gate binaries."
+
+FIX=$SLAB_BASE/validate/fixtures/fix1_flux_iL/wrfinput_d01
+[ -f "$FIX" ] || abort "missing the validated fix1_flux fixture"
+FIXSHA=$(sha256sum "$FIX" | awk '{print $1}')
+echo "fixture wrfinput_d01 sha256=$FIXSHA"
+
+FAILURES=0
+note_fail () { echo "SLAB DECOMP FAILURE: $*"; FAILURES=$((FAILURES+1)); }
+
+# ---------------------------------------------------------------------------------
+# Runs.  nproc_x / nproc_y force the layout; WRF otherwise picks its own.
+# ---------------------------------------------------------------------------------
+run_geom () {                           # run_geom <label> <npx> <npy> <nranks> <arm>
+  local label=$1 npx=$2 npy=$3 nr=$4 arm=$5
+  local d=$SLAB_OUT/runs/${label}_${arm}
+  rm -rf "$d"; mkdir -p "$d"
+  sed -e "s/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/" \
+      "$SLAB_BASE/fix1_flux/namelist.input" > "$d/namelist.input"
+  # inject the forced layout into &domains
+  "$NPL_PYTHON" - "$d/namelist.input" "$npx" "$npy" <<'PY'
+import sys, re
+p, npx, npy = sys.argv[1], sys.argv[2], sys.argv[3]
+t = open(p).read()
+t = re.sub(r'(&domains\n)', r'\1 nproc_x                             = %s,\n nproc_y                             = %s,\n' % (npx, npy), t, count=1)
+open(p, 'w').write(t)
+PY
+  grep -qE "^ nproc_x" "$d/namelist.input" || abort "$label/$arm namelist injection failed"
+  cp -p "$FIX" "$d/wrfinput_d01"
+  cp -p "$SLAB_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  [ "$(sha256sum "$d/wrf.exe" | awk '{print $1}')" = "${ARMSHA[$arm]}" ] \
+    || abort "$label/$arm staged the wrong binary"
+  ( cd "$d" && mpiexec -n "$nr" "$SLAB_P/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 )
+  local w; w=$(ls "$d"/wrfout_d01_* 2>/dev/null | head -1)
+  [ -n "$w" ] || { tail -30 "$d/rsl.error.0000" 2>/dev/null >&2; abort "$label/$arm produced no wrfout"; }
+  grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.error.0000" || abort "$label/$arm did not complete"
+  # Prove the layout actually took -- a namelist key WRF silently ignored would make
+  # every geometry the same run and the whole gate vacuous.
+  local gx gy
+  gx=$(grep -m1 -oE 'Ntasks in X +[0-9]+' "$d/rsl.out.0000" | grep -oE '[0-9]+' || true)
+  gy=$(grep -m1 -oE 'ntasks in Y +[0-9]+' "$d/rsl.out.0000" | grep -oE '[0-9]+' || true)
+  [ "$gx" = "$npx" ] && [ "$gy" = "$npy" ] \
+    || abort "$label/$arm ran ${gx}x${gy}, not the requested ${npx}x${npy}"
+  printf 'requested %sx%s ran %sx%s\n' "$npx" "$npy" "$gx" "$gy" > "$d/layout.txt"
+  echo "  $label/$arm  ${gx}x${gy}  wrfout=$(sha256sum "$w" | awk '{print $1}')"
+}
+
+compare () {                            # compare <label> <left arm> <right arm> <gate|report>
+  local geom=$1 l=$2 r=$3 gate=$4
+  local label="${geom}_${l}_vs_${r}"
+  local lw rw
+  lw=$(ls "$SLAB_OUT/runs/${geom}_${l}"/wrfout_d01_* | head -1)
+  rw=$(ls "$SLAB_OUT/runs/${geom}_${r}"/wrfout_d01_* | head -1)
+  ( cd "$SLAB_CMP" && "$NPL_PYTHON" compare_microphysics_wrf.py --mode exact --label "$label" \
+      --left "$lw" --right "$rw" \
+      --metrics "$SLAB_OUT/compare/${label}.tsv" --summary "$SLAB_OUT/compare/${label}.json" ) \
+      > "$SLAB_OUT/compare/${label}.log" 2>&1
+  local rc=$?
+  if [ $rc -eq 0 ]; then
+    echo "  $label : EXACT"
+  else
+    local n; n=$(awk -F'\t' 'NR==1{next} $7+0>0{n++} END{print n+0}' "$SLAB_OUT/compare/${label}.tsv")
+    local env; env=$(awk -F'\t' 'NR==1{next}{if($8+0>ma){ma=$8+0;mv=$4}} END{printf "max_abs=%.6g (%s)",ma,mv}' "$SLAB_OUT/compare/${label}.tsv")
+    echo "  $label : DIFFERS ($n field-records, $env)"
+    [ "$gate" = "gate" ] && note_fail "$label was required to be exact"
+  fi
+}
+
+echo "=== runs ==="
+# label   npx npy nranks
+run_geom r1x2 1 2 2 P;  run_geom r1x2 1 2 2 H;  run_geom r1x2 1 2 2 G
+run_geom r1x2 1 2 2 sP; run_geom r1x2 1 2 2 sH; run_geom r1x2 1 2 2 sG
+run_geom r2x1 2 1 2 P;  run_geom r2x1 2 1 2 H;  run_geom r2x1 2 1 2 G
+run_geom r1x4 1 4 4 P;  run_geom r1x4 1 4 4 H;  run_geom r1x4 1 4 4 G
+run_geom r4x1 4 1 4 P;  run_geom r4x1 4 1 4 H;  run_geom r4x1 4 1 4 G
+run_geom r2x2 2 2 4 P;  run_geom r2x2 2 2 4 H;  run_geom r2x2 2 2 4 G
+
+echo "=== per-geometry acceptance (P vs H must be exact at every layout) ==="
+for g in r1x2 r2x1 r1x4 r4x1 r2x2; do
+  compare "$g" P H gate
+done
+compare r1x2 sP sH gate
+
+echo "=== per-geometry device-vs-host (reported) ==="
+for g in r1x2 r2x1 r1x4 r4x1 r2x2; do
+  compare "$g" H G report
+done
+compare r1x2 sH sG report
+
+echo "=== cross-geometry, DIAGNOSTIC ONLY (WRF is not decomposition-invariant) ==="
+echo "    reported for the PRE-PORT arm P as well, so any difference is attributable"
+for a in P H G; do
+  for g in r2x1 r1x4 r4x1 r2x2; do
+    compare_cross () { :; }
+    lw=$(ls "$SLAB_OUT/runs/r1x2_${a}"/wrfout_d01_* | head -1)
+    rw=$(ls "$SLAB_OUT/runs/${g}_${a}"/wrfout_d01_* | head -1)
+    lab="cross_${a}_r1x2_vs_${g}"
+    ( cd "$SLAB_CMP" && "$NPL_PYTHON" compare_microphysics_wrf.py --mode exact --label "$lab" \
+        --left "$lw" --right "$rw" --metrics "$SLAB_OUT/compare/${lab}.tsv" \
+        --summary "$SLAB_OUT/compare/${lab}.json" ) > "$SLAB_OUT/compare/${lab}.log" 2>&1
+    if [ $? -eq 0 ]; then echo "  $lab : SAME"
+    else
+      n=$(awk -F'\t' 'NR==1{next} $7+0>0{n++} END{print n+0}' "$SLAB_OUT/compare/${lab}.tsv")
+      echo "  $lab : DIFFERENT ($n field-records)"
+    fi
+  done
+done
+
+echo
+echo "cross_geometry_is_acceptance=0"
+if [ $FAILURES -eq 0 ]; then
+  echo "SLAB_DECOMPOSITION: PASS"
+else
+  echo "SLAB_DECOMPOSITION: FAIL ($FAILURES gated checks failed)"
+  exit 1
+fi

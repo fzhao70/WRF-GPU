@@ -1,0 +1,183 @@
+{
+  "binaries": {
+    "G": "61e27a7ec61d53b9f48b7b1e748b5386f0d7812020b3fd83b3d5992433f57666",
+    "H": "da70f64776de59a5103a4ad021c6e93fc99115e70022576db30dd974876dcb0d",
+    "P": "2e3736ba6cb0c960ed3e89a432b0c57c44c8b9f2e9774ff7a6ea3d1ddbeb8f08",
+    "ideal_i0": "abbb93c11942e5de9bd9fa69a75d8d1efb90f81d2b4b8911461bcad887cd40be",
+    "ideal_iL": "91e705ef0f76f454ea40190d89b9f98f659c932c672aa23080d63bd947fdac62",
+    "sG": "eae8c3a8f906e43c77785f500f6c1b5b5fb5e4a837df8ce85a1a262c0b9fa1c8",
+    "sH": "923f72b2ffaeecbadef62aa88113d324de90ca1d422289bc18d711e55b73f1dc",
+    "sP": "69e643f7df14a920cf53e6ce6a7fc13d2400da87a6d29d0fd30aec85f956eeb7"
+  },
+  "committed": true,
+  "derived": {
+    "build_abort": [
+      "i0 compiled something other than the one initializer"
+    ],
+    "cross_geometry": {
+      "G": {
+        "r1x4": 0,
+        "r2x1": 24,
+        "r2x2": 24,
+        "r4x1": 24
+      },
+      "H": {
+        "r1x4": 0,
+        "r2x1": 24,
+        "r2x2": 24,
+        "r4x1": 24
+      },
+      "P": {
+        "r1x4": 0,
+        "r2x1": 24,
+        "r2x2": 24,
+        "r4x1": 24
+      }
+    },
+    "exercise": {
+      "fix1_flux": {
+        "all_water": false,
+        "hfx_spread": 3.98944091796875,
+        "tsk_delta_max": 0.26031494140625,
+        "tslb_delta_max": 0.26031494140625
+      },
+      "fix1_rad": {
+        "all_water": false,
+        "hfx_spread": 4.1785888671875,
+        "tsk_delta_max": 0.34259033203125,
+        "tslb_delta_max": 0.34259033203125
+      },
+      "fix1_water": {
+        "all_water": true,
+        "hfx_spread": 0.7993068695068359,
+        "tsk_delta_max": 0.0,
+        "tslb_delta_max": 0.0
+      }
+    },
+    "model_comparisons": {
+      "fix0_flux_P_vs_G": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_flux_P_vs_H": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_flux_sP_vs_sH": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_rad_P_vs_H": {
+        "differing": [],
+        "variables": 192
+      },
+      "fix1_rad_sP_vs_sH": {
+        "differing": [],
+        "variables": 192
+      },
+      "fix1_water_H_vs_G": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_water_P_vs_H": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_water_sH_vs_sG": {
+        "differing": [],
+        "variables": 160
+      },
+      "fix1_water_sP_vs_sH": {
+        "differing": [],
+        "variables": 160
+      }
+    },
+    "performance": {
+      "G_s": 0.22654999999999997,
+      "H_s": 0.244665,
+      "delta_s": -0.01811500000000002,
+      "effect_over_span": 27.44696969696998,
+      "pct": -7.404001389655246,
+      "ratio": 0.9259599861034475,
+      "repeat_span_s": 0.0006599999999999939
+    }
+  },
+  "format": "port-result-reference-v1",
+  "harness": {
+    "PHASE_LSM_PLAN.md": "5bf58ad17cd7387654ae4ca95af31f206d1d6bcdd536fb3ffc506d7d7b75636a",
+    "SLAB_PORT_RESULTS.md": "d39bf80ed6e159d53c26f801774bae850a407d3342b95458a3a3661969954f69",
+    "UNIVERSAL_PORT_GATE.md": "c6df9538fe84ce136f0ffa0e7fc2149a26ea6f2d1276df464e7a5bd5a1e0012d",
+    "diagnostics/slab_port/audit_slab_port.py": "1328a83b73ef83e2616f5d6939f8b999623b7d52461c31263361e0e301cc67a0",
+    "diagnostics/slab_port/build_ideal_arms.pbs": "31a83ddb65090947428b5755a968c67b9ce0ee91e29c2f9945072182a8aa1ef6",
+    "diagnostics/slab_port/build_slab_arms.pbs": "f1ee22580fac3528e1faf7449eb0059eee191462502db729bc620148bf5852ed",
+    "diagnostics/slab_port/decomp_slab.pbs": "337b3c9c43e8252a87e611fe4f002ec20dbbf3465c376daef31b197923a98a06",
+    "diagnostics/slab_port/fixtures/fix0_ctl/namelist.input": "6eda865ac172c7d9172a060f7cfb89b0185355fd631797fefd5761264b580dcf",
+    "diagnostics/slab_port/fixtures/fix0_flux/namelist.input": "9ce8c5557aaad6d2f88cab16b1d1f1f9f68b2d3f36de44517f5022e1d79b69a0",
+    "diagnostics/slab_port/fixtures/fix1_flux/namelist.input": "d5e7388857f93069b0a233b59fa748224da65666b97330e8297b04971f0b7b5e",
+    "diagnostics/slab_port/fixtures/fix1_rad/namelist.input": "6a71c5cb64e47009465714945981d9ecd0666b7abc892648943c597a71d13e1a",
+    "diagnostics/slab_port/fixtures/fix1_water/namelist.input": "e0bc48508b8191456ffe5ffb30eee59e5de4e540edd92da6db1ed0538d05b0f7",
+    "diagnostics/slab_port/fixtures/input_sounding": "6aed509b22519dcd933e3dc6ad57b60dbd0b7aa7a8b0edf983bb3c808a905b90",
+    "diagnostics/slab_port/oracle/slab_mut1.F90": "94e4f9999fff139700fd42f15a42519fbd3a647598660a5484b08dea7f871d72",
+    "diagnostics/slab_port/oracle/slab_mut2.F90": "ef04339837ffee6f5e36d5fc015af78b4a66d0b08ef0d4293d9e6978143b4937",
+    "diagnostics/slab_port/oracle/slab_mut3.F90": "9f38c4e898588d29bc9e5de50ef341340f8d675d968a5eacda113cbe32b78b84",
+    "diagnostics/slab_port/oracle/slab_new.F90": "e81f10a65f90aac0450b7f0b99012c76fe0af3eddb5f999ae696bba06deb129a",
+    "diagnostics/slab_port/oracle/slab_oracle.F90": "3a12bf94f222c43c41909c3685aeaf35b8cd823c3fef207ffe1c70aaffd049ee",
+    "diagnostics/slab_port/oracle/slab_oracle_v100.pbs": "421020daafde0f9b9e166adc626cd063b087cd3bc9bf2ad4cec155e4880d4666",
+    "diagnostics/slab_port/oracle/slab_ref.F90": "16af6016bafae3198b19ab806ecf53851f42f6232d431382712a6b9717b0dde5",
+    "diagnostics/slab_port/oracle/trans_probe.F90": "a2d306fba2bdb0628edb34f7c3957b55a8b097a96f545a251d5589ce2149d300",
+    "diagnostics/slab_port/perf_slab.pbs": "1d747fed1ef33643b2cee1e44dc596ff206f200272ebeffc48bd6c4bae125dfa",
+    "diagnostics/slab_port/validate_slab.pbs": "3ceaa2df3b7228566c498ab69a9375b921a359af35476cfb0fa14b273cbf5649"
+  },
+  "head_commit": "02d6e63900d9633c58934a8b15025d99b638a913",
+  "records": {
+    "build": {
+      "job": "5617468",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_build.o5617468",
+      "log_sha256": "949264c13763d6222bef674dc567bc8b2b69ae48e14137899a858b51dbcd951f",
+      "terminal_literal": "SLAB_ARM_BUILD: FAIL"
+    },
+    "decomposition": {
+      "job": "5618126",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_decomp.o5618126",
+      "log_sha256": "c2c4a783218e2830fd00f33c733898834726b6f274ddc9f21f3c3e662822f889",
+      "terminal_literal": "SLAB_DECOMPOSITION: PASS"
+    },
+    "ideal_arms": {
+      "job": "5618035",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_ideal.o5618035",
+      "log_sha256": "2ba6289f4b5e579175c614ec5dbc44ed7cc792c0c56d1723dc67e6ab7d69354c",
+      "terminal_literal": "SLAB_IDEAL_ARMS: PASS"
+    },
+    "model": {
+      "job": "5618036",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_validate.o5618036",
+      "log_sha256": "94f2a5403d28c11bb1d0454ed92a7151d875aaa7f14e0802a483a6965bb8b021",
+      "terminal_literal": "SLAB_VALIDATION: PASS"
+    },
+    "oracle": {
+      "job": "5617475",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/oracle/slab_oracle.o5617475",
+      "log_sha256": "256dbbfbb748ef556b0c8ef506711dc1fcd8de539428a09db6a9f3bbdccec712",
+      "terminal_literal": "SLAB_DEVICE_ORACLE: PASS"
+    },
+    "performance": {
+      "job": "5618127",
+      "log": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_perf.o5618127",
+      "log_sha256": "72f38cb9f4d100b4639b35ab66d8461766437d012ee03e20571743ae46106d4c",
+      "terminal_literal": "SLAB_PERFORMANCE: DONE"
+    }
+  },
+  "reference_commit": "0f861a8a72f9cba2bee49981b0e97981adce5ea0",
+  "references": {
+    "dyn_em/module_initialize_ideal.F": "bf626347bfe3bc66921bafb71fb29bf46b057a22b74abd55abcc47c3c1385f5e",
+    "phys/module_sf_slab.F": "c44f26777b163234da249373b09a02fa92cb953209bd35a6fe3c30c2158200cb"
+  },
+  "scheme": "slab (sf_surface_physics=1)",
+  "sources": {
+    "dyn_em/module_initialize_ideal.F": "fb6bb301f621dc0dae9ecca856ffa6f0a8d2e1cd6341f52ab94f577776ced2a0",
+    "phys/module_sf_sfcdiags.F": "2fd4dbe2a3a56ea12a9a690d49528a9deee04c8a64b184caa40fd0d072743afb",
+    "phys/module_sf_slab.F": "e81f10a65f90aac0450b7f0b99012c76fe0af3eddb5f999ae696bba06deb129a",
+    "phys/module_surface_driver.F": "846f9309ab31a1fc1f5039b806e4edb9483eced33583d2f033ddf2e4f6e27d2c"
+  },
+  "status": "PASS"
+}

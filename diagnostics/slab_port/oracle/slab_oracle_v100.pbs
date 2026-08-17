@@ -1,0 +1,144 @@
+#!/bin/bash
+#PBS -N slab_oracle
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=4:mpiprocs=1:ngpus=1:mem=40GB:gpu_type=v100_32gb
+#PBS -l walltime=00:30:00
+#PBS -j oe
+
+# Direct device oracle for the slab port.
+#
+# One process runs the pre-port scheme (SLAB_REF) on the host and the ported scheme (SLAB)
+# on the V100, over identical pinned inputs, and compares every output bit-for-bit.  Three
+# codegens are exercised with WRF's own flags:
+#
+#   normal : -O2 -tp=skylake -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed
+#   strict : the same plus -Mnofma and device nofma  -- this is the arm that decides
+#            bit-identity, because it removes contraction on both sides
+#   host   : -DSLAB_HOST_ONLY, so the restructured code runs on the CPU (isolation build)
+#
+# Gates, in both directions:
+#   host arms  MUST be exact                       -- the transcription proof
+#   device arms MUST NOT be exact and MUST stay inside an envelope:
+#        CAPG / CHKLOWQ / FLHC / FLQC exact  (no transcendental in their dependency chain,
+#                                             so any drift there would NOT be libm divergence)
+#        TSK and TSLB within 4 ULP           (the prognostic fields)
+#        every field within max_rel 1e-4
+#   three mutants MUST be caught              -- a validator that only ever passes is not one
+#
+# Demanding host/device exactness would be a false gate: the attribution probe at the end of
+# this job shows the device libm's EXP differs from the host's by up to 2 ULP on ~26% of the
+# arguments this scheme uses, identically with and without -Mnofma / device nofma.
+
+set -u
+cd "$PBS_O_WORKDIR" || exit 1
+
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || exit 1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+
+NORMAL="-O2 -tp=skylake -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel"
+STRICT="-O2 -tp=skylake -Mnofma -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed,nofma -Minfo=accel"
+
+fail=0
+
+# field -> column extraction from the oracle's ENVELOPE block
+env_val () {   # env_val <log> <field> <ulp|rel|cnt>
+  awk -v f="$2" -v w="$3" '$1=="FIELD" && $2==f {
+        for(i=3;i<=NF;i++){
+          if(w=="cnt" && $i ~ /^differing=/){split($i,a,"=");print a[2]+0}
+          if(w=="ulp" && $i ~ /^max_ulp=/)  {split($i,a,"=");print a[2]+0}
+          if(w=="rel" && $i ~ /^max_rel=/)  {split($i,a,"=");print a[2]+0}
+        }}' "$1"
+}
+
+check_device_envelope () {   # check_device_envelope <tag> <log>
+  local tag=$1 log=$2 f v bad=0
+  for f in CAPG CHKLOWQ FLHC FLQC; do
+    v=$(env_val "$log" "$f" cnt)
+    [ "${v:-1}" -eq 0 ] || { echo "$tag: $f differs on the device ($v values) -- that field has no"
+                             echo "$tag:   transcendental upstream, so this is NOT libm divergence"; bad=1; }
+  done
+  for f in TSK TSLB; do
+    v=$(env_val "$log" "$f" ulp)
+    awk -v v="${v:-9999}" 'BEGIN{exit !(v<=4)}' \
+      || { echo "$tag: $f max_ulp=$v exceeds the 4 ULP prognostic envelope"; bad=1; }
+  done
+  for f in HFX QFX LH TSK QSFC CHKLOWQ CAPG FLHC FLQC TSLB; do
+    v=$(env_val "$log" "$f" rel)
+    awk -v v="${v:-1}" 'BEGIN{exit !(v<=1e-4)}' \
+      || { echo "$tag: $f max_rel=$v exceeds the 1e-4 envelope"; bad=1; }
+  done
+  [ $bad -eq 0 ] && echo "$tag: device envelope OK"
+  return $bad
+}
+
+build_and_run () {
+  local tag=$1 flags=$2 defs=$3 src=$4 expect=$5
+  local md=v100_$tag
+  rm -rf "$md"; mkdir -p "$md"
+  # shellcheck disable=SC2086
+  nvfortran $flags -r4 -i4 -Mfree $defs -module "$md" -o "oracle_$tag" \
+      slab_ref.F90 "$src" slab_oracle.F90 > "compile_$tag.log" 2>&1
+  if [ ! -x "oracle_$tag" ]; then
+     echo "$tag: COMPILE FAILED"; tail -30 "compile_$tag.log"; fail=1; return
+  fi
+  if [ "$defs" = "" ]; then
+    grep -q 'Generating acc routine seq' "compile_$tag.log" || { echo "$tag: no acc routine seq"; fail=1; }
+    grep -q 'collapse(2)' "compile_$tag.log" || { echo "$tag: no collapse(2) kernel"; fail=1; }
+  fi
+  ./"oracle_$tag" > "run_$tag.log" 2>&1
+  local total
+  total=$(awk '$1=="TOTAL_DIFFERING"{print $2+0}' "run_$tag.log")
+  echo "--- $tag (expect $expect) total_differing=${total:-<none>}"
+  sed -n '/^ENVELOPE/,$p' "run_$tag.log"
+  case "$expect" in
+    EXACT)
+      [ "${total:-1}" -eq 0 ] || { fail=1; echo "$tag: EXPECTED EXACT BUT DIFFERS"; } ;;
+    ENVELOPE)
+      if [ "${total:-0}" -eq 0 ]; then
+        fail=1
+        echo "$tag: identical to the host -- the device arm did not actually run on the device"
+      fi
+      check_device_envelope "$tag" "run_$tag.log" || fail=1 ;;
+    CAUGHT)
+      [ "${total:-0}" -gt 0 ] || { fail=1; echo "$tag: MUTANT WAS NOT CAUGHT"; } ;;
+  esac
+}
+
+build_and_run host_normal "$NORMAL" "-DSLAB_HOST_ONLY"  slab_new.F90  EXACT
+build_and_run host_strict "$STRICT" "-DSLAB_HOST_ONLY"  slab_new.F90  EXACT
+build_and_run gpu_normal  "$NORMAL" ""                  slab_new.F90  ENVELOPE
+build_and_run gpu_strict  "$STRICT" ""                  slab_new.F90  ENVELOPE
+build_and_run mut1        "$NORMAL" ""                  slab_mut1.F90 CAUGHT
+build_and_run mut2        "$NORMAL" ""                  slab_mut2.F90 CAUGHT
+build_and_run mut3        "$NORMAL" ""                  slab_mut3.F90 CAUGHT
+
+# ------------------------------------------------------------------------------------
+# Attribution: which operations actually move between host and device?
+# ------------------------------------------------------------------------------------
+echo
+echo "=== transcendental attribution probe ==="
+for tag in normal strict; do
+  f=$NORMAL; [ $tag = strict ] && f=$STRICT
+  rm -rf tp_$tag; mkdir -p tp_$tag
+  # shellcheck disable=SC2086
+  nvfortran $f -r4 -i4 -Mfree -module tp_$tag -o trans_probe_$tag trans_probe.F90 \
+      > trans_probe_$tag.compile.log 2>&1
+  if [ -x trans_probe_$tag ]; then
+     echo "--- codegen $tag"; ./trans_probe_$tag
+  else
+     echo "--- codegen $tag: probe compile failed"; tail -20 trans_probe_$tag.compile.log
+  fi
+done
+
+echo
+if [ $fail -eq 0 ]; then
+  echo "SLAB_DEVICE_ORACLE: PASS"
+else
+  echo "SLAB_DEVICE_ORACLE: FAIL"
+  exit 1
+fi

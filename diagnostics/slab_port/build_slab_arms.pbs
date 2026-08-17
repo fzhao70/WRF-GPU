@@ -1,0 +1,415 @@
+#!/bin/bash
+#PBS -N slab_build
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=8:mpiprocs=1:ngpus=1:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+
+# =====================================================================================
+# SLAB GPU PORT -- build every arm needed to attribute a difference.
+#
+# The port touches three physics sources:
+#   phys/module_sf_slab.F         the scheme itself -> SLAB_COL + one collapse(2) kernel
+#   phys/module_sf_sfcdiags.F     the 2-m diagnostic nest that runs straight after it
+#   phys/module_surface_driver.F  the three elementwise nests in the SLABSCHEME branch
+# Only the first is varied between arms.  The other two are built once in the clean build
+# and are byte-identical in every binary, so they cannot contribute to any comparison.
+#
+# One clean full em_les build supplies the immutable libwrflib archive, the canonical
+# main/*.mod set, and the exact base link command.  Every arm then recompiles ONLY
+# phys/module_sf_slab.o (or dyn_em/module_initialize_ideal.o), replaces that one archive
+# member, and runs main's link target alone -- zero compiles, one ranlib, one link.
+#
+# wrf.exe arms (differ in exactly one object):
+#   P   pre-port module_sf_slab.F (upstream SLAB1D body), normal codegen   -- host reference
+#   H   ported source, -DSLAB_HOST_ONLY, normal codegen                    -- restructured, host
+#   G   ported source, normal codegen                                      -- restructured, device
+#   sP  pre-port source, -Mnofma + device nofma                            -- strict host reference
+#   sH  ported source, -DSLAB_HOST_ONLY, -Mnofma + device nofma            -- strict restructured host
+#   sG  ported source, -Mnofma + device nofma                              -- strict device
+#
+#   P vs H  : transcription proof (same machine, same arithmetic, restructured source)
+#   H vs G  : device-vs-host evaluation of identical source
+#   sP/sH/sG: the same three with contraction disabled -- these decide bit-identity
+#
+# ideal.exe arms (differ in exactly one object):
+#   i0  dyn_em/module_initialize_ideal.F at git HEAD  -- pre-L0 baseline
+#   iL  the L0 fixture source                          -- production
+#
+#   i0 vs iL on a sf_surface_physics=0 namelist must give a byte-identical wrfinput_d01.
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "SLAB BUILD ABORT: $*" >&2; echo "SLAB_ARM_BUILD: FAIL"; exit 1; }
+
+# Load modules FIRST.  `module load ncarenv` exports WORK=/glade/work/$USER and would
+# silently clobber any variable of that name set above it -- which it did, on the first
+# attempt, scattering the pinned sources into the user's work directory.  Every variable
+# this script uses is therefore defined after the module block and none of them is a name
+# the NCAR modules set.
+module purge            > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export WRF_GPU_ARCH=v100
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+SLAB_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+SLAB_OUT=/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/build
+SLAB_WORK=$SLAB_OUT/work
+SLAB_LOGS=$SLAB_OUT/logs
+SLAB_BIN=$SLAB_OUT/bin
+
+rm -rf "$SLAB_OUT"
+mkdir -p "$SLAB_WORK" "$SLAB_LOGS" "$SLAB_BIN" "$SLAB_OUT/objects" "$SLAB_OUT/modules" \
+  || abort "cannot create $SLAB_OUT"
+
+cd "$SLAB_TREE" || abort "no tree"
+
+# ---------------------------------------------------------------------------------
+# 0. Pin the two candidate sources and the pre-port / pre-L0 references.
+# ---------------------------------------------------------------------------------
+SLAB_PORTED=$SLAB_WORK/module_sf_slab.ported.F
+SLAB_PREPORT=$SLAB_WORK/module_sf_slab.preport.F
+IDEAL_L0=$SLAB_WORK/module_initialize_ideal.L0.F
+IDEAL_BASE=$SLAB_WORK/module_initialize_ideal.head.F
+
+cp -p "$SLAB_TREE/phys/module_sf_slab.F"          "$SLAB_PORTED"   || abort "no ported slab source"
+cp -p "$SLAB_TREE/phys/module_sf_slab.F.preport"  "$SLAB_PREPORT"  || abort "no pre-port slab source"
+cp -p "$SLAB_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0"    || abort "no L0 initializer"
+# Pre-port references come from a PINNED COMMIT, not HEAD: once the port is committed,
+# HEAD is the ported source and a HEAD-relative recovery compares the change against itself.
+SLAB_REF_COMMIT=${SLAB_REF_COMMIT:-0f861a8a72f9cba2bee49981b0e97981adce5ea0}
+git -C "$SLAB_TREE" rev-parse --verify "$SLAB_REF_COMMIT^{commit}" > /dev/null 2>&1 \
+  || abort "reference commit $SLAB_REF_COMMIT does not exist"
+echo "pre-port reference commit: $SLAB_REF_COMMIT"
+git -C "$SLAB_TREE" show "$SLAB_REF_COMMIT":dyn_em/module_initialize_ideal.F > "$IDEAL_BASE" \
+  || abort "cannot recover the reference initializer"
+
+# The pre-port slab source must be exactly the reference commit, or "P" is not a reference.
+git -C "$SLAB_TREE" show "$SLAB_REF_COMMIT":phys/module_sf_slab.F > "$SLAB_WORK/module_sf_slab.head.F" \
+  || abort "cannot recover the reference slab source"
+cmp -s "$SLAB_PREPORT" "$SLAB_WORK/module_sf_slab.head.F" \
+  || abort "phys/module_sf_slab.F.preport is not identical to the reference commit"
+
+for f in "$SLAB_PORTED" "$SLAB_PREPORT" "$IDEAL_L0" "$IDEAL_BASE"; do
+  sha256sum "$f"
+done > "$SLAB_OUT/source_pins.sha256"
+cat "$SLAB_OUT/source_pins.sha256"
+
+# ---------------------------------------------------------------------------------
+# 1. Clean full build.  The registry has to run: Registry/Registry.EM_COMMON gained
+#    rrtmg_irng in commit ae17b88, but frame/Makefile makes module_state_description.F
+#    depend on Registry/Registry ONLY -- not on the files it includes -- so inc/*.inc
+#    never regenerated and share/output_wrf.F (which references config_flags%rrtmg_irng)
+#    could not compile.  Touching Registry/Registry forces the regeneration.
+# ---------------------------------------------------------------------------------
+#
+#    `./clean` and NOT `./clean -a`.  -a deletes configure.wrf, Registry/Registry, every
+#    data-table link under test/, and run/input_sounding; this tree's build configuration
+#    is validated and must not be regenerated by a fresh ./configure.  Plain ./clean drops
+#    every .o/.mod/.f90/.a plus frame/module_state_description.F and inc/*.inc, which is
+#    exactly what forces both the registry and a full recompile.
+BUILD_LOG=$SLAB_LOGS/clean_build.log
+CONFIGURE_SHA_BEFORE=$(sha256sum configure.wrf | awk '{print $1}')
+./clean > "$SLAB_LOGS/clean.log" 2>&1 || abort "clean failed"
+[ -f configure.wrf ] || abort "clean removed configure.wrf"
+[ "$(sha256sum configure.wrf | awk '{print $1}')" = "$CONFIGURE_SHA_BEFORE" ] \
+  || abort "configure.wrf changed across clean"
+[ ! -f frame/module_state_description.F ] || abort "clean left the generated state description in place"
+grep -q 'WRF_GPU_ARCH' configure.wrf || abort "configure.wrf lacks the GPU target switch"
+grep -q 'lnetcdff -lnetcdf' configure.wrf || abort "configure.wrf link line lacks both netcdf libs"
+touch "$SLAB_TREE/Registry/Registry"
+
+./compile -j 1 em_les > "$BUILD_LOG" 2>&1
+echo "compile rc=$?"
+
+# rc=0 is NOT a build check (README.GPU.md 3a) -- check all of these.
+[ "$(grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' "$BUILD_LOG")" -eq 0 ] \
+  || { grep -nE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' "$BUILD_LOG" | head -20 >&2
+       abort "clean build contains an NVVM failure or an ignored make error"; }
+[ -s "$SLAB_TREE/phys/module_sf_slab.o" ] || abort "clean build produced no module_sf_slab.o"
+[ -x "$SLAB_TREE/main/wrf.exe" ] && [ -x "$SLAB_TREE/main/ideal.exe" ] || abort "clean build produced no executables"
+ls -l "$SLAB_TREE/main/wrf.exe" "$SLAB_TREE/main/ideal.exe"
+
+# The ported kernel must actually exist in the clean build.
+grep -n -A22 '^slab:' "$BUILD_LOG" | head -40 > "$SLAB_OUT/slab_minfo.txt"
+grep -q 'Generating acc routine seq' "$BUILD_LOG" || abort "no acc routine seq generated anywhere"
+grep -A30 '^slab:' "$BUILD_LOG" | grep -q 'loop gang, vector(128) collapse(2)' \
+  || abort "the slab collapse(2) kernel was not generated"
+grep -A6 '^slab_col:' "$BUILD_LOG" | grep -q 'Generating acc routine seq' \
+  || abort "slab_col was not compiled as an acc routine seq"
+cat "$SLAB_OUT/slab_minfo.txt"
+
+# The rest of the slab path: SFCDIAGS and the three elementwise nests in the surface
+# driver's SLABSCHEME branch.  These objects are COMMON to every arm -- the arms differ in
+# module_sf_slab.o alone -- so they are checked here once.
+grep -A10 '^sfcdiags:' "$BUILD_LOG" | grep -q 'collapse(2)' \
+  || abort "the SFCDIAGS kernel was not generated"
+[ "$(grep -c '^ *!\$acc parallel' "$SLAB_TREE/phys/module_surface_driver.F")" -eq 9 ] \
+  || abort "module_surface_driver.F does not carry the expected 9 acc regions (5 pre-existing + 4 new)"
+SD_KERNELS=$(grep -A400 '^surface_driver:' "$BUILD_LOG" | grep -c 'Generating NVIDIA GPU code')
+echo "surface_driver generated GPU regions: $SD_KERNELS"
+[ "$SD_KERNELS" -ge 9 ] || abort "surface_driver generated only $SD_KERNELS GPU regions, expected >= 9"
+
+# The one warning class the build's -w hides -- notably NVFORTRAN-W-1054, module variable
+# used in an acc routine without declare create, which means the device reads garbage while
+# the build log stays clean.  Recompile each changed OpenACC source by hand, without -w.
+cd "$SLAB_TREE/phys"
+for stem in module_sf_slab module_sf_sfcdiags module_surface_driver; do
+  mkdir -p "$SLAB_WORK/warnmods_$stem"
+  mpif90 -o /dev/null -c -O2 -tp=skylake -acc=gpu \
+    -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel -Mfree -byteswapio \
+    -I../dyn_em -module "$SLAB_WORK/warnmods_$stem" -I"$SLAB_TREE/main" -I../frame -I../share -I../phys -I../inc \
+    -I"$SLAB_TREE/external/esmf_time_f90" -I"$SLAB_TREE/external/io_netcdf" -I"$SLAB_TREE/external/io_int" \
+    -I"$SLAB_TREE/wrftladj" -I"$SLAB_TREE/chem" -I"$NETCDF/include" \
+    -r4 -i4 "${stem}.f90" > "$SLAB_LOGS/${stem}_nowarn.log" 2>&1
+  echo "$stem no-w recompile: $(grep -cE 'NVFORTRAN-[WSF]-' "$SLAB_LOGS/${stem}_nowarn.log" || true) diagnostics"
+  [ "$(grep -cE 'NVFORTRAN-[WSF]-' "$SLAB_LOGS/${stem}_nowarn.log" || true)" -eq 0 ] \
+    || { grep -E 'NVFORTRAN-[WSF]-' "$SLAB_LOGS/${stem}_nowarn.log" | head -20 >&2
+         abort "$stem emits an NVFORTRAN warning the build's -w would hide"; }
+done
+cd "$SLAB_TREE"
+
+# ---------------------------------------------------------------------------------
+# 2. Freeze the clean-base payloads every arm must start from.
+# ---------------------------------------------------------------------------------
+CLEAN_ARCHIVE=$SLAB_OUT/libwrflib.clean.a
+CANON_MODS=$SLAB_OUT/modules/canonical
+cp -p "$SLAB_TREE/main/libwrflib.a" "$CLEAN_ARCHIVE" || abort "cannot save clean archive"
+mkdir -p "$CANON_MODS"
+cp -p "$SLAB_TREE"/main/*.mod "$CANON_MODS"/ || abort "cannot save canonical modules"
+ar t "$CLEAN_ARCHIVE" > "$SLAB_OUT/clean_members.txt"
+[ "$(grep -cx 'module_sf_slab.o' "$SLAB_OUT/clean_members.txt")" -eq 1 ] \
+  || abort "clean archive does not carry exactly one module_sf_slab.o member"
+[ "$(grep -cx 'output_wrf.o' "$SLAB_OUT/clean_members.txt")" -eq 1 ] \
+  || abort "clean archive lost output_wrf.o -- the registry regeneration did not take"
+
+BASE_WRF_LINK=$SLAB_OUT/base_wrf_link_command.txt
+BASE_IDEAL_LINK=$SLAB_OUT/base_ideal_link_command.txt
+grep -E '^time mpif90 -o wrf\.exe '   "$BUILD_LOG" > "$BASE_WRF_LINK"
+grep -E '^time mpif90 -o ideal\.exe ' "$BUILD_LOG" > "$BASE_IDEAL_LINK"
+[ "$(wc -l < "$BASE_WRF_LINK")"   -eq 1 ] || abort "clean build lacks exactly one wrf.exe link"
+[ "$(wc -l < "$BASE_IDEAL_LINK")" -eq 1 ] || abort "clean build lacks exactly one ideal.exe link"
+
+BASE_SLAB_COMPILE=$SLAB_OUT/base_slab_compile_command.txt
+grep -E '^time mpif90 -o module_sf_slab\.o -c .*module_sf_slab\.f90[[:space:]]*$' "$BUILD_LOG" \
+  > "$BASE_SLAB_COMPILE"
+[ "$(wc -l < "$BASE_SLAB_COMPILE")" -eq 1 ] || abort "clean build lacks exactly one slab compile"
+SLAB_MD=$(sed -E \
+  's/^.*-byteswapio[[:space:]]+//; s/[[:space:]]+-r4[[:space:]]+-i4[[:space:]]+module_sf_slab\.f90[[:space:]]*$//' \
+  "$BASE_SLAB_COMPILE")
+grep -Fq -- "-module $SLAB_TREE/main" <<< "$SLAB_MD" \
+  || abort "could not recover the clean-base slab module/include path"
+# Same include path, with the -module target removed so each arm writes module_sf_slab.mod
+# into its own directory instead of over the canonical main/ copy.
+SLAB_MD_NOMOD=$(sed -E "s#-module $SLAB_TREE/main##" <<< "$SLAB_MD")
+grep -Fq -- "-module" <<< "$SLAB_MD_NOMOD" && abort "failed to strip -module from the slab path"
+
+BASE_IDEAL_COMPILE=$SLAB_OUT/base_ideal_compile_command.txt
+grep -E '^time mpif90 -o \.\./dyn_em/module_initialize_ideal\.o -c .*module_initialize_ideal\.f90[[:space:]]*$' \
+  "$BUILD_LOG" > "$BASE_IDEAL_COMPILE"
+[ "$(wc -l < "$BASE_IDEAL_COMPILE")" -eq 1 ] || abort "clean build lacks exactly one initializer compile"
+IDEAL_MD=$(sed -E \
+  's/^.*-byteswapio[[:space:]]+//; s#[[:space:]]+-r4[[:space:]]+-i4[[:space:]]+\.\./dyn_em/module_initialize_ideal\.f90[[:space:]]*$##' \
+  "$BASE_IDEAL_COMPILE")
+grep -Fq -- "-module $SLAB_TREE/main" <<< "$IDEAL_MD" \
+  || abort "could not recover the clean-base initializer module/include path"
+
+COREVARS="WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_PLUS_CORE=0 WRF_NMM_NEST=0 WRF_CHEM=0"
+STRICTOPT="-O2 -tp=skylake -Mnofma -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed,nofma -Minfo=accel"
+
+# The clean build IS arm G with the production source; still rebuild it the same way as
+# every other arm so all six binaries come from an identical procedure.
+
+# ---------------------------------------------------------------------------------
+# 3. One wrf.exe arm.
+# ---------------------------------------------------------------------------------
+build_wrf_arm () {
+  local arm=$1 src=$2 defs=$3 opt=$4
+  local log=$SLAB_LOGS/${arm}_compile.log
+  local linklog=$SLAB_LOGS/${arm}_link.log
+  local moddir=$SLAB_WORK/mods_$arm
+  local -a optarg=()
+
+  echo "=== arm $arm : src=$(basename "$src") defs='$defs' opt='${opt:-<base>}'"
+  rm -rf "$moddir"; mkdir -p "$moddir"
+  [ -z "$opt" ] || optarg=("FCOPTIM=$opt")
+
+  cp -p "$src" "$SLAB_TREE/phys/module_sf_slab.F" || abort "$arm cannot stage source"
+  ( cd "$SLAB_TREE/phys"
+    rm -f module_sf_slab.o module_sf_slab.f90
+    make -i -r -f ../configure.wrf -f Makefile module_sf_slab.o \
+      WRF_SRC_ROOT_DIR="$SLAB_TREE" MODULE_DIRS="-module $moddir $SLAB_MD_NOMOD" \
+      ENVCOMPDEFS="$defs" ${optarg[@]+"${optarg[@]}"} $COREVARS ) > "$log" 2>&1
+  [ -s "$SLAB_TREE/phys/module_sf_slab.o" ] || { tail -60 "$log" >&2; abort "$arm slab compile failed"; }
+  [ "$(grep -cE '^time mpif90 .* -c ' "$log")" -eq 1 ] \
+    || abort "$arm compiled more than the one selected object"
+  [ "$(grep -cE 'NVFORTRAN-[SF]-' "$log")" -eq 0 ] || abort "$arm slab compile has a severe/fatal"
+  cp -p "$SLAB_TREE/phys/module_sf_slab.o"   "$SLAB_OUT/objects/module_sf_slab.${arm}.o"
+  cp -p "$SLAB_TREE/phys/module_sf_slab.f90" "$SLAB_OUT/objects/module_sf_slab.${arm}.f90"
+  local objsha; objsha=$(sha256sum "$SLAB_TREE/phys/module_sf_slab.o" | awk '{print $1}')
+
+  # Record what the arm's codegen actually was.
+  if [ -n "$opt" ]; then
+    grep -qE -- '-Mnofma' "$log" || abort "$arm strict compile lacks -Mnofma"
+    grep -qE -- '-gpu=[^ ]*nofma' "$log" || abort "$arm strict compile lacks device nofma"
+  else
+    grep -qE -- '-Mnofma' "$log" && abort "$arm normal compile unexpectedly has -Mnofma"
+  fi
+  if [ "$defs" = "-DSLAB_HOST_ONLY" ] || [ "$src" = "$SLAB_PREPORT" ]; then
+    : # host arms: the kernel may or may not be emitted; not gated here
+  else
+    grep -A30 '^slab:' "$log" | grep -q 'collapse(2)' || abort "$arm lost the slab kernel"
+  fi
+
+  cp -p "$CLEAN_ARCHIVE" "$SLAB_TREE/main/libwrflib.a"
+  cp -p "$CANON_MODS"/*.mod "$SLAB_TREE/main/"
+  ar r "$SLAB_TREE/main/libwrflib.a" "$SLAB_TREE/phys/module_sf_slab.o" >> "$log" 2>&1 \
+    || abort "$arm could not replace the slab archive member"
+  [ "$(ar t "$SLAB_TREE/main/libwrflib.a" | grep -cx 'module_sf_slab.o')" -eq 1 ] \
+    || abort "$arm bad slab archive membership"
+  cmp -s <(ar t "$SLAB_TREE/main/libwrflib.a") "$SLAB_OUT/clean_members.txt" \
+    || abort "$arm changed archive membership or order"
+  [ "$(ar p "$SLAB_TREE/main/libwrflib.a" module_sf_slab.o | sha256sum | awk '{print $1}')" = "$objsha" ] \
+    || abort "$arm archive member differs from the compiled object"
+
+  rm -f "$SLAB_TREE/main/wrf.exe" "$SLAB_TREE/wrf.exe"
+  ( cd "$SLAB_TREE/main" && make -i -r WRF_SRC_ROOT_DIR="$SLAB_TREE" RLFLAGS="" \
+      MODULE_DIRS="$SLAB_MD" SOLVER=em em_wrf ) > "$linklog" 2>&1
+  [ -x "$SLAB_TREE/main/wrf.exe" ] || { tail -80 "$linklog" >&2; abort "$arm relink failed"; }
+  [ "$(grep -cE '(^|[[:space:]])-c([[:space:]]|$)' "$linklog")" -eq 0 ] \
+    || abort "$arm link unexpectedly compiled an object"
+  [ "$(grep -cE '^ar[[:space:]]' "$linklog")" -eq 0 ] || abort "$arm link unexpectedly invoked ar"
+  [ "$(grep -cE '^time mpif90 -o wrf\.exe ' "$linklog")" -eq 1 ] \
+    || abort "$arm link command count differs from one"
+  cmp -s <(grep -E '^time mpif90 -o wrf\.exe ' "$linklog") "$BASE_WRF_LINK" \
+    || abort "$arm link command differs from the clean base"
+  [ "$(grep -cE 'undefined reference|collect2: error' "$linklog")" -eq 0 ] \
+    || abort "$arm link has unresolved symbols"
+  [ "$(sha256sum "$SLAB_TREE/phys/module_sf_slab.o" | awk '{print $1}')" = "$objsha" ] \
+    || abort "$arm link changed the selected object"
+
+  cp -p "$SLAB_TREE/main/wrf.exe" "$SLAB_BIN/wrf.exe.$arm"
+  printf '%s\t%s\t%s\n' "$arm" "$objsha" \
+    "$(sha256sum "$SLAB_BIN/wrf.exe.$arm" | awk '{print $1}')" >> "$SLAB_OUT/arm_hashes.tsv"
+  ls -l "$SLAB_BIN/wrf.exe.$arm"
+}
+
+printf 'arm\tslab_object_sha256\twrf_exe_sha256\n' > "$SLAB_OUT/arm_hashes.tsv"
+build_wrf_arm P  "$SLAB_PREPORT" ""                  ""
+build_wrf_arm H  "$SLAB_PORTED"  "-DSLAB_HOST_ONLY"  ""
+build_wrf_arm G  "$SLAB_PORTED"  ""                  ""
+build_wrf_arm sP "$SLAB_PREPORT" ""                  "$STRICTOPT"
+build_wrf_arm sH "$SLAB_PORTED"  "-DSLAB_HOST_ONLY"  "$STRICTOPT"
+build_wrf_arm sG "$SLAB_PORTED"  ""                  "$STRICTOPT"
+
+# The six arms must be six distinct binaries, and P/H/G must differ only in that object.
+[ "$(awk 'NR>1{print $3}' "$SLAB_OUT/arm_hashes.tsv" | sort -u | wc -l)" -eq 6 ] \
+  || abort "two wrf.exe arms are byte-identical -- an arm did not take"
+
+# ---------------------------------------------------------------------------------
+# 4. The two ideal.exe arms.
+# ---------------------------------------------------------------------------------
+# The initializer is compiled from main's own `module_initialize` target (the clean-base
+# command is `-o ../dyn_em/module_initialize_ideal.o`, issued from main/), so this arm runs
+# exactly one compile and exactly one link, both from main.
+build_ideal_arm () {
+  local arm=$1 src=$2
+  local linklog=$SLAB_LOGS/ideal_${arm}.log
+
+  echo "=== ideal arm $arm : src=$(basename "$src")"
+  cp -p "$src" "$SLAB_TREE/dyn_em/module_initialize_ideal.F" || abort "$arm cannot stage initializer"
+
+  cp -p "$CLEAN_ARCHIVE" "$SLAB_TREE/main/libwrflib.a"
+  cp -p "$CANON_MODS"/*.mod "$SLAB_TREE/main/"
+  # Both ideal arms carry arm G's slab object, so the ONLY difference between i0 and iL is
+  # the initializer.
+  cp -p "$SLAB_OUT/objects/module_sf_slab.G.o" "$SLAB_TREE/phys/module_sf_slab.o"
+  ar r "$SLAB_TREE/main/libwrflib.a" "$SLAB_TREE/phys/module_sf_slab.o" > /dev/null 2>&1 \
+    || abort "$arm could not stage the production slab member"
+
+  rm -f "$SLAB_TREE/main/ideal.exe" "$SLAB_TREE/ideal.exe" \
+        "$SLAB_TREE/dyn_em/module_initialize_ideal.o" "$SLAB_TREE/dyn_em/module_initialize_ideal.f90"
+  ( cd "$SLAB_TREE/main" && make -i -r WRF_SRC_ROOT_DIR="$SLAB_TREE" RLFLAGS="" \
+      MODULE_DIRS="$IDEAL_MD" SOLVER=em IDEAL_CASE=ideal em_ideal ) > "$linklog" 2>&1
+  [ -x "$SLAB_TREE/main/ideal.exe" ] || { tail -80 "$linklog" >&2; abort "$arm ideal build failed"; }
+  [ -s "$SLAB_TREE/dyn_em/module_initialize_ideal.o" ] || abort "$arm produced no initializer object"
+  [ "$(grep -cE 'NVFORTRAN-[SF]-' "$linklog")" -eq 0 ] || abort "$arm initializer has a severe/fatal"
+  # main's em_ideal target legitimately rebuilds ideal_em.o as well: ideal_em.F USEs
+  # module_initialize, so regenerating module_initialize_ideal.mod makes it out of date.
+  # Its SOURCE is identical in both arms, so the invariant that matters is not "one compile"
+  # but "ideal_em.o is byte-identical across the arms", which is checked after both are built.
+  [ "$(grep -cE '^time mpif90 .* -c ' "$linklog")" -le 2 ] \
+    || abort "$arm compiled more than the initializer and ideal_em.o"
+  [ "$(grep -cE '^time mpif90 -o \.\./dyn_em/module_initialize_ideal\.o -c ' "$linklog")" -eq 1 ] \
+    || abort "$arm did not compile the initializer exactly once"
+  grep -E '^time mpif90 .* -c ' "$linklog" \
+    | grep -qvE 'module_initialize_ideal\.f90|ideal_em\.f90' \
+    && abort "$arm compiled an object other than the initializer or ideal_em"
+  [ "$(grep -cE '^time mpif90 -o ideal\.exe ' "$linklog")" -eq 1 ] \
+    || abort "$arm ideal link command count differs from one"
+  cmp -s <(grep -E '^time mpif90 -o ideal\.exe ' "$linklog") "$BASE_IDEAL_LINK" \
+    || abort "$arm ideal link command differs from the clean base"
+  [ "$(grep -cE 'undefined reference|collect2: error' "$linklog")" -eq 0 ] \
+    || abort "$arm ideal link has unresolved symbols"
+
+  cp -p "$SLAB_TREE/main/ideal.exe" "$SLAB_BIN/ideal.exe.$arm"
+  cp -p "$SLAB_TREE/dyn_em/module_initialize_ideal.o" "$SLAB_OUT/objects/module_initialize_ideal.${arm}.o"
+  cp -p "$SLAB_TREE/main/ideal_em.o" "$SLAB_OUT/objects/ideal_em.${arm}.o"
+  printf 'ideal_%s\t-\t%s\n' "$arm" "$(sha256sum "$SLAB_BIN/ideal.exe.$arm" | awk '{print $1}')" \
+    >> "$SLAB_OUT/arm_hashes.tsv"
+  ls -l "$SLAB_BIN/ideal.exe.$arm"
+}
+
+build_ideal_arm i0 "$IDEAL_BASE"
+build_ideal_arm iL "$IDEAL_L0"
+
+# The two ideal arms must differ in the initializer object and NOTHING else.
+# ideal_em.o is compiled from an unchanged source in both arms, but nvfortran embeds a
+# module-consistency hash symbol (_12ideal_em_f90_<hash>) derived from the interface of the
+# module it USEs.  module_initialize_ideal.mod legitimately differs between the arms, so that
+# one symbol -- and the debug/relocation entries that reference it -- differ too.  The
+# invariant that actually matters is that the CODE is the same, so compare .text.
+i0_text=$SLAB_OUT/objects/ideal_em.i0.text.bin
+iL_text=$SLAB_OUT/objects/ideal_em.iL.text.bin
+objcopy -O binary --only-section=.text "$SLAB_OUT/objects/ideal_em.i0.o" "$i0_text" \
+  || abort "cannot extract .text from ideal_em.i0.o"
+objcopy -O binary --only-section=.text "$SLAB_OUT/objects/ideal_em.iL.o" "$iL_text" \
+  || abort "cannot extract .text from ideal_em.iL.o"
+[ -s "$i0_text" ] || abort "ideal_em .text extraction produced an empty file"
+cmp -s "$i0_text" "$iL_text" \
+  || abort "ideal_em.o .text differs between the arms -- they are not a controlled pair"
+[ "$(diff <(nm "$SLAB_OUT/objects/ideal_em.i0.o") <(nm "$SLAB_OUT/objects/ideal_em.iL.o") \
+     | grep -c '^[<>]')" -le 2 ] \
+  || abort "ideal_em.o differs in more than the module-consistency symbol"
+echo "ideal_em.o .text byte-identical across arms (only the module-consistency hash symbol differs)."
+cmp -s "$SLAB_OUT/objects/module_initialize_ideal.i0.o" \
+       "$SLAB_OUT/objects/module_initialize_ideal.iL.o" \
+  && abort "the two initializer objects are identical -- the L0 change did not take"
+cmp -s "$SLAB_BIN/ideal.exe.i0" "$SLAB_BIN/ideal.exe.iL" \
+  && abort "the two ideal.exe arms are byte-identical -- the L0 change did not take"
+
+# ---------------------------------------------------------------------------------
+# 5. Restore the live tree to the production sources and the production binaries.
+# ---------------------------------------------------------------------------------
+cp -p "$SLAB_PORTED" "$SLAB_TREE/phys/module_sf_slab.F"
+cp -p "$IDEAL_L0"    "$SLAB_TREE/dyn_em/module_initialize_ideal.F"
+cp -p "$SLAB_OUT/objects/module_sf_slab.G.o" "$SLAB_TREE/phys/module_sf_slab.o"
+cp -p "$CLEAN_ARCHIVE" "$SLAB_TREE/main/libwrflib.a"
+cp -p "$CANON_MODS"/*.mod "$SLAB_TREE/main/"
+ar r "$SLAB_TREE/main/libwrflib.a" "$SLAB_TREE/phys/module_sf_slab.o" > /dev/null 2>&1
+cp -p "$SLAB_BIN/wrf.exe.G"   "$SLAB_TREE/main/wrf.exe"
+cp -p "$SLAB_BIN/ideal.exe.iL" "$SLAB_TREE/main/ideal.exe"
+
+cmp -s "$SLAB_TREE/phys/module_sf_slab.F" "$SLAB_PORTED" || abort "live slab source not restored"
+cmp -s "$SLAB_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0" || abort "live initializer not restored"
+
+echo
+echo "arm inventory:"
+cat "$SLAB_OUT/arm_hashes.tsv"
+echo
+echo "SLAB_ARM_BUILD: PASS"

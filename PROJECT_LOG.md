@@ -1,5 +1,22 @@
 # WRF v4.8.0 OpenACC GPU Port — Project Log (MASTER / START HERE)
 
+
+> ## STATUS 2026-08-16 — read this before trusting anything below
+>
+> Ported and validated since this document was last accurate: all four microphysics schemes
+> (Kessler, WSM5, WSM6, WSM7), the full RRTMG longwave+shortwave chain including every
+> cloud-overlap mode and both McICA RNGs, and the **thermal-diffusion slab land surface
+> (`sf_surface_physics=1`, commit `02d6e63`, −7.404% on the 400³ step)**.
+>
+> Current documents, in reading order:
+> - `SLAB_PORT_RESULTS.md` — the slab port, its evidence and its traps (newest work)
+> - `UNIVERSAL_PORT_GATE.md` — **the acceptance procedure for any port in this tree**, which
+>   replaced the seven-gate durable-packet chain on 2026-08-16
+> - `PHASE_LSM_PLAN.md` — slab (done) and unified Noah (not started)
+> - `phase0/SESSION_2026-08-16_HANDOFF.md` — state of the combined-build integration
+> - `diagnostics/slab_port/` — the tracked slab harness and its result packet
+> Its §9 "WHERE TO CONTINUE" and the 2026-07-26 handoff pointer at the top are both stale.
+
 **Last updated:** 2026-07-26. **>>> READ `phase0/SESSION_2026-07-26_HANDOFF.md` FIRST. <<<**
 Sections 0, 5 and 9 below are HISTORICAL and materially wrong: the CPU-vs-GPU headline, the
 roofline claim and the whole "where to continue" list have all been overturned by measurement
@@ -8,7 +25,10 @@ out to be a profiler artifact). This file is kept for the phase-by-phase change 
 and the build recipe in section 2, both still accurate.
 
 **For current performance numbers use `BENCHMARKS.md` TABLE 0** (in this repo, so it survives a
-clone — `phase0/` is scratch and is not version-controlled). Measured 2026-07-26 at 400x400x100:
+clone).  **Correction 2026-08-16: `phase0/` IS version-controlled** — it is a separate git
+repository of its own, tracking 278 files including every `*_RESULTS.md` and `*_PLAN.md`.  It
+is scratch only in the sense that it holds the run directories and binaries, which are not
+tracked. Measured 2026-07-26 at 400x400x100:
 one GPU node (8xV100) is **3.82x a full CPU node**, and 4 GPUs are 3.02x. Section 0's claim below
 that "a single full CPU node beats 4 A100s by ~1.3x" is **no longer true**. Caveat that matters:
 the hardware moved too — the GPU side is now V100 rather than A100 and the CPU side is Genoa

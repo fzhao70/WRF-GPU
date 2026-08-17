@@ -1,0 +1,1022 @@
+{
+  "auditor": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/audit_slab_port.py",
+  "auditor_sha256": "1328a83b73ef83e2616f5d6939f8b999623b7d52461c31263361e0e301cc67a0",
+  "checks": [
+    {
+      "check": "A/source-exists phys/module_sf_slab.F",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/source-exists phys/module_sf_sfcdiags.F",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/source-exists phys/module_surface_driver.F",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/source-exists dyn_em/module_initialize_ideal.F",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/reference-commit-exists",
+      "detail": "0f861a8a72f9cba2bee49981b0e97981adce5ea0",
+      "status": "PASS"
+    },
+    {
+      "check": "A/reference-recovered",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/changed-vs-reference phys/module_sf_slab.F",
+      "detail": "live source must differ from the pre-port reference commit",
+      "status": "PASS"
+    },
+    {
+      "check": "A/changed-vs-reference dyn_em/module_initialize_ideal.F",
+      "detail": "live source must differ from the pre-port reference commit",
+      "status": "PASS"
+    },
+    {
+      "check": "A/build-pins-exist",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "A/slab-source-unchanged-since-build",
+      "detail": "wrf arms are invalid if this differs",
+      "status": "PASS"
+    },
+    {
+      "check": "A/preport-is-the-reference",
+      "detail": "the P arm was built from the pre-port reference source",
+      "status": "PASS"
+    },
+    {
+      "check": "A/ideal-job-log",
+      "detail": "/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/slab_ideal.o5618035",
+      "status": "PASS"
+    },
+    {
+      "check": "A/initializer-matches-ideal-arm-build",
+      "detail": "logged=fb6bb301f621dc0dae9ecca856ffa6f0a8d2e1cd6341f52ab94f577776ced2a0",
+      "status": "PASS"
+    },
+    {
+      "check": "A/ideal-arms-terminal",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/arm-inventory-exists",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash P",
+      "detail": "2e3736ba6cb0c960 vs recorded 2e3736ba6cb0c960",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash H",
+      "detail": "da70f64776de59a5 vs recorded da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash G",
+      "detail": "61e27a7ec61d53b9 vs recorded 61e27a7ec61d53b9",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists sP",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash sP",
+      "detail": "69e643f7df14a920 vs recorded 69e643f7df14a920",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash sH",
+      "detail": "923f72b2ffaeecba vs recorded 923f72b2ffaeecba",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-exists sG",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/binary-hash sG",
+      "detail": "eae8c3a8f906e43c vs recorded eae8c3a8f906e43c",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-exists i0",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-hash i0",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-exists iL",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-hash iL",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/six-arms-distinct",
+      "detail": "two arms with the same binary means an arm did not take",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-arms-distinct",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/slab-objects-retained",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/slab-objects-distinct",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal_em-text-extracted",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal_em-text-identical",
+      "detail": "same source must give the same code",
+      "status": "PASS"
+    },
+    {
+      "check": "B/clean-build-log",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/no-ignored-build-error",
+      "detail": "0 occurrences",
+      "status": "PASS"
+    },
+    {
+      "check": "B/slab-kernel-generated",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/slab_col-routine-seq",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/sfcdiags-kernel-generated",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "B/no-hidden-warning module_sf_slab",
+      "detail": "0 diagnostics",
+      "status": "PASS"
+    },
+    {
+      "check": "B/no-hidden-warning module_sf_sfcdiags",
+      "detail": "0 diagnostics",
+      "status": "PASS"
+    },
+    {
+      "check": "B/no-hidden-warning module_surface_driver",
+      "detail": "0 diagnostics",
+      "status": "PASS"
+    },
+    {
+      "check": "B/build-job-log",
+      "detail": "slab_build.o5617468",
+      "status": "PASS"
+    },
+    {
+      "check": "B/all-six-arms-in-build-log",
+      "detail": "missing []",
+      "status": "PASS"
+    },
+    {
+      "check": "B/build-abort-reason-is-known",
+      "detail": "unrecognised abort: ['i0 compiled something other than the one initializer']",
+      "status": "PASS"
+    },
+    {
+      "check": "B/build-aborted-after-all-six-arms",
+      "detail": "the abort must come after every wrf arm was produced",
+      "status": "PASS"
+    },
+    {
+      "check": "B/ideal-arms-came-from-the-resume",
+      "detail": "the ideal arms must be sourced from a job that completed",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix0_flux/P",
+      "detail": "2e3736ba6cb0c960",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix0_flux/G",
+      "detail": "61e27a7ec61d53b9",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_flux/P",
+      "detail": "2e3736ba6cb0c960",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_flux/H",
+      "detail": "da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_flux/sP",
+      "detail": "69e643f7df14a920",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_flux/sH",
+      "detail": "923f72b2ffaeecba",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_rad/P",
+      "detail": "2e3736ba6cb0c960",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_rad/H",
+      "detail": "da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_rad/sP",
+      "detail": "69e643f7df14a920",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_rad/sH",
+      "detail": "923f72b2ffaeecba",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/P",
+      "detail": "2e3736ba6cb0c960",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/H",
+      "detail": "da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/sP",
+      "detail": "69e643f7df14a920",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/sH",
+      "detail": "923f72b2ffaeecba",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/sH",
+      "detail": "923f72b2ffaeecba",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/sG",
+      "detail": "eae8c3a8f906e43c",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/H",
+      "detail": "da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "C/run-binary-identity fix1_water/G",
+      "detail": "61e27a7ec61d53b9",
+      "status": "PASS"
+    },
+    {
+      "check": "C/model-interlock",
+      "detail": "every gated run must have executed the audited arm binary",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix0_flux P vs G",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_flux P vs H",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_flux sP vs sH",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_rad P vs H",
+      "detail": "192 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_rad sP vs sH",
+      "detail": "192 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_water P vs H",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_water sP vs sH",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_water sH vs sG",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exact fix1_water H vs G",
+      "detail": "160 variables identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-fixtures-exist fix0_ctl",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-identity fix0_ctl",
+      "detail": "the guard must make the sf_surface_physics=0 fixture byte-identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-fixtures-exist fix0_flux",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-identity fix0_flux",
+      "detail": "the guard must make the sf_surface_physics=0 fixture byte-identical",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-fired fix1_flux",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-fired fix1_rad",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/L0-fired fix1_water",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix0_flux/P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix0_flux/G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_flux/P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_flux/H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_flux/sP",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_flux/sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_rad/P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_rad/H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_rad/sP",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_rad/sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/sP",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/sG",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/fixture-identity fix1_water/G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exercised fix1_flux",
+      "detail": "TSK d=0.2603 TSLB d=0.2603 HFX spread=3.989",
+      "status": "PASS"
+    },
+    {
+      "check": "C/exercised fix1_rad",
+      "detail": "TSK d=0.3426 TSLB d=0.3426 HFX spread=4.179",
+      "status": "PASS"
+    },
+    {
+      "check": "C/masked-off fix1_water",
+      "detail": "TSK d=0.0 TSLB d=0.0 -- must be exactly zero over water",
+      "status": "PASS"
+    },
+    {
+      "check": "D/timings-exist",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "D/two-arms",
+      "detail": "['G', 'H']",
+      "status": "PASS"
+    },
+    {
+      "check": "D/eight-runs",
+      "detail": "8 runs",
+      "status": "PASS"
+    },
+    {
+      "check": "D/effect-resolved",
+      "detail": "|delta|/span = 27.45",
+      "status": "PASS"
+    },
+    {
+      "check": "D/arms-do-not-overlap",
+      "detail": "slowest G must beat fastest H for the effect to be unambiguous",
+      "status": "PASS"
+    },
+    {
+      "check": "D/matches-reported-summary",
+      "detail": "the job's own number must equal the re-derived one",
+      "status": "PASS"
+    },
+    {
+      "check": "D/timed-binary-is-model-gate-arm H",
+      "detail": "da70f64776de59a5",
+      "status": "PASS"
+    },
+    {
+      "check": "D/timed-binary-is-model-gate-arm G",
+      "detail": "61e27a7ec61d53b9",
+      "status": "PASS"
+    },
+    {
+      "check": "D/every-perf-run-identity",
+      "detail": "0 runs unverifiable",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r1x2 P vs H",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r2x1 P vs H",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r1x4 P vs H",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r4x1 P vs H",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r2x2 P vs H",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/exact r1x2 sP vs sH",
+      "detail": "[]",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-unchanged-by-port r2x1",
+      "detail": "the pre-port and restructured arms must differ across layouts in exactly the same way, or the port changed decomposition behaviour",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-device-consistent r2x1",
+      "detail": "P=24 G=24 differing variables",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-unchanged-by-port r1x4",
+      "detail": "the pre-port and restructured arms must differ across layouts in exactly the same way, or the port changed decomposition behaviour",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-device-consistent r1x4",
+      "detail": "P=0 G=0 differing variables",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-unchanged-by-port r4x1",
+      "detail": "the pre-port and restructured arms must differ across layouts in exactly the same way, or the port changed decomposition behaviour",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-device-consistent r4x1",
+      "detail": "P=24 G=24 differing variables",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-unchanged-by-port r2x2",
+      "detail": "the pre-port and restructured arms must differ across layouts in exactly the same way, or the port changed decomposition behaviour",
+      "status": "PASS"
+    },
+    {
+      "check": "E/cross-pattern-device-consistent r2x2",
+      "detail": "P=24 G=24 differing variables",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_G",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_H",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_P",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_sG",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_sG",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_sH",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_sH",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x2_sP",
+      "detail": "requested 1x2 ran 1x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x2_sP",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x4_G",
+      "detail": "requested 1x4 ran 1x4",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x4_G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x4_H",
+      "detail": "requested 1x4 ran 1x4",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x4_H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r1x4_P",
+      "detail": "requested 1x4 ran 1x4",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r1x4_P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x1_G",
+      "detail": "requested 2x1 ran 2x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x1_G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x1_H",
+      "detail": "requested 2x1 ran 2x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x1_H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x1_P",
+      "detail": "requested 2x1 ran 2x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x1_P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x2_G",
+      "detail": "requested 2x2 ran 2x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x2_G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x2_H",
+      "detail": "requested 2x2 ran 2x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x2_H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r2x2_P",
+      "detail": "requested 2x2 ran 2x2",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r2x2_P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r4x1_G",
+      "detail": "requested 4x1 ran 4x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r4x1_G",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r4x1_H",
+      "detail": "requested 4x1 ran 4x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r4x1_H",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "E/layout-took r4x1_P",
+      "detail": "requested 4x1 ran 4x1",
+      "status": "PASS"
+    },
+    {
+      "check": "E/run-binary-identity r4x1_P",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "F1a/identical-copy-compares-equal",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "F1b/one-ulp-mutation-is-caught",
+      "detail": "differing=['TSK']",
+      "status": "PASS"
+    },
+    {
+      "check": "F2a/untampered-copy-matches",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "F2b/one-bit-tamper-is-rejected",
+      "detail": "the binary-identity check must reject a single flipped bit",
+      "status": "PASS"
+    },
+    {
+      "check": "F3/truncated-log-is-rejected",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "F4/missing-file-is-detected",
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "check": "G/snapshot-exists",
+      "detail": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/slab_port",
+      "status": "PASS"
+    },
+    {
+      "check": "G/snapshot-not-empty",
+      "detail": "23 tracked files",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/audit_slab_port.py",
+      "detail": "1328a83b73ef83e2",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/build_ideal_arms.pbs",
+      "detail": "31a83ddb65090947",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/build_slab_arms.pbs",
+      "detail": "f1ee22580fac3528",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/decomp_slab.pbs",
+      "detail": "337b3c9c43e8252a",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/perf_slab.pbs",
+      "detail": "1d747fed1ef33643",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/validate_slab.pbs",
+      "detail": "3ceaa2df3b722856",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_mut1.F90",
+      "detail": "94e4f9999fff1397",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_mut2.F90",
+      "detail": "ef04339837ffee6f",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_mut3.F90",
+      "detail": "9f38c4e898588d29",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_new.F90",
+      "detail": "e81f10a65f90aac0",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_oracle.F90",
+      "detail": "3a12bf94f222c43c",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_oracle_v100.pbs",
+      "detail": "421020daafde0f9b",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/slab_ref.F90",
+      "detail": "16af6016bafae319",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/oracle/trans_probe.F90",
+      "detail": "a2d306fba2bdb062",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/fix0_ctl/namelist.input",
+      "detail": "6eda865ac172c7d9",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/fix0_flux/namelist.input",
+      "detail": "9ce8c5557aaad6d2",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/fix1_flux/namelist.input",
+      "detail": "d5e7388857f93069",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/fix1_rad/namelist.input",
+      "detail": "6a71c5cb64e47009",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/fix1_water/namelist.input",
+      "detail": "e0bc48508b819145",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working diagnostics/slab_port/fixtures/input_sounding",
+      "detail": "6aed509b22519dcd",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working SLAB_PORT_RESULTS.md",
+      "detail": "d39bf80ed6e159d5",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working UNIVERSAL_PORT_GATE.md",
+      "detail": "c6df9538fe84ce13",
+      "status": "PASS"
+    },
+    {
+      "check": "G/tracked-matches-working PHASE_LSM_PLAN.md",
+      "detail": "5bf58ad17cd73876",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal oracle",
+      "detail": "slab_oracle.o5617475",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal build",
+      "detail": "slab_build.o5617468",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal ideal_arms",
+      "detail": "slab_ideal.o5618035",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal model",
+      "detail": "slab_validate.o5618036",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal performance",
+      "detail": "slab_perf.o5618127",
+      "status": "PASS"
+    },
+    {
+      "check": "packet/terminal-literal decomposition",
+      "detail": "slab_decomp.o5618126",
+      "status": "PASS"
+    }
+  ],
+  "checks_failed": 0,
+  "checks_run": 202,
+  "format": "port-result-audit-v1",
+  "packet": "slab_port_result_reference.json",
+  "packet_sha256": "310f6e5a20180530873b0188608a85c44eecc99309ee31f685b84eef9f3bf943",
+  "status": "PASS"
+}

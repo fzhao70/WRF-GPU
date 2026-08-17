@@ -1,14 +1,27 @@
 # Running the GPU (OpenACC) build of this WRF tree
 
-This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, Kessler microphysics,
-the revised MM5 surface layer, and the full RRTMG longwave + shortwave radiation chain.
+This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, four microphysics
+schemes (Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave +
+shortwave radiation chain, and the thermal-diffusion slab land surface.
 Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc). It is written
 from the failures that actually happened, so do not skip the verification steps — several of
 them exist because the obvious check silently lies.
 
-Current known-good state: branch `phase7-kessler-moist`, commit `91d9da6`
-(radiation call 68.3 s at 400³/4 ranks; the step 6a–6c g-point work after it was reverted at
-`88e2a82` — see `phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it).
+Current known-good state, 2026-08-16: branch `phase8-rrtmg-sw-inatm`, commit **`02d6e63`**
+(slab land surface). Preceding landmarks on the same branch: `ae17b88` RRTMG step 18
+(cloud-overlap modes + both McICA RNGs), `fa63eca`/`a099ba8` RRTMG SW/LW driver staging.
+The step 6a–6c g-point work was reverted at `88e2a82` — see
+`phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it.
+
+**Before porting anything else, read `UNIVERSAL_PORT_GATE.md`.** It is the acceptance
+procedure for a port in this tree — four gates and one packet — and it replaced the
+seven-gate durable-packet chain on 2026-08-16.
+
+**Running the land surface:** `sf_surface_physics=1` needs `isfflx=1`. At `isfflx=2` the
+surface layer skips its flux block, `FLHC`/`FLQC` stay zero and the surface energy budget is
+degenerate — the scheme runs and does nothing. The LES land/sea mask is the single namelist
+scalar `ideal_xland` (1=land, 2=water); a mixed mask is impossible, because `phy_init`
+overwrites `XLAND` domain-wide (`module_physics_init.F:1259`).
 
 ---
 

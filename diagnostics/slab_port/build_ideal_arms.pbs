@@ -1,0 +1,166 @@
+#!/bin/bash
+#PBS -N slab_ideal
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=8:mpiprocs=1:ngpus=1:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=01:00:00
+#PBS -j oe
+
+# Resume of build_slab_arms.pbs.  The clean build and all six wrf.exe arms completed in job
+# 5617468; that job then aborted on an over-strict check on the ideal arms -- main's em_ideal
+# target legitimately rebuilds ideal_em.o as well, because ideal_em.F USEs module_initialize
+# and regenerating module_initialize_ideal.mod makes it out of date.  Its source is identical
+# in both arms, so the invariant that matters is not "exactly one compile" but "ideal_em.o is
+# byte-identical across the arms" -- which this job checks directly.
+#
+# Everything needed is already on disk: the clean archive, the canonical main/*.mod, arm G's
+# slab object, and the clean-base ideal link command.  Nothing is recompiled beyond the
+# initializer and ideal_em.o.
+
+set -u
+umask 022
+
+abort () { echo "SLAB IDEAL ABORT: $*" >&2; echo "SLAB_IDEAL_ARMS: FAIL"; exit 1; }
+
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export WRF_GPU_ARCH=v100
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+SLAB_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+SLAB_OUT=/glade/derecho/scratch/fzhao/WRF-GPU/phase0/slab_port/build
+SLAB_WORK=$SLAB_OUT/work
+SLAB_LOGS=$SLAB_OUT/logs
+SLAB_BIN=$SLAB_OUT/bin
+
+CLEAN_ARCHIVE=$SLAB_OUT/libwrflib.clean.a
+CANON_MODS=$SLAB_OUT/modules/canonical
+BASE_IDEAL_LINK=$SLAB_OUT/base_ideal_link_command.txt
+IDEAL_L0=$SLAB_WORK/module_initialize_ideal.L0.F
+IDEAL_BASE=$SLAB_WORK/module_initialize_ideal.head.F
+SLAB_PORTED=$SLAB_WORK/module_sf_slab.ported.F
+
+for f in "$CLEAN_ARCHIVE" "$BASE_IDEAL_LINK" "$IDEAL_BASE" "$SLAB_PORTED" \
+         "$SLAB_OUT/objects/module_sf_slab.G.o"; do
+  [ -f "$f" ] || abort "missing prerequisite $f"
+done
+[ -d "$CANON_MODS" ] || abort "missing canonical modules"
+
+# RE-PIN the L0 initializer from the LIVE tree.  This job is a resume, and the candidate is
+# whatever is in the tree now -- reusing the copy the original build pinned would silently
+# build a stale ideal.exe, which is exactly what happened on the first attempt.
+cp -p "$SLAB_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0" || abort "cannot re-pin L0 source"
+echo "L0 initializer (live) sha256=$(sha256sum "$IDEAL_L0" | awk '{print $1}')"
+echo "HEAD initializer      sha256=$(sha256sum "$IDEAL_BASE" | awk '{print $1}')"
+cmp -s "$IDEAL_L0" "$IDEAL_BASE" && abort "the live initializer is identical to git HEAD -- nothing to test"
+
+# The six wrf.exe arms were built against a pinned slab source.  If the live slab source has
+# moved since, those binaries are stale and this resume is not valid.
+[ "$(sha256sum "$SLAB_TREE/phys/module_sf_slab.F" | awk '{print $1}')" \
+  = "$(sha256sum "$SLAB_PORTED" | awk '{print $1}')" ] \
+  || abort "phys/module_sf_slab.F has changed since the arms were built -- rerun build_slab_arms.pbs"
+
+IDEAL_MD=$(sed -E \
+  's/^.*-byteswapio[[:space:]]+//; s#[[:space:]]+-r4[[:space:]]+-i4[[:space:]]+\.\./dyn_em/module_initialize_ideal\.f90[[:space:]]*$##' \
+  "$SLAB_OUT/base_ideal_compile_command.txt")
+grep -Fq -- "-module $SLAB_TREE/main" <<< "$IDEAL_MD" \
+  || abort "could not recover the clean-base initializer module/include path"
+
+cd "$SLAB_TREE" || abort "no tree"
+
+build_ideal_arm () {
+  local arm=$1 src=$2
+  local linklog=$SLAB_LOGS/ideal_${arm}.log
+
+  echo "=== ideal arm $arm : src=$(basename "$src")"
+  cp -p "$src" "$SLAB_TREE/dyn_em/module_initialize_ideal.F" || abort "$arm cannot stage initializer"
+
+  cp -p "$CLEAN_ARCHIVE" "$SLAB_TREE/main/libwrflib.a"
+  cp -p "$CANON_MODS"/*.mod "$SLAB_TREE/main/"
+  cp -p "$SLAB_OUT/objects/module_sf_slab.G.o" "$SLAB_TREE/phys/module_sf_slab.o"
+  ar r "$SLAB_TREE/main/libwrflib.a" "$SLAB_TREE/phys/module_sf_slab.o" > /dev/null 2>&1 \
+    || abort "$arm could not stage the production slab member"
+
+  rm -f "$SLAB_TREE/main/ideal.exe" "$SLAB_TREE/ideal.exe" \
+        "$SLAB_TREE/main/ideal_em.o" \
+        "$SLAB_TREE/dyn_em/module_initialize_ideal.o" "$SLAB_TREE/dyn_em/module_initialize_ideal.f90"
+  ( cd "$SLAB_TREE/main" && make -i -r WRF_SRC_ROOT_DIR="$SLAB_TREE" RLFLAGS="" \
+      MODULE_DIRS="$IDEAL_MD" SOLVER=em IDEAL_CASE=ideal em_ideal ) > "$linklog" 2>&1
+  [ -x "$SLAB_TREE/main/ideal.exe" ] || { tail -80 "$linklog" >&2; abort "$arm ideal build failed"; }
+  [ -s "$SLAB_TREE/dyn_em/module_initialize_ideal.o" ] || abort "$arm produced no initializer object"
+  [ "$(grep -cE 'NVFORTRAN-[SF]-' "$linklog")" -eq 0 ] || abort "$arm has a severe/fatal diagnostic"
+  [ "$(grep -cE '^time mpif90 -o \.\./dyn_em/module_initialize_ideal\.o -c ' "$linklog")" -eq 1 ] \
+    || abort "$arm did not compile the initializer exactly once"
+  # Nothing beyond the initializer and ideal_em.o may be compiled.
+  grep -E '^time mpif90 .* -c ' "$linklog" \
+    | grep -qvE 'module_initialize_ideal\.f90|ideal_em\.f90' \
+    && abort "$arm compiled an object other than the initializer or ideal_em"
+  [ "$(grep -cE '^time mpif90 -o ideal\.exe ' "$linklog")" -eq 1 ] \
+    || abort "$arm ideal link command count differs from one"
+  cmp -s <(grep -E '^time mpif90 -o ideal\.exe ' "$linklog") "$BASE_IDEAL_LINK" \
+    || { diff <(grep -E '^time mpif90 -o ideal\.exe ' "$linklog") "$BASE_IDEAL_LINK" | head >&2
+         abort "$arm ideal link command differs from the clean base"; }
+  [ "$(grep -cE 'undefined reference|collect2: error' "$linklog")" -eq 0 ] \
+    || abort "$arm ideal link has unresolved symbols"
+
+  cp -p "$SLAB_TREE/main/ideal.exe" "$SLAB_BIN/ideal.exe.$arm"
+  cp -p "$SLAB_TREE/dyn_em/module_initialize_ideal.o" "$SLAB_OUT/objects/module_initialize_ideal.${arm}.o"
+  cp -p "$SLAB_TREE/main/ideal_em.o" "$SLAB_OUT/objects/ideal_em.${arm}.o"
+  printf 'ideal_%s\t-\t%s\n' "$arm" "$(sha256sum "$SLAB_BIN/ideal.exe.$arm" | awk '{print $1}')" \
+    >> "$SLAB_OUT/arm_hashes.tsv"
+  ls -l "$SLAB_BIN/ideal.exe.$arm"
+}
+
+# Drop any earlier ideal_* rows so the inventory is not duplicated on a rerun.
+grep -v '^ideal_' "$SLAB_OUT/arm_hashes.tsv" > "$SLAB_OUT/arm_hashes.tsv.tmp" \
+  && mv "$SLAB_OUT/arm_hashes.tsv.tmp" "$SLAB_OUT/arm_hashes.tsv"
+
+build_ideal_arm i0 "$IDEAL_BASE"
+build_ideal_arm iL "$IDEAL_L0"
+
+# ideal_em.o is compiled from an unchanged source in both arms, but nvfortran embeds a
+# module-consistency hash symbol (_12ideal_em_f90_<hash>) derived from the interface of the
+# module it USEs.  module_initialize_ideal.mod legitimately differs between the arms, so that
+# one symbol -- and the debug/relocation entries that reference it -- differ too.  The
+# invariant that actually matters is that the CODE is the same, so compare .text.
+i0_text=$SLAB_OUT/objects/ideal_em.i0.text.bin
+iL_text=$SLAB_OUT/objects/ideal_em.iL.text.bin
+objcopy -O binary --only-section=.text "$SLAB_OUT/objects/ideal_em.i0.o" "$i0_text" \
+  || abort "cannot extract .text from ideal_em.i0.o"
+objcopy -O binary --only-section=.text "$SLAB_OUT/objects/ideal_em.iL.o" "$iL_text" \
+  || abort "cannot extract .text from ideal_em.iL.o"
+[ -s "$i0_text" ] || abort "ideal_em .text extraction produced an empty file"
+cmp -s "$i0_text" "$iL_text" \
+  || abort "ideal_em.o .text differs between the arms -- they are not a controlled pair"
+[ "$(diff <(nm "$SLAB_OUT/objects/ideal_em.i0.o") <(nm "$SLAB_OUT/objects/ideal_em.iL.o") \
+     | grep -c '^[<>]')" -le 2 ] \
+  || abort "ideal_em.o differs in more than the module-consistency symbol"
+echo "ideal_em.o .text byte-identical across arms (only the module-consistency hash symbol differs)."
+cmp -s "$SLAB_OUT/objects/module_initialize_ideal.i0.o" \
+       "$SLAB_OUT/objects/module_initialize_ideal.iL.o" \
+  && abort "the two initializer objects are identical -- the L0 change did not take"
+cmp -s "$SLAB_BIN/ideal.exe.i0" "$SLAB_BIN/ideal.exe.iL" \
+  && abort "the two ideal.exe arms are byte-identical -- the L0 change did not take"
+
+# ---------------------------------------------------------------------------------
+# Restore the live tree to the production sources and the production binaries.
+# ---------------------------------------------------------------------------------
+cp -p "$SLAB_PORTED" "$SLAB_TREE/phys/module_sf_slab.F"
+cp -p "$IDEAL_L0"    "$SLAB_TREE/dyn_em/module_initialize_ideal.F"
+cp -p "$SLAB_OUT/objects/module_sf_slab.G.o" "$SLAB_TREE/phys/module_sf_slab.o"
+cp -p "$CLEAN_ARCHIVE" "$SLAB_TREE/main/libwrflib.a"
+cp -p "$CANON_MODS"/*.mod "$SLAB_TREE/main/"
+ar r "$SLAB_TREE/main/libwrflib.a" "$SLAB_TREE/phys/module_sf_slab.o" > /dev/null 2>&1
+cp -p "$SLAB_BIN/wrf.exe.G"    "$SLAB_TREE/main/wrf.exe"
+cp -p "$SLAB_BIN/ideal.exe.iL" "$SLAB_TREE/main/ideal.exe"
+
+cmp -s "$SLAB_TREE/phys/module_sf_slab.F" "$SLAB_PORTED" || abort "live slab source not restored"
+cmp -s "$SLAB_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0" || abort "live initializer not restored"
+
+echo
+echo "arm inventory:"
+cat "$SLAB_OUT/arm_hashes.tsv"
+echo
+echo "SLAB_IDEAL_ARMS: PASS"

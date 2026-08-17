@@ -1,0 +1,223 @@
+#!/bin/bash
+#PBS -N slab_perf
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=200GB:gpu_type=v100_32gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+
+# =====================================================================================
+# SLAB GPU PORT -- separated performance.
+#
+# ONE estimand: `port` = candidate-host (arm H, slab on the CPU) vs candidate-GPU (arm G,
+# slab on the device).  Both binaries differ in exactly one archive member, so the step-time
+# difference is the whole effect of moving the scheme to the GPU and nothing else.
+#
+# The scheme is 2-D work once per step.  The honest prior (PHASE_LSM_PLAN A5) is that there
+# is NO meaningful arithmetic speedup and that the reason to port is deleting a host holdout
+# that drags managed pages off the device.  This job reports whatever it measures, including
+# "below the repeat floor", and never reports a change the floor cannot resolve.
+#
+# Method, from this project's accepted performance jobs:
+#   - 400^3 on one node, 4 ranks / 4 V100, gpu_bind_pbs.sh (NOT gpu_bind.sh: that one
+#     rewrites CUDA_VISIBLE_DEVICES to 0..n-1 and silently shares GPUs between two jobs)
+#   - interleaved H G G H, twice, so drift in either direction cannot masquerade as effect
+#   - steps 4..N scored; per-run median; per-arm median of run medians
+#   - co-tenancy is checked with pbsnodes, because it contaminates timing without failing
+#     anything (one config of the RRTMG performance job was lost to exactly this)
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "SLAB PERF ABORT: $*" >&2; echo "SLAB_PERFORMANCE: FAIL"; exit 1; }
+
+# Modules FIRST -- see the note in build_slab_arms.pbs; `module load ncarenv` exports WORK
+# and would clobber a same-named script variable.
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+SLAB_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+SLAB_P=/glade/derecho/scratch/fzhao/WRF-GPU/phase0
+SLAB_BASE=$SLAB_P/slab_port
+SLAB_BUILD=$SLAB_BASE/build
+SLAB_OUT=$SLAB_BASE/perf
+SLAB_BIND=$SLAB_P/gpu_bind_pbs.sh
+SLAB_NSTEP=120
+
+rm -rf "$SLAB_OUT"; mkdir -p "$SLAB_OUT/runs" || abort "cannot create $SLAB_OUT"
+
+NPL_PYTHON=$(
+  module load conda > /dev/null 2>&1
+  conda activate npl > /dev/null 2>&1
+  command -v python3
+)
+[ -x "$NPL_PYTHON" ] || abort "cannot resolve NPL Python"
+
+# ---------------------------------------------------------------------------------
+# G4 INTERLOCK.  Ordering is not identity: a PBS afterok dependency proves this job ran
+# after the model gate, not that it is timing the binaries the model gate passed.  The
+# two arm hashes must be supplied at submission and must match, or this job refuses.
+#   qsub -v EXPECTED_H_SHA=<...>,EXPECTED_G_SHA=<...> perf_slab.pbs
+# ---------------------------------------------------------------------------------
+for a in H G; do [ -x "$SLAB_BUILD/bin/wrf.exe.$a" ] || abort "missing wrf.exe.$a"; done
+[ -x "$SLAB_BUILD/bin/ideal.exe.iL" ] || abort "missing ideal.exe.iL"
+
+: "${EXPECTED_H_SHA:?supply EXPECTED_H_SHA at submission (qsub -v)}"
+: "${EXPECTED_G_SHA:?supply EXPECTED_G_SHA at submission (qsub -v)}"
+case "$EXPECTED_H_SHA" in AUTO_*|"") abort "EXPECTED_H_SHA is unpinned" ;; esac
+case "$EXPECTED_G_SHA" in AUTO_*|"") abort "EXPECTED_G_SHA is unpinned" ;; esac
+ACTUAL_H_SHA=$(sha256sum "$SLAB_BUILD/bin/wrf.exe.H" | awk '{print $1}')
+ACTUAL_G_SHA=$(sha256sum "$SLAB_BUILD/bin/wrf.exe.G" | awk '{print $1}')
+IDEAL_IL_SHA=$(sha256sum "$SLAB_BUILD/bin/ideal.exe.iL" | awk '{print $1}')
+echo "arm H sha256=$ACTUAL_H_SHA"
+echo "arm G sha256=$ACTUAL_G_SHA"
+echo "ideal.exe.iL sha256=$IDEAL_IL_SHA"
+[ "$ACTUAL_H_SHA" = "$EXPECTED_H_SHA" ] \
+  || abort "wrf.exe.H is not the binary the model gate passed (expected $EXPECTED_H_SHA)"
+[ "$ACTUAL_G_SHA" = "$EXPECTED_G_SHA" ] \
+  || abort "wrf.exe.G is not the binary the model gate passed (expected $EXPECTED_G_SHA)"
+echo "G4 interlock: both timed binaries match the model-gate arms."
+printf 'arm\tsha256\nH\t%s\nG\t%s\nideal_iL\t%s\n' \
+  "$ACTUAL_H_SHA" "$ACTUAL_G_SHA" "$IDEAL_IL_SHA" > "$SLAB_OUT/timed_binaries.sha256"
+
+NODE=$(hostname -s)
+echo "node=$NODE"
+nvidia-smi --query-gpu=index,name,uuid --format=csv,noheader
+pbsnodes "$NODE" 2>/dev/null | sed -n '1,60p' > "$SLAB_OUT/pbsnodes_before.txt"
+# Count DISTINCT PBS job IDs, not entries: pbsnodes lists one `jobs =` entry per allocated
+# CPU slot, so a single 16-cpu job shows 16 entries and a naive count calls a private node
+# "shared".  Only a second job ID is co-tenancy.
+MYJOB=${PBS_JOBID:-none}
+JOB_IDS=$(grep -o 'jobs = .*' "$SLAB_OUT/pbsnodes_before.txt" | sed 's/^jobs = //' \
+          | tr ',' '\n' | sed 's#/.*##' | tr -d ' ' | grep -v '^$' | sort -u)
+NJOBS=$(printf '%s\n' "$JOB_IDS" | grep -c . || true)
+echo "distinct PBS jobs on $NODE: $NJOBS  ($(printf '%s ' $JOB_IDS))"
+echo "this job: $MYJOB"
+if [ "$NJOBS" -gt 1 ]; then
+  echo "WARNING: $NODE is SHARED with another job -- timings may be contaminated."
+  echo "         One config of the RRTMG performance job was lost to exactly this."
+else
+  echo "$NODE is private to this job."
+fi
+
+# -------------------------------------------------------------------------------------
+# Fixture: 400^3 LES, slab on, isfflx=1 so the surface layer produces real exchange
+# coefficients and the scheme has work to do.
+# -------------------------------------------------------------------------------------
+SLAB_FX=$SLAB_OUT/fixture
+mkdir -p "$SLAB_FX"
+sed -e "s/^ run_seconds .*/ run_seconds                         = $SLAB_NSTEP,/" \
+    -e 's/^ e_we .*/ e_we                                = 400,   100,    151,/' \
+    -e 's/^ e_sn .*/ e_sn                                = 400,   100,    151,/' \
+    -e "s/^ history_interval_s .*/ history_interval_s                  = $SLAB_NSTEP, $SLAB_NSTEP, $SLAB_NSTEP,/" \
+    "$SLAB_BASE/fix1_flux/namelist.input" > "$SLAB_FX/namelist.input"
+cp "$SLAB_BASE/fix1_flux/input_sounding" "$SLAB_FX/"
+grep -E "e_we|e_sn|e_vert|run_seconds|sf_surface_physics|isfflx|history_interval_s" "$SLAB_FX/namelist.input"
+
+cp -p "$SLAB_BUILD/bin/ideal.exe.iL" "$SLAB_FX/ideal.exe"
+( cd "$SLAB_FX" && mpiexec -n 1 "$SLAB_BIND" ./ideal.exe > ideal.log 2>&1 )
+[ -f "$SLAB_FX/wrfinput_d01" ] || { tail -30 "$SLAB_FX/rsl.error.0000" >&2; abort "ideal.exe produced no 400^3 fixture"; }
+FIXSHA=$(sha256sum "$SLAB_FX/wrfinput_d01" | awk '{print $1}')
+echo "fixture wrfinput_d01 sha256=$FIXSHA"
+
+# -------------------------------------------------------------------------------------
+# Runs
+# -------------------------------------------------------------------------------------
+: > "$SLAB_OUT/timings.tsv"
+printf 'block\tposition\trun\tarm\tstep\telapsed_s\tscored\n' > "$SLAB_OUT/timings.tsv"
+
+run_one () {                            # run_one <block> <position> <arm>
+  local block=$1 pos=$2 arm=$3
+  local label="b${block}_p${pos}_${arm}"
+  local d=$SLAB_OUT/runs/$label
+  rm -rf "$d"; mkdir -p "$d"
+  cp "$SLAB_FX/namelist.input" "$d/"
+  cp -p "$SLAB_FX/wrfinput_d01" "$d/"
+  cp -p "$SLAB_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  ( cd "$d" && mpiexec -n 4 "$SLAB_BIND" ./wrf.exe > wrf.log 2>&1 )
+  local rc=$?
+  [ $rc -eq 0 ] || { tail -40 "$d/wrf.log" >&2; abort "$label rc=$rc"; }
+  grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.error.0000" || abort "$label did not complete"
+  if grep -Ei 'ILLEGAL_ADDRESS|LAUNCH_FAILED|out of memory|FATAL CALLED|(^|[^A-Za-z])NaN([^A-Za-z]|$)' \
+       "$d"/rsl.error.* >/dev/null 2>&1; then
+    abort "$label contains a crash/fatal signature"
+  fi
+  local n
+  n=$(awk -v block="$block" -v pos="$pos" -v run="$label" -v arm="$arm" -v out="$SLAB_OUT/timings.tsv" '
+        /Timing for main/ {n++; printf "%d\t%d\t%s\t%s\t%d\t%.9g\t%d\n",
+          block,pos,run,arm,n,$(NF-2)+0,(n>3) >> out}
+        END {print n+0}' "$d/rsl.out.0000")
+  [ "$n" -eq "$SLAB_NSTEP" ] || abort "$label has $n timing records, expected $SLAB_NSTEP"
+  # Record what was actually executed BEFORE deleting it, so the audit can re-derive
+  # arm identity from retained evidence rather than from this job's word.
+  sha256sum "$d/wrf.exe" | awk '{print $1}' > "$d/wrf.exe.sha256"
+  local ransha; ransha=$(cat "$d/wrf.exe.sha256")
+  case "$arm" in
+    H) [ "$ransha" = "$ACTUAL_H_SHA" ] || abort "$label executed a binary that is not arm H" ;;
+    G) [ "$ransha" = "$ACTUAL_G_SHA" ] || abort "$label executed a binary that is not arm G" ;;
+  esac
+  echo "  $label: $n steps, exe sha256=$ransha, wrfout sha256=$(sha256sum "$d"/wrfout_d01_* | awk '{print $1}')"
+  sha256sum "$d"/wrfout_d01_* | awk '{print $1}' > "$d/wrfout.sha256"
+  # keep only the timing evidence and the identity records
+  rm -f "$d"/wrfout_d01_* "$d"/wrf.exe "$d"/wrfinput_d01
+}
+
+echo "=== block 1 (H G G H) ==="
+run_one 1 1 H; run_one 1 2 G; run_one 1 3 G; run_one 1 4 H
+echo "=== block 2 (H G G H) ==="
+run_one 2 1 H; run_one 2 2 G; run_one 2 3 G; run_one 2 4 H
+
+pbsnodes "$NODE" 2>/dev/null | sed -n '1,60p' > "$SLAB_OUT/pbsnodes_after.txt"
+
+# -------------------------------------------------------------------------------------
+# Statistics
+# -------------------------------------------------------------------------------------
+"$NPL_PYTHON" - "$SLAB_OUT/timings.tsv" <<'PY' | tee "$SLAB_OUT/summary.txt"
+import csv, statistics, sys, collections
+rows = list(csv.DictReader(open(sys.argv[1]), delimiter='\t'))
+scored = [r for r in rows if r['scored'] == '1']
+by_run = collections.OrderedDict()
+for r in scored:
+    by_run.setdefault((r['arm'], r['run']), []).append(float(r['elapsed_s']))
+
+print(f"scored step records: {len(scored)}  runs: {len(by_run)}")
+print()
+print(f"{'run':<14}{'arm':<4}{'n':>5}{'median':>12}{'min':>12}{'max':>12}")
+run_medians = collections.defaultdict(list)
+for (arm, run), v in by_run.items():
+    m = statistics.median(v)
+    run_medians[arm].append(m)
+    print(f"{run:<14}{arm:<4}{len(v):>5}{m:>12.5f}{min(v):>12.5f}{max(v):>12.5f}")
+
+print()
+out = {}
+for arm in ('H', 'G'):
+    v = run_medians[arm]
+    out[arm] = dict(median=statistics.median(v), floor=min(v), top=max(v), span=max(v)-min(v))
+    print(f"arm {arm}: run-median={out[arm]['median']:.5f} s  "
+          f"floor-max={out[arm]['floor']:.5f}-{out[arm]['top']:.5f}  "
+          f"repeat span={out[arm]['span']:.5f} s")
+
+h, g = out['H']['median'], out['G']['median']
+delta = g - h
+ratio = g / h
+span = max(out['H']['span'], out['G']['span'])
+print()
+print(f"estimand `port` (candidate-host H -> candidate-GPU G) on the 400^3 LES step:")
+print(f"  H = {h:.5f} s/step,  G = {g:.5f} s/step")
+print(f"  delta = {delta:+.5f} s/step   G/H = {ratio:.10f}   change = {100*(ratio-1):+.6f}%")
+print(f"  larger repeat span = {span:.5f} s   |delta|/span = {abs(delta)/span if span else float('inf'):.3f}")
+if abs(delta) <= span:
+    print("  VERDICT: the effect is NOT resolved by this measurement -- |delta| is inside the "
+          "repeat floor.  Report it as below the floor, not as a speedup or a regression.")
+else:
+    print("  VERDICT: the effect exceeds the repeat span by "
+          f"{abs(delta)/span:.2f}x and is resolved.")
+PY
+
+echo
+echo "SLAB_PERFORMANCE: DONE"

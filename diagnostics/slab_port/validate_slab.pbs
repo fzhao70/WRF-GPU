@@ -1,0 +1,309 @@
+#!/bin/bash
+#PBS -N slab_validate
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+
+# =====================================================================================
+# SLAB GPU PORT -- whole-model validation.
+#
+# Stage 1  L0 fixture.  The pre-L0 and L0 ideal.exe arms must produce a BYTE-identical
+#          wrfinput_d01 on the sf_surface_physics = 0 configuration; the guard in
+#          dyn_em/module_initialize_ideal.F is what ~40 pinned fixtures in this project
+#          depend on.  Then generate the sf_surface_physics = 1 fixtures and prove the
+#          soil state they carry is physical rather than merely present.
+#
+# Stage 2  Whole-model runs.  Six wrf.exe arms x the slab fixtures, 4 ranks on 4 V100s.
+#
+# Stage 3  Exact comparisons over EVERY wrfout variable and record:
+#            fix0_flux P vs G   slab is never called -- must be exact (tests the experiment)
+#            fix1*     P vs H   transcription, host, normal codegen
+#            fix1*     sP vs sH transcription, host, no contraction
+#            fix1*     sH vs sG device vs host with contraction removed -- decides bit-identity
+#            fix1*     H  vs G  device vs host as shipped (reported, not gated)
+#
+# Stage 4  Exercise proof.  A fixture that produces no surface flux validates nothing.
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "SLAB VALIDATE ABORT: $*" >&2; echo "SLAB_VALIDATION: FAIL"; exit 1; }
+
+# Modules FIRST: `module load ncarenv` exports WORK (and friends) and will clobber any
+# variable of the same name set above it.  All script variables are defined after it and
+# are SLAB_-prefixed so no NCAR module can collide with them.
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+SLAB_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+SLAB_P=/glade/derecho/scratch/fzhao/WRF-GPU/phase0
+SLAB_BASE=$SLAB_P/slab_port
+SLAB_BUILD=$SLAB_BASE/build
+SLAB_OUT=$SLAB_BASE/validate
+SLAB_CMP=$SLAB_TREE/diagnostics/microphysics_1_4_6_24
+
+rm -rf "$SLAB_OUT"
+mkdir -p "$SLAB_OUT/runs" "$SLAB_OUT/compare" "$SLAB_OUT/fixtures" || abort "cannot create $SLAB_OUT"
+
+NPL_PYTHON=$(
+  module load conda > /dev/null 2>&1
+  conda activate npl > /dev/null 2>&1
+  command -v python3
+)
+[ -x "$NPL_PYTHON" ] || abort "cannot resolve NPL Python"
+"$NPL_PYTHON" -c 'import netCDF4, numpy' || abort "NPL Python lacks netCDF4/numpy"
+
+for a in P H G sP sH sG; do
+  [ -x "$SLAB_BUILD/bin/wrf.exe.$a" ] || abort "missing wrf.exe.$a -- run build_slab_arms.pbs first"
+done
+[ -x "$SLAB_BUILD/bin/ideal.exe.i0" ] && [ -x "$SLAB_BUILD/bin/ideal.exe.iL" ] || abort "missing ideal.exe arms"
+echo "arm inventory:"; cat "$SLAB_BUILD/arm_hashes.tsv"
+
+FAILURES=0
+note_fail () { echo "SLAB VALIDATE FAILURE: $*"; FAILURES=$((FAILURES+1)); }
+
+# -------------------------------------------------------------------------------------
+# Stage 1 -- fixtures
+# -------------------------------------------------------------------------------------
+make_fixture () {                       # make_fixture <fixture> <ideal arm>
+  local fx=$1 arm=$2
+  local d=$SLAB_OUT/fixtures/${fx}_${arm}
+  mkdir -p "$d"
+  cp "$SLAB_BASE/$fx/namelist.input" "$d/"
+  cp "$SLAB_BASE/$fx/input_sounding" "$d/"
+  for f in "$SLAB_BASE/$fx"/*; do
+    [ -L "$f" ] && ln -sf "$(readlink -f "$f")" "$d/$(basename "$f")"
+  done
+  cp -p "$SLAB_BUILD/bin/ideal.exe.$arm" "$d/ideal.exe"
+  ( cd "$d" && mpiexec -n 1 "$SLAB_P/gpu_bind_pbs.sh" ./ideal.exe > ideal.log 2>&1 )
+  [ -f "$d/wrfinput_d01" ] || { tail -30 "$d/rsl.error.0000" 2>/dev/null >&2
+                                tail -30 "$d/ideal.log" >&2; abort "$fx/$arm produced no wrfinput_d01"; }
+  echo "$fx/$arm wrfinput_d01 sha256=$(sha256sum "$d/wrfinput_d01" | awk '{print $1}')"
+}
+
+echo "=== Stage 1: fixtures ==="
+make_fixture fix0_ctl  i0
+make_fixture fix0_ctl  iL
+make_fixture fix0_flux i0
+make_fixture fix0_flux iL
+make_fixture fix1_flux  iL
+make_fixture fix1_rad   iL
+make_fixture fix1_water iL
+
+# L0 acceptance: a bit-identity proof, not a code review.
+for fx in fix0_ctl fix0_flux; do
+  if cmp -s "$SLAB_OUT/fixtures/${fx}_i0/wrfinput_d01" "$SLAB_OUT/fixtures/${fx}_iL/wrfinput_d01"; then
+    echo "L0 IDENTITY $fx: PASS (wrfinput_d01 byte-identical across the initializer change)"
+  else
+    note_fail "L0 IDENTITY $fx: the guarded fixture change altered a sf_surface_physics=0 wrfinput_d01"
+    cmp "$SLAB_OUT/fixtures/${fx}_i0/wrfinput_d01" "$SLAB_OUT/fixtures/${fx}_iL/wrfinput_d01" | head -5
+  fi
+done
+
+# The slab fixtures must differ from the baseline -- otherwise the guard never fired.
+for fx in fix1_flux fix1_rad fix1_water; do
+  cmp -s "$SLAB_OUT/fixtures/fix0_ctl_iL/wrfinput_d01" "$SLAB_OUT/fixtures/${fx}_iL/wrfinput_d01" \
+    && note_fail "$fx wrfinput_d01 is identical to the sf_surface_physics=0 fixture -- L0 did not fire"
+done
+# The water fixture must carry XLAND=2 where the land fixtures carry 1.
+cmp -s "$SLAB_OUT/fixtures/fix1_flux_iL/wrfinput_d01" "$SLAB_OUT/fixtures/fix1_water_iL/wrfinput_d01" \
+  && note_fail "the ideal_xland=2 fixture is identical to the ideal_xland=1 one"
+
+"$NPL_PYTHON" - "$SLAB_OUT/fixtures/fix1_flux_iL/wrfinput_d01" \
+  "$SLAB_OUT/fixtures/fix1_rad_iL/wrfinput_d01" \
+  "$SLAB_OUT/fixtures/fix1_water_iL/wrfinput_d01" <<'PY' \
+  > "$SLAB_OUT/fixture_sanity.txt" 2>&1
+import sys, numpy as np, netCDF4
+ok = True
+for path in sys.argv[1:]:
+    with netCDF4.Dataset(path) as ds:
+        xland = np.asarray(ds.variables['XLAND'][0]); tslb = np.asarray(ds.variables['TSLB'][0])
+        tsk   = np.asarray(ds.variables['TSK'][0]);   tmn  = np.asarray(ds.variables['TMN'][0])
+        zs    = np.asarray(ds.variables['ZS'][0]);    dzs  = np.asarray(ds.variables['DZS'][0])
+        land, water = xland < 1.5, xland >= 1.5
+        print(f"--- {path}")
+        print(f"  XLAND unique={np.unique(xland)}  land={land.sum()} water={water.sum()}")
+        print(f"  ZS ={zs}")
+        print(f"  DZS={dzs}")
+        print(f"  TSK  min/max={tsk.min():.6f}/{tsk.max():.6f}")
+        print(f"  TMN  min/max={tmn.min():.6f}/{tmn.max():.6f}")
+        print(f"  TSLB shape={tslb.shape} min/max={tslb.min():.6f}/{tslb.max():.6f}")
+        for l in range(tslb.shape[0]):
+            print(f"    layer {l+1}: min={tslb[l].min():.6f} max={tslb[l].max():.6f}")
+        lo, hi = np.minimum(tsk, tmn), np.maximum(tsk, tmn)
+        inrange = np.all((tslb >= lo - 1e-4) & (tslb <= hi + 1e-4))
+        mono = np.all(np.diff(tslb, axis=0) <= 1e-6) or np.all(np.diff(tslb, axis=0) >= -1e-6)
+        # layer 1 must sit at TSK and the last layer at TMN (linear interpolation endpoints)
+        end1 = np.allclose(tslb[0], tsk, atol=1e-3); endN = np.allclose(tslb[-1], tmn, atol=1e-3)
+        print(f"  TSLB between TSK and TMN: {inrange}   monotone in depth: {mono}")
+        print(f"  TSLB layer1==TSK: {end1}   layerN==TMN: {endN}")
+        print(f"  ZS strictly increasing: {bool(np.all(np.diff(zs) > 0))}")
+        print(f"  DZS doubling: {np.allclose(dzs[1:], 2*dzs[:-1])}   DZS[0]={dzs[0]}")
+        if not (inrange and mono and end1 and endN and len(np.unique(xland)) == 1):
+            ok = False
+            print("  FIXTURE SANITY: FAIL")
+        if zs.max() <= 0 or dzs.min() <= 0:
+            ok = False; print("  ZS/DZS were never initialised")
+print("FIXTURE_SANITY:", "PASS" if ok else "FAIL")
+PY
+cat "$SLAB_OUT/fixture_sanity.txt"
+grep -q '^FIXTURE_SANITY: PASS' "$SLAB_OUT/fixture_sanity.txt" || note_fail "slab fixture soil state is not physical"
+
+# -------------------------------------------------------------------------------------
+# Stage 2 -- whole-model runs
+# -------------------------------------------------------------------------------------
+echo "=== Stage 2: model runs ==="
+run_arm () {                            # run_arm <fixture> <arm>
+  local fx=$1 arm=$2
+  local d=$SLAB_OUT/runs/${fx}_${arm}
+  rm -rf "$d"; mkdir -p "$d"
+  cp "$SLAB_BASE/$fx/namelist.input" "$d/"
+  for f in "$SLAB_BASE/$fx"/*; do
+    [ -L "$f" ] && ln -sf "$(readlink -f "$f")" "$d/$(basename "$f")"
+  done
+  cp -p "$SLAB_OUT/fixtures/${fx}_iL/wrfinput_d01" "$d/"
+  cp -p "$SLAB_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  ( cd "$d" && mpiexec -n 4 "$SLAB_P/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 )
+  local w
+  w=$(ls "$d"/wrfout_d01_* 2>/dev/null | head -1)
+  [ -n "$w" ] || { tail -40 "$d/rsl.error.0000" 2>/dev/null >&2; abort "$fx/$arm produced no wrfout"; }
+  grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.out.0000" || abort "$fx/$arm did not complete"
+  echo "$fx/$arm -> $(basename "$w")  sha256=$(sha256sum "$w" | awk '{print $1}')"
+}
+
+for a in P G;              do run_arm fix0_flux  "$a"; done
+for a in P H G sP sH sG;   do run_arm fix1_flux  "$a"; done
+for a in P H G sP sH sG;   do run_arm fix1_rad   "$a"; done
+for a in P H G sP sH sG;   do run_arm fix1_water "$a"; done
+
+# -------------------------------------------------------------------------------------
+# Stage 3 -- exact comparisons over every variable and record
+# -------------------------------------------------------------------------------------
+echo "=== Stage 3: comparisons ==="
+compare () {                            # compare <fixture> <left arm> <right arm> <gate|report>
+  local fx=$1 l=$2 r=$3 gate=$4
+  local label="${fx}_${l}_vs_${r}"
+  local lw rw
+  lw=$(ls "$SLAB_OUT/runs/${fx}_${l}"/wrfout_d01_* | head -1)
+  rw=$(ls "$SLAB_OUT/runs/${fx}_${r}"/wrfout_d01_* | head -1)
+  ( cd "$SLAB_CMP" && "$NPL_PYTHON" compare_microphysics_wrf.py --mode exact --label "$label" \
+      --left "$lw" --right "$rw" \
+      --metrics "$SLAB_OUT/compare/${label}.tsv" --summary "$SLAB_OUT/compare/${label}.json" ) \
+      > "$SLAB_OUT/compare/${label}.log" 2>&1
+  local rc=$?
+  local changed vars vals
+  changed=$("$NPL_PYTHON" -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get("changed_field_records","?"),d.get("numeric_field_records","?"),d.get("changed_values","?"),d.get("numeric_values","?"))' "$SLAB_OUT/compare/${label}.json" 2>/dev/null)
+  set -- $changed; changed=${1:-?}; vars=${2:-?}; vals=${3:-?}
+  if [ $rc -eq 0 ]; then
+    echo "  $label : EXACT  (0 of $vars field-records changed)"
+  else
+    echo "  $label : DIFFERS ($changed of $vars field-records, $vals values)"
+    # TSV columns: 1 comparison 2 record 3 time 4 variable 5 dtype 6 count 7 changed
+    #              8 max_abs 9 max_rel 10 max_ulp 11.. indices
+    awk -F'\t' 'NR==1{next} $7+0>0 {printf "      %-14s rec=%s changed=%s/%s max_abs=%s max_rel=%s max_ulp=%s\n",$4,$2,$7,$6,$8,$9,$10}' \
+      "$SLAB_OUT/compare/${label}.tsv" | head -25
+    awk -F'\t' 'NR==1{next} {if($9+0>mr){mr=$9+0;mrv=$4} if($10+0>mu){mu=$10+0;muv=$4}}
+                END{printf "      envelope: max_rel=%.6g (%s)  max_ulp=%d (%s)\n",mr,mrv,mu,muv}' \
+      "$SLAB_OUT/compare/${label}.tsv"
+    if [ "$gate" = "gate" ]; then note_fail "$label was required to be exact"; fi
+    # A non-finite value is a defect in any mode.
+    if [ "$(awk -F'\t' 'NR==1{next} ($8 ~ /[Nn][Aa][Nn]|[Ii][Nn][Ff]/)||($9 ~ /[Nn][Aa][Nn]|[Ii][Nn][Ff]/){n++} END{print n+0}' "$SLAB_OUT/compare/${label}.tsv")" -ne 0 ]; then
+      note_fail "$label produced a non-finite value"
+    fi
+  fi
+}
+
+# GATED: every one of these runs slab on the HOST on both sides, so the restructured source
+# must be bit-identical to the pre-port source.  This is the transcription proof.
+compare fix0_flux P  G  gate     # slab is never called here at all -- tests the experiment
+for fx in fix1_flux fix1_rad fix1_water; do
+  compare "$fx" P  H  gate       # transcription, host, normal codegen
+  compare "$fx" sP sH gate       # transcription, host, contraction removed
+done
+# Over water SLAB touches nothing but CAPG/QSFC/CHKLOWQ, none of which involve a
+# transcendental, so even the DEVICE arm has to be exact here.  If it is not, the ocean
+# mask leaks -- which is exactly the property the removal of the XLDCOL row test rests on.
+compare fix1_water sH sG gate
+compare fix1_water H  G  gate
+
+# REPORTED, NOT GATED: these put slab on the DEVICE on one side.  The direct oracle
+# (phase0/slab_port/oracle, job 5617455) established that the device residual is NOT
+# contraction -- it is the device libm: EXP differs from the host by up to 2 ULP on 26%
+# of the arguments this scheme uses and x**y by 1 ULP, identically under -Mnofma and
+# device nofma, while integer powers and pure +-*/ are exact.  Bit-identity across the
+# host/device boundary is therefore not achievable here, and demanding it would be a
+# false gate.  What IS gated: no integer drift, no non-finite value (both enforced by the
+# comparator and the check above).  The envelope is reported for the record.
+for fx in fix1_flux fix1_rad; do
+  compare "$fx" sH sG report     # device vs host, contraction removed -- the tightest arm
+  compare "$fx" H  G  report     # device vs host as shipped
+  compare "$fx" sP sG report     # pre-port host vs ported device, contraction removed
+done
+
+# -------------------------------------------------------------------------------------
+# Stage 4 -- exercise proof
+# -------------------------------------------------------------------------------------
+echo "=== Stage 4: was the scheme actually exercised? ==="
+# A fixture that produces no surface flux validates nothing.  The land fixtures must show
+# the scheme doing real work; the water fixture must show it doing NONE, which is the
+# whole-model test of the ocean mask.
+for fx in fix1_flux fix1_rad fix1_water; do
+  echo "--- $fx (arm G)"
+  "$NPL_PYTHON" - "$fx" "$(ls "$SLAB_OUT/runs/${fx}_G"/wrfout_d01_* | head -1)" <<'PY'
+import sys, numpy as np, netCDF4
+fx, path = sys.argv[1], sys.argv[2]
+ok = True
+with netCDF4.Dataset(path) as ds:
+    n = len(ds.dimensions['Time'])
+    xland = np.asarray(ds.variables['XLAND'][0])
+    land, water = xland < 1.5, xland >= 1.5
+    tsk  = np.asarray(ds.variables['TSK'][:]);  tslb = np.asarray(ds.variables['TSLB'][:])
+    hfx  = np.asarray(ds.variables['HFX'][:]);  qfx  = np.asarray(ds.variables['QFX'][:])
+    lh   = np.asarray(ds.variables['LH'][:]);   t2   = np.asarray(ds.variables['T2'][:])
+    dtsk = tsk[-1] - tsk[0]
+    dts  = tslb[-1, 0] - tslb[0, 0]
+    print(f"  time records={n}  XLAND unique={np.unique(xland)}  land={land.sum()} water={water.sum()}")
+    print(f"  TSK    |delta| max={np.abs(dtsk).max():.6e}   spread at t_end={tsk[-1].max()-tsk[-1].min():.6e}")
+    print(f"  TSLB(1)|delta| max={np.abs(dts).max():.6e}")
+    print(f"  HFX    t_end min/max={hfx[-1].min():.6f}/{hfx[-1].max():.6f}  spread={hfx[-1].max()-hfx[-1].min():.6f}")
+    print(f"  QFX    t_end min/max={qfx[-1].min():.6e}/{qfx[-1].max():.6e}")
+    print(f"  LH     t_end min/max={lh[-1].min():.6f}/{lh[-1].max():.6f}")
+    print(f"  T2     t_end min/max={t2[-1].min():.6f}/{t2[-1].max():.6f}  spread={t2[-1].max()-t2[-1].min():.6e}")
+    if fx == 'fix1_water':
+        # What SLAB owns over water: nothing but CAPG, QSFC and CHKLOWQ.  TSK and TSLB are
+        # the fields it must leave alone, and they are the mask test.  HFX/QFX/LH are NOT:
+        # with isfflx=1 the surface layer computes them for every column and SLAB only
+        # overwrites them on land, so non-zero HFX over water is correct, not a leak.
+        if not water.all():        ok=False; print("  the ideal_xland=2 fixture is not all water")
+        if np.abs(dtsk).max() > 0: ok=False; print("  TSK MOVED over water -- the ocean mask leaks")
+        if np.abs(dts).max()  > 0: ok=False; print("  soil layer 1 MOVED over water -- the ocean mask leaks")
+        if np.abs(tslb[-1] - tslb[0]).max() > 0:
+            ok=False; print("  some soil layer MOVED over water -- the ocean mask leaks")
+    else:
+        if not land.all():                   ok=False; print("  fixture is not all land")
+        if np.abs(dtsk).max() <= 0:          ok=False; print("  TSK never moved")
+        if np.abs(dts).max()  <= 0:          ok=False; print("  soil layer 1 never moved")
+        if np.abs(hfx[-1]).max() <= 0:       ok=False; print("  HFX is identically zero")
+        if hfx[-1].max()-hfx[-1].min() <= 0: ok=False; print("  HFX is spatially uniform")
+        if np.abs(lh[-1]).max() <= 0:        ok=False; print("  LH is identically zero")
+        if t2[-1].max()-t2[-1].min() <= 0:   ok=False; print("  SFCDIAGS T2 is spatially uniform")
+print("EXERCISED:", "PASS" if ok else "FAIL")
+PY
+done > "$SLAB_OUT/exercise.txt" 2>&1
+cat "$SLAB_OUT/exercise.txt"
+[ "$(grep -c '^EXERCISED: PASS' "$SLAB_OUT/exercise.txt")" -eq 3 ] \
+  || note_fail "a slab fixture did not actually exercise the scheme"
+
+echo
+if [ $FAILURES -eq 0 ]; then
+  echo "SLAB_VALIDATION: PASS"
+else
+  echo "SLAB_VALIDATION: FAIL ($FAILURES gated checks failed)"
+  exit 1
+fi

@@ -1,5 +1,24 @@
 # WRF v4.8.0 OpenACC GPU Port — Plan & Progress
 
+
+> ## STATUS 2026-08-16 — read this before trusting anything below
+>
+> Ported and validated since this document was last accurate: all four microphysics schemes
+> (Kessler, WSM5, WSM6, WSM7), the full RRTMG longwave+shortwave chain including every
+> cloud-overlap mode and both McICA RNGs, and the **thermal-diffusion slab land surface
+> (`sf_surface_physics=1`, commit `02d6e63`, −7.404% on the 400³ step)**.
+>
+> Current documents, in reading order:
+> - `SLAB_PORT_RESULTS.md` — the slab port, its evidence and its traps (newest work)
+> - `UNIVERSAL_PORT_GATE.md` — **the acceptance procedure for any port in this tree**, which
+>   replaced the seven-gate durable-packet chain on 2026-08-16
+> - `PHASE_LSM_PLAN.md` — slab (done) and unified Noah (not started)
+> - `phase0/SESSION_2026-08-16_HANDOFF.md` — state of the combined-build integration
+> - `diagnostics/slab_port/` — the tracked slab harness and its result packet
+> **What this file is:** the Phase 0–3 hub — codebase survey, phased plan, build config,
+> diffusion, dycore, residency. It stops before radiation, before every microphysics chain,
+> and before the land surface. Its §5 standing rules are still binding.
+
 Project: GPU-accelerate WRF v4.8.0 with OpenACC (NVIDIA nvhpc/nvfortran), targeted at
 fine-grid LES runs (`bl_pbl_physics=0`, `cu_physics=0`, `diff_opt=2`, `km_opt=2/3`,
 little or no microphysics). Target hardware: NVIDIA A100-80GB (cc80) — NCAR
