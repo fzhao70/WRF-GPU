@@ -12550,23 +12550,31 @@ contains
                                                       !   (lw aerosols/scattering not yet available)
       integer, intent(in) :: calc_clean_atm_diag      ! Control for clean air diagnositic calls for WRF-Chem
 
-! ----- Output -----
+! ----- Partial batch output -----
+!
+! Whole caller arrays span all inner chunks and the downstream scatters.
+! This call defines only columns icoff:icoff+ncol-1, at flux levels
+! 1:nlay+1 and heating levels 1:nlay. Preserve previously defined elements
+! outside that region; later chunks must not undefine earlier results.
+! No prior output value is read here. The first call may receive undefined
+! storage, but a consumer may read only elements defined by completed calls.
+! Keep whole-array arguments and scalar icoff; do not pass column sections.
 
-      real(kind=rb), intent(out) :: uflx(:,:)         ! Total sky longwave upward flux (W/m2)
+      real(kind=rb), intent(inout) :: uflx(:,:)         ! Total sky longwave upward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
-      real(kind=rb), intent(out) :: dflx(:,:)         ! Total sky longwave downward flux (W/m2)
+      real(kind=rb), intent(inout) :: dflx(:,:)         ! Total sky longwave downward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
-      real(kind=rb), intent(out) :: hr(:,:)           ! Total sky longwave radiative heating rate (K/d)
+      real(kind=rb), intent(inout) :: hr(:,:)           ! Total sky longwave radiative heating rate (K/d)
                                                       !    Dimensions: (ncol,nlay)
-      real(kind=rb), intent(out) :: uflxc(:,:)        ! Clear sky longwave upward flux (W/m2)
+      real(kind=rb), intent(inout) :: uflxc(:,:)        ! Clear sky longwave upward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
-      real(kind=rb), intent(out) :: dflxc(:,:)        ! Clear sky longwave downward flux (W/m2)
+      real(kind=rb), intent(inout) :: dflxc(:,:)        ! Clear sky longwave downward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
-      real(kind=rb), intent(out) :: hrc(:,:)          ! Clear sky longwave radiative heating rate (K/d)
+      real(kind=rb), intent(inout) :: hrc(:,:)          ! Clear sky longwave radiative heating rate (K/d)
                                                       !    Dimensions: (ncol,nlay)
-      real(kind=rb), intent(out) :: uflxcln(:,:)      ! Clean sky longwave upward flux (W/m2)
+      real(kind=rb), intent(inout) :: uflxcln(:,:)      ! Clean sky longwave upward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
-      real(kind=rb), intent(out) :: dflxcln(:,:)      ! Clean sky longwave downward flux (W/m2)
+      real(kind=rb), intent(inout) :: dflxcln(:,:)      ! Clean sky longwave downward flux (W/m2)
                                                       !    Dimensions: (ncol,nlay+1)
 
 ! ----- Local -----
@@ -13029,15 +13037,11 @@ contains
       enddo
 !  ^^ end of the DEVICE kernel.
 
-! *** PHASE RRTMG BUGFIX: pull the kernel's results back before the host scatters them to (i,j).
-! MEASURED: without this, rtrnmc computed totdflux(0) = 368.97 CORRECTLY on the device (reference
-! GLW = 369.0) while the host output loop read its own unwritten copy and reported GLW = 0.
-!$acc update self(s_totuflux, s_totdflux, s_fnet, s_htr, s_totuclfl, s_totdclfl, s_fnetc, s_htrc,  &
-!$acc        s_totuclnlfl, s_totdclnlfl, s_fnetcln, s_htrcln)
+! *** PHASE RRTMG BUGFIX: keep the kernel's results on the device.
+! The following device kernels copy fluxes and heating rates to the whole output arrays.
 
-!  Transfer up and down fluxes and heating rate to output arrays, on the HOST.
+!  Transfer up and down fluxes and heating rate to output arrays, on the DEVICE.
 !  Vertical indexing goes from bottom to top; reverse here for GCM if necessary.
-      do iplon = 1, ncol
 ! *** PHASE RRTMG BUGFIX: write at the ABSOLUTE column index.
 ! The caller used to slice these, i.e. `call rrtmg_lw(..., dflx(ic0:ic1,:), ...)` into
 ! `intent(out) :: dflx(:,:)`. Because dflx is (nbatch, nlev), that section is a sub-range of the
@@ -13045,6 +13049,8 @@ contains
 ! temporary. MEASURED: dflx(1,1) was correct (368.97) inside rrtmg_lw and 0 in RRTMG_LWRAD -- the
 ! copy-out never delivered in the GPU build (it does on the host, which is why the isolation build
 ! was bit-identical). Passing the arrays WHOLE and offsetting here removes the temporary entirely.
+!$acc parallel loop gang vector collapse(2)
+      do iplon = 1, ncol
          do k = 0, nlayers
             uflx(icoff+iplon-1,k+1) = s_totuflux((k)+1,iplon)
             dflx(icoff+iplon-1,k+1) = s_totdflux((k)+1,iplon)
@@ -13053,11 +13059,14 @@ contains
             uflxcln(icoff+iplon-1,k+1) = s_totuclnlfl((k)+1,iplon)
             dflxcln(icoff+iplon-1,k+1) = s_totdclnlfl((k)+1,iplon)
          enddo
+      enddo
+
+!$acc parallel loop gang vector collapse(2)
+      do iplon = 1, ncol
          do k = 0, nlayers-1
             hr(icoff+iplon-1,k+1) = s_htr((k)+1,iplon)
             hrc(icoff+iplon-1,k+1) = s_htrc((k)+1,iplon)
          enddo
-
       enddo
 
       end subroutine rrtmg_lw

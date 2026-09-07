@@ -981,6 +981,7 @@ CONTAINS
 
    REAL    ::    next_rad_time, DTaccum
    LOGICAL ::    run_param , doing_adapt_dt , decided
+   LOGICAL :: residency_supported
    LOGICAL ::    flg_lw, flg_sw
 !ZCX
    REAL    ::    cldji,cldlji
@@ -1186,6 +1187,27 @@ CONTAINS
    IF ( PRESENT(solar_opt) ) THEN
       solar_opt_local = solar_opt
    END IF
+! Scoped residency path; unsupported physics retains the existing host loops.
+   residency_supported = .false.
+#if (EM_CORE == 1) && (WRF_CHEM == 0) && (WRF_CMAQ == 0)
+   residency_supported = lw_physics == RRTMG_LWSCHEME .and. &
+                         sw_physics == RRTMG_SWSCHEME .and. mp_physics == 6 .and. &
+                         icloud == 1 .and. swint_opt == 0 .and. solar_opt_local == 0 .and. &
+                         sw_eclipse == 0 .and. icloud_cu == 0 .and. aercu_opt == 0 .and. &
+                         aer_opt == 0 .and. id == 1 .and. num_tiles == 1 .and. kts == 1
+   if (present(slope_rad)) then
+      if (slope_rad /= 0) residency_supported = .false.
+   end if
+   if (present(topo_shading)) then
+      if (topo_shading /= 0) residency_supported = .false.
+   end if
+   if (present(F_QV) .and. present(F_QC) .and. present(F_QI) .and. present(F_QS)) then
+      if (.not.(F_QV .and. F_QC .and. F_QI .and. F_QS)) residency_supported = .false.
+   else
+      residency_supported = .false.
+   end if
+   if (.not.present(QI_BL)) residency_supported = .false.
+#endif
    Solar_step: IF (run_param .or. solar_opt_local == 1 .or. swint_opt == 2) THEN
 
      !---------------
@@ -1204,10 +1226,22 @@ CONTAINS
 ! amontornes-bcodina 2015/09 solar eclipses
 !    Solar eclipse prediction based on the Bessel's method
 !    outputs: obscur, mask, elat_track, elon_track
+         if (residency_supported) then
+!$acc parallel loop gang vector collapse(2)
+            do j=jms,jme
+               do i=ims,ime
+                  obscur_loc(i,j)=0.
+                  mask_loc(i,j)=0
+               end do
+            end do
+            elat_loc=1E30
+            elon_loc=1E30
+         else
          CALL solar_eclipse(ims,ime,jms,jme,its,ite,jts,jte,        &
                             julian,gmt,YR,xtime,radt,               &
                             degrad,xlong,xlat,obscur_loc,mask_loc,  &
                             elat_loc,elon_loc,sw_eclipse  )
+         end if
 
          IF(PRESENT(declinx).AND.PRESENT(solconx))THEN
 ! saved to state arrays used in surface driver
@@ -1223,6 +1257,7 @@ CONTAINS
        ! backup the incoming hydrometeors
 
          IF ( F_QC ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
            DO j=jts,jte
            DO k=kts,kte
            DO i=its,ite
@@ -1232,6 +1267,7 @@ CONTAINS
            ENDDO
          ENDIF
          IF ( F_QI ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
            DO j=jts,jte
            DO k=kts,kte
            DO i=its,ite
@@ -1255,6 +1291,7 @@ CONTAINS
 
 ! Fill temporary water variable depending on micro package (tgs 25 Apr 2006)
          if( F_QC ) then
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
            DO j=jts,jte
            DO k=kts,kte
            DO i=its,ite
@@ -1263,6 +1300,7 @@ CONTAINS
            ENDDO
            ENDDO
          else
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
            DO j=jts,jte
            DO k=kts,kte
            DO i=its,ite
@@ -1320,6 +1358,7 @@ CONTAINS
 
 ! Choose how to compute cloud fraction (since 3.6)
 ! Initialize to zero
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
      DO j=jts,jte
      DO k=kts,kte
      DO i=its,ite
@@ -1417,6 +1456,7 @@ CONTAINS
            IF ( icloud_bl > 0 ) THEN
               CALL wrf_debug (1, 'in rad driver; use BL clouds')
               IF (itimestep .NE. 1) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
                  DO j = jts,jte
                  DO k = kts,kte
                  DO i = its,ite
@@ -1426,6 +1466,7 @@ CONTAINS
                  ENDDO
               ENDIF
 
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
               DO j = jts,jte
               DO k = kts,kte
               DO i = its,ite
@@ -1729,6 +1770,7 @@ CONTAINS
         end do
      end if
 
+!$acc parallel loop gang vector collapse(2) if(residency_supported)
      DO j=jts,jte
      DO i=its,ite
         GSW(I,J)=0.
@@ -1742,6 +1784,7 @@ CONTAINS
      ENDDO
      ENDDO
 
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
      DO j=jts,jte
      DO k=kts,kte+1
      DO i=its,ite
@@ -1756,6 +1799,7 @@ CONTAINS
      ENDDO
 
      IF ( PRESENT( SWUPFLX ) ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
         DO j=jts,jte
         DO k=kts,kte+2
         DO i=its,ite
@@ -1826,13 +1870,20 @@ CONTAINS
         call ozn_time_int(julday,julian,ozmixm,ozmixt,levsiz,n_ozmixm,    &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
-                              its , ite , jts , jte , kts , kte )
+                              its , ite , jts , jte , kts , kte, residency_supported )
 
 ! interpolate to model model levels
+        if (residency_supported) then
+        call ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3rad, &
+                              ids , ide , jds , jde , kds , kde ,     &
+                              ims , ime , jms , jme , kms , kme ,     &
+                              its , ite , jts , jte , kts , kte )
+        else
         call ozn_p_int(p ,pin, levsiz, ozmixt, o3rad, &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
                               its , ite , jts , jte , kts , kte )
+        end if
      ENDIF
 
      IF ( PRESENT( AEROD ) ) THEN
@@ -2705,6 +2756,7 @@ CONTAINS
                 END DO
              end if
 
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
              DO j=jts,jte
              DO k=kts,kte
              DO i=its,ite
@@ -3150,6 +3202,7 @@ CONTAINS
       ENDIF
  ! Restore qc & qi for any model physics configuration
       IF ( F_QC ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
          DO j=jts,jte
          DO k=kts,kte
          DO i=its,ite
@@ -3159,6 +3212,7 @@ CONTAINS
          ENDDO
       ENDIF
       IF ( F_QI ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported)
          DO j=jts,jte
          DO k=kts,kte
          DO i=its,ite
@@ -3205,6 +3259,7 @@ CONTAINS
      jts = j_start(ij)
      jte = j_end(ij)
 
+!$acc parallel loop gang vector collapse(2) if(residency_supported)
         DO j=jts,jte
         DO i=its,ite
            ACLWUPT(I,J) = ACLWUPT(I,J) + LWUPT(I,J)*DTaccum
@@ -3246,6 +3301,7 @@ CONTAINS
      jts = j_start(ij)
      jte = j_end(ij)
 
+!$acc parallel loop gang vector collapse(2) if(residency_supported)
         DO j=jts,jte
         DO i=its,ite
            ACSWUPT(I,J) = ACSWUPT(I,J) + SWUPT(I,J)*DTaccum
@@ -3276,6 +3332,7 @@ CONTAINS
      jts = j_start(ij)
      jte = j_end(ij)
 
+!$acc parallel loop gang vector collapse(2) if(residency_supported) private(cldji)
         DO j=jts,jte
         DO i=its,ite
           cldji=1.0
@@ -3999,6 +4056,9 @@ CONTAINS
     ENDDO          !--- End DO j
 
    END SUBROUTINE cal_cldfra1
+
+! Residency WSM6 specialization; caller resolves all optional flags on the host.
+
 
 !+---+-----------------------------------------------------------------+
 !..Cloud fraction scheme by G. Thompson (NCAR-RAL), not intended for
@@ -4879,7 +4939,7 @@ CONTAINS
 SUBROUTINE ozn_time_int(julday,julian,ozmixm,ozmixt,levsiz,num_months,  &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
-                              its , ite , jts , jte , kts , kte )
+                              its , ite , jts , jte , kts , kte, residency_acc )
 
 ! adapted from oznint from CAM module
 !  input: ozmixm - read from physics_init
@@ -4917,6 +4977,11 @@ SUBROUTINE ozn_time_int(julday,julian,ozmixm,ozmixt,levsiz,num_months,  &
    logical   :: ozncyc
    CHARACTER(LEN=256) :: msgstr
 
+   logical, optional, intent(in) :: residency_acc
+   logical :: use_device
+
+   use_device=.false.
+   if (present(residency_acc)) use_device=residency_acc
    ozncyc = .true.
    ! JULIAN starts from 0.0 at 0Z on 1 Jan.
    intJULIAN = JULIAN + 1.0       ! offset by one day
@@ -4973,6 +5038,7 @@ SUBROUTINE ozn_time_int(julday,julian,ozmixm,ozmixt,levsiz,num_months,  &
 !
 ! Time interpolation.
 !
+!$acc parallel loop gang vector collapse(3) if(use_device)
       do j=jts,jte
       do k=1,levsiz
       do i=its,ite
@@ -5118,6 +5184,154 @@ SUBROUTINE ozn_p_int(p ,pin, levsiz, ozmixt, o3vmr, &
 
    return
 END SUBROUTINE ozn_p_int
+
+! Residency ozone pressure interpolation with independent row scratch.
+SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
+                              ids , ide , jds , jde , kds , kde ,     &
+                              ims , ime , jms , jme , kms , kme ,     &
+                              its , ite , jts , jte , kts , kte )
+
+!-----------------------------------------------------------------------
+!
+! Purpose: Interpolate ozone from current time-interpolated values to model levels
+!
+! Method: Use pressure values to determine interpolation levels
+!
+! Author: Bruce Briegleb
+! WW: Adapted for general use
+!
+!--------------------------------------------------------------------------
+   implicit none
+!--------------------------------------------------------------------------
+!
+! Arguments
+!
+   INTEGER,    INTENT(IN) ::           ids,ide, jds,jde, kds,kde, &
+                                       ims,ime, jms,jme, kms,kme, &
+                                       its,ite, jts,jte, kts,kte
+
+   integer, intent(in) :: levsiz              ! number of ozone layers
+
+   real, intent(in) :: p(ims:ime,kms:kme,jms:jme)   ! level pressures (mks, bottom-up)
+   real, intent(in) :: pin(levsiz)        ! ozone data level pressures (mks, top-down)
+   real, intent(in) :: ozmixt(ims:ime,levsiz,jms:jme) ! ozone mixing ratio
+
+   real, intent(out) :: o3vmr(ims:ime,kms:kme,jms:jme) ! ozone volume mixing ratio
+!
+! local storage
+!
+   real    pmid(its:ite,kts:kte,jts:jte)
+   integer i,j                 ! longitude index
+   integer k, kk, kkstart, kout! level indices
+   integer kupper(its:ite,jts:jte)     ! Level indices for interpolation
+   integer oz_bad
+   integer kount               ! Counter
+   integer ncol, pver
+
+   real    dpu                 ! upper level pressure difference
+   real    dpl                 ! lower level pressure difference
+
+   ncol = ite - its + 1
+   pver = kte - kts + 1
+
+   oz_bad=0
+!$acc parallel loop gang vector private(i,k,kk,kkstart,kout,kount,dpu,dpl) reduction(max:oz_bad)
+   do j=jts,jte
+!
+! Initialize index array
+!
+!  do i=1, ncol
+!$acc loop seq
+   do i=its, ite
+      kupper(i,j) = 1
+   end do
+!
+! Reverse the pressure array, and pin is in Pa, the same as model pmid
+!
+      do k = kts,kte
+         kk = kte - k + kts
+      do i = its,ite
+         pmid(i,kk,j) = p(i,k,j)
+      enddo
+      enddo
+
+!$acc loop seq
+   do k=1,pver
+
+      kout = pver - k + 1
+!     kout = k
+!
+! Top level we need to start looking is the top level for the previous k
+! for all longitude points
+!
+      kkstart = levsiz
+!     do i=1,ncol
+!$acc loop seq
+      do i=its,ite
+         kkstart = min0(kkstart,kupper(i,j))
+      end do
+      kount = 0
+!
+! Store level indices for interpolation
+!
+!$acc loop seq
+      do kk=kkstart,levsiz-1
+!        do i=1,ncol
+!$acc loop seq
+         do i=its,ite
+            if (pin(kk).lt.pmid(i,k,j) .and. pmid(i,k,j).le.pin(kk+1)) then
+               kupper(i,j) = kk
+               kount = kount + 1
+            end if
+         end do
+!
+! If all indices for this level have been found, do the interpolation and
+! go to the next level
+!
+         if (kount.eq.ncol) then
+!           do i=1,ncol
+!$acc loop seq
+            do i=its,ite
+               dpu = pmid(i,k,j) - pin(kupper(i,j))
+               dpl = pin(kupper(i,j)+1) - pmid(i,k,j)
+               o3vmr(i,kout,j) = (ozmixt(i,kupper(i,j),j)*dpl + &
+                             ozmixt(i,kupper(i,j)+1,j)*dpu)/(dpl + dpu)
+            end do
+            goto 35
+         end if
+      end do
+!
+! If we've fallen through the kk=1,levsiz-1 loop, we cannot interpolate and
+! must extrapolate from the bottom or top ozone data level for at least some
+! of the longitude points.
+!
+!     do i=1,ncol
+!$acc loop seq
+      do i=its,ite
+         if (pmid(i,k,j) .lt. pin(1)) then
+            o3vmr(i,kout,j) = ozmixt(i,1,j)*pmid(i,k,j)/pin(1)
+         else if (pmid(i,k,j) .gt. pin(levsiz)) then
+            o3vmr(i,kout,j) = ozmixt(i,levsiz,j)
+         else
+            dpu = pmid(i,k,j) - pin(kupper(i,j))
+            dpl = pin(kupper(i,j)+1) - pmid(i,k,j)
+            o3vmr(i,kout,j) = (ozmixt(i,kupper(i,j),j)*dpl + &
+                          ozmixt(i,kupper(i,j)+1,j)*dpu)/(dpl + dpu)
+         end if
+      end do
+
+      if (kount.gt.ncol) then
+!        call endrun ('OZN_P_INT: Bad ozone data: non-monotonicity suspected')
+         oz_bad=1
+      end if
+35    continue
+
+   end do
+   end do
+
+   if (oz_bad /= 0) call wrf_error_fatal ('OZN_P_INT: Bad ozone data: non-monotonicity suspected')
+   return
+END SUBROUTINE ozn_p_int_resident
 
 SUBROUTINE aer_time_int(julday,julian,aerodm,aerodt,levsiz,num_months,no_src,  &
                               ids , ide , jds , jde , kds , kde ,     &

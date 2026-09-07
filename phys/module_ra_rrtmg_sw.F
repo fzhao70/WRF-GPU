@@ -12022,7 +12022,16 @@ CONTAINS
 ! indices to scatter back. LW gets away with ib2i alone because it stages every column densely
 ! (ic = joff + i - its + 1 is invertible); SW COMPRESSES the batch to daylit columns only
 ! (nbatch counts coszrs > 0), so the slot -> (i,j) map cannot be recomputed and must be stored.
-    integer, allocatable, dimension(:) :: ib2i, ib2j
+    integer, allocatable, save, dimension(:) :: ib2i, ib2j
+! PHASE RRTMG residency stage C: geometry key for the persistent staging workspace.
+! The workspace is allocated on first use and reused while the key is unchanged. A key
+! change in horizontal capacity releases and reallocates at the new exact shape.
+! Vertical changes are rejected because the lower-level solver pools retain their
+! original vertical extent. This experimental build is restricted to one domain,
+! one tile per rank, and no OpenMP concurrency; staging survives until process exit.
+    integer, save :: sw_stage_nslot = -1
+    integer, save :: sw_stage_kts   = -1
+    integer, save :: sw_stage_kte   = -1
 ! Bound the batch by COLUMN COUNT, not by row count. This is LW's measured lesson
 ! (RRTMG_LW_COLMAX, module_ra_rrtmg_lw.F): a fixed j-row count makes the staging footprint scale
 ! with domain WIDTH, and at 400-wide LW's fixed JCHUNK=8 went 341 -> 549 s per call and dragged the
@@ -12062,8 +12071,8 @@ CONTAINS
 ! Each _b array was a 1-D (k) automatic that the HOST column loop refilled once per daylit column.
 ! On the device each column is a different thread, so the slot index comes first. Allocated with
 ! the rest of the nslot arrays below; 15 arrays x nslot x ~nlay x 4 B is ~2.5 MB at nslot=400.
-    real, allocatable, dimension(:,:) :: pw1d_b, tw1d_b
-    real, allocatable, dimension(:,:) :: qv1d_b, qc1d_b, qr1d_b, qi1d_b, qs1d_b, qg1d_b,  &
+    real, allocatable, save, dimension(:,:) :: pw1d_b, tw1d_b
+    real, allocatable, save, dimension(:,:) :: qv1d_b, qc1d_b, qr1d_b, qi1d_b, qs1d_b, qg1d_b,  &
                                          cldfra1d_b, qndrop1d_b, t1d_b, p1d_b, rho1d_b,   &
                                          dz1d_b, o31d_b, o3mmr_b
 ! The PRESENT()/ASSOCIATED() results, hoisted: neither can be evaluated inside a kernel, because
@@ -12087,12 +12096,12 @@ CONTAINS
 ! PHASE RRTMG SW step 3b prep: one latitude per column of the batch. Sized for a whole i-row
 ! so it is already correct when the batch becomes the row rather than a single column.
 ! Step 10: now sized for the whole j-chunk, like every other staging array.
-    real, allocatable, dimension(:)                ::         lat
+    real, allocatable, save, dimension(:)                ::         lat
 
 ! Dimension with extra layer from model top to TOA
-    real, allocatable, dimension(:,:)  ::                     plev, &
+    real, allocatable, save, dimension(:,:)  ::                     plev, &
                                                             tlev
-    real, allocatable, dimension(:,:)  ::                     play, &
+    real, allocatable, save, dimension(:,:)  ::                     play, &
                                                             tlay, &
                                                           h2ovmr, &
                                                            o3vmr, &
@@ -12103,17 +12112,17 @@ CONTAINS
     real, dimension( kts:kte+1 )  ::                       o3mmr
 ! mji - Add height of each layer for exponential-random cloud overlap
 ! This will be derived below from the dz in each layer
-    real, allocatable, dimension(:,:)  ::                     hgt
+    real, allocatable, save, dimension(:,:)  ::                     hgt
     real ::                                               dzsum
 ! Surface albedo (for UV/visible and near-IR spectral regions,
 ! and for direct and diffuse radiation)
-    real, allocatable, dimension(:)  ::                               asdir, &
+    real, allocatable, save, dimension(:)  ::                               asdir, &
                                                            asdif, &
                                                            aldir, &
                                                            aldif
 ! Dimension with extra layer from model top to TOA, 
 ! though no clouds are allowed in extra layer
-    real, allocatable, dimension(:,:)  ::                   clwpth, &
+    real, allocatable, save, dimension(:,:)  ::                   clwpth, &
                                                           ciwpth, &
                                                           cswpth, &
                                                              rel, &
@@ -12123,11 +12132,11 @@ CONTAINS
                                                          relqmcl, &
                                                          reicmcl, &
                                                          resnmcl
-    real, allocatable, dimension(:,:,:)  ::           taucld, &
+    real, allocatable, save, dimension(:,:,:)  ::           taucld, &
                                                           ssacld, &
                                                           asmcld, &
                                                           fsfcld
-    real, allocatable, dimension(:,:,:)  ::          cldfmcl, &
+    real, allocatable, save, dimension(:,:,:)  ::          cldfmcl, &
                                                          clwpmcl, &
                                                          ciwpmcl, &
                                                          cswpmcl, &
@@ -12135,13 +12144,13 @@ CONTAINS
                                                          ssacmcl, &
                                                          asmcmcl, &
                                                          fsfcmcl
-    real, allocatable, dimension(:,:,:)  ::           tauaer, &
+    real, allocatable, save, dimension(:,:,:)  ::           tauaer, &
                                                           ssaaer, &
                                                           asmaer   
-    real, allocatable, dimension(:,:,:)  ::            ecaer
+    real, allocatable, save, dimension(:,:,:)  ::            ecaer
 
 ! Output arrays contain extra layer from model top to TOA
-    real, allocatable, dimension(:,:)  ::                   swuflx, &
+    real, allocatable, save, dimension(:,:)  ::                   swuflx, &
                                                           swdflx, &
                                                          swuflxc, &
                                                          swdflxc, &
@@ -12152,14 +12161,14 @@ CONTAINS
                                                        sibnirdir, &
                                                        sibnirdif     ! Zhenxin 2011-06-20
 
-    real, allocatable, dimension(:,:) ::                   swdkdir, &  
+    real, allocatable, save, dimension(:,:) ::                   swdkdir, &  
                                                          swdkdif, &  ! jararias, 2013/08/10
                                                         swdkdirc     ! PAJ
 
-    real, allocatable, dimension(:,:)  ::                     swhr, &
+    real, allocatable, save, dimension(:,:)  ::                     swhr, &
                                                            swhrc
 
-    real, allocatable, dimension(:) ::                                tsfc, &
+    real, allocatable, save, dimension(:) ::                                tsfc, &
                                                               ps, &
                                                           coszen
     real ::                                                   ro, &
@@ -12208,14 +12217,14 @@ CONTAINS
     data amdo2 / 0.905190 /
     
 !!
-    real, allocatable, dimension(:,:)  :: pdel          
+    real, allocatable, save, dimension(:,:)  :: pdel          
 
-    real, allocatable, dimension(:,:) ::   cicewp, &     
+    real, allocatable, save, dimension(:,:) ::   cicewp, &     
                                          cliqwp, &     ! in-cloud cloud liquid water path
                                          csnowp, &     ! in-cloud snow water path
                                           reliq, &     ! effective drop radius (microns)
                                           reice        ! ice effective drop size (microns)
-    real, allocatable, dimension(:,:):: recloud1d, &
+    real, allocatable, save, dimension(:,:):: recloud1d, &
                                         reice1d, &
                                        resnow1d
     real :: gliqwp, gicewp, gsnowp, gravmks, tem1,tem2,tem3
@@ -12228,7 +12237,7 @@ CONTAINS
     real :: coszrs                      ! Cosine of solar zenith angle for present latitude 
     logical :: dorrsw                   ! Flag to allow shortwave calculation
 
-    real, allocatable, dimension(:) :: landfrac, landm, snowh, icefrac
+    real, allocatable, save, dimension(:) :: landfrac, landm, snowh, icefrac
 
     integer :: pcols, pver
 
@@ -12359,38 +12368,61 @@ CONTAINS
       niw     = ite - its + 1
       nrowmax = max(1, RRTMG_SW_COLMAX / niw)
       nslot   = niw * nrowmax
-      allocate(ib2i(nslot))
-      allocate(ib2j(nslot))
-      allocate(lat(nslot))
-      allocate(plev(nslot,kts:kte+2))
-      allocate(tlev(nslot,kts:kte+2))
-      allocate(play(nslot,kts:kte+1))
-      allocate(tlay(nslot,kts:kte+1))
-      allocate(h2ovmr(nslot,kts:kte+1))
-      allocate(o3vmr(nslot,kts:kte+1))
-      allocate(co2vmr(nslot,kts:kte+1))
-      allocate(o2vmr(nslot,kts:kte+1))
-      allocate(ch4vmr(nslot,kts:kte+1))
-      allocate(n2ovmr(nslot,kts:kte+1))
-      allocate(hgt(nslot,kts:kte+1))
-      allocate(asdir(nslot))
-      allocate(asdif(nslot))
-      allocate(aldir(nslot))
-      allocate(aldif(nslot))
-      allocate(clwpth(nslot,kts:kte+1))
-      allocate(ciwpth(nslot,kts:kte+1))
-      allocate(cswpth(nslot,kts:kte+1))
-      allocate(rel(nslot,kts:kte+1))
-      allocate(rei(nslot,kts:kte+1))
-      allocate(res(nslot,kts:kte+1))
-      allocate(cldfrac(nslot,kts:kte+1))
-      allocate(relqmcl(nslot,kts:kte+1))
-      allocate(reicmcl(nslot,kts:kte+1))
-      allocate(resnmcl(nslot,kts:kte+1))
-      allocate(taucld(nbndsw,nslot,kts:kte+1))
-      allocate(ssacld(nbndsw,nslot,kts:kte+1))
-      allocate(asmcld(nbndsw,nslot,kts:kte+1))
-      allocate(fsfcld(nbndsw,nslot,kts:kte+1))
+
+! Lower-level pools cannot safely resize vertically during one process lifetime.
+      if (sw_stage_kts /= -1) then
+         if (sw_stage_kts /= kts .or. sw_stage_kte /= kte) then
+            call wrf_error_fatal('RRTMG SW persistent staging: vertical geometry changed')
+         end if
+      end if
+! PHASE RRTMG residency stage C: release only when horizontal capacity changes.
+      if (allocated(ib2i) .and. sw_stage_nslot /= nslot) then
+!$acc wait
+         deallocate(ib2i, ib2j, lat, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
+         &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
+         &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld, cldfmcl, clwpmcl, ciwpmcl, cswpmcl,  &
+         &          taucmcl, ssacmcl, asmcmcl, fsfcmcl, tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
+         &          swuflxc, swdflxc, swuflxcln, swdflxcln, sibvisdir, sibvisdif, sibnirdir, sibnirdif,  &
+         &          swdkdir, swdkdif, swdkdirc, swhr, swhrc, tsfc, ps, coszen, pdel, cicewp, cliqwp,  &
+         &          csnowp, reliq, reice, recloud1d, reice1d, resnow1d, landfrac, landm, snowh, icefrac, &
+         &          pw1d_b, tw1d_b, qv1d_b, qc1d_b, qr1d_b, qi1d_b, qs1d_b, qg1d_b, &
+         &          cldfra1d_b, qndrop1d_b, t1d_b, p1d_b, rho1d_b, dz1d_b, o31d_b, o3mmr_b)
+         sw_stage_nslot = -1
+      end if
+
+      if (.not. allocated(ib2i)) then
+         allocate(ib2i(nslot))
+         allocate(ib2j(nslot))
+         allocate(lat(nslot))
+         allocate(plev(nslot,kts:kte+2))
+         allocate(tlev(nslot,kts:kte+2))
+         allocate(play(nslot,kts:kte+1))
+         allocate(tlay(nslot,kts:kte+1))
+         allocate(h2ovmr(nslot,kts:kte+1))
+         allocate(o3vmr(nslot,kts:kte+1))
+         allocate(co2vmr(nslot,kts:kte+1))
+         allocate(o2vmr(nslot,kts:kte+1))
+         allocate(ch4vmr(nslot,kts:kte+1))
+         allocate(n2ovmr(nslot,kts:kte+1))
+         allocate(hgt(nslot,kts:kte+1))
+         allocate(asdir(nslot))
+         allocate(asdif(nslot))
+         allocate(aldir(nslot))
+         allocate(aldif(nslot))
+         allocate(clwpth(nslot,kts:kte+1))
+         allocate(ciwpth(nslot,kts:kte+1))
+         allocate(cswpth(nslot,kts:kte+1))
+         allocate(rel(nslot,kts:kte+1))
+         allocate(rei(nslot,kts:kte+1))
+         allocate(res(nslot,kts:kte+1))
+         allocate(cldfrac(nslot,kts:kte+1))
+         allocate(relqmcl(nslot,kts:kte+1))
+         allocate(reicmcl(nslot,kts:kte+1))
+         allocate(resnmcl(nslot,kts:kte+1))
+         allocate(taucld(nbndsw,nslot,kts:kte+1))
+         allocate(ssacld(nbndsw,nslot,kts:kte+1))
+         allocate(asmcld(nbndsw,nslot,kts:kte+1))
+         allocate(fsfcld(nbndsw,nslot,kts:kte+1))
 ! PHASE RRTMG SW step 7 -- THE McICA SUBCOLUMN ARRAYS ARE (ngptsw, nlay, ncol) NOW, not
 ! (ngptsw, ncol, nlay). These eight are the ~GB of the radiation call, and the ONLY reason the
 ! old order existed is that nothing had ever needed the other one. inatm_sw's consumer wants
@@ -12403,67 +12435,71 @@ CONTAINS
 ! ngptsw*4 = 448 B and becomes ngptsw*nlay*4 = ~45 KB. Both are far past a 128 B cache line, so
 ! each thread touched its own sector before and still does: equally uncoalesced, not worse.
 ! The win is the deleted pass over ~GB, not a better access pattern.
-      allocate(cldfmcl(ngptsw,kts:kte+1,nslot))
-      allocate(clwpmcl(ngptsw,kts:kte+1,nslot))
-      allocate(ciwpmcl(ngptsw,kts:kte+1,nslot))
-      allocate(cswpmcl(ngptsw,kts:kte+1,nslot))
-      allocate(taucmcl(ngptsw,kts:kte+1,nslot))
-      allocate(ssacmcl(ngptsw,kts:kte+1,nslot))
-      allocate(asmcmcl(ngptsw,kts:kte+1,nslot))
-      allocate(fsfcmcl(ngptsw,kts:kte+1,nslot))
-      allocate(tauaer(nslot,kts:kte+1,nbndsw))
-      allocate(ssaaer(nslot,kts:kte+1,nbndsw))
-      allocate(asmaer(nslot,kts:kte+1,nbndsw))
-      allocate(ecaer(nslot,kts:kte+1,naerec))
-      allocate(swuflx(nslot,kts:kte+2))
-      allocate(swdflx(nslot,kts:kte+2))
-      allocate(swuflxc(nslot,kts:kte+2))
-      allocate(swdflxc(nslot,kts:kte+2))
-      allocate(swuflxcln(nslot,kts:kte+2))
-      allocate(swdflxcln(nslot,kts:kte+2))
-      allocate(sibvisdir(nslot,kts:kte+2))
-      allocate(sibvisdif(nslot,kts:kte+2))
-      allocate(sibnirdir(nslot,kts:kte+2))
-      allocate(sibnirdif(nslot,kts:kte+2))
-      allocate(swdkdir(nslot,kts:kte+2))
-      allocate(swdkdif(nslot,kts:kte+2))
-      allocate(swdkdirc(nslot,kts:kte+2))
-      allocate(swhr(nslot,kts:kte+1))
-      allocate(swhrc(nslot,kts:kte+1))
-      allocate(tsfc(nslot))
-      allocate(ps(nslot))
-      allocate(coszen(nslot))
-      allocate(pdel(nslot,1:kte-kts+1))
-      allocate(cicewp(nslot,1:kte-kts+1))
-      allocate(cliqwp(nslot,1:kte-kts+1))
-      allocate(csnowp(nslot,1:kte-kts+1))
-      allocate(reliq(nslot,1:kte-kts+1))
-      allocate(reice(nslot,1:kte-kts+1))
-      allocate(recloud1d(nslot,1:kte-kts+1))
-      allocate(reice1d(nslot,1:kte-kts+1))
-      allocate(resnow1d(nslot,1:kte-kts+1))
-      allocate(landfrac(nslot))
-      allocate(landm(nslot))
-      allocate(snowh(nslot))
-      allocate(icefrac(nslot))
+         allocate(cldfmcl(ngptsw,kts:kte+1,nslot))
+         allocate(clwpmcl(ngptsw,kts:kte+1,nslot))
+         allocate(ciwpmcl(ngptsw,kts:kte+1,nslot))
+         allocate(cswpmcl(ngptsw,kts:kte+1,nslot))
+         allocate(taucmcl(ngptsw,kts:kte+1,nslot))
+         allocate(ssacmcl(ngptsw,kts:kte+1,nslot))
+         allocate(asmcmcl(ngptsw,kts:kte+1,nslot))
+         allocate(fsfcmcl(ngptsw,kts:kte+1,nslot))
+         allocate(tauaer(nslot,kts:kte+1,nbndsw))
+         allocate(ssaaer(nslot,kts:kte+1,nbndsw))
+         allocate(asmaer(nslot,kts:kte+1,nbndsw))
+         allocate(ecaer(nslot,kts:kte+1,naerec))
+         allocate(swuflx(nslot,kts:kte+2))
+         allocate(swdflx(nslot,kts:kte+2))
+         allocate(swuflxc(nslot,kts:kte+2))
+         allocate(swdflxc(nslot,kts:kte+2))
+         allocate(swuflxcln(nslot,kts:kte+2))
+         allocate(swdflxcln(nslot,kts:kte+2))
+         allocate(sibvisdir(nslot,kts:kte+2))
+         allocate(sibvisdif(nslot,kts:kte+2))
+         allocate(sibnirdir(nslot,kts:kte+2))
+         allocate(sibnirdif(nslot,kts:kte+2))
+         allocate(swdkdir(nslot,kts:kte+2))
+         allocate(swdkdif(nslot,kts:kte+2))
+         allocate(swdkdirc(nslot,kts:kte+2))
+         allocate(swhr(nslot,kts:kte+1))
+         allocate(swhrc(nslot,kts:kte+1))
+         allocate(tsfc(nslot))
+         allocate(ps(nslot))
+         allocate(coszen(nslot))
+         allocate(pdel(nslot,1:kte-kts+1))
+         allocate(cicewp(nslot,1:kte-kts+1))
+         allocate(cliqwp(nslot,1:kte-kts+1))
+         allocate(csnowp(nslot,1:kte-kts+1))
+         allocate(reliq(nslot,1:kte-kts+1))
+         allocate(reice(nslot,1:kte-kts+1))
+         allocate(recloud1d(nslot,1:kte-kts+1))
+         allocate(reice1d(nslot,1:kte-kts+1))
+         allocate(resnow1d(nslot,1:kte-kts+1))
+         allocate(landfrac(nslot))
+         allocate(landm(nslot))
+         allocate(snowh(nslot))
+         allocate(icefrac(nslot))
 ! PHASE RRTMG SW step 17: the widened per-column scratch, alongside everything else that is
 ! dimensioned by the slot count.
-      allocate(pw1d_b(nslot,kts:kte+1))
-      allocate(tw1d_b(nslot,kts:kte+1))
-      allocate(qv1d_b(nslot,kts:kte))
-      allocate(qc1d_b(nslot,kts:kte))
-      allocate(qr1d_b(nslot,kts:kte))
-      allocate(qi1d_b(nslot,kts:kte))
-      allocate(qs1d_b(nslot,kts:kte))
-      allocate(qg1d_b(nslot,kts:kte))
-      allocate(cldfra1d_b(nslot,kts:kte))
-      allocate(qndrop1d_b(nslot,kts:kte))
-      allocate(t1d_b(nslot,kts:kte))
-      allocate(p1d_b(nslot,kts:kte))
-      allocate(rho1d_b(nslot,kts:kte))
-      allocate(dz1d_b(nslot,kts:kte))
-      allocate(o31d_b(nslot,kts:kte))
-      allocate(o3mmr_b(nslot,kts:kte+1))
+         allocate(pw1d_b(nslot,kts:kte+1))
+         allocate(tw1d_b(nslot,kts:kte+1))
+         allocate(qv1d_b(nslot,kts:kte))
+         allocate(qc1d_b(nslot,kts:kte))
+         allocate(qr1d_b(nslot,kts:kte))
+         allocate(qi1d_b(nslot,kts:kte))
+         allocate(qs1d_b(nslot,kts:kte))
+         allocate(qg1d_b(nslot,kts:kte))
+         allocate(cldfra1d_b(nslot,kts:kte))
+         allocate(qndrop1d_b(nslot,kts:kte))
+         allocate(t1d_b(nslot,kts:kte))
+         allocate(p1d_b(nslot,kts:kte))
+         allocate(rho1d_b(nslot,kts:kte))
+         allocate(dz1d_b(nslot,kts:kte))
+         allocate(o31d_b(nslot,kts:kte))
+         allocate(o3mmr_b(nslot,kts:kte+1))
+         sw_stage_nslot = nslot
+         sw_stage_kts   = kts
+         sw_stage_kte   = kte
+      end if
 ! PHASE RRTMG SW step 10 (J-BATCHING): stage nrowmax whole j-rows per launch instead of one.
 ! nbatch is now reset per J-CHUNK, not per row -- it is the slot cursor for the whole chunk.
 
@@ -13699,13 +13735,9 @@ CONTAINS
       endif
 
    end do jchunk_loop
-      deallocate(ib2i, ib2j, lat, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
-      &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
-      &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld, cldfmcl, clwpmcl, ciwpmcl, cswpmcl,  &
-      &          taucmcl, ssacmcl, asmcmcl, fsfcmcl, tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
-      &          swuflxc, swdflxc, swuflxcln, swdflxcln, sibvisdir, sibvisdif, sibnirdir, sibnirdif,  &
-      &          swdkdir, swdkdif, swdkdirc, swhr, swhrc, tsfc, ps, coszen, pdel, cicewp, cliqwp,  &
-      &          csnowp, reliq, reice, recloud1d, reice1d, resnow1d, landfrac, landm, snowh, icefrac)
+! PHASE RRTMG residency stage C: the staging workspace is SAVEd and deliberately
+! persists across radiation calls. It is released and reallocated only when the
+! geometry key changes; see the conditional allocation above.
 
 
 !-------------------------------------------------------------------
