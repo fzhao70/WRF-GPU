@@ -1,0 +1,79 @@
+{
+  "schema": "target_pin/1",
+  "written": "2026-09-07",
+  "plan": "PHASE_RRTMG_RESIDENCY_MERGE_PLAN.md",
+  "note": "Plan R0 named 74f3829; HEAD had already advanced to e1d9eec (the plan doc commit, .md only), then to 3cad70d (R0 step 2, the six tracked files). The pin is 3cad70d.",
+  "head": "3cad70d595d02808d8b9ac66bf7d5a396dbf28d2",
+  "head_subject": "Freeze the RRTMG-merge target: commit the six outstanding tracked files",
+  "branch": "phase9-rrtmg-residency",
+  "parent_chain": [
+    "a7e95a5eabeca9cad830cbcd8eacb6bcde527c5b ABC23: RRTMG LW/SW/driver residency, folded onto the Noah-MP base",
+    "3cad70d595d02808d8b9ac66bf7d5a396dbf28d2 Freeze the RRTMG-merge target: commit the six outstanding tracked files",
+    "e1d9eec4eee243fa761c79b7cc101f5f36150f47 Plan: fold ABC23 RRTMG residency into the Noah-MP branch",
+    "74f3829ece6c97d015453ff36e65d24466b73b28 Unified Noah LSM (sf_surface_physics=2) on the GPU -- 400^3 step -27.866%"
+  ],
+  "tracked_status_verbatim": "",
+  "tracked_status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "tracked_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "tracked_status_clean": true,
+  "abc23_sources": {
+    "phys/module_ra_rrtmg_lw.F": "3be41414e85f6dc560a1355170d0985852c3a603f708e2179da4de763b050f24",
+    "phys/module_ra_rrtmg_sw.F": "dbd73e7adeed5fd392fe3cc0ae4c75ad0f17a3a95cfedac8b81fa3f2ce49a7e1",
+    "phys/module_radiation_driver.F": "d60003d0213f0eb69647284f85edf24bdad396acc7c74269affbd3203aefd518"
+  },
+  "abc23_sources_match_plan_1_1": true,
+  "abc23_patch": {
+    "path": "/glade/derecho/scratch/fzhao/WRF-GPU/rrtmg_residency/work/abc23_merge_review_20260907/ABC23.patch",
+    "sha256": "b170b82c7fd2d25d2c9f6b831c7d1f5d01e7dba949ba69304ddf10076bf29f9e",
+    "apply_check_rc": 0,
+    "apply_check_stderr": "",
+    "applies": true
+  },
+  "decisions": {
+    "scope": "section 7 shortest honest path",
+    "R2": "(a) validate the combination; guard unchanged; G1 carries by hash",
+    "R0_step2": "all six tracked files committed as 3cad70d",
+    "R6": "process-wide staging lifetime accepted; scope bounded to single domain id==1; measure high-water mark"
+  },
+  "risk2_resolved": {
+    "claim": "L0-B land state guard fires for sf_surface_physics==4, not only ==2",
+    "evidence": [
+      "dyn_em/module_initialize_ideal.F:667-668",
+      "dyn_em/module_initialize_ideal.F:1792-1793"
+    ],
+    "consequence": "R1 needs no tracked-file edit; the plan does not reorder"
+  },
+  "arms": {
+    "H": {
+      "commit": "3cad70d595d02808d8b9ac66bf7d5a396dbf28d2",
+      "role": "frozen target, no ABC23",
+      "abc23_sources": {
+        "phys/module_ra_rrtmg_lw.F": "3be41414e85f6dc560a1355170d0985852c3a603f708e2179da4de763b050f24",
+        "phys/module_ra_rrtmg_sw.F": "dbd73e7adeed5fd392fe3cc0ae4c75ad0f17a3a95cfedac8b81fa3f2ce49a7e1",
+        "phys/module_radiation_driver.F": "d60003d0213f0eb69647284f85edf24bdad396acc7c74269affbd3203aefd518"
+      }
+    },
+    "G": {
+      "commit": "a7e95a5eabeca9cad830cbcd8eacb6bcde527c5b",
+      "role": "H + ABC23 (patch b170b82c...)",
+      "abc23_sources": {
+        "phys/module_ra_rrtmg_lw.F": "b95fba0406425938ce985e68a17a01ccc82faec76a3271a54c1d8b689e19d8c6",
+        "phys/module_ra_rrtmg_sw.F": "4281d3206047e840626db7445d196133fe648bc12d60b4d59cd64017b238338f",
+        "phys/module_radiation_driver.F": "abfcd5db97d97fe21400fff2751878f92ff490c7b57a0d3b1aaaaae8b244ed7a"
+      },
+      "matches_assessment_ABC23_hashes": true
+    }
+  },
+  "G1_carry_license": "The three arm-G sources hash to the readiness assessment's ABC23 identities (assessment.json source_files[*].ABC23), so G1 is CARRIED BY HASH, not re-executed. R2 decision (a) edits no ABC23 source, which is what keeps this equality true.",
+  "stepra_ground_truth": {
+    "file": "phys/module_physics_init.F",
+    "lines": "2276-2277",
+    "source": "STEPRA = nint(RADT*60./DT) ; STEPRA = max(STEPRA,1)",
+    "consequence": "radt=0 with time_step=1 gives STEPRA=0 clamped to 1: radiation every timestep"
+  },
+  "R1_probe_build_required": {
+    "finding": "Neither predicate prints. residency_supported is consumed only by if() clauses; NoahmpGpuCapable only at NoahmpDriverMainMod.F90:16.",
+    "consequence": "R1's 'print both, do not infer' proof needs a THIRD throwaway probe binary carrying prints only. The gated arms H and G must keep the hashes above or G1's carry dies.",
+    "not_in_plan": true
+  }
+}
