@@ -1,0 +1,6 @@
+# Regenerable scratch evidence from make_arm_tree.py --selftest / --dry-run and the
+# warning-filter selftest. These contain full copies of large WRF sources; the scripts
+# reproduce them on demand.
+selftest.*/
+warning-selftest.*/
+dryrun*/

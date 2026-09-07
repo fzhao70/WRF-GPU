@@ -1,0 +1,31 @@
+#!/bin/bash
+#PBS -N rrtmg_probe_diag
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=4:mpiprocs=4:ngpus=4:mem=180GB:gpu_type=v100_32gb
+#PBS -l walltime=01:00:00
+#PBS -j oe
+set -euo pipefail
+abort() { echo "PROBE_RUN_FAILED=$*" >&2; exit 1; }
+[[ -n ${PROBE_WRF_EXE:-} ]] || abort 'PROBE_WRF_EXE is unset; export the absolute path printed by build_probe.pbs'
+[[ -n ${PROBE_IDEAL_EXE:-} ]] || abort 'PROBE_IDEAL_EXE is unset; export the absolute path printed by build_probe.pbs'
+[[ $PROBE_WRF_EXE == /* && -x $PROBE_WRF_EXE ]] || abort "invalid PROBE_WRF_EXE: $PROBE_WRF_EXE"
+[[ $PROBE_IDEAL_EXE == /* && -x $PROBE_IDEAL_EXE ]] || abort "invalid PROBE_IDEAL_EXE: $PROBE_IDEAL_EXE"
+[[ -n ${PBS_JOBID:-} ]] || abort 'must run as a human-submitted PBS job'
+PROBE_PACKET=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/probe
+cd "$PROBE_PACKET"
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:${LD_LIBRARY_PATH:-}
+export OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+export NVCOMPILER_ACC_NOTIFY=0
+export TMPDIR=$(mktemp -d /glade/derecho/scratch/fzhao/tmp/rrtmg-probe-run-tmp.XXXXXX)
+ulimit -s unlimited
+echo "PROBE_MODEL_JOB=$PBS_JOBID NODE=$(hostname)"
+nvidia-smi --query-gpu=uuid,name --format=csv
+PROBE_RESULTS=$(mktemp -d "$PROBE_PACKET/results.${PBS_JOBID//[^A-Za-z0-9_.-]/_}.XXXXXX")
+echo "PROBE_SUMMARY=$PROBE_RESULTS/summary.json"
+python3 run_probe.py --wrf "$PROBE_WRF_EXE" --ideal "$PROBE_IDEAL_EXE" \
+  --fixture-root "$PROBE_PACKET/diag_fixtures" --cases null_dbg combo_dbg \
+  --out "$PROBE_RESULTS/summary.json"
