@@ -2355,7 +2355,13 @@ CC              =       CONFIGURE_CC
 LD              =       $(FC)
 RWORDSIZE       =       CONFIGURE_RWORDSIZE
 PROMOTION       =       -r$(RWORDSIZE) -i4
-ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC
+NOAHMP_PROFILE ?= 0
+ifeq ($(NOAHMP_PROFILE),1)
+  NOAHMP_PROFILE_CPP = -DNOAHMP_PROFILE
+else
+  NOAHMP_PROFILE_CPP =
+endif
+ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $(NOAHMP_PROFILE_CPP)
 #---------------------------------------------------------------------------------------
 # GPU TARGET SWITCH.  Select with:  export WRF_GPU_ARCH=a100 | v100 | portable
 #   a100     : Casper casper37-44.  CPU=milan(zen3), GPU=A100 80GB cc80, CUDA 13.0 (default toolkit).
@@ -2461,4 +2467,3 @@ CC_TOOLS        =      /usr/bin/gcc -Wall
 #insert new stanza before the Fujitsu block, keep Fujitsu at the end of the list
 ###########################################################
 #ARCH  NULL
-

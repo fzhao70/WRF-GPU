@@ -196,6 +196,11 @@ the ranked remaining optimization targets are in the handoff §26/§28.
 
 ## 7. Where the detail lives
 
+**For the current post-step-18 host/device boundary audit and the ordered diagnosis/improvement
+plan, read `RRTMG_GPU_DIAGNOSIS.md`.** It separates current structural evidence from historical
+phase measurements and documents the remaining LW copy-back, outer-driver, SW allocation, and
+compaction boundaries.
+
 **If you are here to make radiation faster, start with
 `phase0/RRTMG_OPTIMIZATION_PLAN.md`** — the consolidated plan: measured time budget, what has
 already been tried and reverted (so you do not repeat it), the four phases in order, and the

@@ -32,7 +32,7 @@
     INTEGER , DIMENSION(3) :: memory_start , memory_end
     INTEGER , DIMENSION(3) :: patch_start , patch_end
     INTEGER i,j
-    INTEGER julyr, julday, idt, iswater , islake, map_proj
+    INTEGER julyr, julday, idt, iswater , islake, isice, map_proj
     INTEGER filestate
     LOGICAL dryrun
     REAL    gmt, cen_lat, cen_lon, bdyfrq , truelat1 , truelat2 , moad_cen_lat , stand_lon
@@ -300,6 +300,7 @@
     call wrf_debug(300,"OUTPUT_WRF:  mminlu = " // mminlu )
     CALL nl_get_iswater (grid%id, iswater )
     CALL nl_get_islake (grid%id, islake )
+    CALL nl_get_isice (grid%id, isice )
     CALL nl_get_cen_lat ( grid%id , cen_lat )
     CALL nl_get_cen_lon ( grid%id , cen_lon )
     CALL nl_get_truelat1 ( grid%id , truelat1 )
@@ -976,7 +977,7 @@ endif
     CALL wrf_put_dom_ti_integer ( fid , 'ISWATER' ,  iswater , 1 , ierr )
     CALL wrf_put_dom_ti_integer ( fid , 'ISLAKE' ,   islake , 1 , ierr )
 !   CALL wrf_put_dom_ti_integer ( fid , 'ISWATER' ,  config_flags%iswater , 1 , ierr )
-    CALL wrf_put_dom_ti_integer ( fid , 'ISICE' ,  config_flags%isice , 1 , ierr )
+    CALL wrf_put_dom_ti_integer ( fid , 'ISICE' ,  isice , 1 , ierr )
     CALL wrf_put_dom_ti_integer ( fid , 'ISURBAN' ,  config_flags%isurban , 1 , ierr )
     CALL wrf_put_dom_ti_integer ( fid , 'ISOILWATER' ,  config_flags%isoilwater , 1 , ierr )
 ! added these fields for restarting of moving nests, JM

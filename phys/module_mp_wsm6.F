@@ -250,6 +250,7 @@
 !    (this is what avoids dragging the slab arrays back to the host every step).
      if(do_microp_re) then
         allocate(re_qc_hv(ncol,kts:kte),re_qi_hv(ncol,kts:kte),re_qs_hv(ncol,kts:kte))
+!$acc parallel loop gang vector collapse(3) private(ic)
         do j = jstart,jend
         do k = kts,kte
            do i = its,ite
@@ -266,6 +267,7 @@
                       re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
                       re_qi_hv,re_qs_hv,1,ncol,kts,kte,errmsg,errflg)
 
+!$acc parallel loop gang vector collapse(3) private(ic)
         do j = jstart,jend
         do k = kts,kte
            do i = its,ite

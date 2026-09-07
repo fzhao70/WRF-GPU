@@ -286,6 +286,7 @@ CONTAINS
         IF ( ( ids == ips ) .and.  ( ide == ipe ) ) THEN  ! test if east and west both on-processor
           IF ( its == ids ) THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO i = 0,-(bdyzone-1),-1
               dat(ids+i-1,j) = dat(ide+i-1,j)
@@ -296,6 +297,7 @@ CONTAINS
 
           IF ( ite == ide ) THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
 !!          DO i = 1 , bdyzone
             DO i = -istag , bdyzone
@@ -451,6 +453,7 @@ CONTAINS
 
           IF( jts == jds ) then
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = 0, -(bdyzone-1), -1
               !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
               DO i = istart, iend
@@ -462,6 +465,7 @@ CONTAINS
 
           IF( jte == jde ) then
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = -jstag, bdyzone
               !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
               DO i = istart, iend
@@ -611,6 +615,7 @@ CONTAINS
            .and. (jds == jps) .and. (jde == jpe)                   ) THEN
 
          IF ( (its == ids) .and. (jts == jds) ) THEN  ! lower left corner fill
+           !$acc parallel loop gang vector collapse(2)
            DO j = 0, -(bdyzone-1), -1
            DO i = 0, -(bdyzone-1), -1
              dat(ids+i-1,jds+j-1) = dat(ide+i-1,jde+j-1)
@@ -619,6 +624,7 @@ CONTAINS
          END IF
 
          IF ( (ite == ide) .and. (jts == jds) ) THEN  ! lower right corner fill
+           !$acc parallel loop gang vector collapse(2)
            DO j = 0, -(bdyzone-1), -1
            DO i = 1, bdyzone
              dat(ide+i+istag,jds+j-1) = dat(ids+i+istag,jde+j-1)
@@ -627,6 +633,7 @@ CONTAINS
          END IF
 
          IF ( (ite == ide) .and. (jte == jde) ) THEN  ! upper right corner fill
+           !$acc parallel loop gang vector collapse(2)
            DO j = 1, bdyzone
            DO i = 1, bdyzone
              dat(ide+i+istag,jde+j+jstag) = dat(ids+i+istag,jds+j+jstag)
@@ -635,6 +642,7 @@ CONTAINS
          END IF
 
          IF ( (its == ids) .and. (jte == jde) ) THEN  ! upper left corner fill
+           !$acc parallel loop gang vector collapse(2)
            DO j = 1, bdyzone
            DO i = 0, -(bdyzone-1), -1
              dat(ids+i-1,jde+j+jstag) = dat(ide+i-1,jds+j+jstag)
@@ -750,6 +758,7 @@ CONTAINS
         IF ( ( ids == ips ) .and. ( ide == ipe ) ) THEN  ! test if both east and west on-processor
           IF ( its == ids ) THEN
 
+            !$acc parallel loop gang vector collapse(3)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO k = kts, k_end
             DO i = 0,-(bdyzone-1),-1
@@ -763,6 +772,7 @@ CONTAINS
 
           IF ( ite == ide ) THEN
 
+            !$acc parallel loop gang vector collapse(3)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO k = kts, k_end
             DO i = -istag , bdyzone
@@ -946,6 +956,7 @@ CONTAINS
         IF ( ( jds == jps ) .and. ( jde == jpe ) )  THEN      ! test if both north and south on processor
           IF( jts == jds ) then
 
+            !$acc parallel loop gang vector collapse(3)
             DO j = 0, -(bdyzone-1), -1
             DO k = kts, k_end
             DO i = i_start, i_end
@@ -958,6 +969,7 @@ CONTAINS
 
           IF( jte == jde ) then
 
+            !$acc parallel loop gang vector collapse(3)
             DO j = -jstag, bdyzone
             DO k = kts, k_end
             DO i = i_start, i_end
