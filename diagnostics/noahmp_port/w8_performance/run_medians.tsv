@@ -1,0 +1,9 @@
+run	arm	steps	scored_steps	median_s	scored_min_s	scored_max_s	node	exec_vnode	job_id	distinct_pbs_jobs
+01_H	H	120	117	1.2023	1.19383	1.27648	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+02_G	G	120	117	0.51785	0.51241	0.52256	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+03_G	G	120	117	0.51571	0.51145	0.52402	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+04_H	H	120	117	1.20018	1.19268	1.28099	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+05_H	H	120	117	1.2028	1.19371	1.27776	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+06_G	G	120	117	0.51421	0.50843	0.5201	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+07_G	G	120	117	0.51758	0.51113	0.52379	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1
+08_H	H	120	117	1.19785	1.19123	1.27927	casper30	(casper30:ncpus=16:ngpus=4:mem=209715200kb)	5832676.casper-pbs	1

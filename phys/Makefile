@@ -260,166 +260,327 @@ PHYSMMM_MODULES = \
     physics_mmm/bl_ysu.o
 
 NOAHMP_MODULES = \
-	noahmp/drivers/wrf/NoahmpWRFinitMod.o \
-        noahmp/drivers/wrf/NoahmpWRFmainMod.o \
-	noahmp/drivers/wrf/NoahmpUrbanDriverMainMod.o \
-        noahmp/drivers/wrf/NoahmpGroundwaterInitMod.o \
-        noahmp/drivers/wrf/NoahmpSnowInitMod.o \
-        noahmp/drivers/wrf/NoahmpInitMainMod.o \
-        noahmp/drivers/wrf/NoahmpDriverMainMod.o \
+        noahmp/utility/Machine.o \
+        noahmp/src/GpuStatusMod.o \
+        noahmp/drivers/wrf/GpuC4ParameterTypeMod.o \
+        noahmp/src/GpuBiochemSoaVarType.o \
+        noahmp/src/GpuConfigSoaVarType.o \
+        noahmp/src/GpuEnergySoaVarType.o \
+        noahmp/src/GpuForcingSoaVarType.o \
+        noahmp/src/GpuWaterSoaVarType.o \
+        noahmp/src/GpuWaterSoaAllocMod.o \
+        noahmp/src/GpuSoaAllocMod.o \
         noahmp/drivers/wrf/NoahmpIOVarType.o \
+        noahmp/drivers/wrf/GpuIOVarInitMod.o \
+        noahmp/drivers/wrf/GpuReadTableMod.o \
+        noahmp/drivers/wrf/GpuSnowInitMod.o \
+        noahmp/drivers/wrf/GpuInitMainMod.o \
+        noahmp/drivers/wrf/GroundWaterMmfMod.o \
+        noahmp/drivers/wrf/NoahmpGroundwaterInitMod.o \
         noahmp/drivers/wrf/NoahmpIOVarInitMod.o \
         noahmp/drivers/wrf/NoahmpReadTableMod.o \
-        noahmp/drivers/wrf/ConfigVarOutTransferMod.o \
-        noahmp/drivers/wrf/ForcingVarOutTransferMod.o \
-        noahmp/drivers/wrf/EnergyVarOutTransferMod.o \
-        noahmp/drivers/wrf/WaterVarOutTransferMod.o \
+        noahmp/drivers/wrf/NoahmpSnowInitMod.o \
+        noahmp/drivers/wrf/NoahmpInitMainMod.o \
+        noahmp/drivers/wrf/NoahmpUrbanDriverMainMod.o \
+        noahmp/src/BiochemVarType.o \
+        noahmp/src/ConfigVarType.o \
+        noahmp/src/ConstantDefineMod.o \
+        noahmp/src/EnergyVarType.o \
+        noahmp/src/ForcingVarType.o \
+        noahmp/src/GpuBiochemVarType.o \
+        noahmp/src/GpuConfigVarType.o \
+        noahmp/src/GpuEnergyVarType.o \
+        noahmp/src/GpuForcingVarType.o \
+        noahmp/src/GpuSnowLayerWaterComboMod.o \
+        noahmp/src/GpuWaterVarType.o \
+        noahmp/src/GpuVarType.o \
+        noahmp/drivers/wrf/GpuBiochemVarInTransferMod.o \
+        noahmp/drivers/wrf/GpuBiochemVarOutTransferMod.o \
+        noahmp/drivers/wrf/GpuConfigVarInTransferMod.o \
+        noahmp/drivers/wrf/GpuConfigVarOutTransferMod.o \
+        noahmp/drivers/wrf/GpuEnergyVarInTransferMod.o \
+        noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.o \
+        noahmp/drivers/wrf/GpuForcingVarInTransferMod.o \
+        noahmp/drivers/wrf/GpuForcingVarOutTransferMod.o \
+        noahmp/drivers/wrf/GpuPedoTransferSR2006Mod.o \
+        noahmp/drivers/wrf/GpuWaterVarInTransferMod.o \
+        noahmp/drivers/wrf/GpuWaterVarOutTransferMod.o \
+        noahmp/src/GpuAtmosForcingMod.o \
+        noahmp/src/GpuBalanceErrorCheckGlacierMod.o \
+        noahmp/src/GpuBalanceErrorCheckMod.o \
+        noahmp/src/GpuBiochemVarInitMod.o \
+        noahmp/src/GpuCanopyHydrologyMod.o \
+        noahmp/src/GpuCanopyRadiationTwoStreamMod.o \
+        noahmp/src/GpuCanopyWaterInterceptMod.o \
+        noahmp/src/GpuCarbonFluxCropMod.o \
+        noahmp/src/GpuCarbonFluxNatureVegMod.o \
+        noahmp/src/GpuBiochemNatureVegMainMod.o \
+        noahmp/src/GpuConfigVarInitMod.o \
+        noahmp/src/GpuCropGrowDegreeDayMod.o \
+        noahmp/src/GpuCropPhotosynthesisMod.o \
+        noahmp/src/GpuBiochemCropMainMod.o \
+        noahmp/src/GpuEnergyVarInitMod.o \
+        noahmp/src/GpuForcingVarInitMod.o \
+        noahmp/src/GpuGeneralInitGlacierMod.o \
+        noahmp/src/GpuGeneralInitMod.o \
+        noahmp/src/GpuGlacierIceThermalPropertyMod.o \
+        noahmp/src/GpuGlacierPhaseChangeMod.o \
+        noahmp/src/GpuGlacierThermalDiffusionMod.o \
+        noahmp/src/GpuGroundAlbedoGlacierMod.o \
+        noahmp/src/GpuGroundAlbedoMod.o \
+        noahmp/src/GpuGroundRoughnessPropertyGlacierMod.o \
+        noahmp/src/GpuGroundRoughnessPropertyMod.o \
+        noahmp/src/GpuGroundWaterTopModelMod.o \
+        noahmp/src/GpuHumiditySaturationMod.o \
+        noahmp/src/GpuIrrigationTriggerMod.o \
+        noahmp/src/GpuIrrigationPrepareMod.o \
+        noahmp/src/GpuMatrixSolverTriDiagonalMod.o \
+        noahmp/src/GpuGlacierTemperatureSolverMod.o \
+        noahmp/src/GpuGlacierTemperatureMainMod.o \
+        noahmp/src/GpuPhenologyMainMod.o \
+        noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.o \
+        noahmp/src/GpuPrecipitationHeatAdvectMod.o \
+        noahmp/src/GpuPsychrometricVariableGlacierMod.o \
+        noahmp/src/GpuPsychrometricVariableMod.o \
+        noahmp/src/GpuResistanceAboveCanopyChen97Mod.o \
+        noahmp/src/GpuResistanceAboveCanopyMostMod.o \
+        noahmp/src/GpuResistanceBareGroundChen97Mod.o \
+        noahmp/src/GpuResistanceBareGroundMostMod.o \
+        noahmp/src/GpuResistanceCanopyStomataBallBerryMod.o \
+        noahmp/src/GpuResistanceCanopyStomataJarvisMod.o \
+        noahmp/src/GpuResistanceGroundEvaporationGlacierMod.o \
+        noahmp/src/GpuResistanceGroundEvaporationMod.o \
+        noahmp/src/GpuResistanceLeafToGroundMod.o \
+        noahmp/src/GpuRunoffSubSurfaceDrainageMod.o \
+        noahmp/src/GpuRunoffSubSurfaceGroundWaterMod.o \
+        noahmp/src/GpuRunoffSurfaceBatsMod.o \
+        noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.o \
+        noahmp/src/GpuRunoffSurfaceTopModelEquiMod.o \
+        noahmp/src/GpuRunoffSurfaceTopModelGrdMod.o \
+        noahmp/src/GpuRunoffSurfaceTopModelMmfMod.o \
+        noahmp/src/GpuRunoffSurfaceVicMod.o \
+        noahmp/src/GpuRunoffSurfaceWetlandMod.o \
+        noahmp/src/GpuRunoffSurfaceXinAnJiangMod.o \
+        noahmp/src/GpuShallowWaterTableMmfMod.o \
+        noahmp/src/GpuRunoffSubSurfaceShallowMmfMod.o \
+        noahmp/src/GpuSnowAerosolSnicarMod.o \
+        noahmp/src/GpuSnowAgingBatsMod.o \
+        noahmp/src/GpuSnowAgingSnicarMod.o \
+        noahmp/src/GpuSnowAlbedoBatsMod.o \
+        noahmp/src/GpuSnowAlbedoClassMod.o \
+        noahmp/src/GpuSnowCoverGlacierMod.o \
+        noahmp/src/GpuSnowCoverGroundAR25Mod.o \
+        noahmp/src/GpuSnowCoverGroundNiu07Mod.o \
+        noahmp/src/GpuSnowFreshRadiusMod.o \
+        noahmp/src/GpuSnowLayerCombineMod.o \
+        noahmp/src/GpuSnowLayerDivideMod.o \
+        noahmp/src/GpuSnowThermalPropertyMod.o \
+        noahmp/src/GpuGroundThermalPropertyGlacierMod.o \
+        noahmp/src/GpuSnowfallBelowCanopyMod.o \
+        noahmp/src/GpuSnowpackCompactionAR24Mod.o \
+        noahmp/src/GpuSnowpackCompactionMod.o \
+        noahmp/src/GpuSnowpackHydrologyGlacierMod.o \
+        noahmp/src/GpuSnowWaterMainGlacierMod.o \
+        noahmp/src/GpuSnowpackHydrologyMod.o \
+        noahmp/src/GpuSnowWaterMainMod.o \
+        noahmp/src/GpuSoilHydraulicPropertyMod.o \
+        noahmp/src/GpuIrrigationInfilPhilipMod.o \
+        noahmp/src/GpuIrrigationFloodMod.o \
+        noahmp/src/GpuIrrigationMicroMod.o \
+        noahmp/src/GpuRunoffSurfaceFreeDrainMod.o \
+        noahmp/src/GpuSoilMoistureSolverMod.o \
+        noahmp/src/GpuSoilSnowTemperatureSolverMod.o \
+        noahmp/src/GpuSoilSnowThermalDiffusionMod.o \
+        noahmp/src/GpuSoilSnowTemperatureMainMod.o \
+        noahmp/src/GpuSoilThermalPropertyMod.o \
+        noahmp/src/GpuGroundThermalPropertyMod.o \
+        noahmp/src/GpuSoilWaterDiffusionRichardsMod.o \
+        noahmp/src/GpuSoilWaterInfilGreenAmptMod.o \
+        noahmp/src/GpuSoilWaterInfilPhilipMod.o \
+        noahmp/src/GpuSoilWaterInfilSmithParlangeMod.o \
+        noahmp/src/GpuRunoffSurfaceDynamicVicMod.o \
+        noahmp/src/GpuSoilWaterMainMod.o \
+        noahmp/src/GpuSoilWaterSupercoolKoren99Mod.o \
+        noahmp/src/GpuSoilWaterSupercoolNiu06Mod.o \
+        noahmp/src/GpuSoilSnowWaterPhaseChangeMod.o \
+        noahmp/src/GpuSoilWaterTranspirationMod.o \
+        noahmp/src/GpuSurfaceAlbedoMod.o \
+        noahmp/src/GpuSurfaceEmissivityGlacierMod.o \
+        noahmp/src/GpuSurfaceEmissivityMod.o \
+        noahmp/src/GpuSurfaceRadiationGlacierMod.o \
+        noahmp/src/GpuSurfaceRadiationMod.o \
+        noahmp/src/GpuTileDrainageEquiDepthMod.o \
+        noahmp/src/GpuTileDrainageSimpleMod.o \
+        noahmp/src/GpuVaporPressureSaturationMod.o \
+        noahmp/src/GpuSurfaceEnergyFluxBareGroundMod.o \
+        noahmp/src/GpuSurfaceEnergyFluxGlacierMod.o \
+        noahmp/src/GpuSurfaceEnergyFluxVegetatedMod.o \
+        noahmp/src/GpuEnergyMainMod.o \
+        noahmp/src/GpuWaterMainGlacierMod.o \
+        noahmp/src/GpuWaterMainMod.o \
+        noahmp/src/GpuMainMod.o \
+        noahmp/src/GpuWaterTableDepthSearchMod.o \
+        noahmp/src/GpuWaterTableEquilibriumMod.o \
+        noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.o \
+        noahmp/src/GpuTileDrainageHooghoudtMod.o \
+        noahmp/src/GpuWaterVarInitMod.o \
+        noahmp/drivers/wrf/NoahmpGpuDriverMod.o \
+        noahmp/drivers/wrf/GpuDriverMainMod.o \
+        noahmp/src/GpuWetlandWaterZhang22Mod.o \
+        noahmp/src/SnowInputSnicarMod.o \
+        noahmp/drivers/wrf/NoahmpWRFinitMod.o \
+        noahmp/src/SnowLayerWaterComboMod.o \
+        noahmp/src/WaterVarType.o \
+        noahmp/src/NoahmpVarType.o \
+        noahmp/drivers/wrf/BiochemVarInTransferMod.o \
         noahmp/drivers/wrf/BiochemVarOutTransferMod.o \
         noahmp/drivers/wrf/ConfigVarInTransferMod.o \
-        noahmp/drivers/wrf/ForcingVarInTransferMod.o \
+        noahmp/drivers/wrf/ConfigVarOutTransferMod.o \
         noahmp/drivers/wrf/EnergyVarInTransferMod.o \
-        noahmp/drivers/wrf/WaterVarInTransferMod.o \
-        noahmp/drivers/wrf/BiochemVarInTransferMod.o \
-        noahmp/drivers/wrf/GroundWaterMmfMod.o \
+        noahmp/drivers/wrf/EnergyVarOutTransferMod.o \
+        noahmp/drivers/wrf/ForcingVarInTransferMod.o \
+        noahmp/drivers/wrf/ForcingVarOutTransferMod.o \
         noahmp/drivers/wrf/PedoTransferSR2006Mod.o \
-        noahmp/utility/Machine.o \
-        noahmp/utility/CheckNanMod.o \
-        noahmp/utility/PiecewiseLinearInterp1dMod.o \
-        noahmp/src/ConstantDefineMod.o \
-        noahmp/src/ConfigVarType.o \
-        noahmp/src/ForcingVarType.o \
-        noahmp/src/EnergyVarType.o \
-        noahmp/src/WaterVarType.o \
-        noahmp/src/BiochemVarType.o \
-        noahmp/src/NoahmpVarType.o \
-        noahmp/src/ConfigVarInitMod.o \
-        noahmp/src/ForcingVarInitMod.o \
-        noahmp/src/EnergyVarInitMod.o \
-        noahmp/src/WaterVarInitMod.o \
+        noahmp/drivers/wrf/WaterVarInTransferMod.o \
+        noahmp/drivers/wrf/WaterVarOutTransferMod.o \
+        noahmp/src/AtmosForcingMod.o \
+        noahmp/src/BalanceErrorCheckGlacierMod.o \
+        noahmp/src/BalanceErrorCheckMod.o \
         noahmp/src/BiochemVarInitMod.o \
         noahmp/src/CanopyHydrologyMod.o \
+        noahmp/src/CanopyRadiationTwoStreamMod.o \
+        noahmp/src/CanopyWaterInterceptMod.o \
+        noahmp/src/CarbonFluxCropMod.o \
+        noahmp/src/CarbonFluxNatureVegMod.o \
+        noahmp/src/BiochemNatureVegMainMod.o \
+        noahmp/src/ConfigVarInitMod.o \
+        noahmp/src/CropGrowDegreeDayMod.o \
+        noahmp/src/CropPhotosynthesisMod.o \
+        noahmp/src/BiochemCropMainMod.o \
+        noahmp/src/EnergyVarInitMod.o \
+        noahmp/src/ForcingVarInitMod.o \
+        noahmp/src/GeneralInitGlacierMod.o \
+        noahmp/src/GeneralInitMod.o \
+        noahmp/src/GlacierIceThermalPropertyMod.o \
+        noahmp/src/GlacierPhaseChangeMod.o \
+        noahmp/src/GlacierThermalDiffusionMod.o \
+        noahmp/src/GroundAlbedoGlacierMod.o \
+        noahmp/src/GroundAlbedoMod.o \
+        noahmp/src/GroundRoughnessPropertyGlacierMod.o \
+        noahmp/src/GroundRoughnessPropertyMod.o \
         noahmp/src/GroundWaterTopModelMod.o \
-        noahmp/src/IrrigationFloodMod.o \
-        noahmp/src/IrrigationInfilPhilipMod.o \
-        noahmp/src/IrrigationMicroMod.o \
+        noahmp/src/HumiditySaturationMod.o \
+        noahmp/src/IrrigationTriggerMod.o \
+        noahmp/src/IrrigationPrepareMod.o \
         noahmp/src/MatrixSolverTriDiagonalMod.o \
+        noahmp/src/GlacierTemperatureSolverMod.o \
+        noahmp/src/GlacierTemperatureMainMod.o \
+        noahmp/src/PhenologyMainMod.o \
+        noahmp/src/PrecipitationHeatAdvectGlacierMod.o \
+        noahmp/src/PrecipitationHeatAdvectMod.o \
+        noahmp/src/PsychrometricVariableGlacierMod.o \
+        noahmp/src/PsychrometricVariableMod.o \
+        noahmp/src/ResistanceAboveCanopyChen97Mod.o \
+        noahmp/src/ResistanceAboveCanopyMostMod.o \
+        noahmp/src/ResistanceBareGroundChen97Mod.o \
+        noahmp/src/ResistanceBareGroundMostMod.o \
+        noahmp/src/ResistanceCanopyStomataBallBerryMod.o \
+        noahmp/src/ResistanceCanopyStomataJarvisMod.o \
+        noahmp/src/ResistanceGroundEvaporationGlacierMod.o \
+        noahmp/src/ResistanceGroundEvaporationMod.o \
+        noahmp/src/ResistanceLeafToGroundMod.o \
         noahmp/src/RunoffSubSurfaceDrainageMod.o \
-        noahmp/src/RunoffSubSurfaceEquiWaterTableMod.o \
         noahmp/src/RunoffSubSurfaceGroundWaterMod.o \
-        noahmp/src/RunoffSubSurfaceShallowMmfMod.o \
         noahmp/src/RunoffSurfaceBatsMod.o \
-        noahmp/src/RunoffSurfaceDynamicVicMod.o \
         noahmp/src/RunoffSurfaceExcessDynamicVicMod.o \
-        noahmp/src/RunoffSurfaceFreeDrainMod.o \
         noahmp/src/RunoffSurfaceTopModelEquiMod.o \
         noahmp/src/RunoffSurfaceTopModelGrdMod.o \
         noahmp/src/RunoffSurfaceTopModelMmfMod.o \
         noahmp/src/RunoffSurfaceVicMod.o \
-        noahmp/src/RunoffSurfaceXinAnJiangMod.o \
         noahmp/src/RunoffSurfaceWetlandMod.o \
-        noahmp/src/WetlandWaterZhang22Mod.o \
+        noahmp/src/RunoffSurfaceXinAnJiangMod.o \
         noahmp/src/ShallowWaterTableMmfMod.o \
-        noahmp/src/SnowfallBelowCanopyMod.o \
-        noahmp/src/SnowLayerCombineMod.o \
-        noahmp/src/SnowLayerDivideMod.o \
-        noahmp/src/SnowLayerWaterComboMod.o \
-        noahmp/src/SnowpackCompactionMod.o \
-        noahmp/src/SnowpackCompactionAR24Mod.o \
-        noahmp/src/SnowpackHydrologyMod.o \
-        noahmp/src/SnowWaterMainMod.o \
-        noahmp/src/SoilHydraulicPropertyMod.o \
-        noahmp/src/SoilMoistureSolverMod.o \
-        noahmp/src/SoilWaterDiffusionRichardsMod.o \
-        noahmp/src/SoilWaterInfilGreenAmptMod.o \
-        noahmp/src/SoilWaterInfilPhilipMod.o \
-        noahmp/src/SoilWaterInfilSmithParlangeMod.o \
-        noahmp/src/SoilWaterMainMod.o \
-        noahmp/src/TileDrainageEquiDepthMod.o \
-        noahmp/src/TileDrainageHooghoudtMod.o \
-        noahmp/src/TileDrainageSimpleMod.o \
-        noahmp/src/WaterMainMod.o \
-        noahmp/src/WaterTableDepthSearchMod.o \
-        noahmp/src/WaterTableEquilibriumMod.o \
-        noahmp/src/IrrigationTriggerMod.o \
-        noahmp/src/IrrigationSprinklerMod.o \
-        noahmp/src/CanopyWaterInterceptMod.o \
-        noahmp/src/PrecipitationHeatAdvectMod.o \
-        noahmp/src/SnowThermalPropertyMod.o \
-        noahmp/src/SoilThermalPropertyMod.o \
-        noahmp/src/GroundThermalPropertyMod.o \
-        noahmp/src/EnergyMainMod.o \
-        noahmp/src/NoahmpMainMod.o \
+        noahmp/src/RunoffSubSurfaceShallowMmfMod.o \
         noahmp/src/SnowAerosolSnicarMod.o \
         noahmp/src/SnowAgingBatsMod.o \
         noahmp/src/SnowAgingSnicarMod.o \
         noahmp/src/SnowAlbedoBatsMod.o \
         noahmp/src/SnowAlbedoClassMod.o \
-        noahmp/src/SnowAlbedoSnicarMod.o \
+        noahmp/src/SnowCoverGlacierMod.o \
+        noahmp/src/SnowCoverGroundAR25Mod.o \
+        noahmp/src/SnowCoverGroundNiu07Mod.o \
         noahmp/src/SnowFreshRadiusMod.o \
-        noahmp/src/SnowInputSnicarMod.o \
-        noahmp/src/SnowRadiationSnicarMod.o \
-        noahmp/src/GroundAlbedoMod.o \
-        noahmp/src/CanopyRadiationTwoStreamMod.o \
-        noahmp/src/SurfaceAlbedoMod.o \
-        noahmp/src/SurfaceRadiationMod.o \
-        noahmp/src/HumiditySaturationMod.o \
-        noahmp/src/ResistanceAboveCanopyChen97Mod.o \
-        noahmp/src/ResistanceAboveCanopyMostMod.o \
-        noahmp/src/ResistanceCanopyStomataBallBerryMod.o \
-        noahmp/src/ResistanceCanopyStomataJarvisMod.o \
-        noahmp/src/ResistanceLeafToGroundMod.o \
-        noahmp/src/VaporPressureSaturationMod.o \
-        noahmp/src/SurfaceEnergyFluxVegetatedMod.o \
-        noahmp/src/ResistanceBareGroundChen97Mod.o \
-        noahmp/src/ResistanceBareGroundMostMod.o \
-        noahmp/src/SurfaceEnergyFluxBareGroundMod.o \
-        noahmp/src/SoilSnowTemperatureMainMod.o \
+        noahmp/src/SnowLayerCombineMod.o \
+        noahmp/src/SnowLayerDivideMod.o \
+        noahmp/src/SnowThermalPropertyMod.o \
+        noahmp/src/GroundThermalPropertyGlacierMod.o \
+        noahmp/src/SnowfallBelowCanopyMod.o \
+        noahmp/src/SnowpackCompactionAR24Mod.o \
+        noahmp/src/SnowpackCompactionMod.o \
+        noahmp/src/SnowpackHydrologyGlacierMod.o \
+        noahmp/src/SnowWaterMainGlacierMod.o \
+        noahmp/src/SnowpackHydrologyMod.o \
+        noahmp/src/SnowWaterMainMod.o \
+        noahmp/src/SoilHydraulicPropertyMod.o \
+        noahmp/src/IrrigationInfilPhilipMod.o \
+        noahmp/src/IrrigationFloodMod.o \
+        noahmp/src/IrrigationMicroMod.o \
+        noahmp/src/RunoffSurfaceFreeDrainMod.o \
+        noahmp/src/SoilMoistureSolverMod.o \
         noahmp/src/SoilSnowTemperatureSolverMod.o \
         noahmp/src/SoilSnowThermalDiffusionMod.o \
-        noahmp/src/SoilSnowWaterPhaseChangeMod.o \
+        noahmp/src/SoilSnowTemperatureMainMod.o \
+        noahmp/src/SoilThermalPropertyMod.o \
+        noahmp/src/GroundThermalPropertyMod.o \
+        noahmp/src/SoilWaterDiffusionRichardsMod.o \
+        noahmp/src/SoilWaterInfilGreenAmptMod.o \
+        noahmp/src/SoilWaterInfilPhilipMod.o \
+        noahmp/src/SoilWaterInfilSmithParlangeMod.o \
+        noahmp/src/RunoffSurfaceDynamicVicMod.o \
         noahmp/src/SoilWaterSupercoolKoren99Mod.o \
         noahmp/src/SoilWaterSupercoolNiu06Mod.o \
-        noahmp/src/SnowCoverGroundNiu07Mod.o \
-        noahmp/src/SnowCoverGroundAR25Mod.o \
-        noahmp/src/GroundRoughnessPropertyMod.o \
-        noahmp/src/SurfaceEmissivityMod.o \
-        noahmp/src/PsychrometricVariableMod.o \
-        noahmp/src/ResistanceGroundEvaporationMod.o \
+        noahmp/src/SoilSnowWaterPhaseChangeMod.o \
         noahmp/src/SoilWaterTranspirationMod.o \
-        noahmp/src/AtmosForcingMod.o \
-        noahmp/src/PhenologyMainMod.o \
-        noahmp/src/BiochemCropMainMod.o \
-        noahmp/src/BiochemNatureVegMainMod.o \
-        noahmp/src/CarbonFluxCropMod.o \
-        noahmp/src/CarbonFluxNatureVegMod.o \
-        noahmp/src/CropGrowDegreeDayMod.o \
-        noahmp/src/CropPhotosynthesisMod.o \
-        noahmp/src/IrrigationPrepareMod.o \
-        noahmp/src/BalanceErrorCheckMod.o \
-        noahmp/src/GeneralInitMod.o \
-        noahmp/src/BalanceErrorCheckGlacierMod.o \
-        noahmp/src/EnergyMainGlacierMod.o \
-        noahmp/src/GeneralInitGlacierMod.o \
-        noahmp/src/GlacierIceThermalPropertyMod.o \
-        noahmp/src/GlacierPhaseChangeMod.o \
-        noahmp/src/GlacierTemperatureMainMod.o \
-        noahmp/src/GlacierTemperatureSolverMod.o \
-        noahmp/src/GlacierThermalDiffusionMod.o \
-        noahmp/src/GroundAlbedoGlacierMod.o \
-        noahmp/src/GroundRoughnessPropertyGlacierMod.o \
-        noahmp/src/GroundThermalPropertyGlacierMod.o \
-        noahmp/src/NoahmpMainGlacierMod.o \
-        noahmp/src/PrecipitationHeatAdvectGlacierMod.o \
-        noahmp/src/PsychrometricVariableGlacierMod.o \
-        noahmp/src/ResistanceGroundEvaporationGlacierMod.o \
-        noahmp/src/SnowCoverGlacierMod.o \
-        noahmp/src/SnowWaterMainGlacierMod.o \
-        noahmp/src/SnowpackHydrologyGlacierMod.o \
-        noahmp/src/SurfaceAlbedoGlacierMod.o \
         noahmp/src/SurfaceEmissivityGlacierMod.o \
-        noahmp/src/SurfaceEnergyFluxGlacierMod.o \
+        noahmp/src/SurfaceEmissivityMod.o \
         noahmp/src/SurfaceRadiationGlacierMod.o \
-        noahmp/src/WaterMainGlacierMod.o
+        noahmp/src/SurfaceRadiationMod.o \
+        noahmp/src/TileDrainageEquiDepthMod.o \
+        noahmp/src/TileDrainageSimpleMod.o \
+        noahmp/src/VaporPressureSaturationMod.o \
+        noahmp/src/SurfaceEnergyFluxBareGroundMod.o \
+        noahmp/src/SurfaceEnergyFluxGlacierMod.o \
+        noahmp/src/SurfaceEnergyFluxVegetatedMod.o \
+        noahmp/src/WaterMainGlacierMod.o \
+        noahmp/src/WaterTableDepthSearchMod.o \
+        noahmp/src/WaterTableEquilibriumMod.o \
+        noahmp/src/RunoffSubSurfaceEquiWaterTableMod.o \
+        noahmp/src/TileDrainageHooghoudtMod.o \
+        noahmp/src/SoilWaterMainMod.o \
+        noahmp/src/WaterVarInitMod.o \
+        noahmp/src/WetlandWaterZhang22Mod.o \
+        noahmp/src/WaterMainMod.o \
+        noahmp/utility/CheckNanMod.o \
+        noahmp/src/IrrigationSprinklerMod.o \
+        noahmp/utility/GpuCheckNanMod.o \
+        noahmp/src/GpuIrrigationSprinklerMod.o \
+        noahmp/utility/GpuPiecewiseLinearInterp1dMod.o \
+        noahmp/src/GpuSnowRadiationSnicarMod.o \
+        noahmp/src/GpuSnowAlbedoSnicarMod.o \
+        noahmp/src/GpuSurfaceAlbedoGlacierMod.o \
+        noahmp/src/GpuEnergyMainGlacierMod.o \
+        noahmp/src/GpuMainGlacierMod.o \
+        noahmp/utility/PiecewiseLinearInterp1dMod.o \
+        noahmp/src/SnowRadiationSnicarMod.o \
+        noahmp/src/SnowAlbedoSnicarMod.o \
+        noahmp/src/SurfaceAlbedoGlacierMod.o \
+        noahmp/src/EnergyMainGlacierMod.o \
+        noahmp/src/NoahmpMainGlacierMod.o \
+        noahmp/src/SurfaceAlbedoMod.o \
+        noahmp/src/EnergyMainMod.o \
+        noahmp/src/NoahmpMainMod.o \
+        noahmp/drivers/wrf/NoahmpDriverMainMod.o \
+        noahmp/drivers/wrf/NoahmpWRFmainMod.o
 
 OBJS    =
 
@@ -529,3 +690,167 @@ clean:
 # DO NOT DELETE
 
 include ../main/depend.common
+
+# W5: prerequisites derived from USE statements (serial build still required).
+noahmp/src/GpuStatusMod.o: noahmp/utility/Machine.o
+noahmp/drivers/wrf/GpuC4ParameterTypeMod.o: noahmp/utility/Machine.o
+noahmp/src/GpuBiochemSoaVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuConfigSoaVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuEnergySoaVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuForcingSoaVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuWaterSoaVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuWaterSoaAllocMod.o: noahmp/src/GpuWaterSoaVarType.o
+noahmp/src/GpuSoaAllocMod.o: noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaAllocMod.o
+noahmp/drivers/wrf/GpuIOVarInitMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o
+noahmp/drivers/wrf/GpuReadTableMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o
+noahmp/drivers/wrf/GpuSnowInitMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o
+noahmp/drivers/wrf/GpuInitMainMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/drivers/wrf/GpuSnowInitMod.o
+noahmp/src/GpuBiochemVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuConfigVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuEnergyVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuForcingVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuSnowLayerWaterComboMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o
+noahmp/src/GpuWaterVarType.o: noahmp/utility/Machine.o
+noahmp/src/GpuVarType.o: noahmp/src/GpuBiochemVarType.o noahmp/src/GpuConfigVarType.o noahmp/src/GpuEnergyVarType.o noahmp/src/GpuForcingVarType.o noahmp/src/GpuWaterVarType.o
+noahmp/drivers/wrf/GpuBiochemVarInTransferMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuBiochemVarOutTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuConfigVarInTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuConfigVarOutTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuEnergyVarInTransferMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuForcingVarInTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuForcingSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuForcingVarOutTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuForcingSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuPedoTransferSR2006Mod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuWaterVarInTransferMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/GpuWaterVarOutTransferMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o
+noahmp/src/GpuAtmosForcingMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuBalanceErrorCheckGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuBalanceErrorCheckMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuBiochemVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCanopyHydrologyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCanopyRadiationTwoStreamMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCanopyWaterInterceptMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCarbonFluxCropMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCarbonFluxNatureVegMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuBiochemNatureVegMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuCarbonFluxNatureVegMod.o
+noahmp/src/GpuConfigVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCropGrowDegreeDayMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuCropPhotosynthesisMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuBiochemCropMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuCarbonFluxCropMod.o noahmp/src/GpuCropGrowDegreeDayMod.o noahmp/src/GpuCropPhotosynthesisMod.o
+noahmp/src/GpuEnergyVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuVarType.o
+noahmp/src/GpuForcingVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGeneralInitGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGeneralInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGlacierIceThermalPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGlacierPhaseChangeMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGlacierThermalDiffusionMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundAlbedoGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundAlbedoMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundRoughnessPropertyGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundRoughnessPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundWaterTopModelMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuHumiditySaturationMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuIrrigationTriggerMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuIrrigationPrepareMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuIrrigationTriggerMod.o
+noahmp/src/GpuMatrixSolverTriDiagonalMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGlacierTemperatureSolverMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuMatrixSolverTriDiagonalMod.o
+noahmp/src/GpuGlacierTemperatureMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGlacierThermalDiffusionMod.o noahmp/src/GpuGlacierTemperatureSolverMod.o
+noahmp/src/GpuPhenologyMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuPrecipitationHeatAdvectMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuPsychrometricVariableGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuPsychrometricVariableMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceAboveCanopyChen97Mod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceAboveCanopyMostMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceBareGroundChen97Mod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceBareGroundMostMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceCanopyStomataBallBerryMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceCanopyStomataJarvisMod.o: noahmp/utility/Machine.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuHumiditySaturationMod.o
+noahmp/src/GpuResistanceGroundEvaporationGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceGroundEvaporationMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuResistanceLeafToGroundMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSubSurfaceDrainageMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSubSurfaceGroundWaterMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGroundWaterTopModelMod.o
+noahmp/src/GpuRunoffSurfaceBatsMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceTopModelEquiMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceTopModelGrdMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceTopModelMmfMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceVicMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceWetlandMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSurfaceXinAnJiangMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuShallowWaterTableMmfMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSubSurfaceShallowMmfMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuShallowWaterTableMmfMod.o
+noahmp/src/GpuSnowAerosolSnicarMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowAgingBatsMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowAgingSnicarMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowAlbedoBatsMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowAlbedoClassMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowCoverGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowCoverGroundAR25Mod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowCoverGroundNiu07Mod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowFreshRadiusMod.o: noahmp/utility/Machine.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowLayerCombineMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuSnowLayerWaterComboMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowLayerDivideMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuSnowLayerWaterComboMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowThermalPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundThermalPropertyGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGlacierIceThermalPropertyMod.o noahmp/src/GpuSnowThermalPropertyMod.o
+noahmp/src/GpuSnowfallBelowCanopyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowpackCompactionAR24Mod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowpackCompactionMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSnowpackHydrologyGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowLayerCombineMod.o
+noahmp/src/GpuSnowWaterMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowAerosolSnicarMod.o noahmp/src/GpuSnowLayerCombineMod.o noahmp/src/GpuSnowLayerDivideMod.o noahmp/src/GpuSnowfallBelowCanopyMod.o noahmp/src/GpuSnowpackCompactionAR24Mod.o noahmp/src/GpuSnowpackCompactionMod.o noahmp/src/GpuSnowpackHydrologyGlacierMod.o
+noahmp/src/GpuSnowpackHydrologyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowLayerCombineMod.o
+noahmp/src/GpuSnowWaterMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowLayerCombineMod.o noahmp/src/GpuSnowLayerDivideMod.o noahmp/src/GpuSnowfallBelowCanopyMod.o noahmp/src/GpuSnowpackCompactionAR24Mod.o noahmp/src/GpuSnowpackHydrologyMod.o
+noahmp/src/GpuSoilHydraulicPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuIrrigationInfilPhilipMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuIrrigationFloodMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuIrrigationInfilPhilipMod.o
+noahmp/src/GpuIrrigationMicroMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuIrrigationInfilPhilipMod.o
+noahmp/src/GpuRunoffSurfaceFreeDrainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuSoilMoistureSolverMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSoilSnowTemperatureSolverMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuMatrixSolverTriDiagonalMod.o
+noahmp/src/GpuSoilSnowThermalDiffusionMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSoilSnowTemperatureMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilSnowTemperatureSolverMod.o noahmp/src/GpuSoilSnowThermalDiffusionMod.o
+noahmp/src/GpuSoilThermalPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuGroundThermalPropertyMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowThermalPropertyMod.o noahmp/src/GpuSoilThermalPropertyMod.o
+noahmp/src/GpuSoilWaterDiffusionRichardsMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuSoilWaterInfilGreenAmptMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuSoilWaterInfilPhilipMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuSoilWaterInfilSmithParlangeMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilHydraulicPropertyMod.o
+noahmp/src/GpuRunoffSurfaceDynamicVicMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.o noahmp/src/GpuSoilWaterInfilGreenAmptMod.o noahmp/src/GpuSoilWaterInfilPhilipMod.o noahmp/src/GpuSoilWaterInfilSmithParlangeMod.o
+noahmp/src/GpuSoilWaterMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuRunoffSubSurfaceDrainageMod.o noahmp/src/GpuRunoffSurfaceFreeDrainMod.o noahmp/src/GpuSoilMoistureSolverMod.o noahmp/src/GpuSoilWaterDiffusionRichardsMod.o
+noahmp/src/GpuSoilWaterSupercoolKoren99Mod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSoilWaterSupercoolNiu06Mod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSoilSnowWaterPhaseChangeMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSoilWaterSupercoolNiu06Mod.o
+noahmp/src/GpuSoilWaterTranspirationMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSurfaceAlbedoMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuCanopyRadiationTwoStreamMod.o noahmp/src/GpuGroundAlbedoMod.o noahmp/src/GpuSnowAlbedoClassMod.o noahmp/src/GpuSnowFreshRadiusMod.o
+noahmp/src/GpuSurfaceEmissivityGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSurfaceEmissivityMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSurfaceRadiationGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSurfaceRadiationMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuTileDrainageEquiDepthMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuTileDrainageSimpleMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuVaporPressureSaturationMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuSurfaceEnergyFluxBareGroundMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuResistanceBareGroundMostMod.o noahmp/src/GpuVaporPressureSaturationMod.o
+noahmp/src/GpuSurfaceEnergyFluxGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuResistanceBareGroundMostMod.o noahmp/src/GpuVaporPressureSaturationMod.o
+noahmp/src/GpuSurfaceEnergyFluxVegetatedMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuResistanceAboveCanopyMostMod.o noahmp/src/GpuResistanceCanopyStomataBallBerryMod.o noahmp/src/GpuResistanceLeafToGroundMod.o noahmp/src/GpuVaporPressureSaturationMod.o
+noahmp/src/GpuEnergyMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuBiochemSoaVarType.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGroundRoughnessPropertyMod.o noahmp/src/GpuPsychrometricVariableMod.o noahmp/src/GpuResistanceGroundEvaporationMod.o noahmp/src/GpuSnowCoverGroundNiu07Mod.o noahmp/src/GpuSoilSnowTemperatureMainMod.o noahmp/src/GpuGroundThermalPropertyMod.o noahmp/src/GpuSoilSnowWaterPhaseChangeMod.o noahmp/src/GpuSoilWaterTranspirationMod.o noahmp/src/GpuSurfaceAlbedoMod.o noahmp/src/GpuSurfaceEmissivityMod.o noahmp/src/GpuSurfaceRadiationMod.o noahmp/src/GpuSurfaceEnergyFluxBareGroundMod.o noahmp/src/GpuSurfaceEnergyFluxVegetatedMod.o
+noahmp/src/GpuWaterMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowWaterMainGlacierMod.o
+noahmp/src/GpuWaterMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuCanopyHydrologyMod.o noahmp/src/GpuSnowWaterMainMod.o noahmp/src/GpuSoilWaterMainMod.o
+noahmp/src/GpuMainMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuAtmosForcingMod.o noahmp/src/GpuBalanceErrorCheckMod.o noahmp/src/GpuCanopyWaterInterceptMod.o noahmp/src/GpuBiochemNatureVegMainMod.o noahmp/src/GpuGeneralInitMod.o noahmp/src/GpuPhenologyMainMod.o noahmp/src/GpuPrecipitationHeatAdvectMod.o noahmp/src/GpuEnergyMainMod.o noahmp/src/GpuWaterMainMod.o
+noahmp/src/GpuWaterTableDepthSearchMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuWaterTableEquilibriumMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuWaterTableEquilibriumMod.o
+noahmp/src/GpuTileDrainageHooghoudtMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuTileDrainageEquiDepthMod.o noahmp/src/GpuWaterTableDepthSearchMod.o noahmp/src/GpuWaterTableEquilibriumMod.o
+noahmp/src/GpuWaterVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/GpuVarType.o
+noahmp/drivers/wrf/NoahmpGpuDriverMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuSoaAllocMod.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o noahmp/drivers/wrf/GpuBiochemVarInTransferMod.o noahmp/drivers/wrf/GpuBiochemVarOutTransferMod.o noahmp/drivers/wrf/GpuConfigVarInTransferMod.o noahmp/drivers/wrf/GpuConfigVarOutTransferMod.o noahmp/drivers/wrf/GpuEnergyVarInTransferMod.o noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.o noahmp/drivers/wrf/GpuForcingVarInTransferMod.o noahmp/drivers/wrf/GpuForcingVarOutTransferMod.o noahmp/drivers/wrf/GpuWaterVarInTransferMod.o noahmp/drivers/wrf/GpuWaterVarOutTransferMod.o noahmp/src/GpuBiochemVarInitMod.o noahmp/src/GpuConfigVarInitMod.o noahmp/src/GpuEnergyVarInitMod.o noahmp/src/GpuForcingVarInitMod.o noahmp/src/GpuMainMod.o noahmp/src/GpuWaterVarInitMod.o ../frame/module_configure.o
+noahmp/drivers/wrf/GpuDriverMainMod.o: noahmp/drivers/wrf/NoahmpGpuDriverMod.o
+noahmp/src/GpuWetlandWaterZhang22Mod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+noahmp/utility/GpuCheckNanMod.o: noahmp/utility/Machine.o
+noahmp/src/GpuIrrigationSprinklerMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuIrrigationInfilPhilipMod.o noahmp/utility/GpuCheckNanMod.o
+noahmp/utility/GpuPiecewiseLinearInterp1dMod.o: noahmp/utility/Machine.o
+noahmp/src/GpuSnowRadiationSnicarMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/utility/GpuPiecewiseLinearInterp1dMod.o
+noahmp/src/GpuSnowAlbedoSnicarMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuSnowRadiationSnicarMod.o
+noahmp/src/GpuSurfaceAlbedoGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGroundAlbedoGlacierMod.o noahmp/src/GpuSnowAgingBatsMod.o noahmp/src/GpuSnowAgingSnicarMod.o noahmp/src/GpuSnowAlbedoBatsMod.o noahmp/src/GpuSnowAlbedoClassMod.o noahmp/src/GpuSnowFreshRadiusMod.o noahmp/src/GpuSnowAlbedoSnicarMod.o
+noahmp/src/GpuEnergyMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGlacierPhaseChangeMod.o noahmp/src/GpuGroundRoughnessPropertyGlacierMod.o noahmp/src/GpuGlacierTemperatureMainMod.o noahmp/src/GpuPsychrometricVariableGlacierMod.o noahmp/src/GpuResistanceGroundEvaporationGlacierMod.o noahmp/src/GpuSnowCoverGlacierMod.o noahmp/src/GpuGroundThermalPropertyGlacierMod.o noahmp/src/GpuSurfaceEmissivityGlacierMod.o noahmp/src/GpuSurfaceRadiationGlacierMod.o noahmp/src/GpuSurfaceEnergyFluxGlacierMod.o noahmp/src/GpuSurfaceAlbedoGlacierMod.o
+noahmp/src/GpuMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuAtmosForcingMod.o noahmp/src/GpuBalanceErrorCheckGlacierMod.o noahmp/src/GpuGeneralInitGlacierMod.o noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.o noahmp/src/GpuWaterMainGlacierMod.o noahmp/src/GpuEnergyMainGlacierMod.o
+noahmp/drivers/wrf/NoahmpDriverMainMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/drivers/wrf/NoahmpGpuDriverMod.o noahmp/src/NoahmpVarType.o noahmp/drivers/wrf/BiochemVarInTransferMod.o noahmp/drivers/wrf/BiochemVarOutTransferMod.o noahmp/drivers/wrf/ConfigVarInTransferMod.o noahmp/drivers/wrf/ConfigVarOutTransferMod.o noahmp/drivers/wrf/EnergyVarInTransferMod.o noahmp/drivers/wrf/EnergyVarOutTransferMod.o noahmp/drivers/wrf/ForcingVarInTransferMod.o noahmp/drivers/wrf/ForcingVarOutTransferMod.o noahmp/drivers/wrf/WaterVarInTransferMod.o noahmp/drivers/wrf/WaterVarOutTransferMod.o noahmp/src/BiochemVarInitMod.o noahmp/src/ConfigVarInitMod.o noahmp/src/EnergyVarInitMod.o noahmp/src/ForcingVarInitMod.o noahmp/src/WaterVarInitMod.o noahmp/src/NoahmpMainGlacierMod.o noahmp/src/NoahmpMainMod.o module_ra_gfdleta.o

@@ -1,0 +1,170 @@
+field	exact_matches	differing	max_abs	max_rel	worst_abs	worst_rel	mechanism
+acc_dwaterxy	15360	0	0.0	0.0	—	—	exact
+acc_ecanxy	9490	5870	2.1350570023059845e-06	0.02213117406347778	warm; s20; (80,1); k1	mixed; s2; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acc_edirxy	2787	12573	2.2386666387319565e-07	0.0010488482727885014	warm; s5; (15,1); k1	snowy; s11; (35,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acc_etranixy	41993	19447	2.311750790795486e-11	0.0034134790312509663	warm; s3; (108,1); k3	mixed; s27; (119,1); k2	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acc_etranxy	8839	6521	2.2095628082752228e-06	0.003413405970108911	warm; s3; (108,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acc_glaflwxy	15360	0	0.0	0.0	—	—	exact
+acc_prcpxy	15360	0	0.0	0.0	—	—	exact
+acc_qinsurxy	15360	0	0.0	0.0	—	—	exact
+acc_qsevaxy	10033	5327	3.731237541160226e-12	0.00030973774994180297	warm; s5; (15,1); k1	warm; s30; (84,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acc_ssoilxy	3307	12053	0.04103851318359375	0.006139599280497977	mixed; s27; (119,1); k1	snowy; s16; (43,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acsnom	15344	16	1.9073486328125e-06	0.00020057498161396003	mixed; s25; (87,1); k1	mixed; s17; (91,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+acsnow	15360	0	0.0	0.0	—	—	exact
+albedo	13745	1615	1.1920928955078125e-07	3.2817514926499706e-07	mixed; s2; (112,1); k1	mixed; s3; (23,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+alboldxy	13694	1666	5.960464477539063e-08	9.175583039485286e-08	warm; s3; (1,1); k1	warm; s24; (1,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+albsfcdifxy	27772	2948	1.1920928955078125e-07	3.018619144746712e-07	mixed; s4; (100,1); k2	mixed; s30; (7,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+albsfcdirxy	26043	4677	1.4901161193847656e-07	3.551483818818212e-07	mixed; s3; (23,1); k2	warm; s26; (32,1); k2	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+albsnowdifxy	27388	3332	5.960464477539063e-08	9.175583039485286e-08	warm; s3; (1,1); k1	warm; s24; (1,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+albsnowdirxy	27388	3332	5.960464477539063e-08	9.175583039485286e-08	warm; s3; (1,1); k1	warm; s24; (1,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+albsoildifxy	30720	0	0.0	0.0	—	—	exact
+albsoildirxy	30720	0	0.0	0.0	—	—	exact
+aparxy	14765	595	4.57763671875e-05	2.1189065368690443e-07	warm; s3; (36,1); k1	warm; s14; (17,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+bgapxy	15360	0	0.0	0.0	—	—	exact
+canhsxy	7102	8258	0.6310930848121643	0.5595692663491119	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+canicexy	14472	888	1.6801059246063232e-06	4.281961160998227e-05	mixed; s27; (119,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+canliqxy	11325	4035	2.1355226635932922e-06	0.0015665603862953612	warm; s20; (80,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+canwat	11965	3395	2.1355226635932922e-06	0.00047728607793224984	warm; s20; (80,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chb2xy	12840	2520	4.1443854570388794e-08	5.9694053054582e-06	warm; s3; (46,1); k1	warm; s2; (24,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chbxy	12785	2575	6.28642737865448e-08	9.234113716263594e-06	warm; s18; (18,1); k1	warm; s18; (18,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chleafxy	14795	565	1.7136335372924805e-06	1.1298787797269879e-05	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chucxy	8979	6381	7.1534886956214905e-06	0.0026092141334753496	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chv2xy	9907	5453	0.0002879798412322998	0.005374692639805347	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chvxy	8951	6409	0.0003209225833415985	0.008094654091123327	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+chxy	8904	6456	0.0002888292074203491	0.007955079227590249	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+cmxy	9057	6303	5.23710623383522e-05	0.005230523269982547	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+deeprechxy	15360	0	0.0	0.0	—	—	exact
+eahxy	10968	4392	0.1243896484375	8.460977291866186e-05	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+ecanxy	9418	5942	3.5583070712164044e-08	0.022131132650993413	warm; s20; (80,1); k1	mixed; s2; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+edirxy	2728	12632	3.730747266672552e-09	0.0010488723778115214	warm; s5; (15,1); k1	snowy; s11; (35,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+eflxbxy	14203	1157	1.9073486328125e-06	2.2031111307269597e-07	warm; s29; (1,1); k1	mixed; s30; (36,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+emiss	15212	148	1.1920928955078125e-07	1.1968068713948436e-07	mixed; s23; (115,1); k1	mixed; s23; (115,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+etranxy	8763	6597	3.682362148538232e-08	0.00341342300646597	warm; s3; (108,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+evbxy	3556	11804	0.000171661376953125	0.032642829224901276	warm; s29; (92,1); k1	mixed; s6; (27,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+evcxy	9224	6136	0.089324951171875	0.022131159746692337	warm; s20; (80,1); k1	mixed; s2; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+evgxy	6871	8489	0.010406494140625	0.0009395033183977989	warm; s5; (15,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+fastcpxy	15360	0	0.0	0.0	—	—	exact
+firaxy	3284	12076	0.0373992919921875	0.0005594307571450325	warm; s13; (75,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+forcplsm	15360	0	0.0	0.0	—	—	exact
+forcqlsm	15360	0	0.0	0.0	—	—	exact
+forctlsm	15360	0	0.0	0.0	—	—	exact
+forcwlsm	15360	0	0.0	0.0	—	—	exact
+forczlsm	15360	0	0.0	0.0	—	—	exact
+fpicexy	15360	0	0.0	0.0	—	—	exact
+fsaxy	13387	1973	0.0001220703125	3.205011441356677e-07	warm; s6; (12,1); k1	snowy; s4; (99,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+fvegxy	15360	0	0.0	0.0	—	—	exact
+fwetxy	12128	3232	1.6607344150543213e-05	0.00031828560141468587	warm; s20; (80,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+gddxy	15360	0	0.0	0.0	—	—	exact
+ghbxy	4193	11167	0.00012969970703125	0.006139599280497977	warm; s25; (96,1); k1	snowy; s16; (43,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+ghvxy	6928	8432	0.045597076416015625	0.0012052257572463783	mixed; s27; (119,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+gppxy	15360	0	0.0	0.0	—	—	exact
+grainxy	15360	0	0.0	0.0	—	—	exact
+grdflx	3307	12053	0.04103851318359375	0.006139599280497977	mixed; s27; (119,1); k1	snowy; s16; (43,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+hfx	4719	10641	0.6085739135742188	0.011819648447560619	mixed; s12; (70,1); k1	snowy; s5; (23,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+irbxy	5971	9389	8.392333984375e-05	1.7833650020492963e-06	warm; s25; (77,1); k1	mixed; s12; (39,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+ircxy	8150	7210	0.058563232421875	0.0011745058153848516	warm; s13; (75,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+ireloss	15360	0	0.0	0.0	—	—	exact
+irfivol	15360	0	0.0	0.0	—	—	exact
+irgxy	6917	8443	0.026885986328125	2.313575485635708	mixed; s27; (119,1); k1	warm; s20; (80,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+irmivol	15360	0	0.0	0.0	—	—	exact
+irnumfi	15360	0	0.0	0.0	—	—	exact
+irnummi	15360	0	0.0	0.0	—	—	exact
+irnumsi	15360	0	0.0	0.0	—	—	exact
+irrsplh	15360	0	0.0	0.0	—	—	exact
+irsivol	15360	0	0.0	0.0	—	—	exact
+irwatfi	15360	0	0.0	0.0	—	—	exact
+irwatmi	15360	0	0.0	0.0	—	—	exact
+irwatsi	15360	0	0.0	0.0	—	—	exact
+isnowxy	15360	0	0.0	0.0	—	—	exact
+lai	15360	0	0.0	0.0	—	—	exact
+lfmassxy	15360	0	0.0	0.0	—	—	exact
+lh	3678	11682	0.1811370849609375	0.002816225408703976	warm; s20; (80,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+neexy	15360	0	0.0	0.0	—	—	exact
+nppxy	15360	0	0.0	0.0	—	—	exact
+pahbxy	15360	0	0.0	0.0	—	—	exact
+pahgxy	15360	0	0.0	0.0	—	—	exact
+pahvxy	15360	0	0.0	0.0	—	—	exact
+pahxy	15360	0	0.0	0.0	—	—	exact
+pgsxy	15360	0	0.0	0.0	—	—	exact
+pondingxy	15360	0	0.0	0.0	—	—	exact
+psnxy	14659	701	5.7220458984375e-06	3.4750006139167753e-07	warm; s7; (67,1); k1	warm; s29; (1,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+q2mbxy	6612	8748	2.9802322387695312e-08	3.4029589366008547e-06	warm; s28; (63,1); k1	warm; s28; (63,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+q2mvxy	10596	4764	4.833564162254333e-07	5.4514831132695294e-05	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qdewcxy	15316	44	4.419575816427823e-12	0.012874401413634193	mixed; s3; (39,1); k1	mixed; s6; (78,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qdriprxy	15360	0	0.0	0.0	—	—	exact
+qdripsxy	15360	0	0.0	0.0	—	—	exact
+qevacxy	10028	5332	3.5583070712164044e-08	0.0034035900004355905	warm; s20; (80,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qfrocxy	15356	4	8.709699628184353e-14	0.00010823670270026774	mixed; s20; (50,1); k1	mixed; s20; (50,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qfrzcxy	15196	164	8.481038094032556e-11	0.007143131785177096	mixed; s29; (102,1); k1	mixed; s23; (115,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qfx	3748	11612	7.214839570224285e-08	0.0028718369488390655	warm; s20; (80,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qintrxy	15360	0	0.0	0.0	—	—	exact
+qintsxy	15360	0	0.0	0.0	—	—	exact
+qmeltcxy	14580	780	2.794922693283297e-08	0.027777719217458793	mixed; s27; (119,1); k1	mixed; s24; (27,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qmeltxy	15344	16	3.178865881636739e-08	0.00039991004617609285	mixed; s25; (87,1); k1	mixed; s28; (7,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qrainxy	15360	0	0.0	0.0	—	—	exact
+qsfc	11111	4249	7.841736078262329e-07	7.411027185971366e-05	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qsnbotxy	15360	0	0.0	0.0	—	—	exact
+qsnfroxy	14060	1300	1.936228954946273e-13	0.0008963434281232118	snowy; s22; (26,1); k1	snowy; s13; (121,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qsnowxy	15360	0	0.0	0.0	—	—	exact
+qsnsubxy	9505	5855	2.0060042515979148e-10	0.0010488723778115214	mixed; s27; (119,1); k1	snowy; s11; (35,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qsubcxy	14798	562	2.5977442419389263e-11	0.022131132650993413	mixed; s29; (102,1); k1	mixed; s2; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+qtdrain	15360	0	0.0	0.0	—	—	exact
+qthrorxy	15360	0	0.0	0.0	—	—	exact
+qthrosxy	15360	0	0.0	0.0	—	—	exact
+radswdirfrac	15360	0	0.0	0.0	—	—	exact
+radswvisfrac	15360	0	0.0	0.0	—	—	exact
+rainlsm	15360	0	0.0	0.0	—	—	exact
+rechxy	15360	0	0.0	0.0	—	—	exact
+rs	14799	561	0.0003662109375	1.0082573250146728e-06	mixed; s4; (18,1); k1	warm; s20; (80,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+rsshaxy	14868	492	0.0009765625	4.577799373364663e-07	mixed; s4; (18,1); k1	warm; s14; (122,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+rssunxy	14722	638	0.0009765625	4.577799373364663e-07	mixed; s4; (18,1); k1	warm; s14; (122,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+rtmassxy	15360	0	0.0	0.0	—	—	exact
+runsbxy	14688	672	2.1827872842550278e-11	2.0065787691525435e-07	mixed; s11; (2,1); k1	mixed; s11; (2,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+runsfxy	15354	6	2.3283064365386963e-10	1.3447141873868634e-07	mixed; s6; (106,1); k1	mixed; s6; (106,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+sagxy	12783	2577	3.0517578125e-05	3.6456833286547066e-07	warm; s2; (64,1); k1	mixed; s4; (43,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+savxy	14107	1253	6.103515625e-05	2.716404885218764e-07	warm; s2; (77,1); k1	mixed; s26; (99,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+sfcrunoff	15356	4	2.3283064365386963e-10	1.3447141873868634e-07	mixed; s6; (106,1); k1	mixed; s6; (106,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+sh2o	61424	16	1.4901161193847656e-08	9.787194102471727e-08	mixed; s19; (55,1); k1	mixed; s19; (55,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+shbxy	4253	11107	5.817413330078125e-05	0.011819648447560619	warm; s2; (24,1); k1	snowy; s5; (23,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+shcxy	8575	6785	0.6103591918945312	0.00708484751606137	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+shgxy	6841	8519	0.019344806671142578	0.09090941563114016	mixed; s27; (119,1); k1	mixed; s13; (59,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+smcwtdxy	15360	0	0.0	0.0	—	—	exact
+smois	61248	192	2.9802322387695312e-08	1.1016787821954607e-07	mixed; s25; (4,1); k1	mixed; s25; (12,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+smoiseq	61440	0	0.0	0.0	—	—	exact
+smstav	15360	0	0.0	0.0	—	—	exact
+smstot	15360	0	0.0	0.0	—	—	exact
+sneqvoxy	15360	0	0.0	0.0	—	—	exact
+snicexy	46064	16	1.9073486328125e-06	2.547559431695537e-07	mixed; s25; (87,1); k-1	mixed; s27; (87,1); k-1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+snliqxy	46064	16	1.9073486328125e-06	0.00020057498161396003	mixed; s25; (87,1); k-1	mixed; s17; (91,1); k-1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+snow	15350	10	1.1175870895385742e-08	7.035045901915749e-07	mixed; s12; (70,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+snowc	12867	2493	8.940696716308594e-08	2.2615078807330498e-07	mixed; s2; (3,1); k1	mixed; s12; (58,1); k1	M1: EXP/TANH/real-power rounding in snow cover and canopy radiation; propagated state (inferred path)
+snowenergy	15336	24	0.00263214111328125	6.886490083753691e-05	mixed; s27; (119,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+snowh	15330	30	7.450580596923828e-09	6.823484492721693e-07	mixed; s18; (91,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+snowlsm	15360	0	0.0	0.0	—	—	exact
+soilenergy	15349	11	0.0078125	1.482575292586234e-06	warm; s3; (108,1); k1	mixed; s16; (86,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+stblcpxy	15360	0	0.0	0.0	—	—	exact
+stmassxy	15360	0	0.0	0.0	—	—	exact
+t2mbxy	14621	739	3.0517578125e-05	1.1508602910847917e-07	warm; s1; (82,1); k1	mixed; s5; (60,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+t2mvxy	11693	3667	0.00244140625	8.752783357053751e-06	warm; s20; (80,1); k1	mixed; s12; (70,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tahxy	12624	2736	0.00567626953125	1.96924663337148e-05	warm; s13; (75,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+taussxy	15360	0	0.0	0.0	—	—	exact
+tgbxy	14926	434	3.0517578125e-05	1.1451157036358111e-07	warm; s1; (101,1); k1	snowy; s4; (59,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tgvxy	14594	766	0.001495361328125	5.095469867315005e-06	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tgxy	14686	674	0.0013427734375	4.580641729167268e-06	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tradxy	10595	4765	0.006500244140625	2.2109676242716912e-05	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+trxy	8548	6812	0.092437744140625	0.003413404228204497	warm; s3; (108,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tsk	10595	4765	0.006500244140625	2.2109676242716912e-05	warm; s13; (75,1); k1	warm; s13; (75,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tslb	61433	7	3.0517578125e-05	1.1251054223780768e-07	warm; s3; (108,1); k1	mixed; s16; (86,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tsnoxy	46060	20	0.000152587890625	5.587557983486084e-07	mixed; s27; (119,1); k-1	mixed; s27; (119,1); k-1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+tvxy	12968	2392	0.006134033203125	2.2421669729474187e-05	mixed; s27; (119,1); k1	mixed; s27; (119,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+udrunoff	15165	195	2.3283064365386963e-10	1.0554867260933839e-07	snowy; s21; (126,1); k1	snowy; s21; (126,1); k1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+waxy	15360	0	0.0	0.0	—	—	exact
+wgapxy	15360	0	0.0	0.0	—	—	exact
+woodxy	15360	0	0.0	0.0	—	—	exact
+wslakexy	15360	0	0.0	0.0	—	—	exact
+wtxy	15360	0	0.0	0.0	—	—	exact
+xsaixy	15360	0	0.0	0.0	—	—	exact
+z0	15360	0	0.0	0.0	—	—	exact
+znt	15360	0	0.0	0.0	—	—	exact
+zsnsoxy	107474	46	2.384185791015625e-07	2.46600002466e-07	mixed; s28; (3,1); k4	mixed; s27; (87,1); k-1	M1+M2: device elementary math and integer-power precision; propagation through energy/water iterations (inferred path)
+zwtxy	15360	0	0.0	0.0	—	—	exact

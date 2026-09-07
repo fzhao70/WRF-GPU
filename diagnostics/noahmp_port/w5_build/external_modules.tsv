@@ -1,0 +1,13 @@
+module	provider_source	line_or_origin
+iso_fortran_env	COMPILER_OR_LIBRARY	Fortran intrinsic
+module_comm_dm	frame/module_comm_dm.F	2
+module_configure	frame/module_configure.F	51
+module_dm	frame/module_dm.F	16
+module_domain	frame/module_domain.F	26
+module_model_constants	share/module_model_constants.F	4
+module_ra_gfdleta	phys/module_ra_gfdleta.F	4
+module_sf_bep	phys/module_sf_bep.F	1
+module_sf_bep_bem	phys/module_sf_bep_bem.F	1
+module_sf_urban	phys/module_sf_urban.F	1
+mpi	COMPILER_OR_LIBRARY	OpenMPI
+netcdf	COMPILER_OR_LIBRARY	NetCDF Fortran

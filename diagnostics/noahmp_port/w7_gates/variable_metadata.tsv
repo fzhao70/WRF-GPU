@@ -1,0 +1,309 @@
+variable	units	description	dimensions	dtype
+ACC_DWATER	mm	accumulated canopy,snow,soil water change between dt_soil	Time,south_north,west_east	float32
+ACC_ECAN	mm	accumulated net canopy evaporation between dt_soil	Time,south_north,west_east	float32
+ACC_EDIR	mm	accumulated net soil evaporation between dt_soil	Time,south_north,west_east	float32
+ACC_ETRAN	mm	accumulated transpiration between dt_soil	Time,south_north,west_east	float32
+ACC_ETRANI	m/s*dt_soil/dt_noahmp	accumulated ETRANI between dt_soil	Time,soil_layers,south_north,west_east	float32
+ACC_PRCP	mm	accumulated precipitation between dt_soil	Time,south_north,west_east	float32
+ACC_QINSUR	m/s*dt_soil/dt_noahmp	accumulated QINSUR between dt_soil	Time,south_north,west_east	float32
+ACC_QSEVA	m/s*dt_soil/dt_noahmp	accumulated QSEVA between dt_soil	Time,south_north,west_east	float32
+ACC_SSOIL	W/m2	accumulated SSOIL between dt_soil	Time,south_north,west_east	float32
+ACGRDFLX	J m-2	ACCUMULATED GROUND HEAT FLUX	Time,south_north,west_east	float32
+ACHFX	J m-2	ACCUMULATED UPWARD HEAT FLUX AT THE SURFACE	Time,south_north,west_east	float32
+ACLHF	J m-2	ACCUMULATED UPWARD LATENT HEAT FLUX AT THE SURFACE	Time,south_north,west_east	float32
+ACSNOM	kg m-2	ACCUMULATED MELTED SNOW	Time,south_north,west_east	float32
+ACSNOW	kg m-2	ACCUMULATED SNOW	Time,south_north,west_east	float32
+ALBBCK		BACKGROUND ALBEDO	Time,south_north,west_east	float32
+ALBEDO	-	ALBEDO	Time,south_north,west_east	float32
+ALBOLD	-	snow albedo at last timestep	Time,south_north,west_east	float32
+ALBSOILDIFXY	-	soil albedo diffuse radiation	Time,radn_layers_stag,south_north,west_east	float32
+ALBSOILDIRXY	-	soil albedo direct radiation	Time,radn_layers_stag,south_north,west_east	float32
+APAR	W/m2	photosyn active energy by canopy	Time,south_north,west_east	float32
+AREA2D	m2	Horizontal grid cell area, using dx, dy, and map factors	Time,south_north,west_east	float32
+BATHYMETRY_FLAG	-	Flag for bathymetry in the global attributes for metgrid data	Time	int32
+BGAP	fraction	between canopy gap	Time,south_north,west_east	float32
+C1F	Dimensionless	full levels, c1f = d bf / d eta, using znu	Time,bottom_top_stag	float32
+C1H	Dimensionless	half levels, c1h = d bf / d eta, using znw	Time,bottom_top	float32
+C2F	Pa	full levels, c2f = (1-c1f)*(p0-pt)	Time,bottom_top_stag	float32
+C2H	Pa	half levels, c2h = (1-c1h)*(p0-pt)	Time,bottom_top	float32
+C3F	Dimensionless	full levels, c3f = bf	Time,bottom_top_stag	float32
+C3H	Dimensionless	half levels, c3h = bh	Time,bottom_top	float32
+C4F	Pa	full levels, c4f = (eta-bf)*(p0-pt), using znw	Time,bottom_top_stag	float32
+C4H	Pa	half levels, c4h = (eta-bh)*(p0-pt), using znu	Time,bottom_top	float32
+CANHS	W/m2	canopy heat storage change due to canopy temperature change	Time,south_north,west_east	float32
+CANICE	mm	intercepted ice mass	Time,south_north,west_east	float32
+CANLIQ	mm	intercepted liquid water	Time,south_north,west_east	float32
+CANWAT	kg m-2	CANOPY WATER	Time,south_north,west_east	float32
+CF1		2nd order extrapolation constant	Time	float32
+CF2		2nd order extrapolation constant	Time	float32
+CF3		2nd order extrapolation constant	Time	float32
+CFN		extrapolation constant	Time	float32
+CFN1		extrapolation constant	Time	float32
+CH	m/s	surf. exchange coeff. for heat	Time,south_north,west_east	float32
+CHB	m/s	bare-ground heat exchange coefficient	Time,south_north,west_east	float32
+CHB2	m/s	under canopy exchange coefficient	Time,south_north,west_east	float32
+CHLEAF	m/s	leaf exchange coefficient	Time,south_north,west_east	float32
+CHSTAR	m/s	dummy exchange coefficient	Time,south_north,west_east	float32
+CHUC	m/s	under canopy exchange coefficient	Time,south_north,west_east	float32
+CHV	m/s	vegetated heat exchange coefficient	Time,south_north,west_east	float32
+CHV2	m/s	leaf exchange coefficient	Time,south_north,west_east	float32
+CLAT	degree_north	COMPUTATIONAL GRID LATITUDE, SOUTH IS NEGATIVE	Time,south_north,west_east	float32
+CLDFRA		CLOUD FRACTION	Time,bottom_top,south_north,west_east	float32
+CM	m/s	surf. exchange coeff. for momentum	Time,south_north,west_east	float32
+COSALPHA		Local cosine of map rotation	Time,south_north,west_east	float32
+COSZEN	dimensionless	COS of SOLAR ZENITH ANGLE	Time,south_north,west_east	float32
+DEEPRECH	mm	deep water table recharge	Time,south_north,west_east	float32
+DN		d(eta) values between half (mass) levels	Time,bottom_top	float32
+DNW		d(eta) values between full (w) levels	Time,bottom_top	float32
+DX2D	m	Horizontal grid distance: sqrt(area2d)	Time,south_north,west_east	float32
+DZS	m	THICKNESSES OF SOIL LAYERS	Time,soil_layers_stag	float32
+E	s-1	Coriolis cosine latitude term	Time,south_north,west_east	float32
+EAH	pa	canopy air vapor pressure	Time,south_north,west_east	float32
+ECAN	mm/s	evaporation of intercepted water	Time,south_north,west_east	float32
+EDIR	mm/s	ground surface evaporation rate	Time,south_north,west_east	float32
+EFLXBXY	W/m2	bottom soil heat flux	Time,south_north,west_east	float32
+EMISS		SURFACE EMISSIVITY	Time,south_north,west_east	float32
+ETRAN	mm/s	transpiration rate	Time,south_north,west_east	float32
+EVB	W/m2	latent heat flux: bare grnd to atmo	Time,south_north,west_east	float32
+EVC	W/m2	canopy evaporation	Time,south_north,west_east	float32
+EVG	W/m2	latent heat flux: ground to canopy	Time,south_north,west_east	float32
+F	s-1	Coriolis sine latitude term	Time,south_north,west_east	float32
+FASTCP	g/m2	short-lived carbon	Time,south_north,west_east	float32
+FIRA	W/m2	total net longwave rad	Time,south_north,west_east	float32
+FNM		upper weight for vertical stretching	Time,bottom_top	float32
+FNP		lower weight for vertical stretching	Time,bottom_top	float32
+FORCPLSM	Pa	lowest model P into LSM	Time,south_north,west_east	float32
+FORCQLSM	kg/kg	lowest model Q into LSM	Time,south_north,west_east	float32
+FORCTLSM	K	lowest model T into LSM	Time,south_north,west_east	float32
+FORCWLSM	m/s	lowest model wind speed into LSM	Time,south_north,west_east	float32
+FORCZLSM	m	lowest model Z into LSM	Time,south_north,west_east	float32
+FPICE	fraction	fraction of ice in precipitation	Time,south_north,west_east	float32
+FSA	W/m2	total absorbed solar radiation	Time,south_north,west_east	float32
+FVEG		Noah-MP vegetation fraction	Time,south_north,west_east	float32
+FWET	-	wetted or snowed canopy fraction	Time,south_north,west_east	float32
+GDD		growing degree days	Time,south_north,west_east	float32
+GHB	W/m2	heat flux into soil: bare fraction	Time,south_north,west_east	float32
+GHV	W/m2	heat flux into soil: under canopy	Time,south_north,west_east	float32
+GLW	W m-2	DOWNWARD LONG WAVE FLUX AT GROUND SURFACE	Time,south_north,west_east	float32
+GOT_VAR_SSO		whether VAR_SSO was included in WPS output (beginning V3.4)	Time	int32
+GPP	g/m2/s C	gross primary productivity	Time,south_north,west_east	float32
+GRAIN	g/m2	mass of grain	Time,south_north,west_east	float32
+GRAUPELNC	mm	ACCUMULATED TOTAL GRID SCALE GRAUPEL	Time,south_north,west_east	float32
+GRDFLX	W m-2	GROUND HEAT FLUX	Time,south_north,west_east	float32
+HAILNC	mm	ACCUMULATED TOTAL GRID SCALE HAIL	Time,south_north,west_east	float32
+HFX	W m-2	UPWARD HEAT FLUX AT THE SURFACE	Time,south_north,west_east	float32
+HFX_FORCE	W m-2	SCM ideal surface sensible heat flux	Time	float32
+HFX_FORCE_TEND	W m-2 s-1	SCM ideal surface sensible heat flux tendency	Time	float32
+HGT	m	Terrain Height	Time,south_north,west_east	float32
+IRB	W/m2	net longwave at bare fraction surface	Time,south_north,west_east	float32
+IRC	W/m2	net longwave in canopy	Time,south_north,west_east	float32
+IRELOSS	mm	Sprinkler Evaporation Loss Accumulated	Time,south_north,west_east	float32
+IRFIVOL	mm	Flood Irrigation Water Accumulated	Time,south_north,west_east	float32
+IRG	W/m2	net longwave at below canopy surface	Time,south_north,west_east	float32
+IRMIVOL	mm	Micro Irrigation Water Accumulated	Time,south_north,west_east	float32
+IRNUMFI		Flood Irrigation Event Count	Time,south_north,west_east	int32
+IRNUMMI		Micro Irrigation Event Count	Time,south_north,west_east	int32
+IRNUMSI		Sprinkler Irrigation Event Count	Time,south_north,west_east	int32
+IRRSPLH	Joules m^-2	Sprinkler Evaporation Loss Accumulated	Time,south_north,west_east	float32
+IRSIVOL	mm	Sprinkler Irrigation Water Accumulated	Time,south_north,west_east	float32
+IRWATFI	m	Flood Irrigation Amount for the Event	Time,south_north,west_east	float32
+IRWATMI	m	Micro Irrigation Amount for the Event	Time,south_north,west_east	float32
+IRWATSI	m	Sprinkler Irrigation Amount for the Event	Time,south_north,west_east	float32
+ISEEDARRAY_SPP_CONV		Array to hold seed for restart, RAND_PERT2	Time,seed_dim_stag	int32
+ISEEDARRAY_SPP_LSM		Array to hold seed for restart, RAND_PERT4	Time,seed_dim_stag	int32
+ISEEDARRAY_SPP_PBL		Array to hold seed for restart, RAND_PERT3	Time,seed_dim_stag	int32
+ISEEDARR_RAND_PERTURB		Array to hold seed for restart, RAND_PERT	Time,seed_dim_stag	int32
+ISEEDARR_SKEBS		Array to hold seed for restart, SKEBS	Time,seed_dim_stag	int32
+ISEEDARR_SPPT		Array to hold seed for restart, SPPT	Time,seed_dim_stag	int32
+ISLTYP		DOMINANT SOIL CATEGORY	Time,south_north,west_east	int32
+ISNOW	m3 m-3	no. of snow layer	Time,south_north,west_east	int32
+ITIMESTEP			Time	int32
+IVGTYP		DOMINANT VEGETATION CATEGORY	Time,south_north,west_east	int32
+LAI	m-2/m-2	LEAF AREA INDEX	Time,south_north,west_east	float32
+LAKEMASK		LAKE MASK (1 FOR LAKE, 0 FOR NON-LAKE)	Time,south_north,west_east	float32
+LANDMASK		LAND MASK (1 FOR LAND, 0 FOR WATER)	Time,south_north,west_east	float32
+LFMASS	g/m2	leaf mass	Time,south_north,west_east	float32
+LH	W m-2	LATENT HEAT FLUX AT THE SURFACE	Time,south_north,west_east	float32
+LH_FORCE	W m-2	SCM ideal surface latent heat flux	Time	float32
+LH_FORCE_TEND	W m-2 s-1	SCM ideal surface latent heat flux tendency	Time	float32
+LU_INDEX		LAND USE CATEGORY	Time,south_north,west_east	float32
+MAPFAC_M		Map scale factor on mass grid	Time,south_north,west_east	float32
+MAPFAC_MX		Map scale factor on mass grid, x direction	Time,south_north,west_east	float32
+MAPFAC_MY		Map scale factor on mass grid, y direction	Time,south_north,west_east	float32
+MAPFAC_U		Map scale factor on u-grid	Time,south_north,west_east_stag	float32
+MAPFAC_UX		Map scale factor on u-grid, x direction	Time,south_north,west_east_stag	float32
+MAPFAC_UY		Map scale factor on u-grid, y direction	Time,south_north,west_east_stag	float32
+MAPFAC_V		Map scale factor on v-grid	Time,south_north_stag,west_east	float32
+MAPFAC_VX		Map scale factor on v-grid, x direction	Time,south_north_stag,west_east	float32
+MAPFAC_VY		Map scale factor on v-grid, y direction	Time,south_north_stag,west_east	float32
+MAX_MSFTX		Max map factor in domain	Time	float32
+MAX_MSFTY		Max map factor in domain	Time	float32
+MF_VX_INV		Inverse map scale factor on v-grid, x direction	Time,south_north_stag,west_east	float32
+MU	Pa	perturbation dry air mass in column	Time,south_north,west_east	float32
+MUB	Pa	base state dry air mass in column	Time,south_north,west_east	float32
+NEE	g/m2/s CO2	net ecosystem exchange	Time,south_north,west_east	float32
+NEST_POS	-	-	Time,south_north,west_east	float32
+NPP	g/m2/s C	net primary productivity	Time,south_north,west_east	float32
+O3_GFS_DU	Dobson Units	Total ozone from GFS	Time,south_north,west_east	float32
+OLR	W m-2	TOA OUTGOING LONG WAVE	Time,south_north,west_east	float32
+P	Pa	perturbation pressure	Time,bottom_top,south_north,west_east	float32
+P00	Pa	BASE STATE PRESSURE	Time	float32
+PAH	W/m2	precipitation advected energy	Time,south_north,west_east	float32
+PAHB	W/m2	precipitation advected energy - to bare ground	Time,south_north,west_east	float32
+PAHG	W/m2	precipitation advected energy - to below canopy	Time,south_north,west_east	float32
+PAHV	W/m2	precipitation advected energy - to vegetation	Time,south_north,west_east	float32
+PB	Pa	BASE STATE PRESSURE	Time,bottom_top,south_north,west_east	float32
+PBLH	m	PBL HEIGHT	Time,south_north,west_east	float32
+PC	Pa	perturbation dry air mass in column	Time,south_north,west_east	float32
+PCB	Pa	base state dry air mass in column	Time,south_north,west_east	float32
+PGS		pgs	Time,south_north,west_east	int32
+PH	m2 s-2	perturbation geopotential	Time,bottom_top_stag,south_north,west_east	float32
+PHB	m2 s-2	base-state geopotential	Time,bottom_top_stag,south_north,west_east	float32
+PONDING	mm	surface ponding from complete pack melt	Time,south_north,west_east	float32
+PSFC	Pa	SFC PRESSURE	Time,south_north,west_east	float32
+PSN	umol co2/m2/s	total photosynthesis	Time,south_north,west_east	float32
+P_HYD	Pa	hydrostatic pressure	Time,bottom_top,south_north,west_east	float32
+P_STRAT	Pa	BASE STATE PRESSURE AT BOTTOM OF STRATOSPHERE	Time	float32
+P_TOP	Pa	PRESSURE TOP OF THE MODEL	Time	float32
+Q2	kg kg-1	QV at 2 M	Time,south_north,west_east	float32
+Q2B	kg kg-1	2 meter mixing ratio over bare ground	Time,south_north,west_east	float32
+Q2V	kg kg-1	2 meter mixing ratio over canopy	Time,south_north,west_east	float32
+QDEWC	mm/s	canopy dew rate	Time,south_north,west_east	float32
+QDRIPR	mm/s	canopy rain drip rate	Time,south_north,west_east	float32
+QDRIPS	mm/s	canopy snow drip rate	Time,south_north,west_east	float32
+QEVAC	mm/s	canopy evaporation rate	Time,south_north,west_east	float32
+QFROC	mm/s	canopy frost rate	Time,south_north,west_east	float32
+QFRZC	mm/s	canopy liquid freeze rate	Time,south_north,west_east	float32
+QFX	kg m-2 s-1	UPWARD MOISTURE FLUX AT THE SURFACE	Time,south_north,west_east	float32
+QIN	mm/s	groundwater recharge	Time,south_north,west_east	float32
+QINTR	mm/s	canopy rain interception rate	Time,south_north,west_east	float32
+QINTS	mm/s	canopy snow interception rate	Time,south_north,west_east	float32
+QMELT	mm/s	snow melt rate due to phase change	Time,south_north,west_east	float32
+QMELTC	mm/s	canopy snow melt rate	Time,south_north,west_east	float32
+QRAINXY	mm/s	rainfall on the ground	Time,south_north,west_east	float32
+QRFS	mm	sum baseflow	Time,south_north,west_east	float32
+QSFC	kg kg-1	SPECIFIC HUMIDITY AT LOWER BOUNDARY	Time,south_north,west_east	float32
+QSLAT	mm	sum lateral flow	Time,south_north,west_east	float32
+QSNBOT	mm/s	total liquid water (melt + rain through pack) out of snowpack bottom	Time,south_north,west_east	float32
+QSNFRO	mm/s	snow pack frost rate	Time,south_north,west_east	float32
+QSNOWXY	mm/s	snowfall on the ground	Time,south_north,west_east	float32
+QSNSUB	mm/s	snow pack sublimation rate	Time,south_north,west_east	float32
+QSPRINGS	mm	sum seeping water	Time,south_north,west_east	float32
+QSUBC	mm/s	canopy sublimation rate	Time,south_north,west_east	float32
+QTDRAIN	mm	Accumulated tile drainage flux	Time,south_north,west_east	float32
+QTHROR	mm/s	rain throughfall rate	Time,south_north,west_east	float32
+QTHROS	mm/s	snow throughfall rate	Time,south_north,west_east	float32
+QVAPOR	kg kg-1	Water vapor mixing ratio	Time,bottom_top,south_north,west_east	float32
+RAINC	mm	ACCUMULATED TOTAL CUMULUS PRECIPITATION	Time,south_north,west_east	float32
+RAINLSM	mm/s	liquid precipitation into LSM	Time,south_north,west_east	float32
+RAINNC	mm	ACCUMULATED TOTAL GRID SCALE PRECIPITATION	Time,south_north,west_east	float32
+RAINSH	mm	ACCUMULATED SHALLOW CUMULUS PRECIPITATION	Time,south_north,west_east	float32
+RDN		inverse d(eta) values between half (mass) levels	Time,bottom_top	float32
+RDNW		inverse d(eta) values between full (w) levels	Time,bottom_top	float32
+RDX	m-1	INVERSE X GRID LENGTH	Time	float32
+RDY	m-1	INVERSE Y GRID LENGTH	Time	float32
+RECH	mm	water table recharge	Time,south_north,west_east	float32
+RESM		TIME WEIGHT CONSTANT FOR SMALL STEPS	Time	float32
+RS	s m-1	SURFACE RESISTANCE	Time,south_north,west_east	float32
+RSSHA	s/m	shaded stomatal resistance	Time,south_north,west_east	float32
+RSSUN	s/m	sunlit stomatal resistance	Time,south_north,west_east	float32
+RTMASS	g/m2	mass of fine roots	Time,south_north,west_east	float32
+RUNSB	mm/s	subsurface runoff	Time,south_north,west_east	float32
+RUNSF	mm/s	surface runoff	Time,south_north,west_east	float32
+SAG	W/m2	solar rad absorbed by ground	Time,south_north,west_east	float32
+SAV	W/m2	solar rad absorbed by veg	Time,south_north,west_east	float32
+SAVE_TOPO_FROM_REAL	flag	1=original topo from real/0=topo modified by WRF	Time	int32
+SEAICE		SEA ICE FLAG	Time,south_north,west_east	float32
+SFROFF	mm	SURFACE RUNOFF	Time,south_north,west_east	float32
+SH2O	m3 m-3	SOIL LIQUID WATER	Time,soil_layers_stag,south_north,west_east	float32
+SHB	W/m2	sensible heat flux: bare grnd to atmo	Time,south_north,west_east	float32
+SHC	W/m2	sensible heat flux: leaf to canopy	Time,south_north,west_east	float32
+SHDAVG		ANNUAL AVG VEG FRACTION	Time,south_north,west_east	float32
+SHDMAX		ANNUAL MAX VEG FRACTION	Time,south_north,west_east	float32
+SHDMIN		ANNUAL MIN VEG FRACTION	Time,south_north,west_east	float32
+SHG	W/m2	sensible heat flux: ground to canopy	Time,south_north,west_east	float32
+SINALPHA		Local sine of map rotation	Time,south_north,west_east	float32
+SMCWTD	m3 m-3	deep soil moisture	Time,south_north,west_east	float32
+SMOIS	m3 m-3	SOIL MOISTURE	Time,soil_layers_stag,south_north,west_east	float32
+SMOISEQ	m3 m-3	EQ. SOIL MOISTURE	Time,soil_layers_stag,south_north,west_east	float32
+SMSTAV		MOISTURE AVAILABILITY	Time,south_north,west_east	float32
+SMSTOT	m3 m-3	TOTAL SOIL MOISTURE	Time,south_north,west_east	float32
+SNEQVO	mm	snow mass at last time step	Time,south_north,west_east	float32
+SNICE	mm	snow layer ice	Time,snow_layers_stag,south_north,west_east	float32
+SNLIQ	mm	snow layer liquid	Time,snow_layers_stag,south_north,west_east	float32
+SNOALB		ANNUAL MAX SNOW ALBEDO IN FRACTION	Time,south_north,west_east	float32
+SNOW	kg m-2	SNOW WATER EQUIVALENT	Time,south_north,west_east	float32
+SNOWC		FLAG INDICATING SNOW COVERAGE (1 FOR SNOW COVER)	Time,south_north,west_east	float32
+SNOWENERGY	kJ/m2	energy content in snow relative to 273.16	Time,south_north,west_east	float32
+SNOWH	m	PHYSICAL SNOW DEPTH	Time,south_north,west_east	float32
+SNOWLSM	mm/s	frozen precipitation into LSM	Time,south_north,west_east	float32
+SNOWNC	mm	ACCUMULATED TOTAL GRID SCALE SNOW AND ICE	Time,south_north,west_east	float32
+SOILENERGY	kJ/m2	energy content in soil relative to 273.16	Time,south_north,west_east	float32
+SR	-	fraction of frozen precipitation	Time,south_north,west_east	float32
+SST	K	SEA SURFACE TEMPERATURE	Time,south_north,west_east	float32
+SSTSK	K	SKIN SEA SURFACE TEMPERATURE	Time,south_north,west_east	float32
+SST_INPUT	K	SEA SURFACE TEMPERATURE FROM WRFLOWINPUT FILE	Time,south_north,west_east	float32
+STBLCP	g/m2	stable carbon pool	Time,south_north,west_east	float32
+STMASS	g/m2	stem mass	Time,south_north,west_east	float32
+SWDOWN	W m-2	DOWNWARD SHORT WAVE FLUX AT GROUND SURFACE	Time,south_north,west_east	float32
+SWNORM	W m-2	NORMAL SHORT WAVE FLUX AT GROUND SURFACE (SLOPE-DEPENDENT)	Time,south_north,west_east	float32
+T	K	perturbation potential temperature theta-t0	Time,bottom_top,south_north,west_east	float32
+T00	K	BASE STATE TEMPERATURE	Time	float32
+T2	K	TEMP at 2 M	Time,south_north,west_east	float32
+T2B	K	2 meter temperature over bare ground	Time,south_north,west_east	float32
+T2V	K	2 meter temperature over canopy	Time,south_north,west_east	float32
+TAH	K	canopy air temperature	Time,south_north,west_east	float32
+TAUSS		non-dimensional snow age	Time,south_north,west_east	float32
+TG	K	bulk ground temperature	Time,south_north,west_east	float32
+TGB	K	bare ground temperature	Time,south_north,west_east	float32
+TGV	K	ground temp. under canopy	Time,south_north,west_east	float32
+TH2	K	POT TEMP at 2 M	Time,south_north,west_east	float32
+THIS_IS_AN_IDEAL_RUN	-	T/F flag: this is an ARW ideal simulation	Time	int32
+THM	K	either 1) pert moist pot temp=(1+Rv/Rd Qv)*(theta)-T0, or 2) pert dry pot temp=t	Time,bottom_top,south_north,west_east	float32
+TISO	K	TEMP AT WHICH THE BASE T TURNS CONST	Time	float32
+TLP		BASE STATE LAPSE RATE	Time	float32
+TLP_STRAT	K	BASE STATE LAPSE RATE (DT/D(LN(P)) IN STRATOSPHERE	Time	float32
+TMN	K	SOIL TEMPERATURE AT LOWER BOUNDARY	Time,south_north,west_east	float32
+TR	W/m2	transpiration	Time,south_north,west_east	float32
+TRAD	K	surface radiative temperature	Time,south_north,west_east	float32
+TSK	K	SURFACE SKIN TEMPERATURE	Time,south_north,west_east	float32
+TSK_FORCE	W m-2	SCM ideal surface skin temperature	Time	float32
+TSK_FORCE_TEND	W m-2 s-1	SCM ideal surface skin temperature tendency	Time	float32
+TSLB	K	SOIL TEMPERATURE	Time,soil_layers_stag,south_north,west_east	float32
+TSNO	K	snow temperature	Time,snow_layers_stag,south_north,west_east	float32
+TV	K	vegetation leaf temperature	Time,south_north,west_east	float32
+Times			Time,DateStrLen	|S1
+U	m s-1	x-wind component	Time,bottom_top,south_north,west_east_stag	float32
+U10	m s-1	U at 10 M	Time,south_north,west_east	float32
+UDROFF	mm	UNDERGROUND RUNOFF	Time,south_north,west_east	float32
+UST	m s-1	U* IN SIMILARITY THEORY	Time,south_north,west_east	float32
+V	m s-1	y-wind component	Time,bottom_top,south_north_stag,west_east	float32
+V10	m s-1	V at 10 M	Time,south_north,west_east	float32
+VAR	m	STANDARD DEVIATION OF SUBGRID-SCALE OROGRAPHY	Time,south_north,west_east	float32
+VAR_SSO	m2	variance of subgrid-scale orography	Time,south_north,west_east	float32
+VEGFRA		VEGETATION FRACTION	Time,south_north,west_east	float32
+W	m s-1	z-wind component	Time,bottom_top_stag,south_north,west_east	float32
+WA	mm	water in the acquifer	Time,south_north,west_east	float32
+WATER_DEPTH	m	global water depth	Time,south_north,west_east	float32
+WGAP	fraction	within canopy gap	Time,south_north,west_east	float32
+WOOD	g/m2	mass of wood	Time,south_north,west_east	float32
+WSLAKE	mm	lake water storage	Time,south_north,west_east	float32
+WT	mm	groundwater storage	Time,south_north,west_east	float32
+XICEM		SEA ICE FLAG (PREVIOUS STEP)	Time,south_north,west_east	float32
+XLAND		LAND MASK (1 FOR LAND, 2 FOR WATER)	Time,south_north,west_east	float32
+XLAT	degree_north	LATITUDE, SOUTH IS NEGATIVE	Time,south_north,west_east	float32
+XLAT_U	degree_north	LATITUDE, SOUTH IS NEGATIVE	Time,south_north,west_east_stag	float32
+XLAT_V	degree_north	LATITUDE, SOUTH IS NEGATIVE	Time,south_north_stag,west_east	float32
+XLONG	degree_east	LONGITUDE, WEST IS NEGATIVE	Time,south_north,west_east	float32
+XLONG_U	degree_east	LONGITUDE, WEST IS NEGATIVE	Time,south_north,west_east_stag	float32
+XLONG_V	degree_east	LONGITUDE, WEST IS NEGATIVE	Time,south_north_stag,west_east	float32
+XSAI	-	stem area index	Time,south_north,west_east	float32
+XTIME	minutes since 0001-01-01 00:00:00	minutes since 0001-01-01 00:00:00	Time	float32
+Z0	m	Background ROUGHNESS LENGTH	Time,south_north,west_east	float32
+ZETATOP		ZETA AT MODEL TOP	Time	float32
+ZNT	m	TIME-VARYING ROUGHNESS LENGTH	Time,south_north,west_east	float32
+ZNU		eta values on half (mass) levels	Time,bottom_top	float32
+ZNW		eta values on full (w) levels	Time,bottom_top_stag	float32
+ZS	m	DEPTHS OF CENTERS OF SOIL LAYERS	Time,soil_layers_stag	float32
+ZSNSO	m	layer-bottom depth from snow surf	Time,snso_layers_stag,south_north,west_east	float32
+ZWT	m	water table depth	Time,south_north,west_east	float32

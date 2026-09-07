@@ -1,0 +1,1317 @@
+{
+  "mapped": {
+    "acc_dwaterxy": {
+      "io_field": "acc_dwaterxy",
+      "wrapper_dummy": "acc_dwaterxy",
+      "surface_actual": "acc_dwaterxy",
+      "history": "ACC_DWATER",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 211
+    },
+    "acc_ecanxy": {
+      "io_field": "acc_ecanxy",
+      "wrapper_dummy": "acc_ecanxy",
+      "surface_actual": "acc_ecanxy",
+      "history": "ACC_ECAN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 213
+    },
+    "acc_edirxy": {
+      "io_field": "acc_edirxy",
+      "wrapper_dummy": "acc_edirxy",
+      "surface_actual": "acc_edirxy",
+      "history": "ACC_EDIR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 215
+    },
+    "acc_etranixy": {
+      "io_field": "acc_etranixy",
+      "wrapper_dummy": "acc_etranixy",
+      "surface_actual": "acc_etrani",
+      "history": "ACC_ETRANI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 208
+    },
+    "acc_etranxy": {
+      "io_field": "acc_etranxy",
+      "wrapper_dummy": "acc_etranxy",
+      "surface_actual": "acc_etranxy",
+      "history": "ACC_ETRAN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 214
+    },
+    "acc_prcpxy": {
+      "io_field": "acc_prcpxy",
+      "wrapper_dummy": "acc_prcpxy",
+      "surface_actual": "acc_prcpxy",
+      "history": "ACC_PRCP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 212
+    },
+    "acc_qinsurxy": {
+      "io_field": "acc_qinsurxy",
+      "wrapper_dummy": "acc_qinsurxy",
+      "surface_actual": "acc_qinsur",
+      "history": "ACC_QINSUR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 206
+    },
+    "acc_qsevaxy": {
+      "io_field": "acc_qsevaxy",
+      "wrapper_dummy": "acc_qsevaxy",
+      "surface_actual": "acc_qseva",
+      "history": "ACC_QSEVA",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 207
+    },
+    "acc_ssoilxy": {
+      "io_field": "acc_ssoilxy",
+      "wrapper_dummy": "acc_ssoilxy",
+      "surface_actual": "acc_ssoil",
+      "history": "ACC_SSOIL",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 205
+    },
+    "acsnom": {
+      "io_field": "acsnom",
+      "wrapper_dummy": "acsnom",
+      "surface_actual": "acsnom",
+      "history": "ACSNOM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 870
+    },
+    "acsnow": {
+      "io_field": "acsnow",
+      "wrapper_dummy": "acsnow",
+      "surface_actual": "acsnow",
+      "history": "ACSNOW",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 868
+    },
+    "albedo": {
+      "io_field": "albedo",
+      "wrapper_dummy": "albedo",
+      "surface_actual": "albedo",
+      "history": "ALBEDO",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1863
+    },
+    "alboldxy": {
+      "io_field": "alboldxy",
+      "wrapper_dummy": "alboldxy",
+      "surface_actual": "alboldxy",
+      "history": "ALBOLD",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 13
+    },
+    "albsoildifxy": {
+      "io_field": "albsoildifxy",
+      "wrapper_dummy": "albsoildifxy",
+      "surface_actual": "albsoildifxy",
+      "history": "ALBSOILDIFXY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 129
+    },
+    "albsoildirxy": {
+      "io_field": "albsoildirxy",
+      "wrapper_dummy": "albsoildirxy",
+      "surface_actual": "albsoildirxy",
+      "history": "ALBSOILDIRXY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 128
+    },
+    "aparxy": {
+      "io_field": "aparxy",
+      "wrapper_dummy": "aparxy",
+      "surface_actual": "aparxy",
+      "history": "APAR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 49
+    },
+    "bgapxy": {
+      "io_field": "bgapxy",
+      "wrapper_dummy": "bgapxy",
+      "surface_actual": "bgapxy",
+      "history": "BGAP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 55
+    },
+    "canhsxy": {
+      "io_field": "canhsxy",
+      "wrapper_dummy": "canhsxy",
+      "surface_actual": "canhsxy",
+      "history": "CANHS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 119
+    },
+    "canicexy": {
+      "io_field": "canicexy",
+      "wrapper_dummy": "canicexy",
+      "surface_actual": "canicexy",
+      "history": "CANICE",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 5
+    },
+    "canliqxy": {
+      "io_field": "canliqxy",
+      "wrapper_dummy": "canliqxy",
+      "surface_actual": "canliqxy",
+      "history": "CANLIQ",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 6
+    },
+    "canwat": {
+      "io_field": "canwat",
+      "wrapper_dummy": "canwat",
+      "surface_actual": "canwat",
+      "history": "CANWAT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 875
+    },
+    "chb2xy": {
+      "io_field": "chb2xy",
+      "wrapper_dummy": "chb2xy",
+      "surface_actual": "chb2xy",
+      "history": "CHB2",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 76
+    },
+    "chbxy": {
+      "io_field": "chbxy",
+      "wrapper_dummy": "chbxy",
+      "surface_actual": "chbxy",
+      "history": "CHB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 60
+    },
+    "chleafxy": {
+      "io_field": "chleafxy",
+      "wrapper_dummy": "chleafxy",
+      "surface_actual": "chleafxy",
+      "history": "CHLEAF",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 73
+    },
+    "chucxy": {
+      "io_field": "chucxy",
+      "wrapper_dummy": "chucxy",
+      "surface_actual": "chucxy",
+      "history": "CHUC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 74
+    },
+    "chv2xy": {
+      "io_field": "chv2xy",
+      "wrapper_dummy": "chv2xy",
+      "surface_actual": "chv2xy",
+      "history": "CHV2",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 75
+    },
+    "chvxy": {
+      "io_field": "chvxy",
+      "wrapper_dummy": "chvxy",
+      "surface_actual": "chvxy",
+      "history": "CHV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 59
+    },
+    "chxy": {
+      "io_field": "chxy",
+      "wrapper_dummy": "chxy",
+      "surface_actual": "chxy",
+      "history": "CH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 10
+    },
+    "cmxy": {
+      "io_field": "cmxy",
+      "wrapper_dummy": "cmxy",
+      "surface_actual": "cmxy",
+      "history": "CM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 9
+    },
+    "deeprechxy": {
+      "io_field": "deeprechxy",
+      "wrapper_dummy": "deeprechxy",
+      "surface_actual": "deeprechxy",
+      "history": "DEEPRECH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 81
+    },
+    "eahxy": {
+      "io_field": "eahxy",
+      "wrapper_dummy": "eahxy",
+      "surface_actual": "eahxy",
+      "history": "EAH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 7
+    },
+    "ecanxy": {
+      "io_field": "ecanxy",
+      "wrapper_dummy": "ecanxy",
+      "surface_actual": "ecanxy",
+      "history": "ECAN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 44
+    },
+    "edirxy": {
+      "io_field": "edirxy",
+      "wrapper_dummy": "edirxy",
+      "surface_actual": "edirxy",
+      "history": "EDIR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 45
+    },
+    "eflxbxy": {
+      "io_field": "eflxbxy",
+      "wrapper_dummy": "eflxbxy",
+      "surface_actual": "eflxbxy",
+      "history": "EFLXBXY ",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 210
+    },
+    "emiss": {
+      "io_field": "emiss",
+      "wrapper_dummy": "emiss",
+      "surface_actual": "emiss",
+      "history": "EMISS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1867
+    },
+    "etranxy": {
+      "io_field": "etranxy",
+      "wrapper_dummy": "etranxy",
+      "surface_actual": "etranxy",
+      "history": "ETRAN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 46
+    },
+    "evbxy": {
+      "io_field": "evbxy",
+      "wrapper_dummy": "evbxy",
+      "surface_actual": "evbxy",
+      "history": "EVB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 65
+    },
+    "evcxy": {
+      "io_field": "evcxy",
+      "wrapper_dummy": "evcxy",
+      "surface_actual": "evcxy",
+      "history": "EVC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 72
+    },
+    "evgxy": {
+      "io_field": "evgxy",
+      "wrapper_dummy": "evgxy",
+      "surface_actual": "evgxy",
+      "history": "EVG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 64
+    },
+    "fastcpxy": {
+      "io_field": "fastcpxy",
+      "wrapper_dummy": "fastcpxy",
+      "surface_actual": "fastcpxy",
+      "history": "FASTCP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 29
+    },
+    "firaxy": {
+      "io_field": "firaxy",
+      "wrapper_dummy": "firaxy",
+      "surface_actual": "firaxy",
+      "history": "FIRA",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 48
+    },
+    "forcplsm": {
+      "io_field": "forcplsm",
+      "wrapper_dummy": "forcplsm",
+      "surface_actual": "forcplsm",
+      "history": "FORCPLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 142
+    },
+    "forcqlsm": {
+      "io_field": "forcqlsm",
+      "wrapper_dummy": "forcqlsm",
+      "surface_actual": "forcqlsm",
+      "history": "FORCQLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 141
+    },
+    "forctlsm": {
+      "io_field": "forctlsm",
+      "wrapper_dummy": "forctlsm",
+      "surface_actual": "forctlsm",
+      "history": "FORCTLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 140
+    },
+    "forcwlsm": {
+      "io_field": "forcwlsm",
+      "wrapper_dummy": "forcwlsm",
+      "surface_actual": "forcwlsm",
+      "history": "FORCWLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 144
+    },
+    "forczlsm": {
+      "io_field": "forczlsm",
+      "wrapper_dummy": "forczlsm",
+      "surface_actual": "forczlsm",
+      "history": "FORCZLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 143
+    },
+    "fpicexy": {
+      "io_field": "fpicexy",
+      "wrapper_dummy": "fpicexy",
+      "surface_actual": "fpicexy",
+      "history": "FPICE",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 120
+    },
+    "fsaxy": {
+      "io_field": "fsaxy",
+      "wrapper_dummy": "fsaxy",
+      "surface_actual": "fsaxy",
+      "history": "FSA",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 47
+    },
+    "fvegxy": {
+      "io_field": "fvegxy",
+      "wrapper_dummy": "fvegxy",
+      "surface_actual": "fvegxy",
+      "history": "FVEG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 40
+    },
+    "fwetxy": {
+      "io_field": "fwetxy",
+      "wrapper_dummy": "fwetxy",
+      "surface_actual": "fwetxy",
+      "history": "FWET",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 11
+    },
+    "gddxy": {
+      "io_field": "gddxy",
+      "wrapper_dummy": "gddxy",
+      "surface_actual": "gddxy",
+      "history": "GDD",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 245
+    },
+    "ghbxy": {
+      "io_field": "ghbxy",
+      "wrapper_dummy": "ghbxy",
+      "surface_actual": "ghbxy",
+      "history": "GHB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 67
+    },
+    "ghvxy": {
+      "io_field": "ghvxy",
+      "wrapper_dummy": "ghvxy",
+      "surface_actual": "ghvxy",
+      "history": "GHV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 66
+    },
+    "gppxy": {
+      "io_field": "gppxy",
+      "wrapper_dummy": "gppxy",
+      "surface_actual": "gppxy",
+      "history": "GPP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 38
+    },
+    "grainxy": {
+      "io_field": "grainxy",
+      "wrapper_dummy": "grainxy",
+      "surface_actual": "grainxy",
+      "history": "GRAIN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 244
+    },
+    "grdflx": {
+      "io_field": "grdflx",
+      "wrapper_dummy": "grdflx",
+      "surface_actual": "grdflx",
+      "history": "GRDFLX",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 864
+    },
+    "hfx": {
+      "io_field": "hfx",
+      "wrapper_dummy": "hfx",
+      "surface_actual": "hfx",
+      "history": "HFX",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1979
+    },
+    "irbxy": {
+      "io_field": "irbxy",
+      "wrapper_dummy": "irbxy",
+      "surface_actual": "irbxy",
+      "history": "IRB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 70
+    },
+    "ircxy": {
+      "io_field": "ircxy",
+      "wrapper_dummy": "ircxy",
+      "surface_actual": "ircxy",
+      "history": "IRC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 69
+    },
+    "ireloss": {
+      "io_field": "ireloss",
+      "wrapper_dummy": "ireloss",
+      "surface_actual": "ireloss",
+      "history": "IRELOSS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 274
+    },
+    "irfivol": {
+      "io_field": "irfivol",
+      "wrapper_dummy": "irfivol",
+      "surface_actual": "irfivol",
+      "history": "IRFIVOL",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 273
+    },
+    "irgxy": {
+      "io_field": "irgxy",
+      "wrapper_dummy": "irgxy",
+      "surface_actual": "irgxy",
+      "history": "IRG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 68
+    },
+    "irmivol": {
+      "io_field": "irmivol",
+      "wrapper_dummy": "irmivol",
+      "surface_actual": "irmivol",
+      "history": "IRMIVOL",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 272
+    },
+    "irnumfi": {
+      "io_field": "irnumfi",
+      "wrapper_dummy": "irnumfi",
+      "surface_actual": "irnumfi",
+      "history": "IRNUMFI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 267
+    },
+    "irnummi": {
+      "io_field": "irnummi",
+      "wrapper_dummy": "irnummi",
+      "surface_actual": "irnummi",
+      "history": "IRNUMMI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 266
+    },
+    "irnumsi": {
+      "io_field": "irnumsi",
+      "wrapper_dummy": "irnumsi",
+      "surface_actual": "irnumsi",
+      "history": "IRNUMSI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 265
+    },
+    "irrsplh": {
+      "io_field": "irrsplh",
+      "wrapper_dummy": "irrsplh",
+      "surface_actual": "irrsplh",
+      "history": "IRRSPLH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 275
+    },
+    "irsivol": {
+      "io_field": "irsivol",
+      "wrapper_dummy": "irsivol",
+      "surface_actual": "irsivol",
+      "history": "IRSIVOL",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 271
+    },
+    "irwatfi": {
+      "io_field": "irwatfi",
+      "wrapper_dummy": "irwatfi",
+      "surface_actual": "irwatfi",
+      "history": "IRWATFI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 270
+    },
+    "irwatmi": {
+      "io_field": "irwatmi",
+      "wrapper_dummy": "irwatmi",
+      "surface_actual": "irwatmi",
+      "history": "IRWATMI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 269
+    },
+    "irwatsi": {
+      "io_field": "irwatsi",
+      "wrapper_dummy": "irwatsi",
+      "surface_actual": "irwatsi",
+      "history": "IRWATSI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 268
+    },
+    "isnowxy": {
+      "io_field": "isnowxy",
+      "wrapper_dummy": "isnowxy",
+      "surface_actual": "isnowxy",
+      "history": "ISNOW",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 2
+    },
+    "lai": {
+      "io_field": "lai",
+      "wrapper_dummy": "xlaixy",
+      "surface_actual": "lai",
+      "history": "LAI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1034
+    },
+    "lfmassxy": {
+      "io_field": "lfmassxy",
+      "wrapper_dummy": "lfmassxy",
+      "surface_actual": "lfmassxy",
+      "history": "LFMASS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 24
+    },
+    "lh": {
+      "io_field": "lh",
+      "wrapper_dummy": "lh",
+      "surface_actual": "lh",
+      "history": "LH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1981
+    },
+    "neexy": {
+      "io_field": "neexy",
+      "wrapper_dummy": "neexy",
+      "surface_actual": "neexy",
+      "history": "NEE",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 37
+    },
+    "nppxy": {
+      "io_field": "nppxy",
+      "wrapper_dummy": "nppxy",
+      "surface_actual": "nppxy",
+      "history": "NPP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 39
+    },
+    "pahbxy": {
+      "io_field": "pahbxy",
+      "wrapper_dummy": "pahbxy",
+      "surface_actual": "pahbxy",
+      "history": "PAHB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 118
+    },
+    "pahgxy": {
+      "io_field": "pahgxy",
+      "wrapper_dummy": "pahgxy",
+      "surface_actual": "pahgxy",
+      "history": "PAHG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 116
+    },
+    "pahvxy": {
+      "io_field": "pahvxy",
+      "wrapper_dummy": "pahvxy",
+      "surface_actual": "pahvxy",
+      "history": "PAHV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 117
+    },
+    "pahxy": {
+      "io_field": "pahxy",
+      "wrapper_dummy": "pahxy",
+      "surface_actual": "pahxy",
+      "history": "PAH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 115
+    },
+    "pgsxy": {
+      "io_field": "pgsxy",
+      "wrapper_dummy": "pgsxy",
+      "surface_actual": "pgsxy",
+      "history": "PGS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 251
+    },
+    "pondingxy": {
+      "io_field": "pondingxy",
+      "wrapper_dummy": "pondingxy",
+      "surface_actual": "pondingxy",
+      "history": "PONDING",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 114
+    },
+    "psnxy": {
+      "io_field": "psnxy",
+      "wrapper_dummy": "psnxy",
+      "surface_actual": "psnxy",
+      "history": "PSN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 50
+    },
+    "q2mbxy": {
+      "io_field": "q2mbxy",
+      "wrapper_dummy": "q2mbxy",
+      "surface_actual": "q2mbxy",
+      "history": "Q2B",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 35
+    },
+    "q2mvxy": {
+      "io_field": "q2mvxy",
+      "wrapper_dummy": "q2mvxy",
+      "surface_actual": "q2mvxy",
+      "history": "Q2V",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 34
+    },
+    "qdewcxy": {
+      "io_field": "qdewcxy",
+      "wrapper_dummy": "qdewcxy",
+      "surface_actual": "qdewcxy",
+      "history": "QDEWC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 109
+    },
+    "qdriprxy": {
+      "io_field": "qdriprxy",
+      "wrapper_dummy": "qdriprxy",
+      "surface_actual": "qdriprxy",
+      "history": "QDRIPR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 101
+    },
+    "qdripsxy": {
+      "io_field": "qdripsxy",
+      "wrapper_dummy": "qdripsxy",
+      "surface_actual": "qdripsxy",
+      "history": "QDRIPS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 100
+    },
+    "qevacxy": {
+      "io_field": "qevacxy",
+      "wrapper_dummy": "qevacxy",
+      "surface_actual": "qevacxy",
+      "history": "QEVAC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 108
+    },
+    "qfrocxy": {
+      "io_field": "qfrocxy",
+      "wrapper_dummy": "qfrocxy",
+      "surface_actual": "qfrocxy",
+      "history": "QFROC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 107
+    },
+    "qfrzcxy": {
+      "io_field": "qfrzcxy",
+      "wrapper_dummy": "qfrzcxy",
+      "surface_actual": "qfrzcxy",
+      "history": "QFRZC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 110
+    },
+    "qfx": {
+      "io_field": "qfx",
+      "wrapper_dummy": "qfx",
+      "surface_actual": "qfx",
+      "history": "QFX",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1980
+    },
+    "qintrxy": {
+      "io_field": "qintrxy",
+      "wrapper_dummy": "qintrxy",
+      "surface_actual": "qintrxy",
+      "history": "QINTR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 99
+    },
+    "qintsxy": {
+      "io_field": "qintsxy",
+      "wrapper_dummy": "qintsxy",
+      "surface_actual": "qintsxy",
+      "history": "QINTS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 98
+    },
+    "qmeltcxy": {
+      "io_field": "qmeltcxy",
+      "wrapper_dummy": "qmeltcxy",
+      "surface_actual": "qmeltcxy",
+      "history": "QMELTC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 111
+    },
+    "qmeltxy": {
+      "io_field": "qmeltxy",
+      "wrapper_dummy": "qmeltxy",
+      "surface_actual": "qmeltxy",
+      "history": "QMELT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 113
+    },
+    "qrainxy": {
+      "io_field": "qrainxy",
+      "wrapper_dummy": "qrainxy",
+      "surface_actual": "qrainxy",
+      "history": "QRAINXY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 15
+    },
+    "qsfc": {
+      "io_field": "qsfc",
+      "wrapper_dummy": "qsfc",
+      "surface_actual": "qsfc",
+      "history": "QSFC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1077
+    },
+    "qsnbotxy": {
+      "io_field": "qsnbotxy",
+      "wrapper_dummy": "qsnbotxy",
+      "surface_actual": "qsnbotxy",
+      "history": "QSNBOT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 112
+    },
+    "qsnfroxy": {
+      "io_field": "qsnfroxy",
+      "wrapper_dummy": "qsnfroxy",
+      "surface_actual": "qsnfroxy",
+      "history": "QSNFRO",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 105
+    },
+    "qsnowxy": {
+      "io_field": "qsnowxy",
+      "wrapper_dummy": "qsnowxy",
+      "surface_actual": "qsnowxy",
+      "history": "QSNOWXY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 14
+    },
+    "qsnsubxy": {
+      "io_field": "qsnsubxy",
+      "wrapper_dummy": "qsnsubxy",
+      "surface_actual": "qsnsubxy",
+      "history": "QSNSUB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 104
+    },
+    "qsubcxy": {
+      "io_field": "qsubcxy",
+      "wrapper_dummy": "qsubcxy",
+      "surface_actual": "qsubcxy",
+      "history": "QSUBC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 106
+    },
+    "qtdrain": {
+      "io_field": "qtdrain",
+      "wrapper_dummy": "qtdrain",
+      "surface_actual": "qtdrain",
+      "history": "QTDRAIN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 258
+    },
+    "qthrorxy": {
+      "io_field": "qthrorxy",
+      "wrapper_dummy": "qthrorxy",
+      "surface_actual": "qthrorxy",
+      "history": "QTHROR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 103
+    },
+    "qthrosxy": {
+      "io_field": "qthrosxy",
+      "wrapper_dummy": "qthrosxy",
+      "surface_actual": "qthrosxy",
+      "history": "QTHROS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 102
+    },
+    "rainlsm": {
+      "io_field": "rainlsm",
+      "wrapper_dummy": "rainlsm",
+      "surface_actual": "rainlsm",
+      "history": "RAINLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 121
+    },
+    "rechxy": {
+      "io_field": "rechxy",
+      "wrapper_dummy": "rechxy",
+      "surface_actual": "rechxy",
+      "history": "RECH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 80
+    },
+    "rs": {
+      "io_field": "rs",
+      "wrapper_dummy": "rs",
+      "surface_actual": "rs",
+      "history": "RS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1033
+    },
+    "rsshaxy": {
+      "io_field": "rsshaxy",
+      "wrapper_dummy": "rsshaxy",
+      "surface_actual": "rsshaxy",
+      "history": "RSSHA",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 54
+    },
+    "rssunxy": {
+      "io_field": "rssunxy",
+      "wrapper_dummy": "rssunxy",
+      "surface_actual": "rssunxy",
+      "history": "RSSUN",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 53
+    },
+    "rtmassxy": {
+      "io_field": "rtmassxy",
+      "wrapper_dummy": "rtmassxy",
+      "surface_actual": "rtmassxy",
+      "history": "RTMASS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 25
+    },
+    "runsbxy": {
+      "io_field": "runsbxy",
+      "wrapper_dummy": "runsbxy",
+      "surface_actual": "runsbxy",
+      "history": "RUNSB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 43
+    },
+    "runsfxy": {
+      "io_field": "runsfxy",
+      "wrapper_dummy": "runsfxy",
+      "surface_actual": "runsfxy",
+      "history": "RUNSF",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 42
+    },
+    "sagxy": {
+      "io_field": "sagxy",
+      "wrapper_dummy": "sagxy",
+      "surface_actual": "sagxy",
+      "history": "SAG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 52
+    },
+    "savxy": {
+      "io_field": "savxy",
+      "wrapper_dummy": "savxy",
+      "surface_actual": "savxy",
+      "history": "SAV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 51
+    },
+    "sfcrunoff": {
+      "io_field": "sfcrunoff",
+      "wrapper_dummy": "sfcrunoff",
+      "surface_actual": "sfcrunoff",
+      "history": "SFROFF",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 858
+    },
+    "sh2o": {
+      "io_field": "sh2o",
+      "wrapper_dummy": "sh2o",
+      "surface_actual": "sh2o",
+      "history": "SH2O",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 843
+    },
+    "shbxy": {
+      "io_field": "shbxy",
+      "wrapper_dummy": "shbxy",
+      "surface_actual": "shbxy",
+      "history": "SHB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 63
+    },
+    "shcxy": {
+      "io_field": "shcxy",
+      "wrapper_dummy": "shcxy",
+      "surface_actual": "shcxy",
+      "history": "SHC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 62
+    },
+    "shgxy": {
+      "io_field": "shgxy",
+      "wrapper_dummy": "shgxy",
+      "surface_actual": "shgxy",
+      "history": "SHG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 61
+    },
+    "smcwtdxy": {
+      "io_field": "smcwtdxy",
+      "wrapper_dummy": "smcwtdxy",
+      "surface_actual": "smcwtdxy",
+      "history": "SMCWTD",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 79
+    },
+    "smois": {
+      "io_field": "smois",
+      "wrapper_dummy": "smois",
+      "surface_actual": "smois",
+      "history": "SMOIS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 842
+    },
+    "smoiseq": {
+      "io_field": "smoiseq",
+      "wrapper_dummy": "smoiseq",
+      "surface_actual": "smoiseq",
+      "history": "SMOISEQ",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 78
+    },
+    "smstav": {
+      "io_field": "smstav",
+      "wrapper_dummy": "smstav",
+      "surface_actual": "smstav",
+      "history": "SMSTAV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 850
+    },
+    "smstot": {
+      "io_field": "smstot",
+      "wrapper_dummy": "smstot",
+      "surface_actual": "smstot",
+      "history": "SMSTOT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 851
+    },
+    "sneqvoxy": {
+      "io_field": "sneqvoxy",
+      "wrapper_dummy": "sneqvoxy",
+      "surface_actual": "sneqvoxy",
+      "history": "SNEQVO",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 12
+    },
+    "snicexy": {
+      "io_field": "snicexy",
+      "wrapper_dummy": "snicexy",
+      "surface_actual": "snicexy",
+      "history": "SNICE",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 22
+    },
+    "snliqxy": {
+      "io_field": "snliqxy",
+      "wrapper_dummy": "snliqxy",
+      "surface_actual": "snliqxy",
+      "history": "SNLIQ",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 23
+    },
+    "snow": {
+      "io_field": "snow",
+      "wrapper_dummy": "snow",
+      "surface_actual": "snow",
+      "history": "SNOW",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 871
+    },
+    "snowc": {
+      "io_field": "snowc",
+      "wrapper_dummy": "snowc",
+      "surface_actual": "snowc",
+      "history": "SNOWC",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1998
+    },
+    "snowenergy": {
+      "io_field": "snowenergy",
+      "wrapper_dummy": "snowenergy",
+      "surface_actual": "snowenergy",
+      "history": "SNOWENERGY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 203
+    },
+    "snowh": {
+      "io_field": "snowh",
+      "wrapper_dummy": "snowh",
+      "surface_actual": "snowh",
+      "history": "SNOWH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 872
+    },
+    "snowlsm": {
+      "io_field": "snowlsm",
+      "wrapper_dummy": "snowlsm",
+      "surface_actual": "snowlsm",
+      "history": "SNOWLSM",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 122
+    },
+    "soilenergy": {
+      "io_field": "soilenergy",
+      "wrapper_dummy": "soilenergy",
+      "surface_actual": "soilenergy",
+      "history": "SOILENERGY",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 202
+    },
+    "stblcpxy": {
+      "io_field": "stblcpxy",
+      "wrapper_dummy": "stblcpxy",
+      "surface_actual": "stblcpxy",
+      "history": "STBLCP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 28
+    },
+    "stmassxy": {
+      "io_field": "stmassxy",
+      "wrapper_dummy": "stmassxy",
+      "surface_actual": "stmassxy",
+      "history": "STMASS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 26
+    },
+    "t2mbxy": {
+      "io_field": "t2mbxy",
+      "wrapper_dummy": "t2mbxy",
+      "surface_actual": "t2mbxy",
+      "history": "T2B",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 33
+    },
+    "t2mvxy": {
+      "io_field": "t2mvxy",
+      "wrapper_dummy": "t2mvxy",
+      "surface_actual": "t2mvxy",
+      "history": "T2V",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 32
+    },
+    "tahxy": {
+      "io_field": "tahxy",
+      "wrapper_dummy": "tahxy",
+      "surface_actual": "tahxy",
+      "history": "TAH",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 8
+    },
+    "taussxy": {
+      "io_field": "taussxy",
+      "wrapper_dummy": "taussxy",
+      "surface_actual": "taussxy",
+      "history": "TAUSS",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 31
+    },
+    "tgbxy": {
+      "io_field": "tgbxy",
+      "wrapper_dummy": "tgbxy",
+      "surface_actual": "tgbxy",
+      "history": "TGB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 58
+    },
+    "tgvxy": {
+      "io_field": "tgvxy",
+      "wrapper_dummy": "tgvxy",
+      "surface_actual": "tgvxy",
+      "history": "TGV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 57
+    },
+    "tgxy": {
+      "io_field": "tgxy",
+      "wrapper_dummy": "tgxy",
+      "surface_actual": "tgxy",
+      "history": "TG",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 4
+    },
+    "tradxy": {
+      "io_field": "tradxy",
+      "wrapper_dummy": "tradxy",
+      "surface_actual": "tradxy",
+      "history": "TRAD",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 36
+    },
+    "trxy": {
+      "io_field": "trxy",
+      "wrapper_dummy": "trxy",
+      "surface_actual": "trxy",
+      "history": "TR",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 71
+    },
+    "tsk": {
+      "io_field": "tsk",
+      "wrapper_dummy": "tsk",
+      "surface_actual": "tsk",
+      "history": "TSK",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1432
+    },
+    "tslb": {
+      "io_field": "tslb",
+      "wrapper_dummy": "tslb",
+      "surface_actual": "tslb",
+      "history": "TSLB",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 793
+    },
+    "tsnoxy": {
+      "io_field": "tsnoxy",
+      "wrapper_dummy": "tsnoxy",
+      "surface_actual": "tsnoxy",
+      "history": "TSNO",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 20
+    },
+    "tvxy": {
+      "io_field": "tvxy",
+      "wrapper_dummy": "tvxy",
+      "surface_actual": "tvxy",
+      "history": "TV",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 3
+    },
+    "udrunoff": {
+      "io_field": "udrunoff",
+      "wrapper_dummy": "udrunoff",
+      "surface_actual": "udrunoff",
+      "history": "UDROFF",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 859
+    },
+    "waxy": {
+      "io_field": "waxy",
+      "wrapper_dummy": "waxy",
+      "surface_actual": "waxy",
+      "history": "WA",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 18
+    },
+    "wgapxy": {
+      "io_field": "wgapxy",
+      "wrapper_dummy": "wgapxy",
+      "surface_actual": "wgapxy",
+      "history": "WGAP",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 56
+    },
+    "woodxy": {
+      "io_field": "woodxy",
+      "wrapper_dummy": "woodxy",
+      "surface_actual": "woodxy",
+      "history": "WOOD",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 27
+    },
+    "wslakexy": {
+      "io_field": "wslakexy",
+      "wrapper_dummy": "wslakexy",
+      "surface_actual": "wslakexy",
+      "history": "WSLAKE",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 16
+    },
+    "wtxy": {
+      "io_field": "wtxy",
+      "wrapper_dummy": "wtxy",
+      "surface_actual": "wtxy",
+      "history": "WT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 19
+    },
+    "xsaixy": {
+      "io_field": "xsaixy",
+      "wrapper_dummy": "xsaixy",
+      "surface_actual": "xsaixy",
+      "history": "XSAI",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 30
+    },
+    "z0": {
+      "io_field": "z0",
+      "wrapper_dummy": "z0",
+      "surface_actual": "z0",
+      "history": "Z0",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1073
+    },
+    "znt": {
+      "io_field": "znt",
+      "wrapper_dummy": "znt",
+      "surface_actual": "znt",
+      "history": "ZNT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON",
+      "registry_line": 1966
+    },
+    "zsnsoxy": {
+      "io_field": "zsnsoxy",
+      "wrapper_dummy": "zsnsoxy",
+      "surface_actual": "zsnsoxy",
+      "history": "ZSNSO",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 21
+    },
+    "zwtxy": {
+      "io_field": "zwtxy",
+      "wrapper_dummy": "zwtxy",
+      "surface_actual": "zwtxy",
+      "history": "ZWT",
+      "registry": "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp",
+      "registry_line": 17
+    }
+  },
+  "not_exposed_by_wrapper": [
+    "acc_glaflwxy",
+    "albsfcdifxy",
+    "albsfcdirxy",
+    "albsnowdifxy",
+    "albsnowdirxy",
+    "radswdirfrac",
+    "radswvisfrac"
+  ],
+  "argument_count": 294,
+  "source_pins": {
+    "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90": "9d5bb231fb6ab81b08b0f423452ae1e7d779f81a0690ae428eb5429c24994a0b",
+    "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/phys/module_surface_driver.f90": "004c4c7cdc73bafd5fd91550c34325d5ae7a65e0417026e6bf197afe2ac97fb6",
+    "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/Registry.EM_COMMON": "3fbe3500cb1cf1830b8425fc5dd2d1ec3a5c31526b36c7e5dbd2215fea6f488d",
+    "/glade/derecho/scratch/fzhao/tmp/w5-build.5831530.casper-pbs.jKX9Aj/tree/Registry/registry.noahmp": "979fbf7c6816ebf5716f4c64c36973aa0e73f5a487433444066cb3d1b44324af",
+    "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w6_oracle/matched_control_envelope.tsv": "002ae47c7076b4393fe6260a8aeb39554e97a1cacd4884644129ac7bb79bc56a"
+  }
+}

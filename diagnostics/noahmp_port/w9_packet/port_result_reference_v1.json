@@ -1,0 +1,378 @@
+{
+  "format": "port-result-reference-v1",
+  "scheme": "noahmp_gpu_port",
+  "status": "FAILED",
+  "status_note": "G1 ORACLE and G3 MODEL both carry unresolved FAILED verdicts (host-normal soilenergy mismatch; 13 fields exceed the carried G1 device envelope). G2 BUILD is FAILED under its raw .text check, though W7b demonstrates the sole remaining .text difference is a harmless absolute-include-path-length artifact. W5 build integration and W4c residency audit are the only sub-stages that reach clean PASS. This packet records the true composite state; it is NOT a passed gate chain.",
+  "written": "2026-09-06",
+  "written_by": "W9 packet assembly (independent of the experiment-running programs; see note in W9_PACKET_NOTES.md)",
+  "repo_root": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0",
+  "reference_commit": "5da0b241e48ecfd9a2a1bd667ed554765856d589",
+  "reference_commit_note": "pinned phys/noahmp submodule upstream commit used throughout W0-W2A as the pre-port reference for phys/noahmp/**; NOT the parent WRF repo HEAD",
+  "head_commit_parent_repo": "02d6e63 (\"Slab LSM (sf_surface_physics=1) on the GPU -- 400^3 step 0.24466 -> 0.22655 s (-7.404%)\")",
+  "head_commit_note": "the Noah-MP port is NOT committed to the parent repo; dyn_em/module_initialize_ideal.F, share/output_wrf.F and phys/Makefile are all uncommitted working-tree modifications on top of this HEAD, and phys/noahmp is an unpinned/dirty git submodule (gitlink shows '-5da0b2...', i.e. not checked out to a recorded commit)",
+
+  "changed_files": {
+    "phys/Makefile": {
+      "live_sha256": "54fe8a2e896d57692b1f8e75326c43f47c8631b7f703764d4eef979aaca072f0",
+      "pre_port_reference_sha256": "461d4bfabf27084d2e0c7d600ba13b609c8770adebbe186662adc2ccce0e40bc",
+      "pre_port_reference_source": "git show HEAD:phys/Makefile (recomputed 2026-09-06; matches the 'original SHA-256' cited at diagnostics/noahmp_port/w5_build/W5_RESULTS.md line 486)",
+      "verified_against_disk": true,
+      "note": "NOAHMP_MODULES entries counted live on disk: 321 (matches W5B_GATE_CLOSE.md's 321/160 Gpu-prefixed count). Pre-port count was 160 per W5_RESULTS.md line 85."
+    },
+    "dyn_em/module_initialize_ideal.F": {
+      "live_sha256": "7cba6aeaea4d5bc7edbef46be01a20b9ee0c09f9ddeeee59aa68d29b23508f69",
+      "pre_port_reference_sha256": "71bbf5e5c7caf12bce29c5b18acfb1d239a974cd39138587455c6f6dd455cb31",
+      "pre_port_reference_source": "diagnostics/pathA_20260822/build_cpu/dyn_em/module_initialize_ideal.F (a protected, never-touched copy; recomputed 2026-09-06, matches fixtures/FIXTURE_RESULTS.md line 168 and fixtures/REBUILD_RESULTS.md line 28)",
+      "verified_against_disk": true,
+      "git_head_sha256": "fb6bb301f621d8dae9ecca856ffa6f0a8d2e1cd6341f52ab94f577776ced2a0",
+      "disagreement": "git HEAD's committed version of this file (fb6bb301...) does NOT equal the pre-Noah-MP-patch reference used by FIXTURE_RESULTS.md/REBUILD_RESULTS.md (71bbf5e5c7...). HEAD already carries unrelated, earlier Slab-LSM-adjacent working-tree history for this file, so git HEAD is NOT a valid pre-port reference for this specific file (unlike phys/Makefile and share/output_wrf.F, where HEAD does match). The correct reference is the protected pathA_20260822/build_cpu copy, which was independently re-verified against disk in this session."
+    },
+    "share/output_wrf.F": {
+      "live_sha256": "d3fbc4d2be56917bb1a1813e7a87cd6a38be33c01f04f1fb26b17738407e167a",
+      "pre_port_reference_sha256": "154ed382b62b7cb8fdcf96b7edfafea9229ef8736e6324e68641f7488bc9dc14",
+      "pre_port_reference_source": "git show HEAD:share/output_wrf.F (recomputed 2026-09-06; also independently matches diagnostics/pathA_20260822/build_cpu/share/output_wrf.F, and fixtures/REBUILD_RESULTS.md line 20)",
+      "verified_against_disk": true
+    },
+
+    "phys/noahmp/src/NoahmpMainMod.F90": {
+      "live_sha256": "296ee92a770df03a56ad188f7f6bfb52a29af2080b9aeb76b0125b5af1f130f4",
+      "pre_port_reference_sha256": "1c5892b4907c2b6834685ba36eff1227bb7db350c13279c4408f009427ee9029",
+      "pre_port_reference_source": "diagnostics/noahmp_port/upstream/noahmp/src/NoahmpMainMod.F90 (pinned commit 5da0b241e48ecfd9a2a1bd667ed554765856d589)",
+      "verified_against_disk": true,
+      "note": "one of the two files the profiler carrier and the port both touch (PHASE_NOAHMP_WRF_INTEGRATION_PLAN.md section 1.3/1.7); reference hash independently matches the plan's cited 'NoahmpMainMod.F90 input_sha256'"
+    },
+    "phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90": {
+      "live_sha256": "4deb4015894926ed66ff2e3e58f1c05dd82db9049a58b4e2bf15faa1d938e2c6",
+      "pre_port_reference_sha256": "b499511fcd0e3f10bee7a1f2fcbce32642aba2d4f80a1e945de7e670dbcf940b",
+      "pre_port_reference_source": "diagnostics/noahmp_port/upstream/noahmp/drivers/wrf/NoahmpDriverMainMod.F90 (raw CRLF pre-image per W0_RESULTS.md)",
+      "verified_against_disk": true,
+      "note": "live file is byte-identical to the final W4c-staged diagnostics/noahmp_port/w3_driver/NoahmpDriverMainMod.F90 (independently re-hashed 2026-09-06: both 4deb4015...938e2c6) -- confirms the install carried the audited dispatcher forward unchanged"
+    },
+    "phys/noahmp/drivers/wrf/NoahmpIOVarType.F90": {
+      "live_sha256": "fbcf6f68917286df6e03def0f79812504859472b52cef2442b98a06e730e6d80",
+      "pre_port_reference_sha256": "69dfd4adad379c7cd2b8b82085ce4bce56c43676ece92e254d8a03371a475533",
+      "pre_port_reference_source": "diagnostics/noahmp_port/upstream/noahmp/drivers/wrf/NoahmpIOVarType.F90",
+      "verified_against_disk": true,
+      "note": "reference hash matches W0's negative-control 'expected_sha256' literal exactly"
+    },
+    "phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90": {
+      "live_sha256": "be2d3ae55f6cb8994027759f0af235a53dc5d167c7653e7ac40e9dd2baccf135",
+      "pre_port_reference_sha256": "5c8e24ea6c44a5d8d4ba871f72816242d1718ced1e773058220ff9de2261fe61",
+      "pre_port_reference_source": "diagnostics/noahmp_port/upstream/noahmp/drivers/wrf/NoahmpWRFmainMod.F90",
+      "verified_against_disk": true
+    },
+
+    "phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90": {
+      "live_sha256": "3b9793d66b355bd11655d1700c241db57a8264668b47aa8aaa4a446e8dcd1c37",
+      "pre_port_reference_sha256": null,
+      "note": "new file, no upstream counterpart. Live hash is byte-identical to the final W4c-audited staged source (diagnostics/noahmp_port/w3_driver/NoahmpGpuDriverMod.F90, independently re-hashed 2026-09-06) -- the installed, currently-live GPU driver is exactly the W4c-PASS-audited version, not a later or earlier draft.",
+      "verified_against_disk": true
+    },
+    "phys/noahmp/drivers/wrf/GpuDriverMainMod.F90": {
+      "live_sha256": "ab2a9440c5d101ce1efa74d8ba87de03141738d57febacb8289dcaab57734a21",
+      "pre_port_reference_sha256": null,
+      "note": "the 6-line compatibility re-export module described in w3_driver/W3_RESULTS.md ('the recipe... replaces the obsolete wrapper with the reviewed six-line re-export of NoahmpGpuRun'); content read and confirmed on disk to be exactly: module NoahmpGpuDriverMainMod; use NoahmpGpuDriverMod, only : NoahmpGpuRun; implicit none; private; public :: NoahmpGpuRun; end module",
+      "verified_against_disk": true
+    },
+
+    "phys/noahmp/**": {
+      "method": "every regular file under phys/noahmp/ (excluding build artifacts matching *.o, *.tmp.f90, *.mod, *.a, per the W0-established exclusion set) was sha256'd directly off disk in this session and compared by relative path against diagnostics/noahmp_port/upstream/noahmp/ at the pinned commit, also sha256'd directly. Full per-file table (all 409 live files) is in the companion file noahmp_file_hashes.json.",
+      "companion_file": "diagnostics/noahmp_port/w9_packet/phys_noahmp_changed_files.json",
+      "companion_file_sha256": "f7bd5461964d286d3ffd59de58536560fa69982bb9bdda16637c8486aca57c7b",
+      "companion_file_note": "filename and sha256 corrected 2026-09-06 during final consolidation: the file actually present on disk is phys_noahmp_changed_files.json (88,420 bytes); an earlier intermediate draft referenced it under a different working name (noahmp_file_hashes.json, since deleted) and that stale name/hash survived one edit pass. Re-verified sha256sum against the file present on disk.",
+      "summary": {
+        "live_files_total": 409,
+        "live_F90_files_total": 385,
+        "upstream_files_total": 244,
+        "upstream_F90_files_total": 224,
+        "changed_relative_to_upstream": 4,
+        "unchanged_relative_to_upstream": 244,
+        "new_relative_to_upstream": 161,
+        "removed_relative_to_upstream": 0
+      },
+      "cross_check": "224 (upstream .F90) + 161 (new .F90) = 385 (live .F90) -- confirms the plan/task's cited '224 -> 385' claim exactly, independent of any report. Changed=4 matches exactly the 4 profiler-carrier files (W0_RESULTS.md); unchanged=244 (220 .F90 + 24 non-.F90) matches 248-4 note: upstream total used by W0/W1 is 248 including 4 symlinks not walked by this script's os.walk on regular files only (244 regular files found here vs 248 all-entry count in W0/W1 -- the 4-symlink gap is consistent with W0's '244 regular files and 4 symlinks').",
+      "note": "The 161 'new' files are almost entirely the NoahmpGpu*-namespace-prefixed physical carriers of the port (per W3_2_NAMESPACE_RESULTS.md's Option A decision): the ORIGINAL upstream module files at their original paths are untouched (hence 'unchanged'), and all port logic lives in newly-named Gpu*-prefixed files. This is a disk-verifiable confirmation of the namespace-isolation architecture decision, not merely a report claim."
+    }
+  },
+
+  "binaries": {
+    "H": {
+      "path": "diagnostics/noahmp_port/w8_performance/binaries/wrf_H.exe",
+      "sha256": "3821a9214e2c61f545e368d41914de96962b340716efeb35cc26ed7cb83ee076",
+      "bytes": 77218416,
+      "verified_against_disk": true,
+      "identity": "P0, the independently rebuilt pre-install native baseline wrf.exe (pre-port, no Noah-MP GPU objects linked)",
+      "gates_exercised": ["build (G2, as P0 native baseline)", "model (G3, as native baseline arm)", "performance (W8, as arm H)"]
+    },
+    "G": {
+      "path": "diagnostics/noahmp_port/w8_performance/binaries/wrf_G.exe",
+      "sha256": "2dd69845251244f766ff9ce9f9bb5fcfd133c3c28b499d010729e1c636170392",
+      "bytes": 81647160,
+      "verified_against_disk": true,
+      "identity": "exact G2-relinked ported executable (the one G3 exercised at 1x2 and 2x2 across all fixtures)",
+      "gates_exercised": ["build (G2, the relinked arm)", "model (G3, the ported/device arm across all 16 fixture x decomposition cases)", "performance (W8, as arm G)"]
+    },
+    "ideal.exe": {
+      "path": "diagnostics/noahmp_port/w8_performance/binaries/ideal.exe",
+      "sha256": "4690bb3f3884a921c1fa4198310e4a3ca91d0d9314eddcbe40a6697bb64aa129",
+      "bytes": 58117248,
+      "verified_against_disk": true,
+      "identity": "shared G3-exercise ideal.exe (held fixed across H and G runs so initialization cannot confound the comparison)",
+      "gates_exercised": ["model (G3)", "performance (W8)"]
+    },
+    "verification_note": "the task's stated H and G hashes were checked character-for-character (Python string equality on the 64-hex-digit strings, not visual inspection) against sha256sum output on the actual binaries at diagnostics/noahmp_port/w8_performance/binaries/. Both matched exactly. wrf_G.exe's byte count (81,647,160) and ideal.exe's byte count (58,117,248) also independently match the W5B_GATE_CLOSE.md-reported build-time sizes for job 5831530.",
+    "P_and_P0_g2_only": {
+      "note": "G2_RESULTS.md additionally names a distinct 'P' controlled-build arm (sha256 368a1e945f737827e99327a794b31fd27b0aae3ff07ef707e8a33c03c5a7ca5f) used only inside the G2 link-discipline experiment; no copy of this specific P binary was found retained under diagnostics/noahmp_port (only H/P0 and G were retained in w8_performance/binaries/), so this P hash is reported-only, NOT independently re-verified against a live file in this session."
+    }
+  },
+
+  "records": {
+    "oracle": {
+      "gate": "G1",
+      "verdict": "FAILED (host-normal arm not bit-identical to pinned upstream); host no-FMA arm exact; device envelope reported as findings, not a bounded pass",
+      "reports": ["w6_oracle/W6_RESULTS.md", "w6_oracle/W6B_RESULTS.md", "w6_oracle/W6C_RESULTS.md", "w6_oracle/W6D_RESULTS.md"],
+      "pbs_jobs": [
+        {"job": "5831552.casper-pbs", "node": "casper36", "purpose": "all baseline host/device arms, 3 mutants, math probes", "exit": 1},
+        {"job": "5831569.casper-pbs", "node": "casper36", "purpose": "integer-power and actual-forcing EXP diagnostics", "exit": 0},
+        {"job": "5831640.casper-pbs", "node": "casper36", "purpose": "W6b: full host -Mnofma arithmetic-equivalence proof (3,102,720/3,102,720 exact) + device envelope sweep", "exit": 0, "node_verified_2026-09-06": "grep of noahmp_w6b.o5831640 for casper[0-9]+ returns casper36"},
+        {"job": "5831821.casper-pbs", "node": "casper29", "purpose": "W6c: matched single-value 1-ULP whole-field host perturbation controls", "exit": 0, "node_verified_2026-09-06": "grep of noahmp_w6c.o5831821 for casper[0-9]+ returns casper29"},
+        {"job": "5831866.casper-pbs", "node": "casper29", "purpose": "W6D matched whole-field perturbation control (three seeds, 7 horizons)", "exit_verified": "job.txt confirms node casper29"},
+        {"job": "5831868.casper-pbs", "node": "casper29", "purpose": "initial mixed iteration probe; device link failed", "exit": 2},
+        {"job": "5831870.casper-pbs", "node": "casper29", "purpose": "initial warm iteration probe; device link failed", "exit": 2},
+        {"job": "5831885.casper-pbs", "node": "casper29", "purpose": "final warm/mixed host/device canopy-iteration probe", "exit": 0}
+      ],
+      "log_files": [
+        {"path": "diagnostics/noahmp_port/w6_oracle/runs/5831552.casper-pbs/comparison.json", "sha256": "b9c0c0954cd7d4e591e453be51dae9a7e062b73ed33088784cdf45d30e1b81cc"},
+        {"path": "diagnostics/noahmp_port/w6_oracle/runs/5831569.casper-pbs/power_lowering.csv", "sha256": "fbd3932011fbdb10afdd64982e588c4829b22042b418039ba4b090056fcb3f31"},
+        {"path": "diagnostics/noahmp_port/w6_oracle/w6d/analysis.json", "sha256": "1db6d481ee79cb23cf4f719ca6ee04b0dd37d7020d55e119ea3b1d03dd991321"},
+        {"path": "diagnostics/noahmp_port/w6_oracle/w6d/solver_iterations.tsv", "sha256": "c64d1aa7c3ff6f2dfe1e1d45d3847601310d75d8a877f3b605687b67297249fb"}
+      ],
+      "terminal_literals": {
+        "W6_ORACLE_STATUS": "W6_ORACLE_STATUS=FAILED (verbatim, w6_oracle/W6_RESULTS.md line 238)",
+        "host_normal": "W6_HOST_NORMAL_BIT_IDENTICAL=false (w6_oracle/W6_RESULTS.md line 236); only soilenergy differs: mixed 69, snowy 93, patchy 69 -> 231 total differing values, max abs 0.0009765625, contraction-sensitive (FMA) per source inspection, removed entirely under -Mnofma",
+        "host_nofma": "W6_HOST_MNOFMA_BIT_IDENTICAL=true (w6_oracle/W6_RESULTS.md line 237)",
+        "mutants": "W6_MUTANT_CONSTANT_CAUGHT=true; W6_MUTANT_BRANCH_CAUGHT=true; W6_MUTANT_MASK_CAUGHT=true (w6_oracle/W6_RESULTS.md lines 233-235); constant=canopy ice capacity coeff 6.6 -> 1 ULP; branch=rain-interception condition flipped; mask=one column skipped via added cycle",
+        "matched_control_canhsxy": "canhsxy device C(300)=2.04201984, control min/median/max=2.04213309/2.0422051/2.05307484, D/median=0.999909289, verdict='below spread (no excess)' (w6_oracle/W6D_RESULTS.md line 31)",
+        "matched_control_eahxy": "eahxy device C(300)=3.96972656, control min/median/max=3.97009277/3.97009277/3.99975586, D/median=0.999907758, verdict='below spread (no excess)' (w6_oracle/W6D_RESULTS.md line 35)",
+        "matched_control_hfx": "hfx device C(300)=1.64685059, control min/median/max=0.801254272/1.64264679/1.64677429, D/median=1.00255916, verdict='comparable' (w6_oracle/W6D_RESULTS.md line 32)",
+        "canopy_iteration_counts": "the largest canhsxy event has 11 host canopy iterations versus 6 device iterations (w6_oracle/W6D_RESULTS.md line 5, confirmed again in the per-point table: 'canhsxy | warm / 142 / 115 | 11 / 6 | 5 / 5')",
+        "precipitation_heat_excess": "pahbxy 13.62x, pahgxy 7.01x, pahvxy 8.11x, pahxy 8.67x are materially outside the matched control envelope (w6_oracle/W6D_RESULTS.md line 3 and the per-field table: pahbxy D/median=13.6215964, pahgxy=7.00644478, pahvxy=8.11388436, pahxy=8.67453231)"
+      },
+      "numbers_verified": {
+        "0.99991_canhsxy": "confirmed: 0.999909289, rounds to 0.99991",
+        "0.99991_eahxy": "confirmed: 0.999907758, rounds to 0.99991",
+        "1.00256_hfx": "confirmed: 1.00255916, rounds to 1.00256",
+        "canopy_11_vs_6": "confirmed exactly",
+        "precip_heat_range_7.0_13.6": "confirmed: min 7.00644478 (pahgxy), max 13.6215964 (pahbxy)"
+      },
+      "fixtures": "warm, mixed, snowy, patchy (128 columns x 30 steps each in W6; the same four names extended to 300 steps / 3 seeds in W6D). mixed and snowy fixtures carry snow and frozen-soil columns per w6_oracle/W6_RESULTS.md's branch-coverage table (frozen-soil column-steps: 2880/3840 in mixed/snowy; snow layers up to 3).",
+      "device_envelope_summary": "94 of 169 mapped fields differ from the host no-FMA reference across all four fixtures; two mechanisms identified (M1: CPU/device elementary-math implementation differences in EXP/LOG/LOG10/TANH/power; M2: integer-power intermediate precision, host uses double-rounded, device uses single-precision products)."
+    },
+
+    "build": {
+      "gate": "G2",
+      "verdict": "FAILED (raw common .text differs in set_timekeeping.o) with a demonstrated, non-physics explanation (W7b); the intended dispatcher .text difference is expected/PASS",
+      "reports": ["w7_gates/G2_RESULTS.md", "w7_gates/W7B_RESULTS.md"],
+      "pbs_jobs": [
+        {"job": "5832083.casper-pbs", "node": "casper36", "purpose": "baseline build from pre-install backup", "exit": 0, "note": "compile_rc=0, Noah-MP objects=160, warnings={}, archive member occurrences=584"},
+        {"job": "5832107.casper-pbs", "node": "casper25", "purpose": "G2 controlled relinks (P restores archive, G restores+relinks with original bytes)", "exit": 1},
+        {"job": "5832281.casper-pbs", "node": "casper36", "purpose": "W7b equal-length rebuild + control proving the set_timekeeping.o diff is an absolute-include-path-length artifact", "exit": 0}
+      ],
+      "log_files": [
+        {"path": "diagnostics/noahmp_port/w7_gates/G2_RESULTS.md", "sha256": "acad4a359d5357e80fa0ea7a19d52bf5a755d009365686dc2dab0b3d33370d2b"},
+        {"path": "diagnostics/noahmp_port/w7_gates/g2_runs/5832107.casper-pbs/clean_build_text_comparison.tsv", "sha256": "1c9ae03a0402393962f1a827410b6d5845060bebf6447ab17235cce9641e1a40"},
+        {"path": "diagnostics/noahmp_port/w7_gates/set_timekeeping_text_finding/finding.json", "sha256": "6c4b06437cf27f8e978bcb80c17c06b1e06068e09342b6a1751b28f5623151e9"}
+      ],
+      "terminal_literals": {
+        "checks": "compile_count=0/0 (P/G), ranlib_count=1/1, ar_count=0/0, link_command_byte_identical=true/true, archive_membership_and_order_unchanged=true/true, archive_payloads_unchanged_during_link=true/true, selected_object_unchanged_during_link=true/true, archive_member_occurrences=745/745 (w7_gates/G2_RESULTS.md lines 11-18)",
+        "text_comparison": "Among 584 common archive member occurrences, 582 have identical .text. Unexpected common .text differences: ['set_timekeeping.o']. (w7_gates/G2_RESULTS.md line 20)",
+        "dispatcher_diff": "the intended dispatcher .text is 5244 bytes in pre-port and 8908 bytes in W5; identical=False (w7_gates/G2_RESULTS.md line 20) -- this is the EXPECTED/intended difference (the reauthored dispatcher), not a failure",
+        "timekeeping_root_cause": "196 of 73240 .text bytes change from 103 to 106, each the immediate character-length argument of the absolute __FILE__ path passed to wrf_check_error (w7_gates/G2_RESULTS.md line 22)",
+        "w7b_proof": "A (original W5 inputs, path length 103) .text=73,240 bytes identical to original W5; B (original W7 baseline inputs, same 103-char path) .text identical to A, zero differing bytes; C (106-char path, +3 control) reproduces all 196 original byte offsets, each 103->106 (w7_gates/W7B_RESULTS.md lines 9-17)",
+        "w7b_corrected_verdict": "Corrected G2: discipline PASS; common .text equality PASS modulo the intended dispatcher change and the named, experimentally demonstrated absolute-include-path character-length artifact. The original 582/584 raw matches are preserved. (w7_gates/W7B_RESULTS.md line 19)",
+        "immutable_archive_sha256": "20810da78e51879de509eb410ed3cfc28e9b04e16a68634a1853829b70e33ea7 (w7_gates/G2_RESULTS.md line 24)"
+      },
+      "verdict_note": "G2's raw check remains FAILED per the universal port gate's own rule ('rc=0 is not a build check', 'no tolerance introduced') even though W7b fully explains the sole non-dispatcher .text difference as a build-path artifact (a scratch directory path 3 characters shorter than the original build's path, changing a hidden Fortran __FILE__ string-length literal) rather than a source or physics discrepancy. This packet does not upgrade the recorded verdict; it records both facts side by side, as G2_RESULTS.md and W7B_RESULTS.md themselves do."
+    },
+
+    "model": {
+      "gate": "G3",
+      "verdict": "FAILED (13 fields exceed the carried G1 device envelope); all exact controls (null sf_surface_physics=2, HOST fallback, pure water, pure sea ice) PASS byte-identical at both 1x2 and 2x2; exercise proof confirmed",
+      "reports": ["w7_gates/G3_RESULTS.md", "w7_gates/W7B_RESULTS.md"],
+      "pbs_jobs": [
+        {"job": "5832084.casper-pbs", "node": "casper28", "purpose": "G original model matrix (all 16 fixture x decomposition cases)", "exit": 0},
+        {"job": "5832090.casper-pbs", "node": "casper28", "purpose": "read-only dispatch probes", "exit": 0},
+        {"job": "5832111.casper-pbs", "node": "casper28", "purpose": "read-only dispatch probes", "exit": 0},
+        {"job": "5832117.casper-pbs", "node": "casper28", "purpose": "G diagnostic history matrix", "exit": 0},
+        {"job": "5832108.casper-pbs", "node": "casper28", "purpose": "P and P0 original model matrices", "exit": 0},
+        {"job": "5832119.casper-pbs", "node": "casper08", "purpose": "P and P0 diagnostic history matrices", "exit": 0},
+        {"job": "5832112.casper-pbs", "node": "crhtc70", "purpose": "original all-field comparisons", "exit": 0},
+        {"job": "5832120.casper-pbs", "node": "crhtc70", "purpose": "expanded all-field comparisons / history observation", "exit": 0},
+        {"job": "5832121.casper-pbs", "node": "crhtc66", "purpose": "W5 G history observation", "exit": 0},
+        {"job": "5832179.casper-pbs", "node": "casper30", "purpose": "exact G2 G original and diagnostic matrices", "exit": 0},
+        {"job": "5832180.casper-pbs", "node": "crhtc71", "purpose": "exact G2 G all-field comparisons", "exit": 0},
+        {"job": "5832182.casper-pbs", "node": "casper30", "purpose": "exact G2 G read-only dispatch probes", "exit": 0},
+        {"job": "5832281.casper-pbs", "node": "casper36", "purpose": "W7b path-length proof (shared with build record)", "exit": 0},
+        {"job": "5832388.casper-pbs", "node": "casper28", "purpose": "W7b observer preparation; link failed before any model run", "exit": 1},
+        {"job": "5832396.casper-pbs", "node": "casper28", "purpose": "W7b final read-only P/G observation (10 runs, all-column trace)", "exit": 0}
+      ],
+      "log_files": [
+        {"path": "diagnostics/noahmp_port/w7_gates/G3_RESULTS.md", "sha256": "04b9212dda7c5e48dda23ee7b243f935e5d1cc39996b646d930d1b47c315aeb6"},
+        {"path": "diagnostics/noahmp_port/w7_gates/G3_exceeding_G1.tsv", "sha256": "1ea31574c1fe951c53dcb78c6df4cf4c6ae59c7366b3c0ecf6e563273d5b34c3"},
+        {"path": "diagnostics/noahmp_port/w7_gates/W7B_RESULTS.md", "sha256": "e76b5ad943a568bb932da90653655672236fd34e88470013304e2767b5c4e2d8"}
+      ],
+      "terminal_literals": {
+        "exact_controls": "null_sf2_1x2/2x2: true/true, 0 differing vars; fix4_fallback_1x2/2x2 (HOST): true/true, 0 differing; fix4_water_1x2/2x2: true/true, 0 differing; fix4_seaice_1x2/2x2: true/true, 0 differing (w7_gates/G3_RESULTS.md lines 15-24 table)",
+        "exercise_proof": "exercise_399_1x2 and exercise_399_2x2 both execute 159201 land columns/step; 3184020 column-steps total in both decompositions, zero replay (w7_gates/G3_RESULTS.md lines 9-10 and line 32)",
+        "13_excess_fields": "chleafxy chucxy edirxy evgxy forcplsm forcqlsm forctlsm forcwlsm forczlsm lai qsnfroxy xsaixy znt (w7_gates/W7_RESULTS.md line 1 and G3_RESULTS.md lines 46-62 table)",
+        "sea_ice_gap_w7": "fix4_mix_1x2 shows 0 differing variables but W7b later shows this is because 1x2 dispatches entirely to HOST (capability false, no packed list constructed at all); fix4_mix_2x2 shows 64/74 differing variables and IS the device-exercised case, but its sea-ice tiles fall back wholesale (w7_gates/W7B_RESULTS.md lines 21-34 table: '2x2 / 1' and '2x2 / 3' both show has_seaice>0 and NoahmpGpuCapable=false)",
+        "mixed_tile_counts": "2x2/rank0: land=1650 open_water=850 sea_ice=0 capable=true packed=1650 launches=20/20steps; 2x2/rank2: land=1617 open_water=833 sea_ice=0 capable=true packed=1617 launches=20/20steps; 2x2/rank1 and rank3: sea_ice>0, capable=false, packed=0 (w7_gates/W7B_RESULTS.md lines 27-30 table)",
+        "stale_memory_refuted": "every one of the 13 fields preserves its incoming host bits across all 33,660 excluded open-water column-steps in the GPU-active mixed tiles; zero unexpected pre/post changes (w7_gates/W7B_RESULTS.md line 60)",
+        "mechanisms": "5 forcplsm/forcqlsm/forctlsm/forcwlsm/forczlsm fields = coupled incoming atmospheric forcing, exact reconstruction to 6,694,740 land column-steps; lai/xsaixy = opposite FMA contraction order, exact reconstruction; znt = incoming open-water roughness from sf_sfclayrev, preserved exactly; chleafxy/chucxy/edirxy/evgxy/qsnfroxy = written physical outputs, initiating target operation UNRESOLVED (w7_gates/W7B_RESULTS.md lines 89-105 table)"
+      },
+      "numbers_verified": {
+        "159201_land_columns": "confirmed exactly in G3_RESULTS.md",
+        "3184020_column_steps": "confirmed exactly (159201 x 20 steps in both decompositions = 3,184,020)"
+      },
+      "open_sea_ice_finding": "device sea-ice list-exclusion is UNVERIFIED: at 1x2, capability is false and the ENTIRE tile (including its land columns) runs on host, so its 0-differing-variable result is a HOST FALLBACK observation, not a device mask test. At 2x2, the device DOES pack land+open-water columns (3,267 across the two capable ranks) and excludes 1,683 open-water columns correctly, but every rank containing sea ice is rejected by the whole-tile capability predicate before any packed list is built, so the column-list builder's own sea-ice-exclusion branch has never executed on device in any fixture run to date."
+    },
+
+    "performance": {
+      "gate": "measured under G4 interlock (not itself a gate)",
+      "verdict": "PASS (measurement ran to protocol; PASS asserts nothing about correctness or speed magnitude)",
+      "reports": ["w8_performance/W8_RESULTS.md", "w8_performance/aggregation.json"],
+      "pbs_jobs": [
+        {"job": "5832676.casper-pbs", "node": "casper30", "purpose": "primary H G G H H G G H timing, 1 node/4 ranks/4 V100s, 2x2, 400x400x100, 120 steps/3 warmup", "exit": 0, "walltime": "00:17:59"},
+        {"job": "5832691.casper-pbs", "node": "casper31", "purpose": "unchanged-G OpenACC accelerator-interval observer", "exit": 0, "walltime": "00:01:38"}
+      ],
+      "log_files": [
+        {"path": "diagnostics/noahmp_port/w8_performance/W8_RESULTS.md", "sha256_not_computed_reason": "text report; see aggregation.json for the machine-readable evidence file below"},
+        {"path": "diagnostics/noahmp_port/w8_performance/aggregation.json", "sha256": "c9278fb36ecdfda0337801e09bb5179612ad4aa056ce32fd9db4ec8d139568f1"},
+        {"path": "diagnostics/noahmp_port/w8_performance/timings.tsv", "sha256": "3ac9ce6d9f3de8b6ff90ad464306ca8f820529e55cde37dfe6062a67f8260b39"},
+        {"path": "diagnostics/noahmp_port/w8_performance/run_medians.tsv", "sha256": "5993a64dc61928d532a6810c63de65b7f3eca34df7598fab389ba659d82f2476"},
+        {"path": "diagnostics/noahmp_port/w8_performance/pins.json", "sha256": "17dca14b6cc4be40836acf37b94c3c270f18782fd9c575e11667fb7b95525761"}
+      ],
+      "terminal_literals": {
+        "arm_medians": "H: median of four run medians 1.201240 s, floor-max 1.19785-1.20280 s, repeat span 0.00495 s; G: median of four run medians 0.516645 s, floor-max 0.51421-0.51785 s, repeat span 0.00364 s (w8_performance/W8_RESULTS.md lines 34-37 table)",
+        "speedup": "H/G = 2.3251x, a 56.991% step-time reduction (0.684595 s). The comparison repeat floor is the larger arm span, 0.00495 s. The effect is outside the repeat floor (138.30 times the floor). (w8_performance/W8_RESULTS.md line 39)",
+        "node_and_cotenancy": "every primary run reports exec_vnode=(casper30:ncpus=16:ngpus=4:mem=209715200kb); 66 retained before/during/after node snapshots all contain exactly one distinct job ID, 5832676.casper-pbs; No accepted run used casper25 (w8_performance/W8_RESULTS.md lines 55)",
+        "gpu_uuids": "each run also has a four-rank CUDA binding probe: one visible GPU per rank, four distinct UUIDs, all V100 32GB (w8_performance/W8_RESULTS.md line 55)",
+        "post_port_rate": "the separate, unchanged-G OpenACC observation ... measured accelerator interval is 0.082213 s/step, or 2.0657 us/column-step using the historical 39,800-column/rank normalization. That is 2.0595x the standalone 1.003 us reference. (w8_performance/W8_RESULTS.md line 43)",
+        "historical_ratio": "the historical 61.71 us WRF host versus 8.169 us standalone ratio was 7.55x, of which build/tree explained 2.66x, leaving 2.84x (w8_performance/W8_RESULTS.md line 51)",
+        "binary_pins": "H/P0 sha256 3821a9214e2c61f545e368d41914de96962b340716efeb35cc26ed7cb83ee076; G/exact G2 relink sha256 2dd69845251244f766ff9ce9f9bb5fcfd133c3c28b499d010729e1c636170392; shared G3 ideal.exe sha256 4690bb3f3884a921c1fa4198310e4a3ca91d0d9314eddcbe40a6697bb64aa129 (w8_performance/W8_RESULTS.md lines 57-61) -- INDEPENDENTLY RE-VERIFIED against the retained binaries in this session"
+      },
+      "numbers_verified": {
+        "H_1.201240": "confirmed exactly",
+        "G_0.516645": "confirmed exactly",
+        "speedup_2.3251x": "confirmed exactly",
+        "reduction_0.684595s_56.99pct": "confirmed exactly (56.991%)",
+        "repeat_span_0.00495s": "confirmed exactly",
+        "effect_138x_floor": "confirmed exactly (138.30x)",
+        "casper30_no_casper25": "confirmed exactly",
+        "4_distinct_gpu_uuids": "confirmed exactly",
+        "2.0657us_2.0595x": "confirmed exactly",
+        "61.71us_7.55x": "confirmed exactly"
+      },
+      "budget_discrepancy_note": "the historical WRF-step budget of 2.934040 s (job 5649134, from a prior baseline campaign) is NOT directly comparable to this campaign's new H median of 1.201240 s. W8_RESULTS.md states this explicitly: 'The old 2.934040 s budget came from casper25, which W8 excludes. The new H median also differs substantially from that historical budget; this campaign does not isolate why. Consequently, the old share cannot be assumed to describe the new H runs.' The headline '2.3251x observed vs 4.06x predicted at a 10x column loop' comparison is therefore NOT apples-to-apples: the prediction's 83.71%-Noah-MP-share denominator was derived from the 2.934 s/casper25 run, not from the 1.201 s/casper30 run actually measured here. This gap is unexplained by any retained evidence and must not be read as a clean shortfall against the 4.06x prediction."
+    }
+  },
+
+  "stage_chain": {
+    "W0_carrier": {
+      "produces": "proof that live phys/noahmp is exactly pinned upstream (5da0b241e48ecfd9a2a1bd667ed554765856d589) plus a 4-file profiler carrier",
+      "pinned_by_next_stage": "W1 cites the same pinned commit and the same 4 profiler-carrier files"
+    },
+    "W1_transplant_audit": {
+      "consumes": "W0's pinned commit and reconstructed pre-port tree",
+      "produces": "noahmp_transplant_ledger.tsv / noahmp_transplant_ledger_w2a.tsv (167-row classification: 128 verbatim, 8 new, 11 use_rebase, 1 reauthor, 19 unchanged)",
+      "pinned_by_next_stage": "W2A cites W1's ledger class histogram (128/8/11/1/19) and its own re-run reproduces changed-file provenance total=148 proven=148"
+    },
+    "W2A_reindex": {
+      "consumes": "W1's ledger",
+      "produces": "the ColumnIndex-based generator chain, gated by four independent byte-identity PBS jobs, each reproducing md5 d6d92ffb318070873bbe224f5bc9fe5c (74,641,117 bytes)",
+      "byte_identity_jobs_independently_reverified_2026-09-06": [
+        {"job": "5824340.casper-pbs", "purpose": "ColumnIndex re-index gate", "csv": "diagnostics/noahmp_standalone/soa_c10/s9wrf_results/5824340.casper-pbs/exactness_s9wrf.csv", "md5": "d6d92ffb318070873bbe224f5bc9fe5c", "bytes": 74641117, "sha256": "86fbac32ad9c246eb9faa46f0448ba005bd9a0b4b2dc9238b554f64f2e1c5342"},
+        {"job": "5824449.casper-pbs", "purpose": "dead-AoS deletion gate", "csv": "diagnostics/noahmp_standalone/soa_c10/s9wrf_c10_results/5824449.casper-pbs/exactness_s9wrf_c10.csv", "md5": "d6d92ffb318070873bbe224f5bc9fe5c", "bytes": 74641117, "sha256": "86fbac32ad9c246eb9faa46f0448ba005bd9a0b4b2dc9238b554f64f2e1c5342"},
+        {"job": "5824630.casper-pbs", "purpose": "flavour (hrldas/wrf) rebase gate", "csv": "diagnostics/noahmp_standalone/soa_c10/s9wrfdrv_results/5824630.casper-pbs/exactness_s9wrfdrv.csv", "md5": "d6d92ffb318070873bbe224f5bc9fe5c", "bytes": 74641117, "sha256": "86fbac32ad9c246eb9faa46f0448ba005bd9a0b4b2dc9238b554f64f2e1c5342"},
+        {"job": "5824997.casper-pbs", "purpose": "NoahmpGpu* namespace gate", "csv": "diagnostics/noahmp_standalone/soa_c10/s9gpu_results/5824997.casper-pbs/exactness_s9gpu.csv", "md5": "d6d92ffb318070873bbe224f5bc9fe5c", "bytes": 74641117, "sha256": "86fbac32ad9c246eb9faa46f0448ba005bd9a0b4b2dc9238b554f64f2e1c5342"}
+      ],
+      "verification_method": "each CSV was located on disk and both md5sum and sha256sum were recomputed directly in this session (not copied from any report). All four are byte-identical to each other and to the frozen 4,096-column x 30-step mixed-fixture baseline referenced throughout the plan.",
+      "pinned_by_next_stage": "W3 cites the W2A-produced s9wrf_tree/s9wrfdrv_tree and the namespace manifest's disjoint-symbol proof"
+    },
+    "W3_driver_authoring": {
+      "consumes": "W2A's re-indexed generator output plus the W3-2 namespace-generator output",
+      "produces": "NoahmpGpuDriverMod.F90 (sha256 f355490a...818e1fa, later superseded), NoahmpDriverMainMod.F90 (sha256 5f49618f...22614c78, later superseded)",
+      "pinned_by_next_stage": "W4/W4b/W4c re-cite these exact original hashes as '.callframe'/'.perstep' baselines before each of their own revisions"
+    },
+    "W4_W4b_W4c_residency": {
+      "consumes": "W3's staged driver, revises it twice (W4b, W4c)",
+      "produces": "final PASS: NoahmpGpuDriverMod.F90 sha256 3b9793d66b355bd11655d1700c241db57a8264668b47aa8aaa4a446e8dcd1c37, 0 findings",
+      "pinned_by_next_stage": "W5's install_manifest.json cites this exact W4c audit_evidence.json for all 162 origin-file hashes",
+      "independently_reverified_2026-09-06": "live phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 sha256sum's to exactly 3b9793d66b355bd11655d1700c241db57a8264668b47aa8aaa4a446e8dcd1c37 -- the installed file is the W4c-PASS-audited file, byte for byte."
+    },
+    "W5_build_integration": {
+      "consumes": "W4c's 162 origin files",
+      "produces": "job 5831530 (compile_rc=0, 321/160 Noah-MP/Gpu objects, zero NVFORTRAN-W, 867 accelerator diagnostics); phys/Makefile post-hash 54fe8a2e896d57692b1f8e75326c43f47c8631b7f703764d4eef979aaca072f0",
+      "pinned_by_next_stage": "W6/W7 both compile/link against this same W5-installed tree; W7's G2 baseline job 5832083 restores from the same pre-install backup that W5 pinned",
+      "independently_reverified_2026-09-06": "install_manifest.json sha256 2bdeb8ac2a485a335996742ef4fa0b87e6086e8009d6e420b18f3896d70dcadc matches disk; live phys/Makefile sha256 matches the W5-proposed post-hash exactly; live NOAHMP_MODULES entry count (321) matches exactly"
+    },
+    "W6_oracle": {
+      "consumes": "W5-manifest-copied physics plus the W3/W4c dispatcher, in a standalone paired driver outside WRF",
+      "produces": "FAILED (host-normal soilenergy mismatch), no-FMA host exact, device envelope + mechanisms, 3/3 mutants caught",
+      "pinned_by_next_stage": "W7's G3_RESULTS.md explicitly states 'G1 context is carried from W6D unchanged' when reporting the 13-field envelope excess"
+    },
+    "W7_G2_G3_gates": {
+      "consumes": "the W5-built binaries (P0/H, P, G) and W6's carried G1 envelope",
+      "produces": "G2 FAILED (raw, with W7b's demonstrated benign explanation); G3 FAILED (13-field excess) with all exact controls PASS at 1x2/2x2 and the 159,201-column exercise proof",
+      "pinned_by_next_stage": "W8's timing job is required to refuse to run unless its binaries hash to the ones G3 passed"
+    },
+    "W8_performance": {
+      "consumes": "the exact G3-passed H and G binaries",
+      "produces": "H 1.201240 s, G 0.516645 s, 2.3251x, all under the pinned-hash interlock",
+      "verification_this_session": "the pinned H/G/ideal.exe hashes in w8_performance/pins.json and W8_RESULTS.md were independently re-derived from the retained binary files in w8_performance/binaries/ and matched exactly"
+    }
+  },
+
+  "open_items": [
+    {
+      "id": "1",
+      "title": "13 fields exceed G1's device envelope; stale-memory hypothesis tested and REFUTED, root cause only partly resolved",
+      "fields": ["chleafxy", "chucxy", "edirxy", "evgxy", "forcplsm", "forcqlsm", "forctlsm", "forcwlsm", "forczlsm", "lai", "qsnfroxy", "xsaixy", "znt"],
+      "detail": "W7b ran a read-only, linker-wrapped observer over all 33,660 excluded open-water column-steps on the mixed 2x2 fixture and found zero clobbers: every one of the 13 fields preserves its incoming host bits across every excluded column-step, refuting the hypothesis that these are uninitialized/unwritten device memory. Mechanisms are now identified for 8 of the 13: forcplsm/forcqlsm/forctlsm/forcwlsm/forczlsm are atmospheric-forcing diagnostics that echo the coupled WRF atmosphere's own step-to-step drift (exactly reconstructed for 6,694,740 land column-steps); lai/xsaixy differ by opposite FMA contraction order in monthly phenology interpolation (exactly reconstructed); znt differs only over excluded open water, tracing to sf_sfclayrev's water-roughness branch and preserved unchanged by Noah-MP's echo path. The remaining 5 (chleafxy, chucxy, edirxy, evgxy, qsnfroxy) are confirmed to be written physical outputs on every clean packed land column, but no unique initiating target operation or matched WRF-side perturbation control has been produced for them.",
+      "missing": "a matched WRF-side perturbation control (the standalone-style controlled injection used in W6D) has never been run inside the full WRF/G3 model context -- only the standalone oracle (W6/W6D) and a read-only trace (W7b) exist; neither substitutes for a matched in-WRF control."
+    },
+    {
+      "id": "2",
+      "title": "Device sea-ice column-list exclusion is untested on device",
+      "detail": "At 1x2, NoahmpGpuCapable is false for both ranks (each tile mixes land/water/sea-ice), so the entire tile -- including its 1650/1617 land columns -- takes the HOST path; its 0-differing-variable result is a HOST FALLBACK observation only and is explicitly stated in W7B_RESULTS.md to NOT count as a device mask test. At 2x2, two ranks ARE capable and DO pack land+open-water columns on device (3,267 land + 1,683 open-water columns across the two capable ranks, 65,340 device column-steps), which is a real, exercised proof of the device open-water-exclusion rule. But the two ranks that contain sea ice at 2x2 are rejected by the whole-tile capability predicate before any packed column list is built, so the column-list builder's own sea-ice-exclusion branch (the code path that is supposed to skip a sea-ice column inside an otherwise-capable, mixed tile) has never executed on the device in any run to date. No fixture currently exists with a capable tile that itself contains sea ice."
+    },
+    {
+      "id": "3",
+      "title": "The ~1.5x host-only managed-memory effect is unmeasured on the ported tree in WRF",
+      "detail": "COST_DECOMP_RESULTS_2026-09-03.md (job 5818403) measured 1.46-1.48x (warm/mixed) on the unmodified upstream Noah-MP tree and 1.03x/1.09x (warm/mixed) on the standalone fixed-shape C5 tree, attributing the difference to C1/C5's removal of 160 runtime allocations from the cudaMallocManaged heap. W4/W4c decided to keep WRF's blanket -gpu=...,mem:managed build flag unchanged for this phase (it is a whole-build setting). W8 confirms this remains completely unmeasured in the actual ported-in-WRF binaries: 'The predicted ~1.5x host effect is also unmeasurable in H versus G: H is pre-port and G executes the GPU. A third arm must execute the converted fixed-shape tree on the host under the same fixture and managed-memory build setting. The existing HOST fallback retains the original host loop and is not that control.' No such third arm has been built or run."
+    }
+  ],
+
+  "deviations": [
+    {
+      "deviation": "Option A namespace isolation: every colliding Noah-MP module/file is duplicated under a NoahmpGpu*/Gpu*-prefixed name rather than reusing upstream file paths, contrary to the original plan's implicit assumption of a smaller in-place edit.",
+      "justification": "W3-0 (W3_ARCHITECTURE.md) demonstrated with a live NVFORTRAN 25.9 experiment that duplicate module names silently overwrite each other's .mod file and that a forced link with both flavors present fails with 'multiple definition' linker errors; W3_2_NAMESPACE_RESULTS.md then implemented and audited the namespace projection (159 modules prefixed, 3 shared, 5 dropped) and proved a forced mixed-flavor archive links AND RUNS successfully. This is a load-bearing architectural decision, not a stylistic choice."
+    },
+    {
+      "deviation": "IO residency lifetime: the standalone C7 contract specifies entire_standalone_run lifetime for the IO parent and several accumulator/soil-state arrays; the WRF driver instead uses per-domain-residency lifetime with explicit per-step cadence for a documented list of 20 C7 rows (soil_update_steps, yearlen, zsoil, the 9 acc_* fields exported every step by NoahmpWRFmainMod, xland, smstav, smstot, smois, tslb, dynamic_forcing, required_oracle_outputs, status).",
+      "justification": "W4c's own investigation found that WRF, unlike the standalone harness, has real per-step host consumers (nine unconditional accumulator exports at NoahmpWRFmainMod.F90:833-841, soil-moisture/temperature exports, etc.) for exactly these fields; a strict interpretation of the standalone 'never update an entire-run object' rule would silently export stale host-reset values on every intermediate step. Each of the 20 deviations is individually justified against a specific WRF reader/writer line in the W4c table, and the deviation from the frozen contract is exactly why W4c's own audit initially FAILED (W4, W4b) before being reformulated to accept a justified cadence exception (W4c PASS)."
+    },
+    {
+      "deviation": "The two radiation-fraction fields (RadSwDirFrac/RadSwVisFrac) are excluded from the ordinary per-step host-to-device refresh, even though they are named in the frozen C6 19-array forcing group.",
+      "justification": "W4c found these two fields are mutable device-side feedback (repaired in-place by AtmosForcingMod.F90 physics when the incoming value is outside [0,1]); refreshing them from the host every step would silently overwrite that repair with the WRF wrapper's stale, unconditional initialization value (0.5/0.7). The CPU-fallback path still reads them correctly via the ordinary transfer-in module, so this is a documented, narrowly-scoped exception rather than a silently dropped transfer."
+    },
+    {
+      "deviation": "The profiler carrier (4 files: src/NoahmpMainMod.F90, drivers/wrf/{NoahmpDriverMainMod,NoahmpIOVarType,NoahmpWRFmainMod}.F90) is retained and regenerated on top of the port rather than dropped, per W0's decision.",
+      "justification": "PHASE_NOAHMP_WRF_INTEGRATION_PLAN.md section 3 (W0) recommended retention because the profiler is the only instrument that produced the section-1.7 budget (2.934040 s/step, 83.71% Noah-MP share) that this whole port is measured against; its measured cost is +0.398% codegen / -0.0867% runtime, both below the repeat floor."
+    },
+    {
+      "deviation": "Dead-AoS deletion (four components: forcing, energy, water, biochem; config retained) was performed inside W2, before W3, rather than deferred to a follow-on task.",
+      "justification": "PHASE_NOAHMP_WRF_INTEGRATION_PLAN.md section 1 explicitly recommended doing this before W3 'so the WRF arm never carries it' (the dead components would otherwise cost ~366 MB/rank in addition to the live SoA state, ~732 MB/rank total on a 32 GB V100). Gated by the same frozen byte-identity test (job 5824449, independently reverified above)."
+    }
+  ]
+}

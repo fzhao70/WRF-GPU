@@ -1,0 +1,7 @@
+sample	node	exec_vnode	distinct_jobs	job_ids
+node_0001_observation_before	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs
+node_0002_observation_during	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs
+node_0003_observation_during	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs
+node_0004_observation_during	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs
+node_0005_observation_during	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs
+node_0006_observation_after	casper31	(casper31:ncpus=16:ngpus=4:mem=209715200kb)	1	5832691.casper-pbs

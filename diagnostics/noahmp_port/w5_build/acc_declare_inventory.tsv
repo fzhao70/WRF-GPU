@@ -1,0 +1,6 @@
+source	line	directive
+phys/noahmp/src/GpuBiochemSoaVarType.F90	165	!$acc declare create(biochem_soa)
+phys/noahmp/src/GpuConfigSoaVarType.F90	112	!$acc declare create(config_soa)
+phys/noahmp/src/GpuEnergySoaVarType.F90	333	!$acc declare create(energy_soa)
+phys/noahmp/src/GpuForcingSoaVarType.F90	44	!$acc declare create(forcing_soa)
+phys/noahmp/src/GpuWaterSoaVarType.F90	285	!$acc declare create(water_soa)

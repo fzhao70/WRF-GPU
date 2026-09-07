@@ -1,0 +1,333 @@
+--- a/phys/noahmp/drivers/wrf/NoahmpIOVarType.F90
++++ b/phys/noahmp/drivers/wrf/NoahmpIOVarType.F90
+@@ -17,0 +18,9 @@
++#ifdef NOAHMP_PROFILE
++  public :: NoahmpProfileEnabled
++  public :: NoahmpProfileDetailEnabled
++  public :: NoahmpProfileNow
++
++  logical, save :: NoahmpProfileInitialized = .false.
++  logical, save :: NoahmpProfileActive      = .false.
++  logical, save :: NoahmpProfileDetail      = .false.
++#endif
+@@ -1125,0 +1135,48 @@
++#ifdef NOAHMP_PROFILE
++contains
++
++  subroutine NoahmpProfileInitialize()
++    character(len=32) :: profile_mode
++
++    if (NoahmpProfileInitialized) return
++
++    profile_mode = ''
++    call get_environment_variable('WRF_NOAHMP_PROFILE', profile_mode)
++    profile_mode = trim(adjustl(profile_mode))
++
++    select case (profile_mode)
++    case ('1', 'on', 'ON', 'summary', 'SUMMARY')
++       NoahmpProfileActive = .true.
++    case ('2', 'detail', 'DETAIL', 'full', 'FULL')
++       NoahmpProfileActive = .true.
++       NoahmpProfileDetail = .true.
++    case default
++       NoahmpProfileActive = .false.
++       NoahmpProfileDetail = .false.
++    end select
++
++    NoahmpProfileInitialized = .true.
++  end subroutine NoahmpProfileInitialize
++
++  logical function NoahmpProfileEnabled()
++    call NoahmpProfileInitialize()
++    NoahmpProfileEnabled = NoahmpProfileActive
++  end function NoahmpProfileEnabled
++
++  logical function NoahmpProfileDetailEnabled()
++    call NoahmpProfileInitialize()
++    NoahmpProfileDetailEnabled = NoahmpProfileDetail
++  end function NoahmpProfileDetailEnabled
++
++  real(kind=8) function NoahmpProfileNow()
++    integer(kind=8) :: clock_count
++    integer(kind=8) :: clock_rate
++
++    call system_clock(count=clock_count, count_rate=clock_rate)
++    if (clock_rate > 0_8) then
++       NoahmpProfileNow = real(clock_count, kind=8) / real(clock_rate, kind=8)
++    else
++       NoahmpProfileNow = 0.0_8
++    endif
++  end function NoahmpProfileNow
++#endif
+--- a/phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ b/phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -89,0 +90,3 @@
++#ifdef NOAHMP_PROFILE
++    use NoahmpIOVarType, only : NoahmpProfileEnabled, NoahmpProfileNow
++#endif
+@@ -436,0 +440,5 @@
++#ifdef NOAHMP_PROFILE
++    LOGICAL :: profile_noahmp
++    REAL(KIND=8) :: profile_time(0:4)
++    CHARACTER(LEN=512) :: profile_line
++#endif
+@@ -439,0 +448,4 @@
++#ifdef NOAHMP_PROFILE
++    profile_noahmp = NoahmpProfileEnabled()
++    if (profile_noahmp) profile_time(0) = NoahmpProfileNow()
++#endif
+@@ -517,0 +530,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) profile_time(1) = NoahmpProfileNow()
++#endif
+@@ -729 +744,3 @@
+-
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) profile_time(2) = NoahmpProfileNow()
++#endif
+@@ -732,0 +750,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) profile_time(3) = NoahmpProfileNow()
++#endif
+@@ -941,0 +962,13 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) then
++       profile_time(4) = NoahmpProfileNow()
++       write(profile_line,'(A,I0,5(A,ES24.16E3))') &
++            'NOAHMP_PROFILE_WRAPPER_V1 step=', ITIMESTEP, &
++            ' scalar_s=',     profile_time(1) - profile_time(0), &
++            ' input_map_s=',  profile_time(2) - profile_time(1), &
++            ' driver_s=',     profile_time(3) - profile_time(2), &
++            ' output_map_s=', profile_time(4) - profile_time(3), &
++            ' total_s=',      profile_time(4) - profile_time(0)
++       write(*,'(A)') trim(profile_line)
++    endif
++#endif
+--- a/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ b/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -5,0 +6,4 @@
++#ifdef NOAHMP_PROFILE
++  use NoahmpIOVarType, only : NoahmpProfileEnabled, NoahmpProfileDetailEnabled, &
++                              NoahmpProfileNow
++#endif
+@@ -50,0 +55,14 @@
++#ifdef NOAHMP_PROFILE
++    logical                             :: profile_noahmp
++    logical                             :: profile_detail
++    logical                             :: profile_sample_this
++    integer                             :: profile_land_count
++    integer                             :: profile_water_count
++    integer                             :: profile_seaice_count
++    integer                             :: profile_sample_count
++    integer                             :: profile_sample_slot
++    integer                             :: profile_sample_kind
++    real(kind=8)                        :: profile_time(0:3)
++    real(kind=8)                        :: profile_sample_time(0:3)
++    character(len=768)                  :: profile_line
++#endif
+@@ -52,0 +71,12 @@
++#ifdef NOAHMP_PROFILE
++    profile_noahmp      = NoahmpProfileEnabled()
++    profile_detail      = profile_noahmp .and. NoahmpProfileDetailEnabled()
++    profile_land_count  = 0
++    profile_water_count = 0
++    profile_seaice_count = 0
++    profile_sample_count = 0
++    profile_sample_slot = 0
++    profile_sample_kind = 0
++    profile_sample_time = 0.0_8
++    if (profile_noahmp) profile_time(0) = NoahmpProfileNow()
++#endif
+@@ -99,0 +130,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) profile_time(1) = NoahmpProfileNow()
++#endif
+@@ -120,0 +154,4 @@
++
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) profile_time(2) = NoahmpProfileNow()
++#endif
+@@ -150,0 +188,3 @@
++#ifdef NOAHMP_PROFILE
++             if (profile_noahmp) profile_seaice_count = profile_seaice_count + 1
++#endif
+@@ -155,0 +196,6 @@
++#ifdef NOAHMP_PROFILE
++             if ( (NoahmpIO%XLAND(I,J)-1.5) >= 0.0 ) then            ! Open water point
++                if (profile_noahmp) profile_water_count = profile_water_count + 1
++                cycle ILOOP
++             endif
++#else
+@@ -157 +203,10 @@
+-
++#endif
++#ifdef NOAHMP_PROFILE
++             if (profile_noahmp) profile_land_count = profile_land_count + 1
++             profile_sample_this = profile_detail .and. (profile_sample_count < 2)
++             if (profile_sample_this) then
++                profile_sample_slot = profile_sample_count + 1
++                profile_sample_kind = 0
++                profile_sample_time(0) = NoahmpProfileNow()
++             endif
++#endif
+@@ -171,0 +227,3 @@
++#ifdef NOAHMP_PROFILE
++             if (profile_sample_this) profile_sample_time(1) = NoahmpProfileNow()
++#endif
+@@ -201,0 +260,3 @@
++#ifdef NOAHMP_PROFILE
++                 if (profile_sample_this) profile_sample_kind = 2
++#endif
+@@ -204,0 +266,5 @@
++#ifdef NOAHMP_PROFILE
++                 call NoahmpMain(noahmp, profile_sample_this, NoahmpIO%ITIMESTEP, &
++                                 profile_sample_slot)
++                 if (profile_sample_this) profile_sample_kind = 1
++#else
+@@ -205,0 +272 @@
++#endif
+@@ -207,0 +275,3 @@
++#ifdef NOAHMP_PROFILE
++             if (profile_sample_this) profile_sample_time(2) = NoahmpProfileNow()
++#endif
+@@ -216,0 +287,17 @@
++#ifdef NOAHMP_PROFILE
++             if (profile_sample_this) then
++                profile_sample_time(3) = NoahmpProfileNow()
++                profile_sample_count = profile_sample_count + 1
++                write(profile_line,'(A,I0,A,I0,A,I0,A,I0,A,I0,4(A,ES24.16E3))') &
++                     'NOAHMP_PROFILE_COLUMN_V1 step=', NoahmpIO%ITIMESTEP, &
++                     ' sample=', profile_sample_slot, &
++                     ' i=', I, &
++                     ' j=', J, &
++                     ' kind=', profile_sample_kind, &
++                     ' input_s=', profile_sample_time(1) - profile_sample_time(0), &
++                     ' core_s=',  profile_sample_time(2) - profile_sample_time(1), &
++                     ' output_s=',profile_sample_time(3) - profile_sample_time(2), &
++                     ' total_s=', profile_sample_time(3) - profile_sample_time(0)
++                write(*,'(A)') trim(profile_line)
++             endif
++#endif
+@@ -220,0 +308,16 @@
++
++#ifdef NOAHMP_PROFILE
++    if (profile_noahmp) then
++       profile_time(3) = NoahmpProfileNow()
++       write(profile_line,'(A,I0,4(A,ES24.16E3),3(A,I0))') &
++            'NOAHMP_PROFILE_DRIVER_V1 step=', NoahmpIO%ITIMESTEP, &
++            ' reset_s=',       profile_time(1) - profile_time(0), &
++            ' setup_s=',       profile_time(2) - profile_time(1), &
++            ' columns_s=',     profile_time(3) - profile_time(2), &
++            ' total_s=',       profile_time(3) - profile_time(0), &
++            ' land=',          profile_land_count, &
++            ' water=',         profile_water_count, &
++            ' seaice=',        profile_seaice_count
++       write(*,'(A)') trim(profile_line)
++    endif
++#endif
+--- a/phys/noahmp/src/NoahmpMainMod.F90
++++ b/phys/noahmp/src/NoahmpMainMod.F90
+@@ -25,0 +26,3 @@
++#ifdef NOAHMP_PROFILE
++  subroutine NoahmpMain(noahmp, ProfileDetail, ProfileTimeStep, ProfileSample)
++#else
+@@ -26,0 +30 @@
++#endif
+@@ -36,0 +41,24 @@
++#ifdef NOAHMP_PROFILE
++    logical, intent(in), optional :: ProfileDetail
++    integer, intent(in), optional :: ProfileTimeStep
++    integer, intent(in), optional :: ProfileSample
++    logical :: profile_this
++    integer :: profile_stage
++    integer :: profile_step
++    integer :: profile_sample
++    integer(kind=8) :: profile_clock(0:11)
++    integer(kind=8) :: profile_rate
++    real(kind=8) :: profile_seconds(12)
++    character(len=1024) :: profile_line
++
++    profile_this = .false.
++    if (present(ProfileDetail)) profile_this = ProfileDetail
++    profile_step = 0
++    if (present(ProfileTimeStep)) profile_step = ProfileTimeStep
++    profile_sample = 0
++    if (present(ProfileSample)) profile_sample = ProfileSample
++    if (profile_this) then
++       call system_clock(count=profile_clock(0), count_rate=profile_rate)
++       profile_rate = max(profile_rate, 1_8)
++    endif
++#endif
+@@ -53,0 +82,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(1))
++#endif
+@@ -59,0 +91,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(2))
++#endif
+@@ -65,0 +100,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(3))
++#endif
+@@ -71,0 +109,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(4))
++#endif
+@@ -85,0 +126,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(5))
++#endif
+@@ -90,0 +134,4 @@
++
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(6))
++#endif
+@@ -92,0 +140,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(7))
++#endif
+@@ -98,0 +149,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(8))
++#endif
+@@ -104,0 +158,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(9))
++#endif
+@@ -115,0 +172,3 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) call system_clock(count=profile_clock(10))
++#endif
+@@ -122,0 +182,30 @@
++#ifdef NOAHMP_PROFILE
++    if (profile_this) then
++       call system_clock(count=profile_clock(11))
++       do profile_stage = 1, 11
++          profile_seconds(profile_stage) = &
++               real(profile_clock(profile_stage) - profile_clock(profile_stage-1), kind=8) / &
++               real(profile_rate, kind=8)
++       enddo
++       profile_seconds(12) = real(profile_clock(11) - profile_clock(0), kind=8) / &
++                             real(profile_rate, kind=8)
++       write(profile_line,'(A,I0,A,I0,A,I0,A,I0,12(A,ES24.16E3))') &
++            'NOAHMP_PROFILE_CORE_V1 step=', profile_step, &
++            ' sample=', profile_sample, &
++            ' i=', noahmp%config%domain%GridIndexI, &
++            ' j=', noahmp%config%domain%GridIndexJ, &
++            ' atmos_s=',        profile_seconds(1), &
++            ' general_s=',      profile_seconds(2), &
++            ' balance_init_s=', profile_seconds(3), &
++            ' phenology_s=',    profile_seconds(4), &
++            ' irrigation_s=',   profile_seconds(5), &
++            ' canopy_s=',       profile_seconds(6), &
++            ' precip_heat_s=',  profile_seconds(7), &
++            ' energy_s=',       profile_seconds(8), &
++            ' water_s=',        profile_seconds(9), &
++            ' biochem_s=',      profile_seconds(10), &
++            ' balance_check_s=',profile_seconds(11), &
++            ' total_s=',        profile_seconds(12)
++       write(*,'(A)') trim(profile_line)
++    endif
++#endif
+
