@@ -106,6 +106,7 @@ CONTAINS
    REAL    :: vnu, xnu, xnus, dinit0, cbh, p0_temp, t0_temp, zd, zt
    REAL    :: qvf1, qvf2, pd_surf, theta_surf
    INTEGER :: it
+   INTEGER :: noah_l                    ! L0-B/L0-C soil-layer loop index (Noah and Noah-MP)
    real :: thtmp, ptmp, temp(3)
    real :: t_min, t_max, xpos, xposml, xpospl ! used by grav2d_x
 
@@ -630,12 +631,84 @@ CONTAINS
 !  mixed rows in one call.  That matters because the port replaces the scheme's whole-j-row
 !  early exit (XLDCOL = MIN over i of XLAND) with a per-column mask.
 
+!  TASK L0-B/L0-C (2026-08-16/19, Noah and Noah-MP).  EVERYTHING ADDED HERE IS GUARDED BY
+!  sf_surface_physics == 2 OR == 4, NOT by /= 0.  That is deliberate and load-bearing:
+!    * sf_surface_physics = 0 stays bit-identical, so the ~40 wrfinput_d01 SHA-256 values
+!      pinned by the RRTMG and microphysics gates are untouched (the L0 argument);
+!    * sf_surface_physics = 1 stays bit-identical too, so the ALREADY-PUBLISHED slab fixtures
+!      and the slab port's gate results (commit 02d6e63) remain exactly what was audited.
+!    * extending the existing block leaves the sf_surface_physics = 2 path unchanged while
+!      giving Noah-MP (= 4) the same valid four-layer LES land-state fixture.
+!
+!  Why Noah needs more than L0 gave it.  init_soil_2_ideal (share/module_soil_pre.F:1766)
+!  declares ivgtyp, isltyp, vegfra, canwat, xice and snow as INTENT(OUT) and assigns ONLY
+!  smois and tslb, and CASE(les) never set them either -- Noah would index VEGPARM/SOILPARM
+!  with type 0.  And LSMINIT -> SOIL_VEG_GEN_PARM(MMINLU,'STAS') scans VEGPARM.TBL for a
+!  LUTYPE equal to MMINLU; the LES case leaves mminlu blank, which matches nothing and reads
+!  to end-of-file.  So mminlu, iswater, isice and a per-point land-use index are set here.
+!
+!  Setting mminlu also LIFTS the ideal_xland constraint recorded for slab.  phy_init's
+!  unconditional XLAND(i,j) = float(ideal_xland) (module_physics_init.F:1259) is overwritten
+!  later by landuse_init (line 1426, which only runs when mminlu /= '    '), and that sets
+!  XLAND = 1 where lu_index /= iswater and 2 where it is (line 2098).  So on the Noah path a
+!  genuine MIXED land/water mask is possible, and THC/EMISS/MAVAIL/ZNT get real USGS values
+!  from LANDUSE.TBL instead of one domain-wide constant.  ideal_xland is reused as the mask
+!  selector (it is a plain integer with no range check anywhere in the tree):
+!      1 = all land, 2 = all water, 3 = mixed (west half land), 4 = all land + snow,
+!      5 = mixed + snow, 6 = all sea ice, 7 = mixed thirds (land, water, sea ice).
+!  4 and 5 exist so the whole-model gate reaches SNOPAC/FRH2O, which only execute below
+!  freezing.  6 and 7 exercise Noah-MP's sea-ice exclusion and host-side boundary writes.
+!  Noah (= 2) needs VEGPARM.TBL, SOILPARM.TBL and GENPARM.TBL; Noah-MP (= 4) reads
+!  their merged replacement NoahmpTable.TBL.  Both paths need LANDUSE.TBL in the run
+!  directory because setting mminlu makes landuse_init read it.
+
    IF ( model_config_rec%sf_surface_physics(grid%id) .NE. 0 ) THEN
-      DO j = jts, jte
-         DO i = its, ite
-            grid%xland(i,j) = float(model_config_rec%ideal_xland)
+
+      IF ( model_config_rec%sf_surface_physics(grid%id) .EQ. 2 .OR. &
+           model_config_rec%sf_surface_physics(grid%id) .EQ. 4 ) THEN
+
+         mminlu2 = ' '
+         mminlu2(1:4) = 'USGS'
+         CALL nl_set_mminlu(1, mminlu2)
+         CALL nl_set_iswater(1,16)
+         CALL nl_set_isice(1,24)
+         CALL nl_get_iswater(1,grid%iswater)
+!  CORRECTED 2026-08-17.  nl_set_isice writes the CONFIG RECORD; output_wrf must read that
+!  record for wrfinput_d01's ISICE global attribute, while downstream code reads grid%isice.  The
+!  line below was missing while its iswater twin was present, so ISWATER reached the model as
+!  16 and ISICE reached it as 0 -- measured directly: `ncdump -h wrfinput_d01` gave
+!  `:ISWATER = 16 ; :ISICE = 0 ;`.  With ISICE = 0 no vegetation category can ever equal it, so
+!  BOTH the port's land-ice capability exclusion AND upstream's own `VEGTYP == ISICE` glacial
+!  branch were unreachable -- the two agree, which is why no gate caught it and why the
+!  fall-back positive control (validate stage 6a) found it instead: an all-IVGTYP-24 domain
+!  still reported NOAH_PATH=DEVICE.
+         CALL nl_get_isice(1,grid%isice)
+
+         DO j = jts, jte
+            DO i = its, ite
+               IF ( noah_ideal_is_seaice( i, ide, ids, model_config_rec%ideal_xland ) ) THEN
+                  grid%xland(i,j)    = 1.
+                  grid%lu_index(i,j) = 24.
+               ELSE IF ( noah_ideal_is_water( i, ide, ids, model_config_rec%ideal_xland ) ) THEN
+                  grid%xland(i,j)    = 2.
+                  grid%lu_index(i,j) = 16.
+               ELSE
+                  grid%xland(i,j)    = 1.
+                  grid%lu_index(i,j) = 18.
+               END IF
+            END DO
          END DO
-      END DO
+
+      ELSE
+
+         DO j = jts, jte
+            DO i = its, ite
+               grid%xland(i,j) = float(model_config_rec%ideal_xland)
+            END DO
+         END DO
+
+      END IF
+
    END IF
 
    END SELECT ideal_landmap
@@ -1704,6 +1777,111 @@ CONTAINS
                                   its,ite, jts,jte, kts,kte )
   END IF
 
+!  TASK L0-B/L0-C, second half (2026-08-16/19, Noah and Noah-MP) -- guarded by
+!  sf_surface_physics == 2 or 4, so slab (= 1) and the default (= 0) are bit-identical and
+!  the already-gated unified-Noah (= 2) branch executes the same statements as before.
+!
+!  This block sits AFTER process_soil_ideal, and that placement is forced, not stylistic.
+!  process_soil_ideal declares xland, xice, vegfra, snow, canwat, ivgtyp and isltyp as
+!  INTENT(OUT), and init_soil_2_ideal assigns none of them -- so every one of those is
+!  formally UNDEFINED on return even though the call never writes them.  Anything assigned
+!  before the call is therefore unsafe to rely on afterwards; only xland has to be set
+!  earlier (init_soil_2_ideal reads it), and it is re-asserted below.  tslb/smois over water
+!  are likewise left untouched by init_soil_2_ideal, which assigns only where xland < 1.5.
+
+  IF ( model_config_rec%sf_surface_physics(grid%id) .EQ. 2 .OR. &
+       model_config_rec%sf_surface_physics(grid%id) .EQ. 4 ) THEN
+
+     DO j = jts, min(jde-1,jte)
+     DO i = its, min(ide-1,ite)
+
+        IF ( noah_ideal_is_seaice( i, ide, ids, model_config_rec%ideal_xland ) ) THEN
+           grid%xland(i,j)    = 1.
+           grid%lu_index(i,j) = 24.
+           grid%ivgtyp(i,j)   = 24
+           grid%isltyp(i,j)   = 14
+           grid%vegfra(i,j)   = 0.
+           grid%shdmin(i,j)   = 0.
+           grid%shdmax(i,j)   = 0.
+           grid%tsk(i,j)      = 268.0
+           grid%tmn(i,j)      = 270.0
+           DO noah_l = 1, model_config_rec%num_soil_layers
+              grid%tslb(i,noah_l,j)  = 270.0
+              grid%smois(i,noah_l,j) = 1.0
+              grid%sh2o(i,noah_l,j)  = 1.0
+           END DO
+        ELSE IF ( noah_ideal_is_water( i, ide, ids, model_config_rec%ideal_xland ) ) THEN
+           grid%xland(i,j)    = 2.
+           grid%lu_index(i,j) = 16.
+           grid%ivgtyp(i,j)   = 16
+           grid%isltyp(i,j)   = 14
+           grid%vegfra(i,j)   = 0.
+           grid%shdmin(i,j)   = 0.
+           grid%shdmax(i,j)   = 0.
+           DO noah_l = 1, model_config_rec%num_soil_layers
+              grid%tslb(i,noah_l,j)  = 273.16
+              grid%smois(i,noah_l,j) = 1.0
+              grid%sh2o(i,noah_l,j)  = 1.0
+           END DO
+        ELSE
+           grid%xland(i,j)    = 1.
+           grid%lu_index(i,j) = 18.
+           grid%ivgtyp(i,j)   = 18
+           grid%isltyp(i,j)   = 8
+           grid%vegfra(i,j)   = 50.
+!          SHDMIN < SHDFAC(=VEGFRA/100) < SHDMAX puts SFLX on its INTERP_FRACTION branch
+!          rather than either saturating branch, so EMBRD/XLAI/ALB/Z0BRD are interpolated.
+           grid%shdmin(i,j)   = 0.
+           grid%shdmax(i,j)   = 100.
+!          init_soil_2_ideal set tslb = 290 and smois = 0.30 over land.  sh2o (unfrozen
+!          soil moisture) is NOT one of its outputs and the LES case never set it; Noah
+!          integrates SMC - SH2O as soil ice, so leaving it zero would start every land
+!          column completely frozen.  Above freezing the two are equal.
+           DO noah_l = 1, model_config_rec%num_soil_layers
+              grid%sh2o(i,noah_l,j) = grid%smois(i,noah_l,j)
+           END DO
+        END IF
+
+        grid%canwat(i,j) = 0.
+        IF ( noah_ideal_is_seaice( i, ide, ids, model_config_rec%ideal_xland ) ) THEN
+           grid%xice(i,j) = 1.
+        ELSE
+           grid%xice(i,j) = 0.
+        END IF
+
+        IF ( noah_ideal_has_snow( model_config_rec%ideal_xland ) .AND. &
+             ( .NOT. noah_ideal_is_water( i, ide, ids, model_config_rec%ideal_xland ) ) ) THEN
+!          A cold, snow-covered land column: SNOPAC, SNOWPACK, SNFRAC, SNOWZ0 and FRH2O's
+!          Newton solve are unreachable above freezing, and both cold-regime microphysics
+!          defects this project has found would have passed a warm-only gate.
+           grid%snow(i,j)  = 20.       ! kg m-2 water equivalent
+           grid%snowh(i,j) = 0.10      ! m
+           grid%snowc(i,j) = 1.0
+           grid%tsk(i,j)   = 268.0
+           grid%tmn(i,j)   = 270.0
+           DO noah_l = 1, model_config_rec%num_soil_layers
+              grid%tslb(i,noah_l,j)  = 270.0
+              grid%smois(i,noah_l,j) = 0.30
+              grid%sh2o(i,noah_l,j)  = 0.10   ! < smois, so SMC - SH2O is real soil ice
+           END DO
+        ELSE
+           grid%snow(i,j)  = 0.
+           grid%snowh(i,j) = 0.
+           grid%snowc(i,j) = 0.
+        END IF
+
+!       tmn is INTENT(OUT) to process_soil_ideal and is never assigned by init_soil_2_ideal,
+!       so re-assert it here rather than trusting a formally undefined value.
+        IF ( ( .NOT. noah_ideal_has_snow( model_config_rec%ideal_xland ) ) .AND. &
+             ( .NOT. noah_ideal_is_seaice( i, ide, ids, model_config_rec%ideal_xland ) ) ) THEN
+           grid%tmn(i,j) = grid%tsk(i,j) - 0.5
+        END IF
+
+     END DO
+     END DO
+
+  END IF
+
   END SELECT ideal_surfacet
 
 
@@ -1797,6 +1975,62 @@ CONTAINS
   RETURN
 
  END SUBROUTINE init_domain_rk
+
+!---------------------------------------------------------------------
+!  TASK L0-B helper (2026-08-16, GPU unified-Noah port).
+!
+!  The land/water mask selector for the LES ideal case under sf_surface_physics = 2 ONLY.
+!  It is a pure function of (i, domain extent, ideal_xland) so the two call sites -- the
+!  lu_index/xland assignment in ideal_landmap and the type/state assignment after
+!  process_soil_ideal in ideal_surfacet -- cannot disagree.  See the block comment at the
+!  ideal_landmap call site for why ideal_xland carries the selector.
+!
+!      1 (or anything else) = all land
+!      2                    = all water
+!      3, 5                 = mixed: west half land, east half water
+!      4, 6                 = no open water
+!      7                    = mixed: west third land, middle third water, east third sea ice
+!---------------------------------------------------------------------
+   LOGICAL FUNCTION noah_ideal_is_water ( i, ide, ids, ideal_xland )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: i, ide, ids, ideal_xland
+      SELECT CASE ( ideal_xland )
+         CASE ( 2 )
+            noah_ideal_is_water = .TRUE.
+         CASE ( 3, 5 )
+            noah_ideal_is_water = ( i .GE. ids + (ide-ids)/2 )
+         CASE ( 7 )
+            noah_ideal_is_water = ( i .GE. ids +   (ide-ids)/3 .AND. &
+                                    i .LT. ids + 2*(ide-ids)/3 )
+         CASE DEFAULT
+            noah_ideal_is_water = .FALSE.
+      END SELECT
+   END FUNCTION noah_ideal_is_water
+
+!---------------------------------------------------------------------
+!  Mixed-mask fixture helper: selectors 6 and 7 add sea ice without changing selectors 1--5.
+!---------------------------------------------------------------------
+   LOGICAL FUNCTION noah_ideal_is_seaice ( i, ide, ids, ideal_xland )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: i, ide, ids, ideal_xland
+      SELECT CASE ( ideal_xland )
+         CASE ( 6 )
+            noah_ideal_is_seaice = .TRUE.
+         CASE ( 7 )
+            noah_ideal_is_seaice = ( i .GE. ids + 2*(ide-ids)/3 )
+         CASE DEFAULT
+            noah_ideal_is_seaice = .FALSE.
+      END SELECT
+   END FUNCTION noah_ideal_is_seaice
+
+!---------------------------------------------------------------------
+!  TASK L0-B helper: does this ideal_xland selector ask for a snow-covered fixture?
+!---------------------------------------------------------------------
+   LOGICAL FUNCTION noah_ideal_has_snow ( ideal_xland )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: ideal_xland
+      noah_ideal_has_snow = ( ideal_xland .EQ. 4 .OR. ideal_xland .EQ. 5 )
+   END FUNCTION noah_ideal_has_snow
 
    SUBROUTINE init_module_initialize
    END SUBROUTINE init_module_initialize

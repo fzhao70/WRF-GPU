@@ -1,0 +1,209 @@
+#!/bin/bash
+#PBS -N noah_oracle
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=4:mpiprocs=1:ngpus=1:mem=40GB:gpu_type=v100_32gb
+#PBS -l walltime=01:00:00
+#PBS -j oe
+
+# =====================================================================================
+# UNIFIED NOAH DIRECT ORACLE -- device job (UNIVERSAL_PORT_GATE G1).
+#
+# One process runs the pre-port SFLX on the host and the ported SFLX either on the host
+# (isolation) or on the V100, over 24 pinned columns and 46 compared output fields, and
+# compares every one bit-for-bit.
+#
+# ARMS AND WHAT EACH ONE IS FOR
+#   host_normal / host_strict   the TRANSCRIPTION proof.  The restructured core running on
+#                               the same machine as the reference: it MUST be exact, under
+#                               normal codegen and with contraction removed.
+#   gpu_normal  / gpu_strict    the same source on the device, through the same
+#                               `acc routine seq` tree the model's kernel uses.  Gated on
+#                               (a) NOT being exact -- otherwise the device arm did not run
+#                               on the device and the whole arm is vacuous -- and (b) no
+#                               non-finite value.  The per-field envelope is REPORTED.
+#   mut1..mut4                  negative controls; each MUST be caught.
+#   host_corrupt / gpu_corrupt  the positive control on the device table copy.
+#
+# WHY THE DEVICE ENVELOPE IS MEASURED AND NOT GATED ON A TOLERANCE
+# Noah evaluates EXP 26 times, SQRT 15, LOG/ALOG10 7 and `**` with a real exponent about a
+# dozen times, inside coupled iterations (FRH2O's Newton solve, ROSR12's tridiagonal sweep).
+# The device libm differs from the host's by 1-2 ULP per call and those differences compound
+# through the iteration, so any ULP bound written down here would be a number chosen to fit
+# the result -- which UNIVERSAL_PORT_GATE section 4 rule 1 forbids.  What IS established
+# instead is the MECHANISM, by noah_trans_probe: the per-operation host/device differences
+# are identical with and without -Mnofma, while the integer-power and pure +-*/ controls are
+# exact in both.  The device-side EXACTNESS claim that this port does gate on lives in the
+# whole-model job: over an all-water fixture Noah writes nothing, and there the device arm is
+# required to be byte-identical.
+# =====================================================================================
+
+set -u
+cd "$PBS_O_WORKDIR" || exit 1
+
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || exit 1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+echo "host: $(hostname)"
+echo
+
+NORMAL="-O2 -tp=skylake -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel"
+STRICT="-O2 -tp=skylake -Mnofma -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed,nofma -Minfo=accel"
+
+fail=0
+note () { echo "ORACLE FAILURE: $*"; fail=1; }
+
+# every input the oracle is built from, pinned
+sha256sum noah_ref.F90 noah_new.F90 noah_mut1.F90 noah_mut2.F90 noah_mut3.F90 noah_mut4.F90 \
+          noah_oracle.F90 noah_tables.inc noah_trans_probe.F90 make_oracle_tables.py \
+          > oracle_input_pins.sha256
+cat oracle_input_pins.sha256
+echo
+
+build_and_run () {          # build_and_run <tag> <flags> <defs> <ported source> <expect>
+  local tag=$1 flags=$2 defs=$3 src=$4 expect=$5
+  local md=v100_$tag
+  rm -rf "$md"; mkdir -p "$md"
+  # shellcheck disable=SC2086
+  nvfortran $flags -r4 -i4 -Mfree $defs -module "$md" -o "oracle_$tag" \
+      noah_ref.F90 "$src" noah_oracle.F90 > "compile_$tag.log" 2>&1
+  if [ ! -x "oracle_$tag" ]; then
+     echo "$tag: COMPILE FAILED"; tail -40 "compile_$tag.log"; fail=1; return
+  fi
+  # The ported core must really have been compiled as a device call tree in the GPU arms.
+  case "$defs" in
+    *NOAH_ORACLE_HOST*) : ;;
+    *) [ "$(grep -c 'Generating acc routine seq' "compile_$tag.log")" -ge 29 ] \
+         || note "$tag generated fewer than 29 acc routine seq" ;;
+  esac
+  ./"oracle_$tag" > "run_$tag.log" 2>&1
+  local total cases
+  total=$(awk '$1=="TOTAL_DIFFERING"{print $2+0}' "run_$tag.log")
+  cases=$(awk '$1=="CASE_FAILURES"{print $2+0}'   "run_$tag.log")
+  echo "--- $tag (expect $expect)  total_differing=${total:-<none>}  case_failures=${cases:-<none>}"
+  case "$expect" in
+    EXACT)
+      [ "${total:-1}" -eq 0 ] || { note "$tag was required to be EXACT but differs"
+                                   sed -n '/^ENVELOPE/,/^TOTAL_DIFFERING/p' "run_$tag.log" | awk '$4!="differing=0"'; } ;;
+    ENVELOPE)
+      if [ "${total:-0}" -eq 0 ]; then
+        note "$tag is bit-identical to the host -- the device arm did not run on the device"
+      fi
+      # A non-finite value is a defect in any arm.
+      if grep -qiE 'NaN|Infinity' "run_$tag.log"; then note "$tag produced a non-finite value"; fi
+      sed -n '/^ENVELOPE/,/^TOTAL_DIFFERING/p' "run_$tag.log" ;;
+    CAUGHT)
+      [ "${total:-0}" -gt 0 ] || note "$tag MUTANT WAS NOT CAUGHT" ;;
+  esac
+  # Every arm must have reached every branch the case matrix claims.
+  grep -q '^COVERAGE: PASS' "run_$tag.log" \
+    || note "$tag did not reach every branch the case matrix claims"
+}
+
+# ---- transcription: the restructured core on the host, both codegens ----------------
+build_and_run host_normal "$NORMAL" "-DNOAH_ORACLE_HOST" noah_new.F90 EXACT
+build_and_run host_strict "$STRICT" "-DNOAH_ORACLE_HOST" noah_new.F90 EXACT
+
+# ---- the same source on the V100 ---------------------------------------------------
+build_and_run gpu_normal  "$NORMAL" ""                   noah_new.F90 ENVELOPE
+build_and_run gpu_strict  "$STRICT" ""                   noah_new.F90 ENVELOPE
+
+# ---- negative controls -------------------------------------------------------------
+build_and_run mut1 "$NORMAL" "" noah_mut1.F90 CAUGHT
+build_and_run mut2 "$NORMAL" "" noah_mut2.F90 CAUGHT
+build_and_run mut3 "$NORMAL" "" noah_mut3.F90 CAUGHT
+build_and_run mut4 "$NORMAL" "" noah_mut4.F90 CAUGHT
+
+# =====================================================================================
+# POSITIVE CONTROL ON THE DEVICE TABLE COPY  (PHASE_LSM_PLAN.md B3)
+#
+# The parameter tables are module (static) data, which mem:managed does NOT migrate, so the
+# port gives them a device image with `declare create` and one update-device.  The way to
+# prove the kernel reads THAT image and not host memory is to corrupt the host copy after
+# the update and show the device answer does not move.  Both directions are required:
+#   host_corrupt  MUST differ from host_normal   -- otherwise the corruption is inert and
+#                                                   the control proves nothing
+#   gpu_corrupt   MUST be identical to gpu_normal
+# =====================================================================================
+echo
+echo "=== positive control: the device's own copy of the parameter tables ==="
+build_and_run host_corrupt "$NORMAL" "-DNOAH_ORACLE_HOST -DNOAH_ORACLE_CORRUPT_TABLES" \
+    noah_new.F90 CAUGHT
+build_and_run gpu_corrupt  "$NORMAL" "-DNOAH_ORACLE_CORRUPT_TABLES" noah_new.F90 ENVELOPE
+
+for t in host_corrupt gpu_corrupt; do
+  grep -q '^TABLE_CORRUPTION: applied' "run_$t.log" \
+    || note "$t did not actually apply the table corruption"
+done
+
+# host: the corruption must change the answer
+hc=$(awk '$1=="TOTAL_DIFFERING"{print $2+0}' run_host_corrupt.log)
+[ "${hc:-0}" -gt 0 ] \
+  || note "corrupting the host tables changed nothing on the host -- the control is inert"
+echo "host_corrupt total_differing=$hc (must be > 0)"
+
+# device: the corruption must change NOTHING, i.e. the whole envelope block is identical
+if diff <(sed -n '/^ENVELOPE/,/^TOTAL_DIFFERING/p' run_gpu_normal.log) \
+        <(sed -n '/^ENVELOPE/,/^TOTAL_DIFFERING/p' run_gpu_corrupt.log) > table_control.diff 2>&1
+then
+  echo "TABLE_DEVICE_COPY: PASS -- corrupting the host tables after update-device did not"
+  echo "                   move the device answer by a single bit"
+else
+  note "the device answer MOVED when the host table copy was corrupted -- the kernel is"
+  note "  reading host memory and declare-create plus update-device is decoration"
+  head -20 table_control.diff
+fi
+
+# =====================================================================================
+# ATTRIBUTION: which operations actually move between host and device?
+# =====================================================================================
+echo
+echo "=== transcendental attribution probe ==="
+for tag in normal strict; do
+  f=$NORMAL; [ "$tag" = strict ] && f=$STRICT
+  rm -rf tp_$tag; mkdir -p tp_$tag
+  # shellcheck disable=SC2086
+  nvfortran $f -r4 -i4 -Mfree -module tp_$tag -o noah_trans_probe_$tag noah_trans_probe.F90 \
+      > trans_probe_$tag.compile.log 2>&1
+  if [ -x noah_trans_probe_$tag ]; then
+     echo "--- codegen $tag"
+     ./noah_trans_probe_$tag | tee probe_$tag.txt
+  else
+     echo "--- codegen $tag: probe compile failed"; tail -20 trans_probe_$tag.compile.log; fail=1
+  fi
+done
+
+# The attribution only holds if the CONTROLS are exact in BOTH codegens.  If a pure +-*/
+# expression or an integer power differs, the residual is not the library and no envelope
+# reported above may be attributed to it.
+for tag in normal strict; do
+  [ -f probe_$tag.txt ] || continue
+  for c in 'CONTROL x\*\*4' 'CONTROL pure'; do
+    v=$(grep "$c" probe_$tag.txt | awk '{print $(NF-2)}')
+    awk -v v="${v:-1}" 'BEGIN{exit !(v+0==0)}' \
+      || note "probe $tag: a CONTROL operation differs (frac_diff=$v) -- the host/device residual is NOT the device libm"
+  done
+done
+# And the two codegens must give the SAME per-operation differences, which is what rules out
+# contraction as the mechanism.
+if [ -f probe_normal.txt ] && [ -f probe_strict.txt ]; then
+  if diff probe_normal.txt probe_strict.txt > probe_codegen.diff 2>&1; then
+    echo "PROBE_CODEGEN_INVARIANT: PASS -- per-operation host/device differences are identical"
+    echo "                         with and without -Mnofma, so the mechanism is the library,"
+    echo "                         not contraction"
+  else
+    echo "PROBE_CODEGEN_INVARIANT: the two codegens differ; contraction contributes."
+    cat probe_codegen.diff
+  fi
+fi
+
+echo
+if [ $fail -eq 0 ]; then
+  echo "NOAH_DEVICE_ORACLE: PASS"
+else
+  echo "NOAH_DEVICE_ORACLE: FAIL"
+  exit 1
+fi

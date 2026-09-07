@@ -1,0 +1,769 @@
+#!/bin/bash
+#PBS -N noah_build
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=8:mpiprocs=1:ngpus=1:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+
+# =====================================================================================
+# UNIFIED NOAH GPU PORT (Phase LSM/B) -- build every arm needed to attribute a difference.
+#
+# The port touches four tracked sources:
+#   phys/module_sf_noahlsm.F        SFLX + its 28-routine call tree -> `acc routine seq`,
+#                                   NSOLD-bounded locals, NOAH_IERR instead of FATAL_ERROR,
+#                                   parameter tables given a device image
+#   phys/module_sf_noahdrv.F        NOAH_COL (one column) + one collapse(2) kernel over the
+#                                   tile, a host capability test, and the upstream loop kept
+#                                   as the fall-back
+#   phys/module_surface_driver.F    the elementwise nest in the LSMSCHEME branch
+#   dyn_em/module_initialize_ideal.F  task L0-B, the Noah fixture
+#
+# ARMS VARY SIX OBJECTS TOGETHER, and only two of them are a choice.
+#
+# nvfortran emits a MODULE-CONSISTENCY SYMBOL, `_<module>_<n>_`, into every object that USEs a
+# module, and the object defining the module must define that exact symbol.  The port changes
+# module_sf_noahlsm's public interface (SFLX gains an argument; NSOLD and
+# NOAHLSM_TABLES_TO_DEVICE appear), so its symbol number changes -- and the FIRST attempt at
+# this build died at the link with
+#     undefined reference to `_module_sf_noahlsm_16_'   from module_physics_init.o
+# because the clean build's consumers were compiled against the ported interface while arm P
+# supplied the pre-port one.  An `nm` scan of the clean archive gives the exact consumer set:
+#     module_physics_init.o  module_sf_clm.o  module_sf_noahdrv.o
+#     module_sf_noahlsm_glacial_only.o  module_surface_driver.o
+# and a second scan confirms the set is CLOSED -- nothing references the consistency symbol of
+# any of the three additions.  So every arm rebuilds the same six objects and no more.
+#
+# The three ADDED objects have IDENTICAL SOURCE in every arm; only the interface they compiled
+# against differs.  That is checked, not asserted: their preprocessed source must match arm P's
+# and their `.text` must be byte-identical across arms of the same codegen, so the only
+# difference is the consistency symbol and the relocations naming it.  (The same argument, and
+# the same check, the slab port used for ideal_em.o.)
+#
+# The three ORIGINAL objects, and why they must move together:
+#   module_sf_noahlsm.o             the ported core
+#   module_sf_noahlsm_glacial_only.o  a PREREQUISITE of the driver in main/depend.common; it
+#                                   USEs module_sf_noahlsm (ROSR12, LVCOEF_DATA), so make
+#                                   rebuilds it whenever the core moves and it cannot be
+#                                   held constant.  Its SOURCE is untouched by this port and
+#                                   is never staged; only the interface it compiled against
+#                                   differs.  The code it contains is reachable only through
+#                                   SFLX_GLACIAL, which the gated configuration never calls
+#                                   (asserted, not assumed -- see the host capability scan).
+#   module_sf_noahdrv.o             the ported driver
+# The first and third have to move together: the port changes SFLX's interface, so a pre-port
+# module_sf_noahdrv.o cannot be compiled against a ported module_sf_noahlsm.mod.
+#
+# Everything else, INCLUDING module_surface_driver.o, is built once in the clean build and is
+# byte-identical in every binary, so it cannot contribute to any comparison between arms.
+# That also means the surface_driver nest is NOT gated by the arm comparison -- the same gap
+# the accepted slab port carries.  It is stated here, not hidden.
+#
+# wrf.exe arms:
+#   P   pre-port noahlsm+noahdrv, normal codegen            -- upstream reference
+#   H   ported, -DNOAH_HOST_ONLY, normal codegen            -- restructured, on the host
+#   G   ported, normal codegen                              -- restructured, on the device
+#   sP  pre-port, -Mnofma + device nofma                    -- strict upstream reference
+#   sH  ported, -DNOAH_HOST_ONLY, -Mnofma + device nofma    -- strict restructured host
+#   sG  ported, -Mnofma + device nofma                      -- strict device
+#
+#   P  vs H : the transcription proof.  Same machine, same arithmetic, restructured source.
+#   sP vs sH: the same with contraction disabled -- this is what decides bit-identity.
+#   H  vs G : device-vs-host evaluation of identical source.  Reported, not gated: Noah is
+#             dense in EXP/LOG/**, and the slab port measured the device libm's EXP at up to
+#             2 ULP from the host's on 26% of arguments, identically with and without nofma.
+#
+# ideal.exe arms:
+#   i0  dyn_em/module_initialize_ideal.F at the pinned pre-port commit  -- L0 (slab) fixture
+#   iL  the L0-B source                                                 -- Noah fixture
+#
+#   i0 vs iL must give a byte-identical wrfinput_d01 on BOTH sf_surface_physics = 0 AND
+#   sf_surface_physics = 1.  The second is new and is the reason L0-B guards on `== 2`
+#   rather than `/= 0`: the slab port's published fixtures and gate results must not move.
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "NOAH BUILD ABORT: $*" >&2; echo "NOAH_ARM_BUILD: FAIL"; exit 1; }
+
+# Load modules FIRST: `module load ncarenv` exports WORK=/glade/work/$USER and silently
+# clobbers a same-named script variable (this cost the slab port a whole build).  Every
+# variable below is NOAH_-prefixed and defined after the module block.
+module purge            > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export WRF_GPU_ARCH=v100
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+NOAH_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+NOAH_OUT=/glade/derecho/scratch/fzhao/WRF-GPU/phase0/noah_port/build
+NOAH_WORK=$NOAH_OUT/work
+NOAH_LOGS=$NOAH_OUT/logs
+NOAH_BIN=$NOAH_OUT/bin
+
+# ---------------------------------------------------------------------------------
+# RESUME.  NOAH_RESUME_CLEAN_BUILD=1 keeps the clean build's artefacts and rebuilds only the
+# arms.  This is safe ONLY because it is verified rather than assumed, which is the exact trap
+# the slab port hit: its resume job restored the initializer from the pin the ORIGINAL build
+# had taken, so an edit made in between was silently overwritten and the next binary came from
+# the pre-edit source.  So on resume this script
+#   * requires every clean-build artefact it needs to be present,
+#   * re-pins the candidate sources from the LIVE tree and requires them to equal the pins the
+#     clean build recorded -- if any source moved since, the clean archive no longer matches it
+#     and the run aborts rather than mixing provenances,
+#   * re-runs the without-`-w` recompiles, because those are per-source and cost seconds,
+#   * and still requires each arm to compile exactly the six closure objects, so a stale
+#     phys/*.o cannot quietly reduce what an arm rebuilds.
+# Everything an arm consumes -- libwrflib.clean.a, the canonical .mod set, the base link
+# commands -- is restored from the frozen copies before every single arm, so leftover state in
+# phys/ cannot reach a binary.
+# ---------------------------------------------------------------------------------
+NOAH_RESUME=${NOAH_RESUME_CLEAN_BUILD:-0}
+if [ "$NOAH_RESUME" = "1" ]; then
+  echo "RESUME: keeping the clean build, rebuilding the arms only"
+  for f in "$NOAH_OUT/libwrflib.clean.a" "$NOAH_OUT/clean_members.txt" \
+           "$NOAH_OUT/source_pins.sha256" "$NOAH_LOGS/clean_build.log"; do
+    [ -s "$f" ] || abort "resume requested but $f is missing"
+  done
+  [ -d "$NOAH_OUT/modules/canonical" ] || abort "resume requested but the canonical .mod set is missing"
+  # RESTORE THE CANONICAL .mod SET FIRST.  main/*.mod currently holds whatever the last arm
+  # left behind -- on the run that produced this code path, arm P's PRE-PORT
+  # module_sf_noahlsm.mod -- and the without-`-w` recompiles below would then compile the
+  # PORTED driver against the PRE-PORT core interface and report four bogus diagnostics
+  # (`Argument missing for formal argument noah_ierr`).  Which is the check doing its job on
+  # stale state rather than on the source, so the state is fixed here.
+  cp -p "$NOAH_OUT/modules/canonical"/*.mod "$NOAH_TREE/main/" \
+    || abort "resume: cannot restore the canonical .mod set"
+  echo "resume: canonical .mod set restored to main/"
+  rm -rf "$NOAH_BIN" "$NOAH_OUT/objects"
+  mkdir -p "$NOAH_BIN" "$NOAH_OUT/objects"
+else
+  rm -rf "$NOAH_OUT"
+fi
+mkdir -p "$NOAH_WORK" "$NOAH_LOGS" "$NOAH_BIN" "$NOAH_OUT/objects" "$NOAH_OUT/modules" \
+  || abort "cannot create $NOAH_OUT"
+
+cd "$NOAH_TREE" || abort "no tree"
+
+# ---------------------------------------------------------------------------------
+# 0. Pin the candidate sources and recover the references from a PINNED COMMIT.
+#    Never from HEAD: the moment the port is committed, HEAD *is* the ported source and
+#    every "did anything change?" check starts comparing the change against itself.
+# ---------------------------------------------------------------------------------
+NOAH_REF_COMMIT=${NOAH_REF_COMMIT:-afe3c7cc4f76c54fdbeff8ba371a1a00243155d1}
+git -C "$NOAH_TREE" rev-parse --verify "$NOAH_REF_COMMIT^{commit}" > /dev/null 2>&1 \
+  || abort "reference commit $NOAH_REF_COMMIT does not exist"
+echo "pre-port reference commit: $NOAH_REF_COMMIT"
+
+LSM_PORTED=$NOAH_WORK/module_sf_noahlsm.ported.F
+DRV_PORTED=$NOAH_WORK/module_sf_noahdrv.ported.F
+SFD_PORTED=$NOAH_WORK/module_surface_driver.ported.F
+IDEAL_L0B=$NOAH_WORK/module_initialize_ideal.L0B.F
+LSM_PRE=$NOAH_WORK/module_sf_noahlsm.pre.F
+DRV_PRE=$NOAH_WORK/module_sf_noahdrv.pre.F
+SFD_PRE=$NOAH_WORK/module_surface_driver.pre.F
+IDEAL_PRE=$NOAH_WORK/module_initialize_ideal.pre.F
+
+git -C "$NOAH_TREE" show "$NOAH_REF_COMMIT":phys/module_sf_noahlsm.F        > "$LSM_PRE"   || abort "no ref core"
+git -C "$NOAH_TREE" show "$NOAH_REF_COMMIT":phys/module_sf_noahdrv.F        > "$DRV_PRE"   || abort "no ref driver"
+git -C "$NOAH_TREE" show "$NOAH_REF_COMMIT":phys/module_surface_driver.F    > "$SFD_PRE"   || abort "no ref sfc driver"
+git -C "$NOAH_TREE" show "$NOAH_REF_COMMIT":dyn_em/module_initialize_ideal.F > "$IDEAL_PRE" || abort "no ref initializer"
+
+# ---------------------------------------------------------------------------------
+# An arm loop that aborts leaves the LIVE TREE holding that arm's staged sources -- which on
+# the run that produced this code was arm P's PRE-PORT core.  Re-pinning from the live tree
+# would then have pinned the reference file as the "ported" candidate, and every arm would
+# have compared the change against itself.  The check further down caught it
+# ("...is identical to the reference -- the port did not take"), but the tree still has to be
+# reconciled, and only three outcomes are acceptable per file:
+#     live == frozen ported     -> nothing to do
+#     live == frozen reference  -> an aborted arm staged it; restore from the frozen ported copy
+#     neither                   -> the source was EDITED since the clean build; abort, because
+#                                  the frozen archive was not built from it
+# The EXIT trap installed with the arm loop prevents this from arising in the first place;
+# this is the cure for a tree that is already in that state.
+# ---------------------------------------------------------------------------------
+if [ "$NOAH_RESUME" = "1" ]; then
+  reconcile () {          # reconcile <live path> <frozen ported> <frozen reference> <label>
+    local live=$1 fported=$2 fref=$3 label=$4
+    [ -f "$fported" ] || abort "resume: frozen ported copy $fported is missing"
+    if cmp -s "$live" "$fported"; then
+      return 0
+    elif [ -f "$fref" ] && cmp -s "$live" "$fref"; then
+      echo "resume: $label was left staged as the REFERENCE by an aborted arm -- restoring the ported copy"
+      cp -p "$fported" "$live" || abort "resume: cannot restore $label"
+    else
+      abort "resume: live $label matches neither the frozen ported nor the frozen reference copy -- it was edited since the clean build; rerun without NOAH_RESUME_CLEAN_BUILD"
+    fi
+  }
+  reconcile "$NOAH_TREE/phys/module_sf_noahlsm.F"          "$LSM_PORTED" "$LSM_PRE" "module_sf_noahlsm.F"
+  reconcile "$NOAH_TREE/phys/module_sf_noahdrv.F"          "$DRV_PORTED" "$DRV_PRE" "module_sf_noahdrv.F"
+  reconcile "$NOAH_TREE/phys/module_surface_driver.F"      "$SFD_PORTED" "$SFD_PRE" "module_surface_driver.F"
+  reconcile "$NOAH_TREE/dyn_em/module_initialize_ideal.F"  "$IDEAL_L0B"  "$IDEAL_PRE" "module_initialize_ideal.F"
+fi
+
+# ON RESUME THE FROZEN COPIES ARE AUTHORITATIVE AND ARE NEVER RE-TAKEN FROM THE LIVE TREE.
+# Re-taking them is what destroyed the ported sources once: an arm loop aborted with the tree
+# holding arm P's PRE-PORT staging, the next run copied that over the frozen "ported" copies,
+# and the only surviving record of the ported driver was the pinned SHA-256 in
+# source_pins.sha256.  (It was recoverable -- the core from the oracle's derived copy, the
+# driver by replaying the edit history -- and both reconstructions were confirmed byte-exact
+# against those pins.  That is the entire reason the pins are taken.)
+if [ "$NOAH_RESUME" = "1" ]; then
+  for f in "$LSM_PORTED" "$DRV_PORTED" "$SFD_PORTED" "$IDEAL_L0B"; do
+    [ -s "$f" ] || abort "resume: frozen source $f is missing"
+  done
+  echo "resume: frozen candidate sources kept as-is (not re-taken from the live tree)"
+else
+  cp -p "$NOAH_TREE/phys/module_sf_noahlsm.F"         "$LSM_PORTED" || abort "no ported core"
+  cp -p "$NOAH_TREE/phys/module_sf_noahdrv.F"         "$DRV_PORTED" || abort "no ported driver"
+  cp -p "$NOAH_TREE/phys/module_surface_driver.F"     "$SFD_PORTED" || abort "no ported surface driver"
+  cp -p "$NOAH_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0B"  || abort "no L0-B initializer"
+fi
+
+
+# The port must actually have changed all four, or an arm is not an arm.
+for pair in "$LSM_PORTED $LSM_PRE" "$DRV_PORTED $DRV_PRE" "$SFD_PORTED $SFD_PRE" "$IDEAL_L0B $IDEAL_PRE"; do
+  set -- $pair
+  cmp -s "$1" "$2" && abort "$(basename "$1") is identical to the reference -- the port did not take"
+done
+
+NEW_PINS=$NOAH_WORK/source_pins.new
+sha256sum "$LSM_PORTED" "$DRV_PORTED" "$SFD_PORTED" "$IDEAL_L0B" \
+          "$LSM_PRE" "$DRV_PRE" "$SFD_PRE" "$IDEAL_PRE" > "$NEW_PINS"
+if [ "$NOAH_RESUME" = "1" ]; then
+  # Re-pinned from the LIVE tree and compared to what the clean build recorded.  If a source
+  # moved since, the clean archive was built from something else and the resume is invalid.
+  if ! cmp -s "$NEW_PINS" "$NOAH_OUT/source_pins.sha256"; then
+    diff "$NOAH_OUT/source_pins.sha256" "$NEW_PINS" >&2 || true
+    abort "resume: a candidate source has changed since the clean build -- rerun without NOAH_RESUME_CLEAN_BUILD"
+  fi
+  echo "resume: live sources still match the clean build's pins"
+else
+  cp -p "$NEW_PINS" "$NOAH_OUT/source_pins.sha256"
+fi
+cat "$NOAH_OUT/source_pins.sha256"
+
+# ---------------------------------------------------------------------------------
+# 1. Clean full build.
+#    ./clean and NOT ./clean -a: -a deletes configure.wrf, Registry/Registry, the data-table
+#    links under test/ and run/input_sounding.  Then touch Registry/Registry, because
+#    frame/Makefile depends on that file ALONE and not on the files it includes, so editing
+#    Registry.EM_COMMON never retriggers the registry and share/output_wrf.F fails to compile
+#    while ./compile still returns 0.
+# ---------------------------------------------------------------------------------
+BUILD_LOG=$NOAH_LOGS/clean_build.log
+if [ "$NOAH_RESUME" = "1" ]; then
+  echo "resume: reusing clean build log $BUILD_LOG ($(wc -l < "$BUILD_LOG") lines)"
+else
+CONFIGURE_SHA_BEFORE=$(sha256sum configure.wrf | awk '{print $1}')
+./clean > "$NOAH_LOGS/clean.log" 2>&1 || abort "clean failed"
+[ -f configure.wrf ] || abort "clean removed configure.wrf"
+[ "$(sha256sum configure.wrf | awk '{print $1}')" = "$CONFIGURE_SHA_BEFORE" ] \
+  || abort "configure.wrf changed across clean"
+[ ! -f frame/module_state_description.F ] || abort "clean left the generated state description in place"
+grep -q 'WRF_GPU_ARCH' configure.wrf || abort "configure.wrf lacks the GPU target switch"
+grep -q 'lnetcdff -lnetcdf' configure.wrf || abort "configure.wrf link line lacks both netcdf libs"
+touch "$NOAH_TREE/Registry/Registry"
+
+./compile -j 1 em_les > "$BUILD_LOG" 2>&1
+echo "compile rc=$?"
+fi
+
+# rc=0 is NOT a build check.
+[ "$(grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' "$BUILD_LOG")" -eq 0 ] \
+  || { grep -nE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' "$BUILD_LOG" | head -20 >&2
+       abort "clean build contains an NVVM failure or an ignored make error"; }
+# These are tree-state checks, so they only mean anything immediately after the clean build.
+# On resume the arms have already overwritten phys/*.o and main/wrf.exe, and the equivalent
+# evidence comes from the retained log instead.
+if [ "$NOAH_RESUME" = "1" ]; then
+  grep -qE '^time mpif90 -o wrf\.exe '   "$BUILD_LOG" || abort "clean build log has no wrf.exe link"
+  grep -qE '^time mpif90 -o ideal\.exe ' "$BUILD_LOG" || abort "clean build log has no ideal.exe link"
+  echo "resume: clean build log shows both executables were linked"
+else
+  [ -s "$NOAH_TREE/phys/module_sf_noahlsm.o" ] || abort "clean build produced no module_sf_noahlsm.o"
+  [ -s "$NOAH_TREE/phys/module_sf_noahdrv.o" ] || abort "clean build produced no module_sf_noahdrv.o"
+  [ -x "$NOAH_TREE/main/wrf.exe" ] && [ -x "$NOAH_TREE/main/ideal.exe" ] || abort "no executables"
+  ls -l "$NOAH_TREE/main/wrf.exe" "$NOAH_TREE/main/ideal.exe"
+fi
+
+# ---- the ported kernels must actually exist, with the expected counts -------------
+NSEQ=$(grep -A4000 '^module_sf_noahlsm.f90' "$BUILD_LOG" | grep -c 'Generating acc routine seq')
+echo "acc routine seq generated (whole build): $(grep -c 'Generating acc routine seq' "$BUILD_LOG")"
+grep -B3 -A3 'Generating acc routine seq' "$BUILD_LOG" | head -40 > "$NOAH_OUT/noah_minfo.txt"
+# SFLX + its 28 callees = 29 device routines in the core, plus NOAH_COL in the driver.
+[ "$(grep -c 'Generating acc routine seq' "$BUILD_LOG")" -ge 30 ] \
+  || abort "fewer than the expected 30 acc routine seq were generated"
+grep -A40 '^lsm:' "$BUILD_LOG" | grep -q 'loop gang, vector(128) collapse(2)' \
+  || abort "the Noah collapse(2) kernel was not generated"
+grep -A40 '^lsm:' "$BUILD_LOG" | grep -q 'Generating reduction(ior:noah_ierr_tile)' \
+  || abort "the NOAH_IERR gang reduction was not generated"
+grep -A6 '^noah_col:' "$BUILD_LOG" | grep -q 'Generating acc routine seq' \
+  || abort "noah_col was not compiled as an acc routine seq"
+grep -A6 '^sflx:' "$BUILD_LOG" | grep -q 'Generating acc routine seq' \
+  || abort "sflx was not compiled as an acc routine seq"
+
+# The surface driver's LSMSCHEME nest.
+[ "$(grep -c '^ *!\$acc parallel' "$NOAH_TREE/phys/module_surface_driver.F")" -eq 13 ] \
+  || abort "module_surface_driver.F does not carry the expected 13 acc regions (9 pre-existing + 4 new)"
+
+cd "$NOAH_TREE"
+
+# ---------------------------------------------------------------------------------
+# 2. Freeze the clean-base payloads every arm must start from.
+# ---------------------------------------------------------------------------------
+CLEAN_ARCHIVE=$NOAH_OUT/libwrflib.clean.a
+CANON_MODS=$NOAH_OUT/modules/canonical
+if [ "$NOAH_RESUME" = "1" ]; then
+  # DO NOT re-take these from the tree: main/libwrflib.a and main/*.mod now hold whatever the
+  # last arm left behind.  The frozen copies are the clean build's, and they are what every
+  # arm must start from.
+  echo "resume: reusing the frozen clean archive and canonical .mod set"
+  [ -s "$CLEAN_ARCHIVE" ] || abort "resume: frozen clean archive missing"
+  [ -n "$(ls -A "$CANON_MODS" 2>/dev/null)" ] || abort "resume: canonical .mod set missing"
+else
+  cp -p "$NOAH_TREE/main/libwrflib.a" "$CLEAN_ARCHIVE" || abort "cannot save clean archive"
+  mkdir -p "$CANON_MODS"
+  cp -p "$NOAH_TREE"/main/*.mod "$CANON_MODS"/ || abort "cannot save canonical modules"
+  ar t "$CLEAN_ARCHIVE" > "$NOAH_OUT/clean_members.txt"
+fi
+for m in module_sf_noahlsm.o module_sf_noahlsm_glacial_only.o module_sf_clm.o \
+         module_sf_noah_seaice.o module_sf_noah_seaice_drv.o \
+         module_sf_noahdrv.o module_surface_driver.o module_physics_init.o output_wrf.o; do
+  [ "$(grep -cx "$m" "$NOAH_OUT/clean_members.txt")" -eq 1 ] \
+    || abort "clean archive does not carry exactly one $m member"
+done
+
+BASE_WRF_LINK=$NOAH_OUT/base_wrf_link_command.txt
+BASE_IDEAL_LINK=$NOAH_OUT/base_ideal_link_command.txt
+grep -E '^time mpif90 -o wrf\.exe '   "$BUILD_LOG" > "$BASE_WRF_LINK"
+grep -E '^time mpif90 -o ideal\.exe ' "$BUILD_LOG" > "$BASE_IDEAL_LINK"
+[ "$(wc -l < "$BASE_WRF_LINK")"   -eq 1 ] || abort "clean build lacks exactly one wrf.exe link"
+[ "$(wc -l < "$BASE_IDEAL_LINK")" -eq 1 ] || abort "clean build lacks exactly one ideal.exe link"
+
+recover_md () {   # $1 = object name as it appears in the clean build log, $2 = f90 name
+  local cmd
+  cmd=$(grep -E "^time mpif90 -o $1 -c .*$2[[:space:]]*\$" "$BUILD_LOG")
+  [ "$(wc -l <<< "$cmd")" -eq 1 ] || return 1
+  sed -E "s/^.*-byteswapio[[:space:]]+//; s#[[:space:]]+-r4[[:space:]]+-i4[[:space:]]+$2[[:space:]]*\$##" <<< "$cmd"
+}
+LSM_MD=$(recover_md 'module_sf_noahlsm\.o' 'module_sf_noahlsm\.f90') \
+  || abort "could not recover the clean-base core compile command"
+DRV_MD=$(recover_md 'module_sf_noahdrv\.o' 'module_sf_noahdrv\.f90') \
+  || abort "could not recover the clean-base driver compile command"
+grep -Fq -- "-module $NOAH_TREE/main" <<< "$LSM_MD" || abort "core compile path lacks -module main"
+grep -Fq -- "-module $NOAH_TREE/main" <<< "$DRV_MD" || abort "driver compile path lacks -module main"
+# Strip the -module target so each arm writes its .mod into its own directory rather than
+# over the canonical main/ copy.
+LSM_MD_NOMOD=$(sed -E "s#-module $NOAH_TREE/main##" <<< "$LSM_MD")
+DRV_MD_NOMOD=$(sed -E "s#-module $NOAH_TREE/main##" <<< "$DRV_MD")
+grep -Fq -- "-module" <<< "$LSM_MD_NOMOD" && abort "failed to strip -module from the core path"
+grep -Fq -- "-module" <<< "$DRV_MD_NOMOD" && abort "failed to strip -module from the driver path"
+
+BASE_IDEAL_COMPILE=$NOAH_OUT/base_ideal_compile_command.txt
+grep -E '^time mpif90 -o \.\./dyn_em/module_initialize_ideal\.o -c .*module_initialize_ideal\.f90[[:space:]]*$' \
+  "$BUILD_LOG" > "$BASE_IDEAL_COMPILE"
+[ "$(wc -l < "$BASE_IDEAL_COMPILE")" -eq 1 ] || abort "clean build lacks exactly one initializer compile"
+IDEAL_MD=$(sed -E \
+  's/^.*-byteswapio[[:space:]]+//; s#[[:space:]]+-r4[[:space:]]+-i4[[:space:]]+\.\./dyn_em/module_initialize_ideal\.f90[[:space:]]*$##' \
+  "$BASE_IDEAL_COMPILE")
+grep -Fq -- "-module $NOAH_TREE/main" <<< "$IDEAL_MD" || abort "initializer path lacks -module main"
+
+COREVARS="WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_PLUS_CORE=0 WRF_NMM_NEST=0 WRF_CHEM=0"
+# The REBUILD CLOSURE of module_sf_noahlsm: every object make rebuilds when the core moves.
+#
+# An `nm` scan for the module-consistency symbol gives five consumers, and that is what the
+# LINK needs -- but it is NOT what make rebuilds.  make works off main/depend.common, whose
+# transitive dependents of module_sf_noahlsm.o also include module_sf_noah_seaice.o and
+# module_sf_noah_seaice_drv.o (prerequisites of module_surface_driver.o that USE the core for
+# parameters, which emit no consistency symbol).  Those two rebuild whether or not they need
+# to, so they differ between arms and must be handled like the rest.  The dependency closure,
+# not the symbol scan, is therefore the definition used here -- computed from depend.common
+# and confirmed against what an arm actually compiled.  Order is compile order.
+NOAH_CLOSURE="module_sf_noahlsm module_sf_noahlsm_glacial_only module_sf_clm module_sf_noah_seaice module_sf_noah_seaice_drv module_sf_noahdrv module_surface_driver module_physics_init"
+STRICTOPT="-O2 -tp=skylake -Mnofma -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed,nofma -Minfo=accel"
+
+mkdir -p "$NOAH_WORK/warngen"
+# ---- the warning class the build's -w hides --------------------------------------
+# NVFORTRAN-W-1054 -- a module variable used in an acc routine without declare create --
+# means the device silently reads garbage while the build log stays clean.  Recompile every
+# changed OpenACC source by hand, WITHOUT -w.  This sits AFTER section 2 because it needs the
+# recovered include path and a consistent main/*.mod set, and it regenerates each .f90 from the
+# live .F first because phys/*.f90 is a build artefact that a previous arm may have rewritten.
+cd "$NOAH_TREE/phys"
+for stem in module_sf_noahlsm module_sf_noahdrv module_surface_driver; do
+  # REGENERATE THE .f90 FROM THE LIVE .F FIRST, with the build's own rule.
+  # phys/*.f90 is a build artefact, and on a resume it holds whatever the last arm generated
+  # -- on the run that produced this code path, arm P's PRE-PORT module_sf_noahdrv.f90, which
+  # made this check report four diagnostics that were nothing to do with the live source
+  # (`Argument missing for formal argument noah_ierr`).  Reproducing the two cpp steps by hand
+  # here would risk diverging from the build's flags, so make does it.
+  rm -f "$stem.o" "$stem.f90"
+  make -i -r -f ../configure.wrf -f Makefile "$stem.o" \
+    WRF_SRC_ROOT_DIR="$NOAH_TREE" MODULE_DIRS="-module $NOAH_WORK/warngen $LSM_MD_NOMOD" \
+    $COREVARS > "$NOAH_LOGS/${stem}_regen.log" 2>&1
+  [ -s "$stem.f90" ] || { tail -20 "$NOAH_LOGS/${stem}_regen.log" >&2
+                          abort "could not regenerate $stem.f90 from the live source"; }
+  mkdir -p "$NOAH_WORK/warnmods_$stem"
+  mpif90 -o /dev/null -c -O2 -tp=skylake -acc=gpu \
+    -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel -Mfree -byteswapio \
+    -I../dyn_em -module "$NOAH_WORK/warnmods_$stem" -I"$NOAH_TREE/main" -I../frame -I../share -I../phys -I../inc \
+    -I"$NOAH_TREE/external/esmf_time_f90" -I"$NOAH_TREE/external/io_netcdf" -I"$NOAH_TREE/external/io_int" \
+    -I"$NOAH_TREE/wrftladj" -I"$NOAH_TREE/chem" -I"$NETCDF/include" \
+    -r4 -i4 "${stem}.f90" > "$NOAH_LOGS/${stem}_nowarn.log" 2>&1
+  n=$(grep -cE 'NVFORTRAN-[WSF]-' "$NOAH_LOGS/${stem}_nowarn.log" || true)
+  echo "$stem no-w recompile: $n diagnostics"
+  [ "$n" -eq 0 ] || { grep -E 'NVFORTRAN-[WSF]-' "$NOAH_LOGS/${stem}_nowarn.log" | head -20 >&2
+                      abort "$stem emits an NVFORTRAN diagnostic the build's -w would hide"; }
+done
+cd "$NOAH_TREE"
+
+# ---------------------------------------------------------------------------------
+# 3. One wrf.exe arm = two objects, everything else from the clean base.
+# ---------------------------------------------------------------------------------
+printf 'arm\tcore_object_sha256\tglacial_object_sha256\tdriver_object_sha256\twrf_exe_sha256\n' \
+  > "$NOAH_OUT/arm_hashes.tsv"
+printf 'arm\tobject\tsha256\n' > "$NOAH_OUT/arm_objects.tsv"
+
+build_wrf_arm () {
+  local arm=$1 lsmsrc=$2 drvsrc=$3 defs=$4 opt=$5
+  local log=$NOAH_LOGS/${arm}_compile.log
+  local linklog=$NOAH_LOGS/${arm}_link.log
+  local moddir=$NOAH_WORK/mods_$arm
+  local -a optarg=()
+
+  echo "=== arm $arm : core=$(basename "$lsmsrc") drv=$(basename "$drvsrc") defs='$defs' opt='${opt:-<base>}'"
+  rm -rf "$moddir"; mkdir -p "$moddir"
+  # Start from the canonical .mod set, not from whatever the previous arm left in main/.  The
+  # arm's own -I$moddir takes precedence for the modules it rebuilds, but the other ~640 must
+  # be the clean build's or a closure member could compile against a previous arm's interface.
+  cp -p "$CANON_MODS"/*.mod "$NOAH_TREE/main/" || abort "$arm cannot restore the canonical .mod set"
+  [ -z "$opt" ] || optarg=("FCOPTIM=$opt")
+
+  cp -p "$lsmsrc" "$NOAH_TREE/phys/module_sf_noahlsm.F" || abort "$arm cannot stage core"
+  cp -p "$drvsrc" "$NOAH_TREE/phys/module_sf_noahdrv.F" || abort "$arm cannot stage driver"
+  : > "$log"
+  ( cd "$NOAH_TREE/phys"
+    rm -f module_sf_noahlsm.o module_sf_noahlsm.f90 module_sf_noahdrv.o module_sf_noahdrv.f90
+    # The core first: everything downstream must be compiled against THIS arm's interface.
+    make -i -r -f ../configure.wrf -f Makefile module_sf_noahlsm.o \
+      WRF_SRC_ROOT_DIR="$NOAH_TREE" MODULE_DIRS="-module $moddir -I$moddir $LSM_MD_NOMOD" \
+      ENVCOMPDEFS="$defs" ${optarg[@]+"${optarg[@]}"} $COREVARS
+    # Then the rest of the module-consistency closure.  make computes it: the core object is
+    # now the newest file, so everything depending on it rebuilds and nothing else does.
+    # Letting make drive this rather than replaying a recovered compile line matters --
+    # module_physics_init.o is one of phys/Makefile's FCNOOPT (-O0) files and never sees
+    # FCOPTIM, so a replayed line would have rebuilt it at the wrong optimisation level.
+    make -i -r -f ../configure.wrf -f Makefile \
+      module_sf_noahdrv.o module_surface_driver.o module_physics_init.o \
+      WRF_SRC_ROOT_DIR="$NOAH_TREE" MODULE_DIRS="-module $moddir -I$moddir $DRV_MD_NOMOD" \
+      ENVCOMPDEFS="$defs" ${optarg[@]+"${optarg[@]}"} $COREVARS ) >> "$log" 2>&1
+
+  for o in $NOAH_CLOSURE; do
+    [ -s "$NOAH_TREE/phys/$o.o" ] || { tail -60 "$log" >&2; abort "$arm did not produce $o.o"; }
+  done
+  # Exactly six compiles, and exactly the six named ones -- not "at most six".
+  local ncomp nclosure
+  ncomp=$(grep -cE '^time mpif90 .*-c ' "$log")
+  nclosure=$(echo "$NOAH_CLOSURE" | wc -w)
+  [ "$ncomp" -eq "$nclosure" ] \
+    || { grep -E '^time mpif90 .*-c ' "$log" | grep -oE '[^ /]+\.f90' >&2
+         abort "$arm compiled $ncomp objects, expected the $nclosure in the closure"; }
+  for f in $(grep -E '^time mpif90 .*-c ' "$log" | grep -oE '[^ /]+\.f90' | sort -u); do
+    echo "$NOAH_CLOSURE" | tr ' ' '\n' | grep -qx "${f%.f90}" \
+      || abort "$arm compiled $f, which is outside the module-consistency closure"
+  done
+  [ "$(grep -cE 'NVFORTRAN-[SF]-' "$log")" -eq 0 ] || abort "$arm compile has a severe/fatal"
+
+  for o in $NOAH_CLOSURE; do
+    cp -p "$NOAH_TREE/phys/$o.o"   "$NOAH_OUT/objects/$o.${arm}.o"
+    cp -p "$NOAH_TREE/phys/$o.f90" "$NOAH_OUT/objects/$o.${arm}.f90"
+  done
+  # Four of the six have sources this port never stages, so their PREPROCESSED source must be
+  # identical in every arm.  If one is not, something staged it.
+  if [ "$arm" != "P" ]; then
+    for o in module_sf_noahlsm_glacial_only module_sf_clm module_sf_noah_seaice \
+             module_sf_noah_seaice_drv module_surface_driver module_physics_init; do
+      cmp -s "$NOAH_OUT/objects/$o.${arm}.f90" "$NOAH_OUT/objects/$o.P.f90" \
+        || abort "$arm $o preprocessed source differs from arm P -- it was staged"
+    done
+  fi
+  local lsmsha drvsha glasha
+  lsmsha=$(sha256sum "$NOAH_TREE/phys/module_sf_noahlsm.o" | awk '{print $1}')
+  glasha=$(sha256sum "$NOAH_TREE/phys/module_sf_noahlsm_glacial_only.o" | awk '{print $1}')
+  drvsha=$(sha256sum "$NOAH_TREE/phys/module_sf_noahdrv.o" | awk '{print $1}')
+
+  # Record what the arm's codegen actually was, rather than trusting the argument.
+  if [ -n "$opt" ]; then
+    # Every object built with FCOPTIM must carry both flags.  The count is DERIVED from the
+    # log rather than written down, because phys/Makefile compiles some of the closure with
+    # FCNOOPT (-O0), which never sees FCOPTIM -- module_physics_init.o is one.  That is
+    # upstream's choice, it is identical across arms, and it cannot contribute to a comparison.
+    local nopt
+    nopt=$(grep -E '^time mpif90 .*-c ' "$log" | grep -c -- '-O2')
+    [ "$nopt" -ge 1 ] || abort "$arm strict compile has no FCOPTIM object at all"
+    [ "$(grep -cE -- '-Mnofma' "$log")" -eq "$nopt" ] \
+      || abort "$arm strict: -Mnofma on $(grep -cE -- '-Mnofma' "$log") of $nopt FCOPTIM objects"
+    [ "$(grep -cE -- '-gpu=[^ ]*nofma' "$log")" -eq "$nopt" ] \
+      || abort "$arm strict: device nofma on $(grep -cE -- '-gpu=[^ ]*nofma' "$log") of $nopt FCOPTIM objects"
+  else
+    grep -qE -- '-Mnofma' "$log" && abort "$arm normal compile unexpectedly has -Mnofma"
+  fi
+  if [ "$lsmsrc" = "$LSM_PORTED" ]; then
+    grep -A6 '^noah_col:' "$log" | grep -q 'Generating acc routine seq' \
+      || abort "$arm lost the noah_col device routine"
+    grep -A40 '^lsm:' "$log" | grep -q 'collapse(2)' || abort "$arm lost the Noah kernel"
+  fi
+
+  # REFUSED LOOPS.  ADDED 2026-08-17.  PHASE_LSM_PLAN.md section 5 rule 3 asks for the
+  # generated-loop count AND zero refused loops; only the first half was ever implemented.
+  # A refused loop compiles, links, runs and gives the right answer -- serially, silently.
+  # This arm's log covers exactly the port's rebuild closure, so zero is the right bar here
+  # (the whole-tree clean build is NOT held to zero: RRTMG's cldprmc/rtrnmc refusals predate
+  # this port and are out of its scope; the audit pins their count instead).
+  if grep -qE 'Accelerator restriction|not parallelizable|Loop not (vectorized|parallelized)' "$log"
+  then
+    grep -nE 'Accelerator restriction|not parallelizable|Loop not (vectorized|parallelized)' "$log" >&2
+    abort "$arm has a REFUSED accelerator loop in the port's closure"
+  fi
+
+  # DEVICE CODE IS IN THE ARM THAT CLAIMS IT.  ADDED 2026-08-17.  NOAH_PATH proves at RUN
+  # time which path executed; this proves at BUILD time that the path is even present.  The
+  # defect that cost this port two gate runs was a device path compiled and never entered, so
+  # the two proofs are complementary, not redundant.  `__pgi_uacc_*` are the OpenACC runtime
+  # launch/data entry points; a `.sm_70.cubin` is the embedded device image.
+  local drvobj="$NOAH_TREE/phys/module_sf_noahdrv.o"
+  local nuacc ndev
+  nuacc=$(nm "$drvobj" 2>/dev/null | grep -c '__pgi_uacc' || true)
+  ndev=$(cuobjdump -lelf "$drvobj" 2>/dev/null | grep -c 'ELF file' || true)
+  echo "$arm device signature: driver __pgi_uacc=$nuacc device_images=$ndev" | tee -a "$log"
+  case "$arm" in
+    P|sP)
+      [ "$nuacc" -eq 0 ] && [ "$ndev" -eq 0 ] \
+        || abort "$arm is the PRE-PORT arm but its driver carries device code (uacc=$nuacc img=$ndev)" ;;
+    H|sH)
+      # -DNOAH_HOST_ONLY must remove the LAUNCHES, not merely steer past them at run time.
+      [ "$nuacc" -eq 0 ] \
+        || abort "$arm is the ISOLATION arm but its driver still carries $nuacc OpenACC launch symbols" ;;
+    G|sG)
+      [ "$nuacc" -gt 0 ] && [ "$ndev" -gt 0 ] \
+        || abort "$arm is the DEVICE arm but its driver carries no device code (uacc=$nuacc img=$ndev)" ;;
+  esac
+
+  cp -p "$CLEAN_ARCHIVE" "$NOAH_TREE/main/libwrflib.a"
+  cp -p "$CANON_MODS"/*.mod "$NOAH_TREE/main/"
+  local arobjs=""
+  for o in $NOAH_CLOSURE; do arobjs="$arobjs $NOAH_TREE/phys/$o.o"; done
+  # shellcheck disable=SC2086
+  ar r "$NOAH_TREE/main/libwrflib.a" $arobjs >> "$log" 2>&1 \
+    || abort "$arm could not replace the six archive members"
+  for m in $(echo "$NOAH_CLOSURE" | tr ' ' '\n' | sed 's/$/.o/'); do
+    [ "$(ar t "$NOAH_TREE/main/libwrflib.a" | grep -cx "$m")" -eq 1 ] \
+      || abort "$arm bad $m archive membership"
+  done
+  cmp -s <(ar t "$NOAH_TREE/main/libwrflib.a") "$NOAH_OUT/clean_members.txt" \
+    || abort "$arm changed archive membership or order"
+  for o in $NOAH_CLOSURE; do
+    [ "$(ar p "$NOAH_TREE/main/libwrflib.a" "$o.o" | sha256sum | awk '{print $1}')" \
+      = "$(sha256sum "$NOAH_TREE/phys/$o.o" | awk '{print $1}')" ] \
+      || abort "$arm archive member $o.o differs from the compiled object"
+  done
+
+  rm -f "$NOAH_TREE/main/wrf.exe" "$NOAH_TREE/wrf.exe"
+  ( cd "$NOAH_TREE/main" && make -i -r WRF_SRC_ROOT_DIR="$NOAH_TREE" RLFLAGS="" \
+      MODULE_DIRS="$LSM_MD" SOLVER=em em_wrf ) > "$linklog" 2>&1
+  [ -x "$NOAH_TREE/main/wrf.exe" ] || { tail -80 "$linklog" >&2; abort "$arm relink failed"; }
+  [ "$(grep -cE '(^|[[:space:]])-c([[:space:]]|$)' "$linklog")" -eq 0 ] \
+    || abort "$arm link unexpectedly compiled an object"
+  [ "$(grep -cE '^ar[[:space:]]' "$linklog")" -eq 0 ] || abort "$arm link unexpectedly invoked ar"
+  [ "$(grep -cE '^time mpif90 -o wrf\.exe ' "$linklog")" -eq 1 ] \
+    || abort "$arm link command count differs from one"
+  cmp -s <(grep -E '^time mpif90 -o wrf\.exe ' "$linklog") "$BASE_WRF_LINK" \
+    || abort "$arm link command differs from the clean base"
+  [ "$(grep -cE 'undefined reference|collect2: error' "$linklog")" -eq 0 ] \
+    || abort "$arm link has unresolved symbols"
+  [ "$(sha256sum "$NOAH_TREE/phys/module_sf_noahlsm.o" | awk '{print $1}')" = "$lsmsha" ] \
+    || abort "$arm link changed the core object"
+  [ "$(sha256sum "$NOAH_TREE/phys/module_sf_noahdrv.o" | awk '{print $1}')" = "$drvsha" ] \
+    || abort "$arm link changed the driver object"
+  # a per-arm manifest of every object the arm actually replaced
+  for o in $NOAH_CLOSURE; do
+    printf '%s\t%s\t%s\n' "$arm" "$o" "$(sha256sum "$NOAH_TREE/phys/$o.o" | awk '{print $1}')"
+  done >> "$NOAH_OUT/arm_objects.tsv"
+
+  cp -p "$NOAH_TREE/main/wrf.exe" "$NOAH_BIN/wrf.exe.$arm"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$arm" "$lsmsha" "$glasha" "$drvsha" \
+    "$(sha256sum "$NOAH_BIN/wrf.exe.$arm" | awk '{print $1}')" >> "$NOAH_OUT/arm_hashes.tsv"
+  ls -l "$NOAH_BIN/wrf.exe.$arm"
+}
+
+# Whatever happens from here on -- an abort, a signal, a walltime kill -- the live tree must
+# come back to the production sources.  Leaving it holding an arm's staged copy is how the
+# NEXT run ends up pinning the reference file as the candidate.
+restore_live_sources () {
+  cp -p "$LSM_PORTED" "$NOAH_TREE/phys/module_sf_noahlsm.F"          2>/dev/null
+  cp -p "$DRV_PORTED" "$NOAH_TREE/phys/module_sf_noahdrv.F"          2>/dev/null
+  cp -p "$SFD_PORTED" "$NOAH_TREE/phys/module_surface_driver.F"      2>/dev/null
+  cp -p "$IDEAL_L0B"  "$NOAH_TREE/dyn_em/module_initialize_ideal.F"  2>/dev/null
+  echo "live sources restored to the production copies"
+}
+trap restore_live_sources EXIT
+
+build_wrf_arm P  "$LSM_PRE"    "$DRV_PRE"    ""                  ""
+build_wrf_arm H  "$LSM_PORTED" "$DRV_PORTED" "-DNOAH_HOST_ONLY"  ""
+build_wrf_arm G  "$LSM_PORTED" "$DRV_PORTED" ""                  ""
+build_wrf_arm sP "$LSM_PRE"    "$DRV_PRE"    ""                  "$STRICTOPT"
+build_wrf_arm sH "$LSM_PORTED" "$DRV_PORTED" "-DNOAH_HOST_ONLY"  "$STRICTOPT"
+build_wrf_arm sG "$LSM_PORTED" "$DRV_PORTED" ""                  "$STRICTOPT"
+
+[ "$(awk 'NR>1{print $5}' "$NOAH_OUT/arm_hashes.tsv" | sort -u | wc -l)" -eq 6 ] \
+  || abort "two wrf.exe arms are byte-identical -- an arm did not take"
+
+# ---------------------------------------------------------------------------------
+# 3b. The six closure members whose SOURCE no arm stages must carry identical code, so within one
+#     codegen family their CODE must be identical too -- the only legitimate difference is
+#     the module-consistency symbol and the relocations that name it.  Compare .text, not the
+#     object: nvfortran embeds that symbol, so `cmp` on the object would fail on a correct
+#     build.  (The slab port established this for ideal_em.o.)
+# ---------------------------------------------------------------------------------
+text_of () {   # text_of <object> <output>
+  objcopy -O binary --only-section=.text "$1" "$2" || abort "cannot extract .text from $1"
+  [ -s "$2" ] || abort "empty .text extracted from $1"
+}
+for o in module_sf_noahlsm_glacial_only module_sf_clm module_sf_noah_seaice \
+         module_sf_noah_seaice_drv module_surface_driver module_physics_init; do
+  for fam in "P H G" "sP sH sG"; do
+    set -- $fam
+    ref=$1
+    text_of "$NOAH_OUT/objects/$o.$ref.o" "$NOAH_OUT/objects/$o.$ref.text.bin"
+    for a in "$@"; do
+      text_of "$NOAH_OUT/objects/$o.$a.o" "$NOAH_OUT/objects/$o.$a.text.bin"
+      cmp -s "$NOAH_OUT/objects/$o.$ref.text.bin" "$NOAH_OUT/objects/$o.$a.text.bin" \
+        || abort "$o .text differs between arms $ref and $a -- they carry more than the module-consistency symbol"
+    done
+  done
+  echo "$o: .text byte-identical across arms within each codegen family"
+done
+# There is deliberately NO object-hash equality check between arms.  nvfortran objects are
+# NOT reproducible byte-for-byte: each embeds a compilation TIMESTAMP, a randomised
+# module-consistency suffix (_<file>_f90_<4 hex>) and the name of a temporary LLVM IR file
+# (nvfortran*.ll).  Two compiles of identical source with identical flags therefore always
+# differ -- measured here: for glacial_only between arms H and G, `.text` was byte-identical
+# and the ONLY differences were `08/17/2026 11:11:31` vs `11:14:30`, `_f90_54dd` vs `_f90_3a2d`
+# and `nvfortran_7_j6cgNUL4O.ll` vs `nvfortranJoRkPrHs7X8f.ll`.
+# An earlier version of this script asserted object equality and aborted a COMPLETED arm loop
+# on it.  UNIVERSAL_PORT_GATE section 2 already states the rule -- compare .text, not the
+# object -- and section 3b above is that comparison.
+
+# The ported core must contain different CODE from the pre-port one.  Object hashes cannot
+# show that (see above), so compare .text and require it to DIFFER.
+text_of "$NOAH_OUT/objects/module_sf_noahlsm.P.o" "$NOAH_OUT/objects/core.P.text.bin"
+text_of "$NOAH_OUT/objects/module_sf_noahlsm.G.o" "$NOAH_OUT/objects/core.G.text.bin"
+cmp -s "$NOAH_OUT/objects/core.P.text.bin" "$NOAH_OUT/objects/core.G.text.bin" \
+  && abort "the core .text is identical between P and G -- the port did not take"
+echo "core .text differs between P and G, as it must"
+
+# ---------------------------------------------------------------------------------
+# 4. The two ideal.exe arms.
+# ---------------------------------------------------------------------------------
+build_ideal_arm () {
+  local arm=$1 src=$2
+  local linklog=$NOAH_LOGS/ideal_${arm}.log
+
+  echo "=== ideal arm $arm : src=$(basename "$src")"
+  cp -p "$src" "$NOAH_TREE/dyn_em/module_initialize_ideal.F" || abort "$arm cannot stage initializer"
+
+  cp -p "$CLEAN_ARCHIVE" "$NOAH_TREE/main/libwrflib.a"
+  cp -p "$CANON_MODS"/*.mod "$NOAH_TREE/main/"
+  # Both ideal arms carry arm G's Noah objects, so the ONLY difference is the initializer.
+  arobjs=""
+  for o in $NOAH_CLOSURE; do
+    cp -p "$NOAH_OUT/objects/$o.G.o" "$NOAH_TREE/phys/$o.o"
+    arobjs="$arobjs $NOAH_TREE/phys/$o.o"
+  done
+  # shellcheck disable=SC2086
+  ar r "$NOAH_TREE/main/libwrflib.a" $arobjs > /dev/null 2>&1 \
+    || abort "$arm could not stage the production Noah members"
+
+  rm -f "$NOAH_TREE/main/ideal.exe" "$NOAH_TREE/ideal.exe" \
+        "$NOAH_TREE/dyn_em/module_initialize_ideal.o" "$NOAH_TREE/dyn_em/module_initialize_ideal.f90"
+  ( cd "$NOAH_TREE/main" && make -i -r WRF_SRC_ROOT_DIR="$NOAH_TREE" RLFLAGS="" \
+      MODULE_DIRS="$IDEAL_MD" SOLVER=em IDEAL_CASE=ideal em_ideal ) > "$linklog" 2>&1
+  [ -x "$NOAH_TREE/main/ideal.exe" ] || { tail -80 "$linklog" >&2; abort "$arm ideal build failed"; }
+  [ -s "$NOAH_TREE/dyn_em/module_initialize_ideal.o" ] || abort "$arm produced no initializer object"
+  [ "$(grep -cE 'NVFORTRAN-[SF]-' "$linklog")" -eq 0 ] || abort "$arm initializer has a severe/fatal"
+  # main's em_ideal target legitimately rebuilds ideal_em.o too: ideal_em.F USEs
+  # module_initialize, and the regenerated .mod makes it out of date.
+  [ "$(grep -cE '^time mpif90 .* -c ' "$linklog")" -le 2 ] \
+    || abort "$arm compiled more than the initializer and ideal_em.o"
+  [ "$(grep -cE '^time mpif90 -o \.\./dyn_em/module_initialize_ideal\.o -c ' "$linklog")" -eq 1 ] \
+    || abort "$arm did not compile the initializer exactly once"
+  grep -E '^time mpif90 .* -c ' "$linklog" \
+    | grep -qvE 'module_initialize_ideal\.f90|ideal_em\.f90' \
+    && abort "$arm compiled an object other than the initializer or ideal_em"
+  [ "$(grep -cE '^time mpif90 -o ideal\.exe ' "$linklog")" -eq 1 ] \
+    || abort "$arm ideal link command count differs from one"
+  cmp -s <(grep -E '^time mpif90 -o ideal\.exe ' "$linklog") "$BASE_IDEAL_LINK" \
+    || abort "$arm ideal link command differs from the clean base"
+  [ "$(grep -cE 'undefined reference|collect2: error' "$linklog")" -eq 0 ] \
+    || abort "$arm ideal link has unresolved symbols"
+
+  cp -p "$NOAH_TREE/main/ideal.exe" "$NOAH_BIN/ideal.exe.$arm"
+  cp -p "$NOAH_TREE/dyn_em/module_initialize_ideal.o" "$NOAH_OUT/objects/module_initialize_ideal.${arm}.o"
+  cp -p "$NOAH_TREE/main/ideal_em.o" "$NOAH_OUT/objects/ideal_em.${arm}.o"
+  printf 'ideal_%s\t-\t-\t-\t%s\n' "$arm" "$(sha256sum "$NOAH_BIN/ideal.exe.$arm" | awk '{print $1}')" \
+    >> "$NOAH_OUT/arm_hashes.tsv"
+  ls -l "$NOAH_BIN/ideal.exe.$arm"
+}
+
+build_ideal_arm i0 "$IDEAL_PRE"
+build_ideal_arm iL "$IDEAL_L0B"
+
+# ideal_em.o is compiled from an unchanged source in both arms, but nvfortran embeds a
+# module-consistency hash symbol derived from the USEd module's interface, so the objects are
+# not byte-identical.  The invariant that matters is that the CODE is the same: compare .text.
+i0_text=$NOAH_OUT/objects/ideal_em.i0.text.bin
+iL_text=$NOAH_OUT/objects/ideal_em.iL.text.bin
+objcopy -O binary --only-section=.text "$NOAH_OUT/objects/ideal_em.i0.o" "$i0_text" \
+  || abort "cannot extract .text from ideal_em.i0.o"
+objcopy -O binary --only-section=.text "$NOAH_OUT/objects/ideal_em.iL.o" "$iL_text" \
+  || abort "cannot extract .text from ideal_em.iL.o"
+[ -s "$i0_text" ] || abort "ideal_em .text extraction produced an empty file"
+cmp -s "$i0_text" "$iL_text" \
+  || abort "ideal_em.o .text differs between the arms -- they are not a controlled pair"
+cmp -s "$NOAH_OUT/objects/module_initialize_ideal.i0.o" \
+       "$NOAH_OUT/objects/module_initialize_ideal.iL.o" \
+  && abort "the two initializer objects are identical -- L0-B did not take"
+cmp -s "$NOAH_BIN/ideal.exe.i0" "$NOAH_BIN/ideal.exe.iL" \
+  && abort "the two ideal.exe arms are byte-identical -- L0-B did not take"
+
+# ---------------------------------------------------------------------------------
+# 5. Restore the live tree to the production sources and the production binaries.
+# ---------------------------------------------------------------------------------
+cp -p "$LSM_PORTED" "$NOAH_TREE/phys/module_sf_noahlsm.F"
+cp -p "$DRV_PORTED" "$NOAH_TREE/phys/module_sf_noahdrv.F"
+cp -p "$IDEAL_L0B"  "$NOAH_TREE/dyn_em/module_initialize_ideal.F"
+RESTORE_OBJS=""
+for o in $NOAH_CLOSURE; do
+  cp -p "$NOAH_OUT/objects/$o.G.o" "$NOAH_TREE/phys/$o.o"
+  RESTORE_OBJS="$RESTORE_OBJS $NOAH_TREE/phys/$o.o"
+done
+cp -p "$CLEAN_ARCHIVE" "$NOAH_TREE/main/libwrflib.a"
+cp -p "$CANON_MODS"/*.mod "$NOAH_TREE/main/"
+# shellcheck disable=SC2086
+ar r "$NOAH_TREE/main/libwrflib.a" $RESTORE_OBJS > /dev/null 2>&1
+cp -p "$NOAH_BIN/wrf.exe.G"    "$NOAH_TREE/main/wrf.exe"
+cp -p "$NOAH_BIN/ideal.exe.iL" "$NOAH_TREE/main/ideal.exe"
+
+cmp -s "$NOAH_TREE/phys/module_sf_noahlsm.F" "$LSM_PORTED" || abort "live core not restored"
+cmp -s "$NOAH_TREE/phys/module_sf_noahdrv.F" "$DRV_PORTED" || abort "live driver not restored"
+cmp -s "$NOAH_TREE/dyn_em/module_initialize_ideal.F" "$IDEAL_L0B" || abort "live initializer not restored"
+
+echo
+echo "arm inventory:"
+cat "$NOAH_OUT/arm_hashes.tsv"
+echo
+echo "NOAH_ARM_BUILD: PASS"

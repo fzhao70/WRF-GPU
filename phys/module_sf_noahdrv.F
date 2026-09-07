@@ -10,6 +10,7 @@ MODULE module_sf_noahdrv
       &                         SALP_DATA, REFDK_DATA, REFKDT_DATA, FRZK_DATA, ZBOT_DATA, CZIL_DATA,        &
       &                         SMLOW_DATA, SMHIGH_DATA, LVCOEF_DATA, NSLOPE, &
       &                         FRH2O,ZTOPVTBL,ZBOTVTBL, &
+      &                         NSOLD, NOAHLSM_TABLES_TO_DEVICE, &
       &                         LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11
   USE module_sf_urban,    only: urban, oasis, IRI_SCHEME
   USE module_sf_noahlsm_glacial_only, only: sflx_glacial
@@ -735,6 +736,23 @@ CONTAINS
 
    REAL,OPTIONAL,INTENT(IN),DIMENSION( ims:ime, jms:jme )       :: IRR_CHAN
    REAL       ::  IRRIGATION_CHANNEL
+
+!  ------------------------------------------------------------------------------------
+!  GPU PORT 2026-08-16 (Phase LSM/B, unified Noah).  State for the device path.
+!  ------------------------------------------------------------------------------------
+   LOGICAL :: NOAH_USE_GPU, NOAH_ON_HOST, NOAH_SMCREL_W, NOAH_DID_SFLX
+   INTEGER :: NOAH_IERR_TILE, NOAH_IERR_COL, NOAH_IERR_HOST
+   REAL    :: NOAH_RC_COL
+!  Per-column soil work arrays.  Dimensioned by the compile-time NSOLD, never by the
+!  run-time num_soil_layers: a run-time-sized array cannot be named in an OpenACC
+!  private() clause without becoming a per-thread device-heap allocation.
+   REAL, DIMENSION(NSOLD) :: NOAH_SMC_P, NOAH_STC_P, NOAH_SWC_P, NOAH_SMAV_P
+!  Tile scratch for the optional rc2/xlai2 outputs.  ALLOCATABLE, not automatic: an
+!  automatic array may live on the stack, and stack memory is not managed, so the kernel
+!  could not reach it.  Heap allocations are.
+   REAL,    ALLOCATABLE, DIMENSION(:,:) :: NOAH_RC_TILE
+   INTEGER, ALLOCATABLE, DIMENSION(:,:) :: NOAH_DID_TILE
+
    IRRIGATION_CHANNEL =0.0
    HFX_PHY = 0.0   ! initialize
    QFX_PHY = 0.0
@@ -763,6 +781,197 @@ CONTAINS
      DO NS=1,NSOIL
      SLDPTH(NS)=DZS(NS)
      ENDDO
+
+
+!=========================================================================================
+!  GPU PATH -- Phase LSM/B, 2026-08-16.
+!
+!  One `collapse(2)` kernel over the tile, one thread per column, calling NOAH_COL.  This is
+!  the sfclayrev/slab shape, not the RRTMG shape: a Noah column is a few dozen scalars plus a
+!  handful of NSOLD-element arrays, so thread-per-column needs no slot pool, no device-heap
+!  descriptor and no batching driver.
+!
+!  THE CAPABILITY TEST BELOW IS THE SAFETY ARGUMENT FOR THE WHOLE PORT.  NOAH_COL implements
+!  the non-urban, non-FASDAS, non-hydro, non-glacial configuration and nothing else.  Every
+!  other configuration falls through to the ORIGINAL loop below, which is upstream code with
+!  one change: SFLX now reports through NOAH_IERR instead of aborting from inside itself, and
+!  the abort is raised at the call site.  So no capability is lost, and no configuration
+!  silently gets a partial scheme.
+!
+!  The glacial exclusion is a scan, not an assumption.  SFLX_GLACIAL lives in another module
+!  and is not ported; rather than assume the fixture never produces a land-ice column, the
+!  tile is scanned for one.  PHASE_LSM_PLAN.md B5 asked for exactly this.
+!
+!  -DNOAH_HOST_ONLY sets NOAH_ON_HOST, which turns the `if()` clause on both kernels false.
+!  OpenACC then executes the SAME loops, with the SAME private and reduction semantics, on
+!  the host.  That is the isolation build: one source, one call site, and it separates a
+!  transcription error in NOAH_COL from a device-vs-host arithmetic difference.
+!=========================================================================================
+
+      NOAH_ON_HOST = .FALSE.
+#ifdef NOAH_HOST_ONLY
+      NOAH_ON_HOST = .TRUE.
+#endif
+
+      NOAH_USE_GPU = .TRUE.
+#ifdef WRF_HYDRO
+!  NOAH_COL does not carry the WRF_HYDRO surface-head / infiltration exchange.
+      NOAH_USE_GPU = .FALSE.
+#endif
+      IF ( SF_URBAN_PHYSICS .NE. 0 ) NOAH_USE_GPU = .FALSE.
+      IF ( fasdas .NE. 0 )           NOAH_USE_GPU = .FALSE.
+      IF ( NSOIL .GT. NSOLD )        NOAH_USE_GPU = .FALSE.
+
+!  ------------------------------------------------------------------------------------
+!  The irrigation channel.  CORRECTED 2026-08-17, after G3 job 5626319 failed every
+!  NOAH_PATH check with UPSTREAM_FALLBACK.
+!
+!  The test used to be `IF ( PRESENT(IRR_CHAN) ) NOAH_USE_GPU = .FALSE.`, which is
+!  UNCONDITIONALLY TRUE: module_surface_driver passes its own local array
+!  IRRIGATION_CHANNEL (declared at module_surface_driver.F:1525, not an optional dummy)
+!  into IRR_CHAN at every CALL lsm.  So the kernel was disabled in every run, and every
+!  field comparison in the gate passed vacuously with both arms on the upstream loop.
+!  The NOAH_PATH line below is what caught it.
+!
+!  What actually matters is not whether the argument is present but whether the channel is
+!  ACTIVE.  Upstream's own use (the IF(IRR_CHAN(i,j).NE.0) block further down) leaves
+!  IRRIGATION_CHANNEL at the 0.0 it was initialised with when the entry is zero, which is
+!  exactly what NOAH_COL assumes.  So an all-zero channel over the tile is bit-for-bit the
+!  configuration NOAH_COL implements, and a single non-zero entry is not.  Scan for one,
+!  the same way the land-ice exclusion below is a scan and not an assumption.
+!  ------------------------------------------------------------------------------------
+      IF ( NOAH_USE_GPU .AND. PRESENT(IRR_CHAN) ) THEN
+         DO J = jts,jte
+         DO I = its,ite
+            IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_USE_GPU = .FALSE.
+         ENDDO
+         ENDDO
+      ENDIF
+
+      IF ( NOAH_USE_GPU ) THEN
+         DO J = jts,jte
+         DO I = its,ite
+            IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+                 .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_USE_GPU = .FALSE.
+         ENDDO
+         ENDDO
+      ENDIF
+
+!  ------------------------------------------------------------------------------------
+!  Say, in the run's own log, which path was taken.  This is not decoration: without it a
+!  capability test that wrongly returns .FALSE. would silently route arm G through the
+!  upstream host loop, and every field comparison in the gate would then pass VACUOUSLY --
+!  both sides running the same untested-by-this-gate code.  The G3 gate greps for this line
+!  and requires NOAH_PATH=DEVICE in the device arm and NOAH_PATH=HOST_KERNEL in the
+!  isolation arm.  Printed on the first timestep only.
+!  ------------------------------------------------------------------------------------
+      IF ( ITIMESTEP .EQ. 1 ) THEN
+         IF ( .NOT. NOAH_USE_GPU ) THEN
+            CALL wrf_message( 'module_sf_noahdrv: NOAH_PATH=UPSTREAM_FALLBACK' )
+         ELSE IF ( NOAH_ON_HOST ) THEN
+            CALL wrf_message( 'module_sf_noahdrv: NOAH_PATH=HOST_KERNEL' )
+         ELSE
+            CALL wrf_message( 'module_sf_noahdrv: NOAH_PATH=DEVICE' )
+         ENDIF
+      ENDIF
+
+      IF ( NOAH_USE_GPU ) THEN
+
+         ALLOCATE( NOAH_RC_TILE(its:ite,jts:jte) )
+         ALLOCATE( NOAH_DID_TILE(its:ite,jts:jte) )
+         NOAH_IERR_TILE = 0
+
+!$acc parallel loop gang vector collapse(2)                                &
+!$acc private(NOAH_SMC_P,NOAH_STC_P,NOAH_SWC_P,NOAH_SMAV_P)                &
+!$acc reduction(ior:NOAH_IERR_TILE)                                        &
+!$acc if(.NOT. NOAH_ON_HOST)
+         DO J = jts,jte
+         DO I = its,ite
+
+            DO NS = 1,NSOIL
+               NOAH_SMC_P(NS) = SMOIS(I,NS,J)
+               NOAH_STC_P(NS) = TSLB (I,NS,J)
+               NOAH_SWC_P(NS) = SH2O (I,NS,J)
+            ENDDO
+
+            NOAH_IERR_COL = 0
+
+            CALL NOAH_COL ( I, J, ITIMESTEP, NSOIL, DZS, DT, SLOPETYP,               &
+                            ISURBAN, ISICE, XICE_THRESHOLD, OPT_THCND,               &
+                            MYJ, FRPCPN, RDLAI2D, USEMONALB, UA_PHYS, LOCAL,         &
+                            FDTLIW, FDTW,                                            &
+                            P8W3D(I,1,J), P8W3D(I,KTS,J), P8W3D(I,KTS+1,J),          &
+                            QV3D(I,1,J), T3D(I,1,J), DZ8W(I,1,J),                    &
+                            QGH(I,J), QZ0(I,J), GLW(I,J), SWDOWN(I,J),               &
+                            RAINBL(I,J), SR(I,J),                                    &
+                            XLAND(I,J), XICE(I,J), TMN(I,J), VEGFRA(I,J),            &
+                            SHDMIN(I,J), SHDMAX(I,J), SNOALB(I,J), EMBCK(I,J),       &
+                            IVGTYP(I,J), ISLTYP(I,J),                                &
+                            TSK(I,J), EMISS(I,J), ALBEDO(I,J), ALBBCK(I,J),          &
+                            Z0(I,J), ZNT(I,J), CANWAT(I,J), SNOW(I,J), SNOWH(I,J),   &
+                            SNOWC(I,J), SNOTIME(I,J), RIB(I,J), LAI(I,J),            &
+                            CHS(I,J), CQS2(I,J), CHS2(I,J),                          &
+                            NOAH_SMC_P, NOAH_STC_P, NOAH_SWC_P, NOAH_SMAV_P,         &
+                            NOAH_SMCREL_W, NOAH_DID_SFLX,                            &
+                            fasdas,                                                  &
+                            HFX(I,J), QFX(I,J), LH(I,J), GRDFLX(I,J), QSFC(I,J),     &
+                            CHKLOWQ(I,J), SMSTAV(I,J), SMSTOT(I,J),                  &
+                            SFCRUNOFF(I,J), UDRUNOFF(I,J), ACSNOM(I,J),              &
+                            ACSNOW(I,J), SNOPCX(I,J), POTEVP(I,J), NOAHRES(I,J),     &
+                            FLX4_2D(I,J), FVB_2D(I,J), FBUR_2D(I,J), FGSN_2D(I,J),   &
+                            NOAH_RC_COL, NOAH_IERR_COL )
+
+            DO NS = 1,NSOIL
+               SMOIS(I,NS,J) = NOAH_SMC_P(NS)
+               TSLB (I,NS,J) = NOAH_STC_P(NS)
+               SH2O (I,NS,J) = NOAH_SWC_P(NS)
+            ENDDO
+            IF ( NOAH_SMCREL_W ) THEN
+               DO NS = 1,NSOIL
+                  SMCREL(I,NS,J) = NOAH_SMAV_P(NS)
+               ENDDO
+            ENDIF
+
+            NOAH_RC_TILE(I,J)  = NOAH_RC_COL
+            NOAH_DID_TILE(I,J) = 0
+            IF ( NOAH_DID_SFLX ) NOAH_DID_TILE(I,J) = 1
+
+            NOAH_IERR_TILE = IOR( NOAH_IERR_TILE, NOAH_IERR_COL )
+
+         ENDDO
+         ENDDO
+
+!  rc2/xlai2 are OPTIONAL, and an absent optional cannot be referenced inside a kernel even
+!  under a false branch -- the slab port paid for that lesson.  So the PRESENT() test stays
+!  on the host and the write is its own kernel.  The NOAH_DID_TILE guard reproduces upstream,
+!  which writes rc2/xlai2 only on columns that actually ran SFLX.
+         IF ( PRESENT(RC2) .AND. PRESENT(XLAI2) ) THEN
+!$acc parallel loop gang vector collapse(2) if(.NOT. NOAH_ON_HOST)
+            DO J = jts,jte
+            DO I = its,ite
+               IF ( NOAH_DID_TILE(I,J) .EQ. 1 ) THEN
+                  RC2  (I,J) = NOAH_RC_TILE(I,J)
+                  XLAI2(I,J) = LAI(I,J)
+               ENDIF
+            ENDDO
+            ENDDO
+         ENDIF
+
+         DEALLOCATE( NOAH_RC_TILE )
+         DEALLOCATE( NOAH_DID_TILE )
+
+         CALL NOAH_RAISE_IERR( NOAH_IERR_TILE )
+
+!  Everything after JLOOP sits behind SF_URBAN_PHYSICS == 2 or 3, which this path excludes,
+!  so there is nothing left to do.
+         RETURN
+
+      ENDIF
+
+!=========================================================================================
+!  HOST FALL-BACK -- upstream's loop, structurally unchanged.  Reached only for a
+!  configuration NOAH_COL does not implement.
+!=========================================================================================
 
      JLOOP : DO J=jts,jte
 
@@ -1149,7 +1358,12 @@ CONTAINS
                  INFXSRT_hydro,ETPND1_hydro                        &    !O
                 ,OPT_THCND,AOASIS                                  &    !O
                 ,XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, fasdas, HCPCT_FASDAS    &   ! fasdas
-                ,IRRIGATION_CHANNEL)
+                ,NOAH_IERR_HOST,IRRIGATION_CHANNEL)
+!  GPU PORT 2026-08-16: SFLX no longer aborts from inside itself (a host abort is not
+!  reachable from a device kernel), so its error codes are raised HERE.  On this host
+!  fall-back path that restores upstream behaviour exactly: the run dies at the same call,
+!  on the same condition, before the column's results are used.
+       CALL NOAH_RAISE_IERR( NOAH_IERR_HOST )
 
 #ifdef WRF_HYDRO
                  soldrain(i,j) = RUNOFF2*DT*1000.0
@@ -1817,6 +2031,496 @@ CONTAINS
    END SUBROUTINE lsm
 !------------------------------------------------------
 
+!------------------------------------------------------------------------------------------
+!  NOAH_RAISE_IERR -- GPU port 2026-08-16.
+!
+!  SFLX and REDPRM used to call wrf_error_fatal from inside the compute path.  A host abort
+!  is not reachable from an `acc routine seq`, and a STOP inside a kernel is not portable and
+!  silently changes control flow, so each site now sets a bit in an integer that is IOR-
+!  reduced across the tile and decoded HERE, on the host.  Bit meanings are documented at
+!  SFLX's declaration of NOAH_IERR.
+!
+!  Bit 64 is deliberately NOT fatal.  Upstream's FRH2O emitted it as a PRINT and carried on,
+!  so raising it would be a behaviour change in the harsher direction; it is reported once
+!  per call instead.  Every other bit replaced a FATAL_ERROR and stays fatal.
+!------------------------------------------------------------------------------------------
+   SUBROUTINE NOAH_RAISE_IERR ( IERR )
+   IMPLICIT NONE
+   INTEGER, INTENT(IN) :: IERR
+   CHARACTER(LEN=200)  :: MSG
+
+   IF ( IERR .EQ. 0 ) RETURN
+
+   IF ( IAND(IERR,64) .NE. 0 ) THEN
+      CALL wrf_message( 'module_sf_noahlsm: FRH2O used the explicit Flerchinger solution '// &
+                        '(the Newton iteration did not converge) on at least one column' )
+   ENDIF
+
+   IF ( IAND(IERR, NOT(64)) .EQ. 0 ) RETURN
+
+   IF ( IAND(IERR,1) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: NSOIL exceeds the compile-time bound NSOLD' )
+   IF ( IAND(IERR,2) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: Physical snow depth is less than snow water equiv.' )
+   IF ( IAND(IERR,4) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: too many input soil types' )
+   IF ( IAND(IERR,8) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: too many input landuse types' )
+   IF ( IAND(IERR,16) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: too many input slope types' )
+   IF ( IAND(IERR,32) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahlsm: too many root layers' )
+   IF ( IAND(IERR,128) .NE. 0 ) CALL wrf_message( &
+      'module_sf_noahdrv: a land-ice column reached the GPU path, which does not carry '// &
+      'SFLX_GLACIAL; the host capability scan should have excluded it' )
+
+   WRITE(MSG,'(A,I0)') 'module_sf_noahdrv: fatal Noah LSM error, NOAH_IERR mask = ', IERR
+   FATAL_ERROR( TRIM(MSG) )
+
+   END SUBROUTINE NOAH_RAISE_IERR
+
+
+!==========================================================================================
+!  NOAH_COL -- the unified Noah LSM for ONE column.  GPU port 2026-08-16 (Phase LSM/B).
+!
+!  This is the body of lsm's ILOOP, restructured so that one call handles one (i,j) column
+!  and nothing else.  lsm drives it from a single `collapse(2)` kernel, one gang-vector
+!  thread per column, exactly as the accepted sfclayrev and slab ports do; there is no
+!  cross-column dependence anywhere in the original loop, so this is a pure loop
+!  interchange plus fusion, with two structural changes that are argued below.
+!
+!  WHAT IS IN HERE, AND WHAT IS DELIBERATELY NOT
+!  ---------------------------------------------
+!  In:   the ITIMESTEP == 1 open-water / sea-ice initialisation (upstream's `DO 50` loop),
+!        the forcing head, the land/sea-ice body including the SFLX call, and the whole
+!        state-update and diagnostics tail.
+!  Out:  the urban canopy models (SF_URBAN_PHYSICS 1/2/3), FASDAS, WRF_HYDRO, the
+!        IRR_CHAN irrigation channel, and SFLX_GLACIAL.  Every one of those is excluded by
+!        a HOST-SIDE capability test in lsm, which falls back to the original loop --
+!        byte-for-byte upstream code -- when any of them is active.  So this routine is
+!        never entered in a configuration it does not implement, and no capability is lost.
+!        The glacial test is a cheap host scan for a column with VEGTYP == ISICE rather than
+!        an assumption; PHASE_LSM_PLAN.md B5 asked for exactly that.
+!
+!  THE TWO STRUCTURAL CHANGES
+!  --------------------------
+!  1. `CYCLE ILOOP` becomes a mask.  Upstream the sea-ice branch (ICE == 1) sets SH2O = 1
+!     and LAI = 0.01 and then CYCLEs, skipping the entire tail.  A per-column routine has no
+!     loop to cycle, so the tail is guarded by DID_SFLX instead.  The set of statements
+!     executed is identical.
+!  2. The *_RURAL tile copies (TSK_RURAL, HFX_RURAL, QFX_RURAL, LH_RURAL, EMISS_RURAL,
+!     GRDFLX_RURAL, ALB_RURAL) are not made.  They are lsm-local arrays read ONLY by the
+!     SF_URBAN_PHYSICS 2/3 blocks after JLOOP, and those configurations take the host
+!     fall-back.  Nothing that reaches a model output field depends on them.
+!
+!  ARITHMETIC: not one expression, constant, branch condition or evaluation order below
+!  differs from the upstream ILOOP.  Where upstream referenced ARR(I,J) this takes a scalar
+!  dummy associated with that same element; where it referenced a strided soil column
+!  (SMOIS(I,NS,J)) the caller gathers into a contiguous private array first, because
+!  sequence-associating SMOIS(I,1,J) to a (1:NSOIL) dummy would stride wrongly -- the same
+!  trap the slab port recorded for TSLB.
+!==========================================================================================
+   SUBROUTINE NOAH_COL ( I, J, ITIMESTEP, NSOIL, SLDPTH, DT, SLOPETYP,            &
+                         ISURBAN, ISICE, XICE_THRESHOLD, OPT_THCND,               &
+                         MYJ, FRPCPN, RDLAI2D, USEMONALB, UA_PHYS, LOCAL,         &
+                         FDTLIW, FDTW,                                            &
+                         PSFC_C, P8W_KTS, P8W_KTS1, QV_C, T_C, DZ8W_C,            &
+                         QGH_C, QZ0_C, GLW_C, SWDOWN_C, RAINBL_C, SR_C,           &
+                         XLAND_C, XICE_C, TMN_C, VEGFRA_C, SHDMIN_C,              &
+                         SHDMAX_C, SNOALB_C, EMBCK_C, IVGTYP_C, ISLTYP_C,         &
+                         TSK_C, EMISS_C, ALBEDO_C, ALBBCK_C, Z0_C, ZNT_C,         &
+                         CANWAT_C, SNOW_C, SNOWH_C, SNOWC_C, SNOTIME_C,           &
+                         RIB_C, LAI_C, CHS_C, CQS2_C, CHS2_C,                     &
+                         SMC, STC, SWC, SMAV, SMCREL_WRITTEN, DID_SFLX_OUT,       &
+                         FASDAS_IN,                                                &
+                         HFX_C, QFX_C, LH_C, GRDFLX_C, QSFC_C, CHKLOWQ_C,         &
+                         SMSTAV_C, SMSTOT_C, SFCRUNOFF_C, UDRUNOFF_C,             &
+                         ACSNOM_C, ACSNOW_C, SNOPCX_C, POTEVP_C, NOAHRES_C,       &
+                         FLX4_C, FVB_C, FBUR_C, FGSN_C, RC_C, NOAH_IERR )
+!$acc routine seq
+   IMPLICIT NONE
+
+! --- configuration, uniform over the tile --------------------------------------------
+   INTEGER, INTENT(IN)  :: I, J, ITIMESTEP, NSOIL, SLOPETYP, ISURBAN, ISICE, OPT_THCND
+   INTEGER, INTENT(IN)  :: FASDAS_IN
+   REAL,    INTENT(IN)  :: DT, XICE_THRESHOLD, FDTLIW, FDTW
+   REAL,    DIMENSION(1:NSOIL), INTENT(IN) :: SLDPTH
+   LOGICAL, INTENT(IN)  :: MYJ, FRPCPN, RDLAI2D, USEMONALB, UA_PHYS, LOCAL
+
+! --- forcing at this column ------------------------------------------------------------
+   REAL,    INTENT(IN)  :: PSFC_C, P8W_KTS, P8W_KTS1, QV_C, T_C, DZ8W_C
+   REAL,    INTENT(IN)  :: QGH_C, QZ0_C, GLW_C, SWDOWN_C, RAINBL_C, SR_C
+
+! --- surface characteristics -----------------------------------------------------------
+   REAL,    INTENT(IN)  :: XLAND_C, XICE_C, TMN_C, VEGFRA_C, SHDMIN_C, SHDMAX_C
+   REAL,    INTENT(IN)  :: SNOALB_C, EMBCK_C
+   INTEGER, INTENT(IN)  :: IVGTYP_C, ISLTYP_C
+
+! --- state ------------------------------------------------------------------------------
+   REAL,    INTENT(INOUT) :: TSK_C, EMISS_C, ALBEDO_C, ALBBCK_C, Z0_C, ZNT_C
+   REAL,    INTENT(INOUT) :: CANWAT_C, SNOW_C, SNOWH_C, SNOWC_C, SNOTIME_C
+   REAL,    INTENT(IN)    :: CHS_C, CQS2_C
+   REAL,    INTENT(INOUT) :: RIB_C, LAI_C
+   REAL,    INTENT(INOUT) :: CHS2_C
+   REAL,    DIMENSION(1:NSOIL), INTENT(INOUT) :: SMC, STC, SWC
+   REAL,    DIMENSION(1:NSOIL), INTENT(OUT)   :: SMAV
+!  SMCREL_WRITTEN guards the caller's SMCREL scatter; DID_SFLX_OUT guards the optional
+!  rc2/xlai2 write.  Both exist because upstream writes those fields only on some columns,
+!  and an unconditional scatter would overwrite a value upstream leaves alone.
+   LOGICAL, INTENT(OUT)   :: SMCREL_WRITTEN, DID_SFLX_OUT
+
+! --- fluxes, accumulators and diagnostics ------------------------------------------------
+   REAL,    INTENT(INOUT) :: HFX_C, QFX_C, LH_C, GRDFLX_C
+   REAL,    INTENT(INOUT) :: SFCRUNOFF_C, UDRUNOFF_C, ACSNOM_C, ACSNOW_C
+   REAL,    INTENT(INOUT) :: SNOPCX_C, POTEVP_C
+   REAL,    INTENT(OUT)   :: CHKLOWQ_C
+!  INOUT, not OUT.  Upstream leaves every one of these untouched on an open-water column and
+!  on a sea-ice column, so the caller scatters unconditionally and these must read back what
+!  was already there.  Declaring them OUT and zeroing them would silently blank the water
+!  points of six output fields -- a change no field comparison on a land-only fixture would
+!  ever catch.
+   REAL,    INTENT(INOUT) :: QSFC_C, SMSTAV_C, SMSTOT_C, NOAHRES_C
+   REAL,    INTENT(INOUT) :: FLX4_C, FVB_C, FBUR_C, FGSN_C, RC_C
+   INTEGER, INTENT(INOUT) :: NOAH_IERR
+
+! --- locals: exactly the ILOOP-local set of the upstream driver --------------------------
+   INTEGER :: NS, ICE, NROOT, SOILTYP, VEGTYP
+   LOGICAL :: DID_SFLX
+   REAL    :: PSFC, SFCPRS, Q2K, Q2SAT, Q2SATI, SATFLG, SFCTMP, ZLVL
+   REAL    :: APES, APELM, SFCTH2, TH2, EMISSI, LWDN, SOLDN, SOLNET, PRCP
+   REAL    :: SHDFAC, T1, CHK, SHMIN, SHMAX, SNEQV, SNOWHK, SNCOVR, FFROZP
+   REAL    :: DQSDT2, SFCTSNO, E2SAT, TBOT, SNOALB1, CMC, ALBBRD, Z0BRD
+   REAL    :: EMBRD, SNOTIME1, RIBB, ALBEDOK, Z0K, XLAI, SOILW, SOILM, Q1
+   REAL    :: ETA, ETA_KINEMATIC, SHEAT, FDOWN, EC, EDIR, ETT, ESNOW, DRIP, DEW
+   REAL    :: BETA, ETP, SSOIL, FLX1, FLX2, FLX3, FLX4, FVB, FBUR, FGSN
+   REAL    :: SNOMLT, RUNOFF1, RUNOFF2, RUNOFF3, RC, PC, RSMIN, RCS, RCT, RCQ, RCSOIL
+   REAL    :: SMCDRY, SMCMAX, SMCREF, SMCWLT, DUMMY, AOASIS
+   REAL    :: ET(NSOLD)
+!  WRF_HYDRO stand-ins.  Upstream sets these three to zero in the non-WRF_HYDRO build and
+!  passes them to SFLX; the GPU path is disabled outright when WRF_HYDRO is defined.
+   REAL    :: etpnd1_hydro, sfcheadrt_hydro, infxsrt_hydro
+!  FASDAS stand-ins.  Upstream carries these as lsm-level scalars across ILOOP, and SFLX
+!  writes QFX_PHY and HCPCT_FASDAS UNCONDITIONALLY (module_sf_noahlsm.F, in EVAPO and HRT) --
+!  so upstream really does have a loop-carried value here.  Making them per-column locals is
+!  safe only because the GPU path requires fasdas == 0, under which nothing ever READS them:
+!  every consumer sits behind `IF (fasdas == 1)`.  fasdas /= 0 takes the host fall-back.
+   REAL    :: XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, HCPCT_FASDAS
+
+   REAL, PARAMETER  :: TRESH=.95E0, A2=17.67, A3=273.15, A4=29.65,   &
+                       T0=273.16E0, ELWV=2.50E6,  A23M4=A2*(A3-A4)
+   REAL, PARAMETER  :: CAPA=R_D/CP
+
+   DID_SFLX       = .FALSE.
+   SMCREL_WRITTEN = .FALSE.
+   DID_SFLX_OUT   = .FALSE.
+   XSDA_QFX = 0.0 ; HFX_PHY = 0.0 ; QFX_PHY = 0.0 ; XQNORM = 0.0 ; HCPCT_FASDAS = 0.0
+   etpnd1_hydro = 0. ; sfcheadrt_hydro = 0. ; infxsrt_hydro = 0.
+   AOASIS = 1.0
+
+!-----------------------------------------------------------------------------------------
+!  ITIMESTEP == 1: upstream's `DO 50` loop, which ran over the same i range immediately
+!  before ILOOP and touched only this column's own fields.
+!-----------------------------------------------------------------------------------------
+   IF ( ITIMESTEP .EQ. 1 ) THEN
+      IF ( (XLAND_C-1.5) .GE. 0. ) THEN
+!***   Open Water Case
+         SMSTAV_C = 1.0
+         SMSTOT_C = 1.0
+         DO NS = 1, NSOIL
+            SMC(NS) = 1.0
+            STC(NS) = 273.16
+            SMAV(NS) = 1.0
+         ENDDO
+         SMCREL_WRITTEN = .TRUE.
+      ELSE
+         IF ( XICE_C .GE. XICE_THRESHOLD ) THEN
+!***     SEA-ICE CASE
+            SMSTAV_C = 1.0
+            SMSTOT_C = 1.0
+            DO NS = 1, NSOIL
+               SMC(NS) = 1.0
+               SMAV(NS) = 1.0
+            ENDDO
+            SMCREL_WRITTEN = .TRUE.
+         ENDIF
+      ENDIF
+   ENDIF
+
+!-----------------------------------------------------------------------------------------
+!  The ILOOP head: forcing, computed for every column, land or water.
+!-----------------------------------------------------------------------------------------
+! surface pressure
+   PSFC = PSFC_C
+! pressure in middle of lowest layer
+   SFCPRS = ( P8W_KTS1 + P8W_KTS ) * 0.5
+! convert from mixing ratio to specific humidity
+   Q2K = QV_C / ( 1.0 + QV_C )
+! initializing local variables
+   SOILW = 0.
+   FLX4  = 0.
+   FVB   = 0.
+   FBUR  = 0.
+   FGSN  = 0.
+!
+   Q2SAT = QGH_C / ( 1.0 + QGH_C )        ! Q2SAT is sp humidity
+! add check on myj=.true.
+   IF ( (MYJ) .AND. (Q2K.GE.Q2SAT*TRESH) .AND. Q2K.LT.QZ0_C ) THEN
+      SATFLG   = 0.
+      CHKLOWQ_C = 0.
+   ELSE
+      SATFLG   = 1.0
+      CHKLOWQ_C = 1.
+   ENDIF
+
+   SFCTMP = T_C
+   ZLVL   = 0.5 * DZ8W_C
+
+! calculate SFCTH2 via Exner function
+   APES   = (1.E5/PSFC)**CAPA
+   APELM  = (1.E5/SFCPRS)**CAPA
+   SFCTH2 = SFCTMP*APELM
+   TH2    = SFCTH2/APES
+!
+   EMISSI = EMISS_C
+   LWDN   = GLW_C*EMISSI
+! SOLDN is total incoming solar
+   SOLDN  = SWDOWN_C
+! use mid-day albedo to determine net downward solar (no solar zenith angle correction)
+   SOLNET = SOLDN*(1.-ALBEDO_C)
+   PRCP   = RAINBL_C/DT
+!  The irrigation channel is inactive on this path: the host capability test requires
+!  IRR_CHAN to be either absent or IDENTICALLY ZERO over the tile (corrected 2026-08-17 --
+!  it used to require absence, which never held, see the note at the test).  In both cases
+!  upstream leaves IRRIGATION_CHANNEL at the 0.0 it was initialised with at the top of lsm
+!  -- if absent the IF(PRESENT) block does not execute, if present-and-zero the ELSE branch
+!  assigns 0.  SFLX is called below without it, which matches either.
+   VEGTYP  = IVGTYP_C
+   SOILTYP = ISLTYP_C
+   SHDFAC  = VEGFRA_C/100.
+   T1      = TSK_C
+   CHK     = CHS_C
+   SHMIN   = SHDMIN_C/100.
+   SHMAX   = SHDMAX_C/100.
+! convert snow water equivalent from mm to meter
+   SNEQV   = SNOW_C*0.001
+! snow depth in meters
+   SNOWHK  = SNOWH_C
+   SNCOVR  = SNOWC_C
+
+   IF ( FRPCPN ) THEN
+      FFROZP = SR_C
+   ELSE
+      IF ( SFCTMP .LE. 273.15 ) THEN
+         FFROZP = 1.0
+      ELSE
+         FFROZP = 0.0
+      ENDIF
+   ENDIF
+
+!***
+   IF ( (XLAND_C-1.5) .GE. 0. ) THEN
+!  Open water points.  Upstream copies TSK/HFX/QFX/LH/EMISS/GRDFLX into the *_RURAL tiles
+!  here and does nothing else; those tiles are read only by the urban blocks, which this
+!  path excludes.  So an open-water column ends here, exactly as upstream.
+      CONTINUE
+
+   ELSE
+! Land or sea-ice case
+
+      IF ( XICE_C .GE. XICE_THRESHOLD ) THEN
+         ICE = 1                       ! Sea-ice point
+      ELSE IF ( VEGTYP .EQ. ISICE ) THEN
+         ICE = -1                      ! Land-ice point
+      ELSE
+         ICE = 0                       ! Neither sea ice nor land ice
+      ENDIF
+      DQSDT2 = Q2SAT*A23M4/(SFCTMP-A4)**2
+
+      IF ( SNOW_C .GT. 0.0 ) THEN
+! snow on surface (use ice saturation properties)
+         SFCTSNO = SFCTMP
+         E2SAT   = 611.2*EXP(6174.*(1./273.15 - 1./SFCTSNO))
+         Q2SATI  = 0.622*E2SAT/(SFCPRS-E2SAT)
+         Q2SATI  = Q2SATI/(1.0+Q2SATI)    ! spec. hum.
+         IF ( T1 .GT. 273.14 ) THEN
+            Q2SAT  = Q2SAT*(1.-SNOWC_C) + Q2SATI*SNOWC_C
+            DQSDT2 = DQSDT2*(1.-SNOWC_C) + Q2SATI*6174./(SFCTSNO**2)*SNOWC_C
+         ELSE
+            Q2SAT  = Q2SATI
+            DQSDT2 = Q2SATI*6174./(SFCTSNO**2)
+         ENDIF
+         IF ( T1 .GT. 273. .AND. SNOWC_C .GT. 0. .AND. SWDOWN_C .GT. 10. ) &
+              DQSDT2 = DQSDT2*(1.-SNOWC_C)
+      ENDIF
+
+      ! Land-ice or land points use the usual deep-soil temperature.
+      TBOT = TMN_C
+
+      IF ( ISURBAN .EQ. 1 ) THEN
+! assumes these only need to be set for USGS land data
+         IF ( VEGTYP .EQ. 25 ) SHDFAC = 0.0000
+         IF ( VEGTYP .EQ. 26 ) SHDFAC = 0.0000
+         IF ( VEGTYP .EQ. 27 ) SHDFAC = 0.0000
+      ENDIF
+      IF ( SOILTYP .EQ. 14 .AND. XICE_C .EQ. 0. ) THEN
+         SOILTYP = 7
+      ENDIF
+      SNOALB1 = SNOALB_C
+! converts canwat in mm to CMC in meters
+      CMC = CANWAT_C/1000.
+
+      ALBBRD   = ALBBCK_C
+      Z0BRD    = Z0_C
+      EMBRD    = EMBCK_C
+      SNOTIME1 = SNOTIME_C
+      RIBB     = RIB_C
+
+!  Upstream's `DO NS=1,NSOIL: SMC/STC/SWC = SMOIS/TSLB/SH2O(I,NS,J)` happens in the caller,
+!  which gathers the strided soil columns into the contiguous SMC/STC/SWC dummies above.
+
+      if ( (SNEQV.ne.0..AND.SNOWHK.eq.0.).or.(SNOWHK.le.SNEQV) ) then
+         SNOWHK = 5.*SNEQV
+      endif
+
+!  SF_URBAN_PHYSICS is 0 on this path (host capability test), so only the ELSE arm of
+!  upstream's urban re-typing block can run.  It is reproduced verbatim.
+      IF ( IVGTYP_C == ISURBAN    .or. IVGTYP_C == LCZ_1 .or. IVGTYP_C == LCZ_2 .or. &
+           IVGTYP_C == LCZ_3      .or. IVGTYP_C == LCZ_4 .or. IVGTYP_C == LCZ_5 .or. &
+           IVGTYP_C == LCZ_6      .or. IVGTYP_C == LCZ_7 .or. IVGTYP_C == LCZ_8 .or. &
+           IVGTYP_C == LCZ_9      .or. IVGTYP_C == LCZ_10 .or. IVGTYP_C == LCZ_11 ) THEN
+         VEGTYP = ISURBAN
+      ENDIF
+
+      IF ( rdlai2d ) THEN
+         IF ( SHDFAC > 0.0 .AND. LAI_C <= 0.0 ) LAI_C = 0.01
+         xlai = LAI_C
+      endif
+
+      IF ( ICE == 1 ) THEN
+
+         ! Sea-ice case.  Upstream CYCLEs the i loop here; DID_SFLX stays .FALSE., which
+         ! guards the tail below to the same effect.
+         DO NS = 1, NSOIL
+            SWC(NS) = 1.0
+         ENDDO
+         LAI_C = 0.01
+
+      ELSEIF ( ICE == 0 ) THEN
+
+         ! Non-glacial land
+         DID_SFLX = .TRUE.
+
+         CALL SFLX (I,J,FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
+                   LOCAL,                                            &    !L
+                   LUTYPE, SLTYPE,                                   &    !CL
+                   LWDN,SOLDN,SOLNET,SFCPRS,PRCP,SFCTMP,Q2K,DUMMY,   &    !F
+                   DUMMY,DUMMY, DUMMY,                               &    !F PRCPRAIN not used
+                   TH2,Q2SAT,DQSDT2,                                 &    !I
+                   VEGTYP,SOILTYP,SLOPETYP,SHDFAC,SHMIN,SHMAX,       &    !I
+                   ALBBRD, SNOALB1,TBOT, Z0BRD, Z0K, EMISSI, EMBRD,  &    !S
+                   CMC,T1,STC,SMC,SWC,SNOWHK,SNEQV,ALBEDOK,CHK,dummy,&    !H
+                   ETA,SHEAT, ETA_KINEMATIC,FDOWN,                   &    !O
+                   EC,EDIR,ET,ETT,ESNOW,DRIP,DEW,                    &    !O
+                   BETA,ETP,SSOIL,                                   &    !O
+                   FLX1,FLX2,FLX3,                                   &    !O
+                   FLX4,FVB,FBUR,FGSN,UA_PHYS,                       &    !UA
+                   SNOMLT,SNCOVR,                                    &    !O
+                   RUNOFF1,RUNOFF2,RUNOFF3,                          &    !O
+                   RC,PC,RSMIN,XLAI,RCS,RCT,RCQ,RCSOIL,              &    !O
+                   SOILW,SOILM,Q1,SMAV,                              &    !D
+                   RDLAI2D,USEMONALB,                                &
+                   SNOTIME1,                                         &
+                   RIBB,                                             &
+                   SMCWLT,SMCDRY,SMCREF,SMCMAX,NROOT,                &
+                   sfcheadrt_hydro,                                  &    !I
+                   INFXSRT_hydro,ETPND1_hydro                        &    !O
+                  ,OPT_THCND,AOASIS                                  &    !O
+                  ,XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, FASDAS_IN, HCPCT_FASDAS  &
+                  ,NOAH_IERR )
+
+      ELSE
+
+         ! ICE == -1, land ice.  Unreachable: lsm's host capability test scans the tile for
+         ! a VEGTYP == ISICE land column and takes the original host loop if it finds one.
+         ! Flagged rather than silently skipped.
+         NOAH_IERR = IOR( NOAH_IERR, 128 )
+
+      ENDIF
+
+      IF ( DID_SFLX ) THEN
+
+         LAI_C = xlai
+         RC_C  = RC
+         DID_SFLX_OUT = .TRUE.
+
+!***  UPDATE STATE VARIABLES
+         CANWAT_C = CMC*1000.
+         SNOW_C   = SNEQV*1000.
+         SNOWH_C  = SNOWHK                   ! SNOWHK in meters
+         ALBEDO_C = ALBEDOK
+         ALBBCK_C = ALBBRD
+         Z0_C     = Z0BRD
+         EMISS_C  = EMISSI
+! Noah: activate time-varying roughness length (V3.3 Feb 2011)
+         ZNT_C    = Z0K
+
+         TSK_C    = T1
+         HFX_C    = SHEAT
+! MEk Jul07 add potential evap accum
+         POTEVP_C = POTEVP_C+ETP*FDTW
+         QFX_C    = ETA_KINEMATIC
+
+         LH_C     = ETA
+         GRDFLX_C = SSOIL
+         SNOWC_C  = SNCOVR
+         CHS2_C   = CQS2_C
+         SNOTIME_C = SNOTIME1
+! Convert QSFC back to mixing ratio
+         QSFC_C   = Q1/(1.0-Q1)
+
+!  Upstream's `DO 80 NS=1,NSOIL: SMOIS/TSLB/SH2O = SMC/STC/SWC` is the caller's scatter.
+
+         FLX4_C = FLX4
+         FVB_C  = FVB
+         FBUR_C = FBUR
+         FGSN_C = FGSN
+
+         !
+         ! Residual of surface energy balance equation terms
+         !
+         IF ( UA_PHYS ) THEN
+            NOAHRES_C = ( solnet + lwdn ) - sheat + ssoil - eta &
+                 - ( emissi * STBOLT * (t1**4) ) - flx1 - flx2 - flx3 - flx4
+         ELSE
+            NOAHRES_C = ( solnet + lwdn ) - sheat + ssoil - eta &
+                 - ( emissi * STBOLT * (t1**4) ) - flx1 - flx2 - flx3
+         ENDIF
+
+!***  DIAGNOSTICS
+         SMSTAV_C = SOILW
+         SMSTOT_C = SOILM*1000.
+         SMCREL_WRITTEN = .TRUE.
+
+!        Convert the water unit into mm
+         SFCRUNOFF_C = SFCRUNOFF_C + RUNOFF1*DT*1000.0
+         UDRUNOFF_C  = UDRUNOFF_C  + RUNOFF2*DT*1000.0
+! snow defined when fraction of frozen precip (FFROZP) > 0.5,
+         IF ( FFROZP .GT. 0.5 ) THEN
+            ACSNOW_C = ACSNOW_C + PRCP*DT
+         ENDIF
+         IF ( SNOW_C .GT. 0. ) THEN
+            ACSNOM_C = ACSNOM_C + SNOMLT*1000.
+! accumulated snow-melt energy
+            SNOPCX_C = SNOPCX_C - SNOMLT/FDTLIW
+         ENDIF
+
+      ENDIF                                  ! DID_SFLX (upstream: not CYCLEd)
+
+   ENDIF                                     ! endif of land-sea test
+
+   END SUBROUTINE NOAH_COL
+
+
 !For MPAS, the below section of the module is moved to module_physics_lsm_noahinit.F in
 !./../core_physics to accomodate differences in the mpi calls between WRF and MPAS.I thought
 !that it would be cleaner to do this instead of adding a lot of #ifdef statements throughout
@@ -1880,6 +2584,7 @@ CONTAINS
    REAL, PARAMETER           :: BLIM = 5.5, HLICE = 3.335E5,    &
                                 GRAV = 9.81, T0 = 273.15
    INTEGER                   :: errflag
+   INTEGER                   :: NOAH_IERR_INIT   ! GPU port 2026-08-16, see NOAH_RAISE_IERR
    CHARACTER(LEN=80)         :: err_message
    INTEGER,DIMENSION(ims:ime, jms:jme ),INTENT(INOUT):: irr_rand_field   
    INTEGER , DIMENSION(jds:jde) :: my_seeds  
@@ -1958,6 +2663,7 @@ CONTAINS
 
 ! If no SWC, do the following
 !         PRINT *,'SOIL WATER NOT FOUND - VALUE SET IN LSMINIT'
+        NOAH_IERR_INIT = 0
         DO J = jts,jtf
         DO I = its,itf
           BX = BB(ISLTYP(I,J))
@@ -1984,8 +2690,11 @@ CONTAINS
 ! now use iterative solution for liquid soil water content using
 ! FUNCTION FRH2O with the initial guess for SH2O from above explicit
 ! first guess.
+!  GPU PORT 2026-08-16: FRH2O now reports its Flerchinger fall-back through an integer
+!  instead of PRINTing from inside its Newton loop.  This is host-side initialisation, so the
+!  code is accumulated and reported once after the loop rather than per column.
               CALL FRH2O (FREE,TSLB(I,NS,J),SMOIS(I,NS,J),SH2O(I,NS,J),    &
-                 SMCMAX,BX,PSISAT)
+                 SMCMAX,BX,PSISAT,NOAH_IERR_INIT)
               SH2O(I,NS,J) = FREE
              ELSE             ! of IF (TSLB(I,NS,J)
 ! ----------------------------------------------------------------------
@@ -2001,6 +2710,9 @@ CONTAINS
          endif                ! of if ((bx > 0.0)
         ENDDO                 ! DO I = its,itf
         ENDDO                 ! DO J = jts,jtf
+!  GPU PORT 2026-08-16: report FRH2O's Flerchinger fall-back once for the whole
+!  initialisation instead of PRINTing per column from inside the Newton loop.
+        CALL NOAH_RAISE_IERR( NOAH_IERR_INIT )
 !  ENDIF                       ! of IF(.NOT.FNDSOILW)THEN
 
 ! initialize physical snow height SNOWH
@@ -2375,6 +3087,16 @@ CONTAINS
 
 
 !-----------------------------------------------------------------
+!  GPU PORT 2026-08-16.  Every table filled above is module (static) data, which the
+!  `mem:managed` build does NOT migrate -- only heap allocations are managed -- so the device
+!  needs its own copy.  This is the last host write to any of them for the whole run; they
+!  are read-only from here on, so one copy suffices and there is no residency problem.
+!
+!  The positive control for this call lives in the port's oracle: mutate a table entry on the
+!  HOST after this point and prove the device answer does not move.  If it moves, the kernel
+!  is reading the host copy and this line is decoration.
+      CALL NOAHLSM_TABLES_TO_DEVICE
+
       END SUBROUTINE SOIL_VEG_GEN_PARM
 !-----------------------------------------------------------------
 
@@ -3143,6 +3865,7 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
    REAL                    ::  HCPCT_FASDAS
    REAL,OPTIONAL,DIMENSION( ims:ime, jms:jme ) :: IRR_CHAN
    REAL               :: IRRIGATION_CHANNEL 
+   INTEGER            :: NOAH_IERR_MOSAIC          ! GPU port 2026-08-16, see NOAH_RAISE_IERR
    IRRIGATION_CHANNEL=0.0
    HFX_PHY = 0.0   ! initialize
    QFX_PHY = 0.0
@@ -3645,7 +4368,12 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                        INFXSRT_hydro,ETPND1_hydro                        &    !O
                       ,OPT_THCND,AOASIS                                  &    !O
                       ,XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, fasdas, HCPCT_FASDAS    & ! fasdas vars
-                      ,IRRIGATION_CHANNEL  )
+                      ,NOAH_IERR_MOSAIC,IRRIGATION_CHANNEL  )
+!  GPU PORT 2026-08-16: SFLX reports through NOAH_IERR instead of aborting internally; the
+!  abort is raised here so lsm_mosaic keeps upstream behaviour.  lsm_mosaic itself is NOT
+!  ported -- it is out of scope, see PHASE_LSM_PLAN.md -- and is only touched here because it
+!  shares SFLX.
+             CALL NOAH_RAISE_IERR( NOAH_IERR_MOSAIC )
       
 #ifdef WRF_HYDRO
                        soldrain(i,j) = RUNOFF2*DT*1000.0
@@ -4586,7 +5314,12 @@ SUBROUTINE lsm_mosaic(DZ8W,QV3D,P8W3D,T3D,TSK,                      &
                        INFXSRT_hydro,ETPND1_hydro                        &    !O
                       ,OPT_THCND,AOASIS                                  &    !O
                       ,XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, fasdas, HCPCT_FASDAS    & ! fasdas vars
-                      ,IRRIGATION_CHANNEL )
+                      ,NOAH_IERR_MOSAIC,IRRIGATION_CHANNEL )
+!  GPU PORT 2026-08-16: SFLX reports through NOAH_IERR instead of aborting internally; the
+!  abort is raised here so lsm_mosaic keeps upstream behaviour.  lsm_mosaic itself is NOT
+!  ported -- it is out of scope, see PHASE_LSM_PLAN.md -- and is only touched here because it
+!  shares SFLX.
+             CALL NOAH_RAISE_IERR( NOAH_IERR_MOSAIC )
       
 #ifdef WRF_HYDRO
                        soldrain(i,j) = RUNOFF2*DT*1000.0

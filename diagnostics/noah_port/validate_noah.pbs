@@ -1,0 +1,651 @@
+#!/bin/bash
+#PBS -N noah_validate
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=160GB:gpu_type=v100_32gb
+#PBS -l walltime=05:00:00
+#PBS -j oe
+
+# =====================================================================================
+# UNIFIED NOAH GPU PORT -- whole-model validation (UNIVERSAL_PORT_GATE G3).
+#
+# Stage 1  FIXTURES and the two identity proofs.
+#          L0-B is guarded on sf_surface_physics == 2, so it must leave BOTH lower schemes
+#          bit-identical:
+#            sf_surface_physics = 0  -- the ~40 wrfinput_d01 SHA-256 values pinned by the
+#                                      RRTMG and microphysics gates
+#            sf_surface_physics = 1  -- the slab port's PUBLISHED fixtures and gate results
+#                                      (commit 02d6e63); this proof is new and is the reason
+#                                      L0-B guards on `== 2` rather than `/= 0`
+#          Then the Noah fixtures are generated and their soil state is proved physical
+#          rather than merely present.
+#
+# Stage 2  WHOLE-MODEL RUNS.  Six wrf.exe arms x the Noah fixtures, 4 ranks on 4 V100s.
+#
+# Stage 3  PATH PROOF.  Arm G must report NOAH_PATH=DEVICE and arm H NOAH_PATH=HOST_KERNEL
+#          in the run's own log.  Without this a capability test that wrongly returned
+#          .FALSE. would route arm G through the upstream host loop and every comparison
+#          below would pass vacuously, with both sides running the same code.
+#
+# Stage 4  EXACT COMPARISONS over EVERY wrfout variable and record.
+#
+# Stage 5  EXERCISE, MASKED-OFF and NULL-CONTROL proofs, on arm G AND on upstream arm P.
+#
+# Stage 6  COVERAGE EXTENSIONS (added 2026-08-17): a FALL-BACK positive control (the
+#          capability test's other direction, which nothing tested), the ICE == 1 branch,
+#          a 1x2 decomposition (rule 4), and a 600-step integration.
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "NOAH VALIDATE ABORT: $*" >&2; echo "NOAH_VALIDATION: FAIL"; exit 1; }
+
+# Modules FIRST: `module load ncarenv` exports WORK and friends and clobbers a same-named
+# script variable.  Every variable below is NOAH_-prefixed and defined after this block.
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+NOAH_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+NOAH_P=/glade/derecho/scratch/fzhao/WRF-GPU/phase0
+NOAH_BASE=$NOAH_P/noah_port
+NOAH_FIX=$NOAH_BASE/fixtures
+NOAH_BUILD=$NOAH_BASE/build
+NOAH_OUT=$NOAH_BASE/validate
+NOAH_CMP=$NOAH_TREE/diagnostics/microphysics_1_4_6_24
+
+rm -rf "$NOAH_OUT"
+mkdir -p "$NOAH_OUT/runs" "$NOAH_OUT/compare" "$NOAH_OUT/fixtures" || abort "cannot create $NOAH_OUT"
+
+NPL_PYTHON=$(
+  module load conda > /dev/null 2>&1
+  conda activate npl > /dev/null 2>&1
+  command -v python3
+)
+[ -x "$NPL_PYTHON" ] || abort "cannot resolve NPL Python"
+"$NPL_PYTHON" -c 'import netCDF4, numpy' || abort "NPL Python lacks netCDF4/numpy"
+
+for a in P H G sP sH sG; do
+  [ -x "$NOAH_BUILD/bin/wrf.exe.$a" ] || abort "missing wrf.exe.$a -- run build_noah_arms.pbs first"
+done
+[ -x "$NOAH_BUILD/bin/ideal.exe.i0" ] && [ -x "$NOAH_BUILD/bin/ideal.exe.iL" ] || abort "missing ideal arms"
+echo "arm inventory:"; cat "$NOAH_BUILD/arm_hashes.tsv"
+
+# ORDERING IS NOT IDENTITY.  A PBS afterok dependency proves this job ran after the build,
+# not that it is using the build's artifacts.  Pin the source hashes the arms were built from.
+[ -s "$NOAH_BUILD/source_pins.sha256" ] || abort "build left no source pins"
+for f in phys/module_sf_noahlsm.F phys/module_sf_noahdrv.F phys/module_surface_driver.F \
+         dyn_em/module_initialize_ideal.F; do
+  live=$(sha256sum "$NOAH_TREE/$f" | awk '{print $1}')
+  grep -q "^$live " "$NOAH_BUILD/source_pins.sha256" \
+    || abort "live $f ($live) is not one of the sources the arms were built from"
+done
+echo "live sources match the build pins."
+
+FAILURES=0
+note_fail () { echo "NOAH VALIDATE FAILURE: $*"; FAILURES=$((FAILURES+1)); }
+
+# The parameter tables Noah cannot start without.  LSMINIT -> SOIL_VEG_GEN_PARM scans
+# VEGPARM.TBL for a LUTYPE equal to MMINLU and reads to end-of-file if none matches, and
+# setting mminlu also switches on landuse_init, which reads LANDUSE.TBL.
+NOAH_TABLES="VEGPARM.TBL SOILPARM.TBL GENPARM.TBL LANDUSE.TBL"
+for t in $NOAH_TABLES; do
+  [ -f "$NOAH_TREE/run/$t" ] || abort "missing $NOAH_TREE/run/$t"
+done
+
+stage_rundir () {                       # stage_rundir <dir> <fixture>
+  local d=$1 fx=$2
+  mkdir -p "$d"
+  cp "$NOAH_FIX/$fx/namelist.input" "$d/" || abort "no namelist for $fx"
+  cp "$NOAH_FIX/$fx/input_sounding" "$d/" || abort "no sounding for $fx"
+  for t in $NOAH_TABLES; do ln -sf "$NOAH_TREE/run/$t" "$d/$t"; done
+  # Everything else the run directory offers, so a radiation fixture is not short a table.
+  for f in "$NOAH_TREE"/run/*; do
+    b=$(basename "$f")
+    # run/ carries ~350 namelist.input.backup.* files and the READMEs; linking those into
+    # every one of ~40 run directories is pure noise, and a stray namelist would be worse.
+    case "$b" in
+      namelist.input|namelist.input.backup.*|README.*|input_sounding) continue ;;
+      wrf.exe|ideal.exe|real.exe|ndown.exe|tc.exe)                    continue ;;
+    esac
+    [ -e "$d/$b" ] || ln -sf "$(readlink -f "$f")" "$d/$b"
+  done
+}
+
+# -------------------------------------------------------------------------------------
+# Stage 1 -- fixtures
+# -------------------------------------------------------------------------------------
+echo "=== Stage 1: fixtures ==="
+make_fixture () {                       # make_fixture <fixture> <ideal arm>
+  local fx=$1 arm=$2
+  local d=$NOAH_OUT/fixtures/${fx}_${arm}
+  rm -rf "$d"
+  stage_rundir "$d" "$fx"
+  cp -p "$NOAH_BUILD/bin/ideal.exe.$arm" "$d/ideal.exe"
+  ( cd "$d" && mpiexec -n 1 "$NOAH_P/gpu_bind_pbs.sh" ./ideal.exe > ideal.log 2>&1 )
+  [ -f "$d/wrfinput_d01" ] || { tail -40 "$d/rsl.error.0000" 2>/dev/null >&2
+                                tail -40 "$d/ideal.log" >&2; abort "$fx/$arm produced no wrfinput_d01"; }
+  echo "$fx/$arm wrfinput_d01 sha256=$(sha256sum "$d/wrfinput_d01" | awk '{print $1}')"
+}
+
+for fx in fix0_ctl fix0_flux fix1_flux; do
+  make_fixture "$fx" i0
+  make_fixture "$fx" iL
+done
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+  make_fixture "$fx" iL
+done
+
+# ---- identity proof 1: sf_surface_physics = 0 is untouched -------------------------
+# 7387dbbd... is the value the slab port published and ~40 gates in this project pin.
+NOAH_PINNED_FIX0=7387dbbdcf1eea572ba83c469d02781e16c35dd08bb7c2b0ea2ddc109efffee5
+for fx in fix0_ctl fix0_flux; do
+  for arm in i0 iL; do
+    h=$(sha256sum "$NOAH_OUT/fixtures/${fx}_${arm}/wrfinput_d01" | awk '{print $1}')
+    if [ "$h" = "$NOAH_PINNED_FIX0" ]; then
+      echo "L0-B IDENTITY $fx/$arm: PASS (matches the pinned $NOAH_PINNED_FIX0)"
+    else
+      note_fail "L0-B IDENTITY $fx/$arm: wrfinput_d01 is $h, not the pinned $NOAH_PINNED_FIX0"
+    fi
+  done
+done
+
+# ---- identity proof 2: sf_surface_physics = 1 (slab) is untouched ------------------
+# This is the check L0-B's `== 2` guard exists for.  The slab port's fixtures and its
+# published gate numbers are only still valid if this holds.
+if cmp -s "$NOAH_OUT/fixtures/fix1_flux_i0/wrfinput_d01" "$NOAH_OUT/fixtures/fix1_flux_iL/wrfinput_d01"; then
+  echo "L0-B SLAB IDENTITY fix1_flux: PASS (the slab fixture is byte-identical across L0-B)"
+else
+  note_fail "L0-B SLAB IDENTITY fix1_flux: L0-B moved the sf_surface_physics=1 fixture"
+  cmp "$NOAH_OUT/fixtures/fix1_flux_i0/wrfinput_d01" "$NOAH_OUT/fixtures/fix1_flux_iL/wrfinput_d01" | head -5
+fi
+
+# ---- L0-B must actually have fired on the Noah path -------------------------------
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+  cmp -s "$NOAH_OUT/fixtures/fix0_ctl_iL/wrfinput_d01" "$NOAH_OUT/fixtures/${fx}_iL/wrfinput_d01" \
+    && note_fail "$fx wrfinput_d01 equals the sf_surface_physics=0 fixture -- L0-B did not fire"
+done
+# The five Noah fixtures must be five distinct fixtures.
+[ "$(for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+       sha256sum "$NOAH_OUT/fixtures/${fx}_iL/wrfinput_d01" | awk '{print $1}'; done | sort -u | wc -l)" -eq 5 ] \
+  || note_fail "two Noah fixtures are byte-identical -- an ideal_xland selector did not take"
+
+# ---- soil/veg state sanity --------------------------------------------------------
+"$NPL_PYTHON" - "$NOAH_OUT/fixtures" <<'PY' > "$NOAH_OUT/fixture_sanity.txt" 2>&1
+import sys, os, numpy as np, netCDF4
+root = sys.argv[1]
+# (expected water fraction, tolerance, expects snow).  The mixed mask splits on
+# i >= ids + (ide-ids)/2, and with e_we = 100 the mass points run i = 1..99, so the split is
+# 49 land / 50 water = 0.505 -- NOT exactly one half.  A check written as `== 0.5` would have
+# failed on a correct fixture, which is why the tolerance is explicit rather than implied.
+spec = {'fix2_land':(0.0,0.0,False), 'fix2_rad':(0.0,0.0,False), 'fix2_mix':(0.5,0.02,False),
+        'fix2_water':(1.0,0.0,False), 'fix2_snow':(0.0,0.0,True)}
+ok = True
+for fx,(wfrac,wtol,snowy) in spec.items():
+    path = os.path.join(root, fx+'_iL', 'wrfinput_d01')
+    with netCDF4.Dataset(path) as ds:
+        g = lambda n: np.asarray(ds.variables[n][0])
+        xland, ivg, isl = g('XLAND'), g('IVGTYP'), g('ISLTYP')
+        tslb, smois, sh2o = g('TSLB'), g('SMOIS'), g('SH2O')
+        zs, dzs = g('ZS'), g('DZS')
+        tsk, tmn, snow, snowh = g('TSK'), g('TMN'), g('SNOW'), g('SNOWH')
+        vegfra, shdmax = g('VEGFRA'), g('SHDMAX')
+        land, water = xland < 1.5, xland >= 1.5
+        print(f"--- {fx}")
+        print(f"  XLAND unique={np.unique(xland)}  land={land.sum()} water={water.sum()}"
+              f"  water_fraction={water.mean():.4f} (expected {wfrac} +/- {wtol})")
+        print(f"  IVGTYP unique={np.unique(ivg)}   ISLTYP unique={np.unique(isl)}")
+        print(f"  ZS ={zs}\n  DZS={dzs}")
+        print(f"  nsoil={tslb.shape[0]}")
+        print(f"  TSLB min/max={tslb.min():.4f}/{tslb.max():.4f}   TSK={tsk.min():.4f}/{tsk.max():.4f}"
+              f"   TMN={tmn.min():.4f}/{tmn.max():.4f}")
+        print(f"  SMOIS min/max={smois.min():.4f}/{smois.max():.4f}"
+              f"   SH2O min/max={sh2o.min():.4f}/{sh2o.max():.4f}")
+        print(f"  SNOW max={snow.max():.4f}  SNOWH max={snowh.max():.4f}")
+        print(f"  VEGFRA unique={np.unique(vegfra)}  SHDMAX unique={np.unique(shdmax)}")
+        # ---- the checks ----
+        def bad(msg):
+            global ok; ok=False; print("  FAIL:", msg)
+        if abs(water.mean()-wfrac) > max(wtol, 1e-6):
+            bad("water fraction is not what the ideal_xland selector asked for")
+        if fx == 'fix2_mix' and not (land.any() and water.any()):
+            bad("the mixed fixture is not actually mixed")
+        if tslb.shape[0] != 4:             bad("Noah requires exactly 4 soil layers")
+        if not np.allclose(dzs, [0.1,0.3,0.6,1.0]):
+            bad("DZS is not init_soil_depth_2's [0.1,0.3,0.6,1.0] -- ZS/DZS never reached wrfinput")
+        if not np.allclose(zs, [0.05,0.25,0.7,1.5]):
+            bad("ZS is not init_soil_depth_2's ladder")
+        if land.any():
+            # ivgtyp/isltyp must be set, NOT left at zero -- reason 1 that L0 did not cover Noah
+            if not np.all(ivg[land] == 18): bad("IVGTYP is not 18 on land (type 0 would index the tables out of range)")
+            if not np.all(isl[land] ==  8): bad("ISLTYP is not 8 on land")
+            if not np.all(vegfra[land] == 50.): bad("VEGFRA is not 50 on land")
+            if not np.all(shdmax[land] == 100.): bad("SHDMAX is not 100 on land (the INTERP_FRACTION branch)")
+            for l in range(4):
+                if not np.all(smois[l][land] > 0): bad(f"SMOIS layer {l+1} is not positive on land")
+                # SH2O must be set: it is NOT an output of init_soil_2_ideal, and leaving it
+                # zero would start every land column completely frozen (SMC - SH2O is ice).
+                if not np.all(sh2o[l][land] > 0): bad(f"SH2O layer {l+1} is zero on land -- all soil water would be ice")
+            if snowy:
+                if not np.all(snow[land] > 0):  bad("the snow fixture carries no snow")
+                if not np.all(tslb[:, land] < 273.16): bad("the snow fixture's soil is not below freezing")
+                if not np.all(sh2o[:, land] < smois[:, land]): bad("the snow fixture has no soil ice")
+            else:
+                if not np.all(snow[land] == 0): bad("a non-snow fixture carries snow")
+                if not np.allclose(sh2o[:, land], smois[:, land]):
+                    bad("above freezing SH2O should equal SMOIS")
+                if not np.allclose(tslb[:, land], 290.0):
+                    bad("land TSLB is not init_soil_2_ideal's 290 K")
+        if water.any():
+            if not np.all(ivg[water] == 16): bad("IVGTYP is not 16 (Water Bodies) on water")
+            if not np.all(isl[water] == 14): bad("ISLTYP is not 14 (WATER) on water")
+print("FIXTURE_SANITY:", "PASS" if ok else "FAIL")
+PY
+cat "$NOAH_OUT/fixture_sanity.txt"
+grep -q '^FIXTURE_SANITY: PASS' "$NOAH_OUT/fixture_sanity.txt" \
+  || note_fail "the Noah fixture soil/vegetation state is not what L0-B claims to set"
+
+# -------------------------------------------------------------------------------------
+# Stage 2 -- whole-model runs
+# -------------------------------------------------------------------------------------
+echo "=== Stage 2: model runs ==="
+run_arm () {                            # run_arm <fixture> <arm> [nranks]
+  local fx=$1 arm=$2
+  local nr=${3:-4}                      # rank count -- 4 unless a fixture pins its own
+  local d=$NOAH_OUT/runs/${fx}_${arm}
+  rm -rf "$d"
+  stage_rundir "$d" "$fx"
+  cp -p "$NOAH_OUT/fixtures/${fx}_iL/wrfinput_d01" "$d/"
+  cp -p "$NOAH_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  ( cd "$d" && mpiexec -n "$nr" "$NOAH_P/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 )
+  local w
+  w=$(ls "$d"/wrfout_d01_* 2>/dev/null | head -1)
+  [ -n "$w" ] || { tail -60 "$d/rsl.error.0000" 2>/dev/null >&2; abort "$fx/$arm produced no wrfout"; }
+  grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.out.0000" || abort "$fx/$arm did not complete"
+  # NOAH_IERR must not have fired: the codes that replaced FATAL_ERROR abort the run, but the
+  # Flerchinger diagnostic (bit 64) only prints, so look for it explicitly.
+  if grep -q 'explicit Flerchinger solution' "$d"/rsl.out.* 2>/dev/null; then
+    echo "  NOTE $fx/$arm: FRH2O used the explicit Flerchinger fall-back on at least one column"
+  fi
+  echo "$fx/$arm -> $(basename "$w")  sha256=$(sha256sum "$w" | awk '{print $1}')"
+}
+
+# fix0_flux: sf_surface_physics = 0, so lsm is never called -- the null control.
+for a in P G; do run_arm fix0_flux "$a"; done
+# fix1_flux: sf_surface_physics = 1, so lsm is never called either -- a SECOND null control,
+# and the one that proves the Noah port did not disturb the accepted slab path.
+for a in P G; do run_arm fix1_flux "$a"; done
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+  for a in P H G sP sH sG; do run_arm "$fx" "$a"; done
+done
+
+# -------------------------------------------------------------------------------------
+# Stage 3 -- which path actually ran?
+# -------------------------------------------------------------------------------------
+echo "=== Stage 3: path proof ==="
+path_of () { grep -ho 'NOAH_PATH=[A-Z_]*' "$NOAH_OUT/runs/$1"/rsl.out.* 2>/dev/null | sort -u | tr '\n' ' '; }
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+  for a in G sG; do
+    p=$(path_of "${fx}_${a}")
+    echo "  ${fx}_${a}: $p"
+    [ "$p" = "NOAH_PATH=DEVICE " ] || note_fail "${fx}_${a} did not run Noah on the device (got '$p')"
+  done
+  for a in H sH; do
+    p=$(path_of "${fx}_${a}")
+    echo "  ${fx}_${a}: $p"
+    [ "$p" = "NOAH_PATH=HOST_KERNEL " ] || note_fail "${fx}_${a} is not the isolation build (got '$p')"
+  done
+  # The pre-port arm has no such message at all -- if it does, the wrong binary ran.
+  p=$(path_of "${fx}_P")
+  [ -z "$p" ] || note_fail "${fx}_P reported '$p' -- the pre-port arm cannot print this"
+done
+
+# -------------------------------------------------------------------------------------
+# Stage 4 -- exact comparisons over every variable and record
+# -------------------------------------------------------------------------------------
+echo "=== Stage 4: comparisons ==="
+compare () {                            # compare <fixture> <left arm> <right arm> <gate|report>
+  local fx=$1 l=$2 r=$3 gate=$4
+  local label="${fx}_${l}_vs_${r}"
+  local lw rw
+  lw=$(ls "$NOAH_OUT/runs/${fx}_${l}"/wrfout_d01_* | head -1)
+  rw=$(ls "$NOAH_OUT/runs/${fx}_${r}"/wrfout_d01_* | head -1)
+  ( cd "$NOAH_CMP" && "$NPL_PYTHON" compare_microphysics_wrf.py --mode exact --label "$label" \
+      --left "$lw" --right "$rw" \
+      --metrics "$NOAH_OUT/compare/${label}.tsv" --summary "$NOAH_OUT/compare/${label}.json" ) \
+      > "$NOAH_OUT/compare/${label}.log" 2>&1
+  local rc=$?
+  local changed vars vals
+  changed=$("$NPL_PYTHON" -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get("changed_field_records","?"),d.get("numeric_field_records","?"),d.get("changed_values","?"),d.get("numeric_values","?"))' "$NOAH_OUT/compare/${label}.json" 2>/dev/null)
+  set -- $changed; changed=${1:-?}; vars=${2:-?}; vals=${3:-?}
+  if [ $rc -eq 0 ]; then
+    echo "  $label : EXACT  (0 of $vars field-records changed)"
+  else
+    echo "  $label : DIFFERS ($changed of $vars field-records, $vals values)"
+    awk -F'\t' 'NR==1{next} $7+0>0 {printf "      %-14s rec=%s changed=%s/%s max_abs=%s max_rel=%s max_ulp=%s\n",$4,$2,$7,$6,$8,$9,$10}' \
+      "$NOAH_OUT/compare/${label}.tsv" | head -30
+    awk -F'\t' 'NR==1{next} {if($9+0>mr){mr=$9+0;mrv=$4} if($10+0>mu){mu=$10+0;muv=$4}}
+                END{printf "      envelope: max_rel=%.6g (%s)  max_ulp=%d (%s)\n",mr,mrv,mu,muv}' \
+      "$NOAH_OUT/compare/${label}.tsv"
+    if [ "$gate" = "gate" ]; then note_fail "$label was required to be exact"; fi
+    if [ "$(awk -F'\t' 'NR==1{next} ($8 ~ /[Nn][Aa][Nn]|[Ii][Nn][Ff]/)||($9 ~ /[Nn][Aa][Nn]|[Ii][Nn][Ff]/){n++} END{print n+0}' "$NOAH_OUT/compare/${label}.tsv")" -ne 0 ]; then
+      note_fail "$label produced a non-finite value"
+    fi
+  fi
+}
+
+# ---- NULL CONTROLS: the changed code cannot execute at all.  These test the EXPERIMENT,
+#      not the change: if they differ, something outside Noah moved.
+compare fix0_flux P G gate
+compare fix1_flux P G gate
+
+# ---- TRANSCRIPTION: Noah on the HOST on both sides, so the restructured source must be
+#      bit-identical to upstream.  This is the gate that decides whether the port is the
+#      same code.
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+  compare "$fx" P  H  gate
+  compare "$fx" sP sH gate
+done
+
+# ---- MASKED-OFF PROOF: with every column water, lsm's land branch never executes.  Noah
+#      writes NOTHING on a water column, so even the DEVICE arm must be byte-identical.
+#      If the per-column mask leaked where upstream's land/sea IF would have skipped, this
+#      is where it shows.
+compare fix2_water sH sG gate
+compare fix2_water H  G  gate
+
+# ---- REPORTED, NOT GATED: Noah on the DEVICE on one side.  Host/device bit-identity is
+#      unreachable for any scheme containing EXP/LOG/**, and -Mnofma does not fix it: the
+#      slab port measured the device libm's EXP at up to 2 ULP from the host's on 26% of the
+#      arguments it drives, IDENTICALLY with and without nofma.  Demanding it here would be a
+#      false gate.  What is still enforced: no non-finite value (checked above).  The
+#      envelope is reported for the record, and the direct oracle attributes it.
+for fx in fix2_land fix2_rad fix2_mix fix2_snow; do
+  compare "$fx" sH sG report
+  compare "$fx" H  G  report
+  compare "$fx" sP sG report
+done
+
+# -------------------------------------------------------------------------------------
+# Stage 5 -- exercise, masked-off and null proofs from the output fields
+# -------------------------------------------------------------------------------------
+# RUN ON ARM P AS WELL AS ARM G, ADDED 2026-08-17.  Job 5629393 failed this stage on
+# fix2_rad and fix2_snow with "SMOIS never moved" and "soil layer 1 never moved on land" --
+# and arm P, which is UPSTREAM CODE, produces exactly the same zeros (0.000000e+00 for both,
+# checked directly).  So the assertions were false about the MODEL, not about the port, and a
+# check that upstream cannot satisfy is a broken check.  Running the identical assertions on
+# arm P makes that impossible to mistake again: if P fails, the check is wrong.
+echo "=== Stage 5: was the scheme actually exercised? ==="
+for fx in fix2_land fix2_rad fix2_mix fix2_water fix2_snow; do
+ for arm in P G; do
+  echo "--- $fx (arm $arm)"
+  "$NPL_PYTHON" - "$fx" "$(ls "$NOAH_OUT/runs/${fx}_${arm}"/wrfout_d01_* | head -1)" <<'PY'
+import sys, numpy as np, netCDF4
+fx, path = sys.argv[1], sys.argv[2]
+ok = True
+def bad(m):
+    global ok; ok=False; print("  FAIL:", m)
+with netCDF4.Dataset(path) as ds:
+    n = len(ds.dimensions['Time'])
+    g  = lambda v: np.asarray(ds.variables[v][:])
+    g0 = lambda v: np.asarray(ds.variables[v][0])
+    xland = g0('XLAND')
+    land, water = xland < 1.5, xland >= 1.5
+    tsk, tslb, smois = g('TSK'), g('TSLB'), g('SMOIS')
+    hfx, qfx, lh     = g('HFX'), g('QFX'), g('LH')
+    t2, grdflx       = g('T2'), g('GRDFLX')
+    # CORRECTED 2026-08-17: 'SFCRUNOFF' is not an output field -- the em_les wrfout carries
+    # SFROFF (surface) and UDROFF (underground).  The KeyError aborted the whole of Stage 5
+    # on all five fixtures in job 5626319.  These three are REPORTED, not gated: a fixture
+    # with no rainfall can legitimately hold SFROFF at zero, so gating them would be a false
+    # gate of exactly the kind UNIVERSAL_PORT_GATE.md warns about.
+    canwat, sfroff, udroff = g('CANWAT'), g('SFROFF'), g('UDROFF')
+    dtsk = tsk[-1] - tsk[0]
+    dts  = tslb[-1, 0] - tslb[0, 0]
+    dsm  = smois[-1, 0] - smois[0, 0]
+    print(f"  time records={n}  land={land.sum()} water={water.sum()}")
+    print(f"  TSK    |delta| max={np.abs(dtsk).max():.6e}  land={np.abs(dtsk[land]).max() if land.any() else 0:.6e}"
+          f"  water={np.abs(dtsk[water]).max() if water.any() else 0:.6e}")
+    print(f"  TSLB(1)|delta| max={np.abs(dts).max():.6e}   SMOIS(1)|delta| max={np.abs(dsm).max():.6e}")
+    print(f"  HFX    t_end min/max={hfx[-1].min():.4f}/{hfx[-1].max():.4f}")
+    print(f"  LH     t_end min/max={lh[-1].min():.4f}/{lh[-1].max():.4f}")
+    print(f"  GRDFLX t_end min/max={grdflx[-1].min():.4f}/{grdflx[-1].max():.4f}")
+    print(f"  T2     t_end min/max={t2[-1].min():.4f}/{t2[-1].max():.4f}  spread={t2[-1].max()-t2[-1].min():.4e}")
+    print(f"  QFX    t_end min/max={qfx[-1].min():.4e}/{qfx[-1].max():.4e}")
+    print(f"  CANWAT t_end max={canwat[-1].max():.6e}  |delta| max={np.abs(canwat[-1]-canwat[0]).max():.6e}")
+    print(f"  SFROFF t_end max={sfroff[-1].max():.6e}  UDROFF t_end max={udroff[-1].max():.6e}")
+
+    if water.any():
+        # THE MASKED-OFF PROOF.  Noah's open-water branch writes nothing at all -- not TSK,
+        # not TSLB, not SMOIS, not HFX.  (Contrast slab, which still owns CAPG/QSFC/CHKLOWQ
+        # over water.)  With isfflx=1 the SURFACE LAYER computes HFX/QFX/LH for every column,
+        # so those being non-zero over water is correct and is not a leak; what must not move
+        # is anything Noah owns.
+        if np.abs(dtsk[water]).max() > 0:                     bad("TSK moved on a water column")
+        if np.abs(tslb[-1][:, water] - tslb[0][:, water]).max() > 0: bad("TSLB moved on a water column")
+        if np.abs(smois[-1][:, water] - smois[0][:, water]).max() > 0: bad("SMOIS moved on a water column")
+    if land.any():
+        if np.abs(dtsk[land]).max() <= 0:            bad("TSK never moved on land")
+        if np.abs(hfx[-1][land]).max() <= 0:         bad("HFX is identically zero on land")
+        if hfx[-1][land].max()-hfx[-1][land].min() <= 0: bad("HFX is spatially uniform on land")
+        if np.abs(lh[-1][land]).max() <= 0:          bad("LH is identically zero on land")
+        if np.abs(grdflx[-1][land]).max() <= 0:      bad("GRDFLX is identically zero -- SHFLX did no work")
+        if t2[-1].max()-t2[-1].min() <= 0:           bad("SFCDIAGS T2 is spatially uniform")
+
+        # SOIL TEMPERATURE.  AMENDED 2026-08-17.  This used to be an unconditional
+        # `soil layer 1 never moved on land`.  Under a 10 cm snowpack the layer is insulated
+        # and over this fixture's run length its change is below the output's float32
+        # resolution -- ulp(283 K) is 3.1e-05 K -- so UPSTREAM (arm P) writes an exactly zero
+        # delta for fix2_snow.  Assert it only where the fixture leaves the soil exposed.
+        snowcover = 'SNOWH' in ds.variables and np.asarray(ds.variables['SNOWH'][0])[land].max() > 0
+        if not snowcover:
+            if np.abs(dts[land]).max() <= 0:         bad("soil layer 1 never moved on land")
+        else:
+            print("  (soil-temperature assertion skipped: the fixture starts snow-covered)")
+
+        # SOIL WATER.  AMENDED 2026-08-17, same reason.  SMOIS starts at 0.300 everywhere and
+        # ulp(0.3) in float32 is 3.0e-08; with no precipitation the column's water tendency
+        # over this run is smaller than that in fix2_rad and fix2_snow, and arm P writes an
+        # exactly zero delta for both.  What must be non-zero is the PATHWAY's signature --
+        # SMFLX/SRT/SSTEP either move the store or produce runoff.  A Noah that never ran
+        # leaves all three at zero, which is what this stage exists to exclude.
+        if (np.abs(dsm[land]).max() <= 0 and sfroff[-1][land].max() <= 0
+                                         and udroff[-1][land].max() <= 0):
+            bad("SMOIS, SFROFF and UDROFF are all identically zero -- SMFLX/SRT/SSTEP did no work")
+    if fx == 'fix2_mix':
+        if not (land.any() and water.any()):  bad("the mixed fixture is not mixed")
+    if fx == 'fix2_snow':
+        snowh, acsnom = g('SNOWH'), g('ACSNOM')
+        print(f"  SNOWH t0/t_end max={snowh[0].max():.5f}/{snowh[-1].max():.5f}"
+              f"   ACSNOM t_end max={acsnom[-1].max():.6e}")
+        if snowh[0][land].max() <= 0:                  bad("the snow fixture starts with no snow depth")
+        if np.abs(snowh[-1]-snowh[0]).max() <= 0:      bad("SNOWH never moved -- SNOWPACK did no work")
+print("EXERCISED:", "PASS" if ok else "FAIL")
+PY
+ done
+done > "$NOAH_OUT/exercise.txt" 2>&1
+cat "$NOAH_OUT/exercise.txt"
+# 10 = 5 fixtures x 2 arms.  Arm P is upstream: if IT fails, the assertion is wrong about the
+# model and must be fixed here, not blamed on the port.
+[ "$(grep -c '^EXERCISED: PASS' "$NOAH_OUT/exercise.txt")" -eq 10 ] \
+  || note_fail "a Noah fixture did not exercise the scheme, or the water mask leaked"
+
+# =====================================================================================
+# Stage 6 -- COVERAGE EXTENSIONS, added 2026-08-17.
+#
+# Four things the gate did not reach, in the order they matter:
+#
+#   6a  A FALLBACK POSITIVE CONTROL.  Every NOAH_PATH check so far asserts the kernel RAN.
+#       Nothing ever asserted that an EXCLUDED configuration is actually excluded -- the
+#       auditor only greps the capability test's source for the right strings, which is a
+#       text check, and it passed happily while the IRR_CHAN clause was inverted.  So this
+#       closes the other direction: a land-ice column must route the whole tile to the
+#       upstream loop, and the ported binary must then reproduce upstream EXACTLY, because
+#       on that path it is running literally the same code.
+#
+#       Land-ice is the trigger because it is the only exclusion reachable without a source
+#       change: SF_URBAN_PHYSICS needs URBPARM and urban input, `fasdas` is a DERIVED rconfig
+#       (grid_sfdda==2, i.e. surface-FDDA input files), NSOIL>NSOLD is impossible because
+#       init_soil_depth_2 requires NSOIL=4, and a non-zero IRR_CHAN is unreachable from the
+#       namelist alone -- channel_irrigation returns 0 unless IRRIGATION(i,j) >= 0.001, and
+#       that field is zero in an ideal run.  Perturbing wrfinput is a FIXTURE change, not a
+#       source change, so it needs no rebuild and cannot disturb the gated arms.
+#
+#   6b  THE SEA-ICE BRANCH of NOAH_COL, which section 8 records as "exercised only by
+#       inspection" because no fixture produced an ICE == 1 column.
+#
+#   6c  A 1x2 DECOMPOSITION.  PHASE_LSM_PLAN.md section 5 rule 4 names 1x2 specifically -- it
+#       is where the upstream module_bc defect lived, and it passed at 1x1, 2x1, 2x2 and
+#       rank-4.  Every run above used 4 ranks with no nproc_x/nproc_y, i.e. WRF's own 2x2.
+#       The fixture reuses fix2_land's wrfinput: ideal.exe runs on ONE rank, so a namelist
+#       carrying nproc_y=2 would abort it.  Only the wrf.exe run is decomposed.
+#
+#   6d  A LONGER INTEGRATION.  Every fixture above runs 20 steps, over which SMOIS moves less
+#       than one float32 ulp of 0.3 in two of them -- which is why the exercise check had to
+#       be anchored to arm P.  600 steps puts the soil-water pathway above output resolution.
+#
+# A failure inside Stage 6 must not lose the other three, so these use run_arm_soft, which
+# records a failure and returns instead of aborting the job.
+# =====================================================================================
+echo "=== Stage 6: coverage extensions ==="
+
+run_arm_soft () {                       # run_arm_soft <fixture> <arm> [nranks]
+  local fx=$1 arm=$2 nr=${3:-4}
+  local d=$NOAH_OUT/runs/${fx}_${arm}
+  rm -rf "$d"
+  stage_rundir "$d" "$fx"
+  cp -p "$NOAH_OUT/fixtures/${fx}_iL/wrfinput_d01" "$d/" 2>/dev/null \
+    || { note_fail "$fx/$arm has no fixture wrfinput"; return 1; }
+  cp -p "$NOAH_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  ( cd "$d" && mpiexec -n "$nr" "$NOAH_P/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 )
+  local w; w=$(ls "$d"/wrfout_d01_* 2>/dev/null | head -1)
+  if [ -z "$w" ] || ! grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.out.0000" 2>/dev/null; then
+    tail -40 "$d/rsl.error.0000" 2>/dev/null >&2
+    note_fail "$fx/$arm did not complete"; return 1
+  fi
+  echo "  $fx/$arm ($nr ranks) -> $(basename "$w")  sha256=$(sha256sum "$w" | awk '{print $1}')"
+}
+
+path_of () {                            # path_of <fixture> <arm>  -- every rank's verdict
+  grep -h 'NOAH_PATH=' "$NOAH_OUT/runs/${1}_${2}"/rsl.out.* 2>/dev/null \
+    | sed 's/.*NOAH_PATH=/NOAH_PATH=/' | sort -u | tr '\n' ' '
+}
+
+# ---- 6a  fallback positive control: an all-land-ice domain --------------------------
+make_fixture fix2_glacier iL
+"$NPL_PYTHON" - "$NOAH_OUT/fixtures/fix2_glacier_iL/wrfinput_d01" <<'PY'
+import sys, numpy as np, netCDF4
+# ISICE is 24 for USGS, which is what L0-B sets iswater/isice from.  Set the vegetation type
+# of every LAND column to it; leave XLAND, XICE, soil and everything else untouched, so the
+# ONLY thing that differs from fix2_land is the category the capability scan looks at.
+with netCDF4.Dataset(sys.argv[1], 'a') as ds:
+    ds.set_auto_mask(False)
+    xland = np.asarray(ds.variables['XLAND'][0]); land = xland < 1.5
+    for v in ('IVGTYP', 'LU_INDEX'):
+        a = np.asarray(ds.variables[v][:])
+        a[0][land] = 24
+        ds.variables[v][:] = a
+    print("  perturbed %d land columns to IVGTYP=LU_INDEX=24 (ISICE)" % int(land.sum()))
+PY
+echo "  fix2_glacier wrfinput sha256=$(sha256sum "$NOAH_OUT/fixtures/fix2_glacier_iL/wrfinput_d01" | awk '{print $1}')"
+if run_arm_soft fix2_glacier P && run_arm_soft fix2_glacier G; then
+  gp=$(path_of fix2_glacier G)
+  echo "  fix2_glacier arm G path: $gp"
+  case "$gp" in
+    *DEVICE*|*HOST_KERNEL*) note_fail "the land-ice exclusion did NOT route to the upstream loop (got '$gp')" ;;
+    *UPSTREAM_FALLBACK*)    echo "  the land-ice exclusion routed every rank to the upstream loop" ;;
+    *)                      note_fail "fix2_glacier arm G reported no NOAH_PATH at all" ;;
+  esac
+  # On the fall-back the ported binary runs upstream's own loop, so this must be EXACT.
+  compare fix2_glacier P G gate
+fi
+
+# ---- 6b  the sea-ice branch of NOAH_COL --------------------------------------------
+make_fixture fix2_seaice iL
+"$NPL_PYTHON" - "$NOAH_OUT/fixtures/fix2_seaice_iL/wrfinput_d01" <<'PY'
+import sys, numpy as np, netCDF4
+# fix2_water is all open water; setting SEAICE above xice_threshold (0.5) on every column makes
+# every one of them a sea-ice column, which is the ICE == 1 branch NOAH_COL carries and no
+# fixture has ever entered.
+with netCDF4.Dataset(sys.argv[1], 'a') as ds:
+    ds.set_auto_mask(False)
+    # The INPUT field is SEAICE -- `xice` is the model-side name and does not exist in
+    # wrfinput_d01 (checked: a KeyError on XICE is what found this).  SEAICE is what the
+    # initialisation reads xice from.
+    a = np.asarray(ds.variables['SEAICE'][:]); a[0][:] = 1.0
+    ds.variables['SEAICE'][:] = a
+    print("  set SEAICE=1.0 on all %d columns" % a[0].size)
+PY
+# ATTRIBUTION, added after the 2026-08-17 run: this fixture first died with
+#   Accelerator Fatal Error: cuStreamSynchronize ... CUDA_ERROR_ILLEGAL_ADDRESS
+#   File: phys/module_sf_sfclayrev.f90  Function: sfclayrev:16
+# in ARM P -- the PRE-PORT binary -- so whatever it is, this port did not introduce it.  The
+# likely cause is the same ISICE = 0 defect stage 6a exposed: landuse_init indexes
+# ALBD(ISICE,ISN), SFZ0(ISICE,ISN), SLMO(ISICE,ISN) for every sea-ice column, and ISICE = 0 is
+# an out-of-bounds read that hands sfclayrev garbage ZNT/MAVAIL/ALBEDO.  L0-B now propagates
+# isice, so this run tests that too.  If it still fails, the arms are compared rather than the
+# port blamed: a failure that arm P shares is inherited, not introduced.
+seaice_p_ok=0; run_arm_soft fix2_seaice P && seaice_p_ok=1
+if [ $seaice_p_ok -eq 0 ]; then
+  if run_arm_soft fix2_seaice G; then
+    note_fail "fix2_seaice: arm P failed but arm G completed -- the arms disagree on a crash"
+  else
+    echo "  fix2_seaice: arms P and G BOTH fail on this fixture -- inherited, not introduced"
+    echo "  (the two note_fail lines above are that shared failure, not a port defect)"
+  fi
+elif run_arm_soft fix2_seaice H && run_arm_soft fix2_seaice G; then
+  echo "  fix2_seaice arm G path: $(path_of fix2_seaice G)   arm H path: $(path_of fix2_seaice H)"
+  case "$(path_of fix2_seaice G)" in
+    *DEVICE*) : ;; *) note_fail "fix2_seaice arm G did not run Noah on the device" ;;
+  esac
+  compare fix2_seaice P H gate
+  compare fix2_seaice H G report
+fi
+
+# ---- 6c  1x2 decomposition (rule 4) -------------------------------------------------
+# Reuse fix2_land's fixture verbatim -- the decomposition is a property of the wrf.exe run,
+# and ideal.exe runs on one rank.
+rm -rf "$NOAH_OUT/fixtures/fix2_land12_iL"
+cp -a "$NOAH_OUT/fixtures/fix2_land_iL" "$NOAH_OUT/fixtures/fix2_land12_iL"
+if run_arm_soft fix2_land12 P 2 && run_arm_soft fix2_land12 H 2 && run_arm_soft fix2_land12 G 2; then
+  echo "  fix2_land12 arm G path: $(path_of fix2_land12 G)"
+  case "$(path_of fix2_land12 G)" in
+    *DEVICE*) : ;; *) note_fail "fix2_land12 arm G did not run Noah on the device" ;;
+  esac
+  # A different tile shape gives NOAH_COL different loop bounds and a different ior reduction
+  # tree, so this is a real test of the transcription, not a repeat of the 2x2 one.
+  compare fix2_land12 P H gate
+  compare fix2_land12 H G report
+fi
+
+# ---- 6d  a longer integration -------------------------------------------------------
+make_fixture fix2_long iL
+if run_arm_soft fix2_long P && run_arm_soft fix2_long H && run_arm_soft fix2_long G; then
+  compare fix2_long P H gate
+  compare fix2_long H G report
+  "$NPL_PYTHON" - "$(ls "$NOAH_OUT/runs/fix2_long_G"/wrfout_d01_* | head -1)" <<'PY'
+import sys, numpy as np, netCDF4
+with netCDF4.Dataset(sys.argv[1]) as ds:
+    ds.set_auto_mask(False)
+    g = lambda v: np.asarray(ds.variables[v][:])
+    sm, ts, tsk = g('SMOIS'), g('TSLB'), g('TSK')
+    print("  600-step deltas: SMOIS(1)=%.6e  TSLB(1)=%.6e  TSK=%.6e"
+          % (np.abs(sm[-1,0]-sm[0,0]).max(), np.abs(ts[-1,0]-ts[0,0]).max(),
+             np.abs(tsk[-1]-tsk[0]).max()))
+    # Reported, not gated: this is the fixture whose job is to put the soil-water pathway
+    # above float32 output resolution, so say plainly whether it did.
+    print("  soil water above output resolution over 600 steps:",
+          bool(np.abs(sm[-1,0]-sm[0,0]).max() > 0))
+PY
+fi
+
+echo
+if [ $FAILURES -eq 0 ]; then
+  echo "NOAH_VALIDATION: PASS"
+else
+  echo "NOAH_VALIDATION: FAIL ($FAILURES gated checks failed)"
+  exit 1
+fi

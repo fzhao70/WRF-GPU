@@ -384,6 +384,9 @@ CONTAINS
    USE module_sf_noahdrv                           ! danli mosaic, the " ,only : lsm " needs to be deleted 
    USE module_sf_noahlsm,   only : LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11
    USE NoahmpIOVarType, only : NoahmpIOdom
+#ifdef NOAHMP_PROFILE
+   USE NoahmpIOVarType, only : NoahmpProfileEnabled, NoahmpProfileNow
+#endif
    USE NoahmpWRFmainMod
    USE NoahmpUrbanDriverMainMod, only : noahmp_urban
    USE GroundWaterMmfMod
@@ -1300,6 +1303,11 @@ CONTAINS
    INTEGER :: i,J,K,NK,jj,ij
    INTEGER :: gfdl_ntsflg
    LOGICAL :: radiation, myj, myjpbl, frpcpn, isisfc
+#ifdef NOAHMP_PROFILE
+   LOGICAL :: profile_noahmp
+   REAL(KIND=8) :: profile_noahmp_time(0:2)
+   CHARACTER(LEN=384) :: profile_noahmp_line
+#endif
    LOGICAL, INTENT(in), OPTIONAL :: rdlai2d
    LOGICAL, INTENT(in), OPTIONAL :: usemonalb
    REAL    :: total_depth,mid_point_depth
@@ -3128,16 +3136,53 @@ CONTAINS
                ENDDO
             ENDIF
          ENDIF
+!  GPU PORT (2026-08-16, Phase LSM/B).  The last elementwise nest of the Noah path's host
+!  holdout: it walks the whole tile of 2-D managed fields that the surface layer and the
+!  ported Noah kernel just produced on the device, so on the host every one of those pages
+!  faults straight back.  No cross-point dependence, so it becomes collapse(2) kernels with
+!  the arithmetic untouched.
+!
+!  ACHFX, ACLHF and ACGRDFLX are OPTIONAL.  present() cannot be evaluated inside a kernel and
+!  an absent argument cannot be referenced there at all -- not even under a false branch,
+!  since the compiler still builds a data clause for it.  So the fused nest is split, each
+!  optional getting its own kernel behind its own host-side present() test.  The statements
+!  were already independent of one another, so nothing else changes.
+
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
 !              CHKLOWQ(I,J)= 1.0
                SFCEVP(I,J)= SFCEVP(I,J) + QFX(I,J)*DTBL
                SFCEXC(I,J)= CHS(I,J)
-               IF(PRESENT(ACHFX))ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
-               IF(PRESENT(ACLHF))ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
-               IF(PRESENT(ACGRDFLX))ACGRDFLX(I,J)=ACGRDFLX(I,J) + GRDFLX(I,J)*DT
            ENDDO
            ENDDO
+
+           IF(PRESENT(ACHFX))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
+
+           IF(PRESENT(ACLHF))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
+
+           IF(PRESENT(ACGRDFLX))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACGRDFLX(I,J)=ACGRDFLX(I,J) + GRDFLX(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
 
           CALL SFCDIAGS(HFX,QFX,TSK,QSFC,CHS2,CQS2,T2,TH2,Q2,      &
                      PSFC,CP,R_d,RCP,CHS,t_phy,qv_curr,ua_phys,    &
@@ -3273,6 +3318,10 @@ CONTAINS
 #endif
          CALL wrf_debug(100,'in NOAHMP DRV')
 !$omp critical (noahmp_driver)
+#ifdef NOAHMP_PROFILE
+         profile_noahmp = NoahmpProfileEnabled()
+         if (profile_noahmp) profile_noahmp_time(0) = NoahmpProfileNow()
+#endif
          CALL NoahmpWRFmain(NoahmpIOdom(inest),ITIMESTEP,YR,JULIAN_IN,COSZEN,XLAT,XLONG, &
 	           DZ8W,     DTBL,      DZS,     NUM_SOIL_LAYERS,         DX, &
 		 IVGTYP,   ISLTYP,   VEGFRA,   SHDMAX,       TMN,             &
@@ -3340,6 +3389,9 @@ CONTAINS
 ! variables below are optional
                 MP_RAINC =  RAINCV, MP_RAINNC =    RAINNCV, MP_SHCV = RAINSHV,&
 		MP_SNOW  = SNOWNCV, MP_GRAUP  = GRAUPELNCV, MP_HAIL = HAILNCV )
+#ifdef NOAHMP_PROFILE
+         if (profile_noahmp) profile_noahmp_time(1) = NoahmpProfileNow()
+#endif
 !$omp end critical (noahmp_driver)
 
          IF(SF_URBAN_PHYSICS > 0 ) THEN  !urban
@@ -3606,6 +3658,18 @@ CONTAINS
        ELSE
          CALL wrf_error_fatal('Lacking arguments for NoahmpWRFmain in surface driver')
        ENDIF
+
+#ifdef NOAHMP_PROFILE
+       if (profile_noahmp) then
+          profile_noahmp_time(2) = NoahmpProfileNow()
+          write(profile_noahmp_line,'(A,I0,3(A,ES24.16E3))') &
+               'NOAHMP_PROFILE_SURFACE_V1 step=', ITIMESTEP, &
+               ' driver_call_s=', profile_noahmp_time(1) - profile_noahmp_time(0), &
+               ' post_s=',        profile_noahmp_time(2) - profile_noahmp_time(1), &
+               ' total_s=',       profile_noahmp_time(2) - profile_noahmp_time(0)
+          write(*,'(A)') trim(profile_noahmp_line)
+       endif
+#endif
 
      CASE (RUCLSMSCHEME)
        IF (PRESENT(qv_curr)    .AND.  PRESENT(qc_curr) .AND.    &

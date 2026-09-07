@@ -60,10 +60,75 @@ use module_wrf_error
 
         CHARACTER*256  :: err_message
 
-        integer, private :: iloc, jloc
-!$omp threadprivate(iloc, jloc)
+!  GPU PORT 2026-08-16 (Phase LSM/B, unified Noah).
+!
+!  iloc/jloc were module-level scalars assigned by SFLX from its IILOC/JJLOC arguments and
+!  then never read -- 4 occurrences in the whole file, two of them the declaration.  In a
+!  per-column device kernel every gang would race to write them.  The assignment is removed
+!  and the declaration with it; the OpenMP threadprivate directive went with the variables.
+!  IILOC/JJLOC remain in SFLX's argument list, unused, so no caller changes.
+!
+!  NSOLD is the compile-time upper bound on the number of soil layers.  Every local array in
+!  the SFLX call tree that upstream dimensioned (1:NSOIL) -- i.e. by a dummy argument, hence
+!  a run-time-sized automatic -- is dimensioned (1:NSOLD) instead.  A run-time-sized
+!  automatic inside an `acc routine seq` lands on the device heap, one malloc per column per
+!  call; this is the same trap the slab port avoided with max_slab_soil_layers.  Dummy
+!  arguments keep their (1:NSOIL) shape, which costs nothing.  SFLX aborts above the bound.
+!  Noah itself requires NSOIL = 4 (init_soil_depth_2), so 20 is a wide margin.
+        INTEGER, PARAMETER :: NSOLD = 20
+
+!  The parameter tables below are filled once by SOIL_VEG_GEN_PARM from VEGPARM.TBL,
+!  SOILPARM.TBL and GENPARM.TBL and are read-only for the rest of the run.  They are module
+!  (static) data, which `mem:managed` does NOT migrate -- only heap allocations are managed
+!  -- so the device needs its own copy, created here and filled by one `update device` at
+!  the end of SOIL_VEG_GEN_PARM.  Every one of them is read by REDPRM (or, for SHDTBL /
+!  NATURAL / LCZ_*, by the Noah driver's per-column kernel); a grep over this file confirms
+!  none is referenced anywhere else outside SOIL_VEG_GEN_PARM.
+!$acc declare create(LUCATS, BARE, NATURAL)
+!$acc declare create(LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11)
+!$acc declare create(NROTBL, SNUPTBL, RSTBL, RGLTBL, HSTBL, SHDTBL, MAXALB)
+!$acc declare create(EMISSMINTBL, EMISSMAXTBL, LAIMINTBL, LAIMAXTBL)
+!$acc declare create(Z0MINTBL, Z0MAXTBL, ALBEDOMINTBL, ALBEDOMAXTBL, ZTOPVTBL, ZBOTVTBL)
+!$acc declare create(TOPT_DATA, CMCMAX_DATA, CFACTR_DATA, RSMAX_DATA)
+!$acc declare create(SLCATS, BB, DRYSMC, F11, MAXSMC, REFSMC, SATPSI, SATDK, SATDW)
+!$acc declare create(WLTSMC, QTZ)
+!$acc declare create(SLPCATS, SLOPE_DATA)
+!$acc declare create(SBETA_DATA, FXEXP_DATA, CSOIL_DATA, SALP_DATA, REFDK_DATA)
+!$acc declare create(REFKDT_DATA, FRZK_DATA, ZBOT_DATA, SMLOW_DATA, SMHIGH_DATA)
+!$acc declare create(CZIL_DATA, LVCOEF_DATA)
+!  LUTYPE/SLTYPE are the landuse/soil table names read from the .TBL headers.  SFLX takes
+!  them as LLANDUSE/LSOIL and does nothing with them (REDPRM, their only consumer, never
+!  referenced them either -- see REDPRM), but the driver's kernel still has to pass an
+!  address, so they need a device image like every other module datum.
+!$acc declare create(LUTYPE, SLTYPE)
 !
 CONTAINS
+
+!-----------------------------------------------------------------------
+! GPU PORT 2026-08-16.  Copy the parameter tables to the device.  Called once, from the end
+! of SOIL_VEG_GEN_PARM, i.e. after the last host write to any of them.
+!
+! The positive control for this routine is in the port's oracle: mutate a table entry on the
+! HOST after this update has run and prove the device answer does NOT move.  If it does move,
+! the kernel is reading the host copy through managed memory and this update is decoration.
+!-----------------------------------------------------------------------
+      SUBROUTINE NOAHLSM_TABLES_TO_DEVICE
+      IMPLICIT NONE
+!$acc update device(LUCATS, BARE, NATURAL)
+!$acc update device(LCZ_1,LCZ_2,LCZ_3,LCZ_4,LCZ_5,LCZ_6,LCZ_7,LCZ_8,LCZ_9,LCZ_10,LCZ_11)
+!$acc update device(NROTBL, SNUPTBL, RSTBL, RGLTBL, HSTBL, SHDTBL, MAXALB)
+!$acc update device(EMISSMINTBL, EMISSMAXTBL, LAIMINTBL, LAIMAXTBL)
+!$acc update device(Z0MINTBL, Z0MAXTBL, ALBEDOMINTBL, ALBEDOMAXTBL, ZTOPVTBL, ZBOTVTBL)
+!$acc update device(TOPT_DATA, CMCMAX_DATA, CFACTR_DATA, RSMAX_DATA)
+!$acc update device(SLCATS, BB, DRYSMC, F11, MAXSMC, REFSMC, SATPSI, SATDK, SATDW)
+!$acc update device(WLTSMC, QTZ)
+!$acc update device(SLPCATS, SLOPE_DATA)
+!$acc update device(SBETA_DATA, FXEXP_DATA, CSOIL_DATA, SALP_DATA, REFDK_DATA)
+!$acc update device(REFKDT_DATA, FRZK_DATA, ZBOT_DATA, SMLOW_DATA, SMHIGH_DATA)
+!$acc update device(CZIL_DATA, LVCOEF_DATA)
+!$acc update device(LUTYPE, SLTYPE)
+      END SUBROUTINE NOAHLSM_TABLES_TO_DEVICE
+
 !
 
       SUBROUTINE SFLX (IILOC,JJLOC,FFROZP,ISURBAN,DT,ZLVL,NSOIL,SLDPTH, &    !C
@@ -96,7 +161,9 @@ CONTAINS
                        SFHEAD1RT,                                       &    !I
                        INFXS1RT,ETPND1,OPT_THCND,AOASIS                 &    !P
                       ,XSDA_QFX,HFX_PHY,QFX_PHY,XQNORM                  &    !fasdas
-                      ,fasdas,HCPCT_FASDAS,IRRIGATION_CHANNEL           )    !fasdas
+                      ,fasdas,HCPCT_FASDAS,NOAH_IERR                    &    !GPU port
+                      ,IRRIGATION_CHANNEL                               )    !fasdas
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SFLX - UNIFIED NOAHLSM VERSION 1.0 JULY 2007
@@ -309,7 +376,7 @@ CONTAINS
       INTEGER,INTENT(IN) ::  NSOIL,SLOPETYP,SOILTYP,VEGTYP
       INTEGER, INTENT(IN) :: ISURBAN
       INTEGER,INTENT(OUT)::  NROOT
-      INTEGER  KZ, K, iout
+      INTEGER  KZ, K
 
 ! ----------------------------------------------------------------------
 ! 2. LOGICAL:
@@ -335,7 +402,7 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL), INTENT(OUT):: ET
       REAL, DIMENSION(1:NSOIL), INTENT(OUT):: SMAV
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT) ::  SH2O, SMC, STC
-      REAL,DIMENSION(1:NSOIL)::   RTDIS, ZSOIL
+      REAL,DIMENSION(1:NSOLD)::   RTDIS, ZSOIL
 
       REAL,INTENT(OUT)   :: ETA_KINEMATIC,BETA,DEW,DRIP,EC,EDIR,ESNOW,ETA,  &
                             ETP,FLX1,FLX2,FLX3,SHEAT,PC,RUNOFF1,RUNOFF2,    &
@@ -389,10 +456,38 @@ CONTAINS
   REAL, OPTIONAL,   INTENT(INOUT)  :: IRRIGATION_CHANNEL
 
 ! ----------------------------------------------------------------------
+!  GPU PORT 2026-08-16.  Error reporting without an abort.
+!
+!  Upstream this routine and REDPRM reached five FATAL_ERROR sites from the compute path.
+!  A host abort inside a device kernel is not portable, and a STOP silently changes control
+!  flow, so every one of them now sets a bit in NOAH_IERR and returns; the caller reduces the
+!  code across columns and raises it on the host.  This is the pattern the RRTMG port used
+!  for its 22 abort sites.  Bits (IOR-accumulated, so a column can report more than one):
+!
+!     1  NSOIL exceeds the compile-time bound NSOLD
+!     2  SNDENS > 1: physical snow depth is less than the snow water equivalent   (was FATAL)
+!     4  SOILTYP > SLCATS: too many input soil types                              (was FATAL)
+!     8  VEGTYP  > LUCATS: too many input landuse types                           (was FATAL)
+!    16  SLOPETYP > SLPCATS: too many input slope types                           (was FATAL)
+!    32  NROOT > NSOIL: too many root layers                                      (was FATAL)
+!    64  FRH2O fell back to the explicit Flerchinger solution                     (was PRINT)
+!
+!  Bit 64 is NOT fatal upstream -- it is a convergence diagnostic that upstream PRINTs from
+!  inside the Newton loop and then continues.  It is reported, not raised.  The arithmetic
+!  after every one of these sites is unchanged: upstream aborted, so there is no upstream
+!  behaviour to preserve past the abort, and the bits below the FRH2O one are all "the input
+!  is outside what the tables can describe".
+! ----------------------------------------------------------------------
+  INTEGER, INTENT(OUT) :: NOAH_IERR
+
+! ----------------------------------------------------------------------
 !   INITIALIZATION
 ! ----------------------------------------------------------------------
-      ILOC = IILOC
-      JLOC = JJLOC
+      NOAH_IERR = 0
+      IF ( NSOIL > NSOLD ) THEN
+         NOAH_IERR = IOR( NOAH_IERR, 1 )
+         RETURN
+      END IF
 
       RUNOFF1 = 0.0
       RUNOFF2 = 0.0
@@ -426,8 +521,8 @@ CONTAINS
                          SMCMAX,SMCWLT,SMCREF,SMCDRY,F1,QUARTZ,FXEXP,      &
                          RTDIS,SLDPTH,ZSOIL,NROOT,NSOIL,CZIL,              &
                          LAIMIN, LAIMAX, EMISSMIN, EMISSMAX, ALBEDOMIN,    &
-                         ALBEDOMAX, Z0MIN, Z0MAX, CSOIL, PTU, LLANDUSE,    &
-                         LSOIL,LOCAL,LVCOEF,ZTOPV,ZBOTV)
+                         ALBEDOMAX, Z0MIN, Z0MAX, CSOIL, PTU,              &
+                         LOCAL,LVCOEF,ZTOPV,ZBOTV,NOAH_IERR)
 
 !urban
          IF(VEGTYP==ISURBAN)THEN
@@ -508,7 +603,7 @@ CONTAINS
          ELSE
             SNDENS = SNEQV / SNOWH
             IF(SNDENS > 1.0) THEN
-             FATAL_ERROR( 'Physical snow depth is less than snow water equiv.' )
+             NOAH_IERR = IOR( NOAH_IERR, 2 )
             ENDIF
             CALL CSNOW (SNCOND,SNDENS)
          END IF
@@ -719,18 +814,23 @@ CONTAINS
 ! PENMAN.
          T2V = SFCTMP * (1.0+ 0.61 * Q2 )
 
-         iout=0
-         if(iout.eq.1) then
-         print*,'before penman'
-         print*,' SFCTMP',SFCTMP,'SFCPRS',SFCPRS,'CH',CH,'T2V',T2V,      &
-       'TH2',TH2,'PRCP',PRCP,'FDOWN',FDOWN,'T24',T24,'SSOIL',SSOIL,      &
-        'Q2',Q2,'Q2SAT',Q2SAT,'ETP',ETP,'RCH',RCH,                       &
-        'EPSCA',EPSCA,'RR',RR  ,'SNOWNG',SNOWNG,'FRZGRA',FRZGRA,           &
-        'DQSDT2',DQSDT2,'FLX2',FLX2,'SNOWH',SNOWH,'SNEQV',SNEQV,         &
-        ' DSOIL',DSOIL,' FRCSNO',FRCSNO,' SNCOVR',SNCOVR,' DTOT',DTOT,   &
-       ' ZSOIL (1)',ZSOIL(1),' DF1',DF1,'T1',T1,' STC1',STC(1),          &
-        'ALBEDO',ALBEDO,'SMC',SMC,'STC',STC,'SH2O',SH2O
-         endif
+!  GPU PORT 2026-08-16: a dead debug block -- iout is assigned 0 on the line above the
+!  test, so the PRINTs were unreachable in every build this project has ever made.  They
+!  are commented out rather than deleted so the diff stays readable.  A formatted PRINT
+!  is not usable from an `acc routine seq`, and leaving it in would have forced the
+!  device compiler to carry the whole I/O path through the hottest routine in the port.
+!        iout=0
+!        if(iout.eq.1) then
+!         print*,'before penman'
+!         print*,' SFCTMP',SFCTMP,'SFCPRS',SFCPRS,'CH',CH,'T2V',T2V,      &
+!       'TH2',TH2,'PRCP',PRCP,'FDOWN',FDOWN,'T24',T24,'SSOIL',SSOIL,      &
+!        'Q2',Q2,'Q2SAT',Q2SAT,'ETP',ETP,'RCH',RCH,                       &
+!        'EPSCA',EPSCA,'RR',RR  ,'SNOWNG',SNOWNG,'FRZGRA',FRZGRA,           &
+!        'DQSDT2',DQSDT2,'FLX2',FLX2,'SNOWH',SNOWH,'SNEQV',SNEQV,         &
+!        ' DSOIL',DSOIL,' FRCSNO',FRCSNO,' SNCOVR',SNCOVR,' DTOT',DTOT,   &
+!       ' ZSOIL (1)',ZSOIL(1),' DF1',DF1,'T1',T1,' STC1',STC(1),          &
+!        'ALBEDO',ALBEDO,'SMC',SMC,'STC',STC,'SH2O',SH2O
+!        endif
 
          CALL PENMAN (SFCTMP,SFCPRS,CH,T2V,TH2,PRCP,FDOWN,T24,SSOIL,     &
                        Q2,Q2SAT,ETP,RCH,EPSCA,RR,SNOWNG,FRZGRA,          &
@@ -772,7 +872,7 @@ CONTAINS
                             QUARTZ,FXEXP,CSOIL,                          &
                             BETA,DRIP,DEW,FLX1,FLX3,VEGTYP,ISURBAN,      &
                             SFHEAD1RT,INFXS1RT,ETPND1,SOILTYP,OPT_THCND  &
-                           ,XSDA_QFX,QFX_PHY,XQNORM,fasdas,HCPCT_FASDAS,IRRIGATION_CHANNEL  ) !fasdas
+                           ,XSDA_QFX,QFX_PHY,XQNORM,fasdas,HCPCT_FASDAS,IRRIGATION_CHANNEL  ,NOAH_IERR) !fasdas
 
             ETA_KINEMATIC = ETA
          ELSE
@@ -791,7 +891,7 @@ CONTAINS
                          VEGTYP,                                         &
                          ETPN,FLX4,UA_PHYS,                              &
                          SFHEAD1RT,INFXS1RT,ETPND1,SOILTYP,OPT_THCND     &
-                        ,QFX_PHY,fasdas,HCPCT_FASDAS                     ) !fasdas
+                        ,QFX_PHY,fasdas,HCPCT_FASDAS                     ,NOAH_IERR) !fasdas
             ETA_KINEMATIC =  ESNOW + ETNS - 1000.0*DEW
          END IF
 
@@ -890,6 +990,7 @@ CONTAINS
 
       SUBROUTINE ALCALC (ALB,SNOALB,EMBRD,SHDFAC,SHDMIN,SNCOVR,TSNOW,ALBEDO,EMISSI,   &
                          DT,SNOWNG,SNOTIME1,LVCOEF)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! CALCULATE ALBEDO INCLUDING SNOW EFFECT (0 -> 1)
@@ -1010,6 +1111,7 @@ CONTAINS
                          SMCWLT,SMCREF,RSMIN,RC,PC,NROOT,Q2SAT,DQSDT2,    &
                          TOPT,RSMAX,RGL,HS,XLAI,                          &
                          RCS,RCT,RCQ,RCSOIL,EMISSI)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE CANRES
@@ -1056,7 +1158,7 @@ CONTAINS
       REAL,DIMENSION(1:NSOIL), INTENT(IN) :: SMC,ZSOIL
       REAL,    INTENT(OUT):: PC,RC,RCQ,RCS,RCSOIL,RCT
       REAL                :: DELTA,FF,GX,P,RR
-      REAL, DIMENSION(1:NSOIL) ::  PART
+      REAL, DIMENSION(1:NSOLD) ::  PART
       REAL, PARAMETER     :: SLV = 2.501000E6
 
 
@@ -1146,6 +1248,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
       SUBROUTINE CSNOW (SNCOND,DSNOW)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE CSNOW
@@ -1188,6 +1291,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
       SUBROUTINE DEVAP (EDIR,ETP1,SMC,ZSOIL,SHDFAC,SMCMAX,BEXP,         &
                         DKSAT,DWSAT,SMCDRY,SMCREF,SMCWLT,FXEXP)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE DEVAP
@@ -1327,6 +1431,7 @@ CONTAINS
                          SMCDRY,CFACTR,                                 &
                          EDIR,EC,ET,ETT,SFCTMP,Q2,NROOT,RTDIS,FXEXP,    &
                          SFHEAD1RT,ETPND1)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE EVAPO
@@ -1422,6 +1527,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
   SUBROUTINE FAC2MIT(SMCMAX,FLIMIT)
+!$acc routine seq
     IMPLICIT NONE		
     REAL, INTENT(IN)  :: SMCMAX
     REAL, INTENT(OUT) :: FLIMIT
@@ -1444,7 +1550,8 @@ CONTAINS
   END SUBROUTINE FAC2MIT
 ! ----------------------------------------------------------------------
 
-      SUBROUTINE FRH2O (FREE,TKELV,SMC,SH2O,SMCMAX,BEXP,PSIS)
+      SUBROUTINE FRH2O (FREE,TKELV,SMC,SH2O,SMCMAX,BEXP,PSIS,NOAH_IERR)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE FRH2O
@@ -1476,6 +1583,10 @@ CONTAINS
 !   FREE..........SUPERCOOLED LIQUID WATER CONTENT
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
       REAL, INTENT(IN)     :: BEXP,PSIS,SH2O,SMC,SMCMAX,TKELV
       REAL, INTENT(OUT)    :: FREE
       REAL                 :: BX,DENOM,DF,DSWL,FK,SWL,SWLK
@@ -1570,7 +1681,7 @@ CONTAINS
 ! APPLY PHYSICAL BOUNDS TO FLERCHINGER SOLUTION
 ! ----------------------------------------------------------------------
          IF (KCOUNT == 0) THEN
-             PRINT *,'Flerchinger USEd in NEW version. Iterations=',NLOG
+             NOAH_IERR = IOR( NOAH_IERR, 64 )
                   FK = ( ( (HLICE / (GS * ( - PSIS)))*                    &
                        ( (TKELV - T0)/ TKELV))** ( -1/ BX))* SMCMAX
 !            FRH2O = MIN (FK, SMC)
@@ -1588,7 +1699,8 @@ CONTAINS
       SUBROUTINE HRT (RHSTS,STC,SMC,SMCMAX,NSOIL,ZSOIL,YY,ZZ1,          &
                        TBOT,ZBOT,PSISAT,SH2O,DT,BEXP,SOILTYP,OPT_THCND, &
                        F1,DF1,QUARTZ,CSOIL,AI,BI,CI,VEGTYP,ISURBAN      &
-                      ,HCPCT_FASDAS                                     ) !fasdas
+                      ,HCPCT_FASDAS                                     ,NOAH_IERR) !fasdas
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE HRT
@@ -1598,6 +1710,10 @@ CONTAINS
 ! COEFFICIENTS FOR THE TRI-DIAGONAL MATRIX OF THE IMPLICIT TIME SCHEME.
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
       LOGICAL              :: ITAVG
       INTEGER, INTENT(IN)  :: OPT_THCND
       INTEGER, INTENT(IN)  :: NSOIL, VEGTYP, SOILTYP
@@ -1708,7 +1824,7 @@ CONTAINS
 !          TSNSR = SNKSRC (TAVG,SMC(1),SH2O(1),
             CALL TMPAVG (TAVG,TSURF,STC (1),TBK,ZSOIL,NSOIL,1)
             CALL SNKSRC (TSNSR,TAVG,SMC (1),SH2O (1),                      &
-                          ZSOIL,NSOIL,SMCMAX,PSISAT,BEXP,DT,1,QTOT)
+                          ZSOIL,NSOIL,SMCMAX,PSISAT,BEXP,DT,1,QTOT,NOAH_IERR)
 !          RHSTS(1) = RHSTS(1) - TSNSR / ( ZSOIL(1) * HCPCT )
             RHSTS (1) = RHSTS (1) - TSNSR / DENOM
          END IF
@@ -1716,7 +1832,7 @@ CONTAINS
 !          TSNSR = SNKSRC (STC(1),SMC(1),SH2O(1),
          IF ( (SICE > 0.) .OR. (STC (1) < T0) ) THEN
             CALL SNKSRC (TSNSR,STC (1),SMC (1),SH2O (1),                   &
-                          ZSOIL,NSOIL,SMCMAX,PSISAT,BEXP,DT,1,QTOT)
+                          ZSOIL,NSOIL,SMCMAX,PSISAT,BEXP,DT,1,QTOT,NOAH_IERR)
 !          RHSTS(1) = RHSTS(1) - TSNSR / ( ZSOIL(1) * HCPCT )
             RHSTS (1) = RHSTS (1) - TSNSR / DENOM
          END IF
@@ -1820,14 +1936,14 @@ CONTAINS
             IF ( (SICE > 0.) .OR. (STC (K) < T0) .OR.                   &
                (TBK .lt. T0) .OR. (TBK1 .lt. T0) ) THEN
                CALL SNKSRC (TSNSR,TAVG,SMC (K),SH2O (K),ZSOIL,NSOIL,    &
-                             SMCMAX,PSISAT,BEXP,DT,K,QTOT)
+                             SMCMAX,PSISAT,BEXP,DT,K,QTOT,NOAH_IERR)
                RHSTS (K) = RHSTS (K) - TSNSR / DENOM
             END IF
          ELSE
 !            TSNSR = SNKSRC(STC(K),SMC(K),SH2O(K),ZSOIL,NSOIL,
             IF ( (SICE > 0.) .OR. (STC (K) < T0) ) THEN
                CALL SNKSRC (TSNSR,STC (K),SMC (K),SH2O (K),ZSOIL,NSOIL, &
-                             SMCMAX,PSISAT,BEXP,DT,K,QTOT)
+                             SMCMAX,PSISAT,BEXP,DT,K,QTOT,NOAH_IERR)
                RHSTS (K) = RHSTS (K) - TSNSR / DENOM
             END IF
          END IF
@@ -1851,6 +1967,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
       SUBROUTINE HSTEP (STCOUT,STCIN,RHSTS,DT,NSOIL,AI,BI,CI)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE HSTEP
@@ -1865,8 +1982,8 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL), INTENT(OUT):: STCOUT
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT):: RHSTS
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT):: AI,BI,CI
-      REAL, DIMENSION(1:NSOIL) :: RHSTSin
-      REAL, DIMENSION(1:NSOIL) :: CIin
+      REAL, DIMENSION(1:NSOLD) :: RHSTSin
+      REAL, DIMENSION(1:NSOLD) :: CIin
       REAL                 :: DT
 
 ! ----------------------------------------------------------------------
@@ -1913,7 +2030,8 @@ CONTAINS
                          BETA,DRIP,DEW,FLX1,FLX3,VEGTYP,ISURBAN,        &
                          SFHEAD1RT,INFXS1RT,ETPND1,SOILTYP,OPT_THCND    &
                         ,XSDA_QFX,QFX_PHY,XQNORM,fasdas,HCPCT_FASDAS    &
-                        ,IRRIGATION_CHANNEL    ) !fasdas
+                        ,IRRIGATION_CHANNEL    ,NOAH_IERR) !fasdas
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE NOPAC
@@ -1923,6 +2041,10 @@ CONTAINS
 ! PRESENT.
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
 
       INTEGER, INTENT(IN)  :: OPT_THCND
       INTEGER, INTENT(IN)  :: NROOT,NSOIL,VEGTYP,SOILTYP
@@ -1943,7 +2065,7 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL),INTENT(IN)     :: RTDIS,ZSOIL
       REAL, DIMENSION(1:NSOIL),INTENT(OUT)    :: ET
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT) :: SMC,SH2O,STC
-      REAL, DIMENSION(1:NSOIL) :: ET1
+      REAL, DIMENSION(1:NSOLD) :: ET1
       REAL                 :: EC1,EDIR1,ETT1,DF1,ETA1,ETP1,PRCP1,YY,    &
                               YYNUM,ZZ1
 !
@@ -1951,7 +2073,7 @@ CONTAINS
 !
       REAL                       ::  XSDA_QFX, QFX_PHY, XQNORM
       INTEGER                    ::  fasdas
-      REAL , DIMENSION(1:NSOIL)  ::  EFT(NSOIL), wetty(1:NSOIL)
+      REAL , DIMENSION(1:NSOLD)  ::  EFT(NSOLD), wetty(1:NSOLD)
       REAL                       ::  EFDIR, EFC, EALL_now
       REAL, INTENT(  OUT)        ::  HCPCT_FASDAS
       REAL, INTENT(IN),OPTIONAL  ::  IRRIGATION_CHANNEL
@@ -2178,7 +2300,7 @@ CONTAINS
       CALL SHFLX (SSOIL,STC,SMC,SMCMAX,NSOIL,T1,DT,YY,ZZ1,ZSOIL,       &
                   TBOT,ZBOT,SMCWLT,PSISAT,SH2O,BEXP,F1,DF1,            &
                   QUARTZ,CSOIL,VEGTYP,ISURBAN,SOILTYP,OPT_THCND        &
-                 ,HCPCT_FASDAS                                         ) !fasdas
+                 ,HCPCT_FASDAS                                         ,NOAH_IERR) !fasdas
 
 ! ----------------------------------------------------------------------
 ! SET FLX1 AND FLX3 (SNOPACK PHASE CHANGE HEAT FLUXES) TO ZERO SINCE
@@ -2196,6 +2318,7 @@ CONTAINS
      &                   Q2,Q2SAT,ETP,RCH,EPSCA,RR,SNOWNG,FRZGRA,       &
      &                   DQSDT2,FLX2,EMISSI_IN,SNEQV,T1,SNCOVR,AOASIS,  &
 		         ALBEDO,SOLDN,FVB,GAMA,STC1,ETPN,FLX4,UA_PHYS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE PENMAN
@@ -2319,8 +2442,9 @@ CONTAINS
                          SMCMAX,SMCWLT,SMCREF,SMCDRY,F1,QUARTZ,FXEXP,      &
                          RTDIS,SLDPTH,ZSOIL, NROOT,NSOIL,CZIL,             &
                          LAIMIN, LAIMAX, EMISSMIN, EMISSMAX, ALBEDOMIN,    &
-                         ALBEDOMAX, Z0MIN, Z0MAX, CSOIL, PTU, LLANDUSE,    &
-                         LSOIL, LOCAL,LVCOEF,ZTOPV,ZBOTV)
+                         ALBEDOMAX, Z0MIN, Z0MAX, CSOIL, PTU,              &
+                         LOCAL,LVCOEF,ZTOPV,ZBOTV,NOAH_IERR)
+!$acc routine seq
 
       IMPLICIT NONE
 ! ----------------------------------------------------------------------
@@ -2399,7 +2523,12 @@ CONTAINS
 ! ----------------------------------------------------------------------
       INTEGER, PARAMETER     :: MAX_SLOPETYP=30,MAX_SOILTYP=30,MAX_VEGTYP=30
       LOGICAL                :: LOCAL
-      CHARACTER (LEN=256), INTENT(IN)::  LLANDUSE, LSOIL
+!  GPU PORT 2026-08-16.  LLANDUSE and LSOIL were CHARACTER(LEN=256) dummies that this
+!  routine never referenced -- the only mentions in the whole file were the declaration and
+!  the two argument lists.  They are removed rather than carried onto the device, where a
+!  character dummy buys a hidden length argument for nothing.  SFLX keeps its own LLANDUSE /
+!  LSOIL dummies, so no caller of SFLX changes.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
 
 ! Veg parameters
       INTEGER, INTENT(IN)    :: VEGTYP
@@ -2430,14 +2559,21 @@ CONTAINS
 !      SAVE
 ! ----------------------------------------------------------------------
 !
+!  GPU PORT 2026-08-16: three FATAL_ERROR sites became NOAH_IERR bits.  Unlike upstream we
+!  do NOT continue past them -- indexing BB/NROTBL/SLOPE_DATA out of range would be a device
+!  memory fault, not a wrong number -- so each returns immediately.  Upstream aborted here,
+!  so nothing observable is lost.
                IF (SOILTYP .gt. SLCATS) THEN
-                        FATAL_ERROR( 'Warning: too many input soil types' )
+                        NOAH_IERR = IOR( NOAH_IERR, 4 )
+                        RETURN
                END IF
                IF (VEGTYP .gt. LUCATS) THEN
-                     FATAL_ERROR( 'Warning: too many input landuse types' )
+                        NOAH_IERR = IOR( NOAH_IERR, 8 )
+                        RETURN
                END IF
                IF (SLOPETYP .gt. SLPCATS) THEN
-                     FATAL_ERROR( 'Warning: too many input slope types' )
+                        NOAH_IERR = IOR( NOAH_IERR, 16 )
+                        RETURN
                END IF
 
 ! ----------------------------------------------------------------------
@@ -2502,9 +2638,12 @@ CONTAINS
 
                IF (VEGTYP .eq. BARE) SHDFAC = 0.0
                IF (NROOT .gt. NSOIL) THEN
-                  WRITE (err_message,*) 'Error: too many root layers ',  &
-                                                 NSOIL,NROOT
-                  FATAL_ERROR( err_message )
+!  GPU PORT 2026-08-16: was FATAL_ERROR with a WRITE into the module-level err_message
+!  string -- a shared module variable written from every column, i.e. a race, and a device
+!  formatted WRITE besides.  Now a NOAH_IERR bit and an immediate return: the loop below
+!  indexes ZSOIL(NROOT) and SLDPTH(1:NROOT), which is out of bounds in exactly this case.
+                  NOAH_IERR = IOR( NOAH_IERR, 32 )
+                  RETURN
 ! ----------------------------------------------------------------------
 ! CALCULATE ROOT DISTRIBUTION.  PRESENT VERSION ASSUMES UNIFORM
 ! DISTRIBUTION BASED ON SOIL LAYER DEPTHS.
@@ -2535,6 +2674,7 @@ CONTAINS
       END  SUBROUTINE REDPRM
 
       SUBROUTINE ROSR12 (P,A,B,C,D,DELTA,NSOIL)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE ROSR12
@@ -2600,7 +2740,8 @@ CONTAINS
       SUBROUTINE SHFLX (SSOIL,STC,SMC,SMCMAX,NSOIL,T1,DT,YY,ZZ1,ZSOIL, &
                          TBOT,ZBOT,SMCWLT,PSISAT,SH2O,BEXP,F1,DF1,     &
                          QUARTZ,CSOIL,VEGTYP,ISURBAN,SOILTYP,OPT_THCND &
-                        ,HCPCT_FASDAS                                  ) ! fasdas
+                        ,HCPCT_FASDAS                                  ,NOAH_IERR) ! fasdas
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SHFLX
@@ -2610,6 +2751,10 @@ CONTAINS
 ! ON THE TEMPERATURE.
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
 
       INTEGER, INTENT(IN)   :: OPT_THCND
       INTEGER, INTENT(IN)   :: NSOIL, VEGTYP, ISURBAN, SOILTYP
@@ -2622,7 +2767,7 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL), INTENT(IN)    :: SMC,ZSOIL
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT) :: SH2O
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT) :: STC
-      REAL, DIMENSION(1:NSOIL)             :: AI, BI, CI, STCF,RHSTS
+      REAL, DIMENSION(1:NSOLD)             :: AI, BI, CI, STCF,RHSTS
       REAL, PARAMETER       :: T0 = 273.15
 
 !
@@ -2641,7 +2786,7 @@ CONTAINS
       CALL HRT (RHSTS,STC,SMC,SMCMAX,NSOIL,ZSOIL,YY,ZZ1,TBOT,     &
                 ZBOT,PSISAT,SH2O,DT,BEXP,SOILTYP,OPT_THCND,       &
                 F1,DF1,QUARTZ,CSOIL,AI,BI,CI,VEGTYP,ISURBAN       &
-               ,HCPCT_FASDAS                                      ) !fasdas
+               ,HCPCT_FASDAS                                      ,NOAH_IERR) !fasdas
 
       CALL HSTEP (STCF,STC,RHSTS,DT,NSOIL,AI,BI,CI)
 
@@ -2674,6 +2819,7 @@ CONTAINS
      &                   EDIR,EC,ET,                                    &
      &                   DRIP, SFHEAD1RT,INFXS1RT,                      &
                          IRRIGATION_CHANNEL )
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SMFLX
@@ -2695,7 +2841,7 @@ CONTAINS
       REAL, INTENT(INOUT)   :: CMC
       REAL, DIMENSION(1:NSOIL), INTENT(IN)   :: ET,ZSOIL
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT):: SMC, SH2O
-      REAL, DIMENSION(1:NSOIL)             :: AI, BI, CI, STCF,RHSTS, RHSTT, &
+      REAL, DIMENSION(1:NSOLD)             :: AI, BI, CI, STCF,RHSTS, RHSTT, &
                                               SICE, SH2OA, SH2OFG, SH2OIN
       REAL                  :: DUMMY, EXCESS,FRZFACT,PCPDRP,RHSCT,TRHSCT
       REAL :: FAC2
@@ -2817,6 +2963,7 @@ CONTAINS
       SUBROUTINE SNFRAC (SNEQV,SNUP,SALP,SNOWH,SNCOVR, &
                          XLAI,SHDFAC,FVB,GAMA,FBUR,    &
                          FGSN,ZTOPV,ZBOTV,UA_PHYS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNFRAC
@@ -2920,7 +3067,8 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
       SUBROUTINE SNKSRC (TSNSR,TAVG,SMC,SH2O,ZSOIL,NSOIL,               &
-     &                      SMCMAX,PSISAT,BEXP,DT,K,QTOT)
+     &                      SMCMAX,PSISAT,BEXP,DT,K,QTOT,NOAH_IERR)
+!$acc routine seq
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNKSRC
 ! ----------------------------------------------------------------------
@@ -2928,6 +3076,10 @@ CONTAINS
 ! AVAILABLE LIQUED WATER.
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
 
       INTEGER, INTENT(IN)   :: K,NSOIL
       REAL, INTENT(IN)      :: BEXP, DT, PSISAT, QTOT, SMC, SMCMAX,    &
@@ -2965,7 +3117,7 @@ CONTAINS
 ! SECOND, DETERMINE IF XH2O NEEDS TO BE BOUNDED BY 'FREE' (EQUIL AMT) OR
 ! IF 'FREE' NEEDS TO BE BOUNDED BY XH2O.
 ! ----------------------------------------------------------------------
-      CALL FRH2O (FREE,TAVG,SMC,SH2O,SMCMAX,BEXP,PSISAT)
+      CALL FRH2O (FREE,TAVG,SMC,SH2O,SMCMAX,BEXP,PSISAT,NOAH_IERR)
 
 ! ----------------------------------------------------------------------
 ! FIRST, IF FREEZING AND REMAINING LIQUID LESS THAN LOWER BOUND, THEN
@@ -3022,7 +3174,8 @@ CONTAINS
                           VEGTYP,                                       &
                           ETPN,FLX4,UA_PHYS,                            &
                           SFHEAD1RT,INFXS1RT,ETPND1,SOILTYP,OPT_THCND   &
-                         ,QFX_PHY,fasdas,HCPCT_FASDAS                   ) !fasdas
+                         ,QFX_PHY,fasdas,HCPCT_FASDAS                   ,NOAH_IERR) !fasdas
+!$acc routine seq
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNOPAC
 ! ----------------------------------------------------------------------
@@ -3031,6 +3184,10 @@ CONTAINS
 ! PRESENT.
 ! ----------------------------------------------------------------------
       IMPLICIT NONE
+!  GPU PORT 2026-08-16: NOAH_IERR is threaded down this chain only to carry bit 64, the
+!  FRH2O Flerchinger-fallback diagnostic that upstream emitted as a PRINT from inside a
+!  Newton loop.  It is accumulated with IOR here and read only by the caller of SFLX.
+      INTEGER, INTENT(INOUT) :: NOAH_IERR
 
       INTEGER, INTENT(IN)   :: OPT_THCND
       INTEGER, INTENT(IN)   :: NROOT, NSOIL,VEGTYP,SOILTYP
@@ -3059,7 +3216,7 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL),INTENT(IN)     :: RTDIS,ZSOIL
       REAL, DIMENSION(1:NSOIL),INTENT(OUT)    :: ET
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT) :: SMC,SH2O,STC
-      REAL, DIMENSION(1:NSOIL) :: ET1
+      REAL, DIMENSION(1:NSOLD) :: ET1
       REAL                  :: DENOM,DSOIL,DTOT,EC1,EDIR1,ESDFLX,ETA,   &
                                ETT1, ESNOW1, ESNOW2, ETA1,ETP1,ETP2,    &
                                ETP3, ETNS1, ETANRG, ETAX, EX, FLX3X,    &
@@ -3392,7 +3549,7 @@ CONTAINS
       CALL SHFLX (SSOIL1,STC,SMC,SMCMAX,NSOIL,T11,DT,YY,ZZ1,ZSOIL,     &
                    TBOT,ZBOT,SMCWLT,PSISAT,SH2O,BEXP,F1,DF1,           &
                    QUARTZ,CSOIL,VEGTYP,ISURBAN,SOILTYP,OPT_THCND       &
-                  ,HCPCT_FASDAS                                        ) !fasdas
+                  ,HCPCT_FASDAS                                        ,NOAH_IERR) !fasdas
 
 ! ----------------------------------------------------------------------
 ! SNOW DEPTH AND DENSITY ADJUSTMENT BASED ON SNOW COMPACTION.  YY IS
@@ -3415,6 +3572,7 @@ CONTAINS
 
 
       SUBROUTINE SNOWPACK (ESD,DTSEC,SNOWH,SNDENS,TSNOW,TSOIL,SNOMLT,UA_PHYS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNOWPACK
@@ -3550,6 +3708,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
       SUBROUTINE SNOWZ0 (SNCOVR,Z0, Z0BRD, SNOWH,FBUR,FGSN,SHDMAX,UA_PHYS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNOWZ0
@@ -3599,6 +3758,7 @@ CONTAINS
 
 
       SUBROUTINE SNOW_NEW (TEMP,NEWSN,SNOWH,SNDENS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SNOW_NEW
@@ -3654,6 +3814,7 @@ CONTAINS
                        ZSOIL,DWSAT,DKSAT,SMCMAX,BEXP,RUNOFF1,           &
                      RUNOFF2,DT,SMCWLT,SLOPE,KDT,FRZX,SICE,AI,BI,CI,  &
                      SFHEAD1RT,INFXS1RT )
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SRT
@@ -3679,7 +3840,7 @@ CONTAINS
                                                 ZSOIL
       REAL, DIMENSION(1:NSOIL), INTENT(OUT)  :: RHSTT
       REAL, DIMENSION(1:NSOIL), INTENT(OUT)  :: AI, BI, CI
-      REAL, DIMENSION(1:NSOIL)  :: DMAX
+      REAL, DIMENSION(1:NSOLD)  :: DMAX
       REAL                      :: ACRT, DD, DDT, DDZ, DDZ2, DENOM,     &
                                    DENOM2,DICE, DSMDZ, DSMDZ2, DT1,     &
                                    FCR,INFMAX,MXSMC,MXSMC2,NUMER,PDDUM, &
@@ -3950,6 +4111,7 @@ CONTAINS
       SUBROUTINE SSTEP (SH2OOUT,SH2OIN,CMC,RHSTT,RHSCT,DT,              &
                         NSOIL,SMCMAX,CMCMAX,RUNOFF3,ZSOIL,SMC,SICE,     &
                         AI,BI,CI, INFXS1RT)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE SSTEP
@@ -3972,8 +4134,8 @@ CONTAINS
       REAL, DIMENSION(1:NSOIL), INTENT(OUT)    :: SH2OOUT
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT)  :: RHSTT, SMC
       REAL, DIMENSION(1:NSOIL), INTENT(INOUT)  :: AI, BI, CI
-      REAL, DIMENSION(1:NSOIL)  :: RHSTTin
-      REAL, DIMENSION(1:NSOIL)  :: CIin
+      REAL, DIMENSION(1:NSOLD)  :: RHSTTin
+      REAL, DIMENSION(1:NSOLD)  :: CIin
       REAL                      :: DDZ, RHSCT, STOT, WPLUS
 
 ! ----------------------------------------------------------------------
@@ -4078,6 +4240,7 @@ CONTAINS
 ! ----------------------------------------------------------------------
 
       SUBROUTINE TBND (TU,TB,ZSOIL,ZBOT,K,NSOIL,TBND1)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE TBND
@@ -4122,6 +4285,7 @@ CONTAINS
 
 
       SUBROUTINE TDFCND ( DF, SMC, QZ, SMCMAX, SH2O, BEXP, PSISAT, SOILTYP, OPT_THCND)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE TDFCND
@@ -4248,6 +4412,7 @@ IF ( OPT_THCND == 1 .OR. ( OPT_THCND == 2 .AND. (SOILTYP /= 4 .AND. SOILTYP /= 3
 ! ----------------------------------------------------------------------
 
       SUBROUTINE TMPAVG (TAVG,TUP,TM,TDN,ZSOIL,NSOIL,K)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE TMPAVG
@@ -4355,6 +4520,7 @@ IF ( OPT_THCND == 1 .OR. ( OPT_THCND == 2 .AND. (SOILTYP /= 4 .AND. SOILTYP /= 3
       SUBROUTINE TRANSP (ET,NSOIL,ETP1,SMC,CMC,ZSOIL,SHDFAC,SMCWLT,     &
      &                      CMCMAX,PC,CFACTR,SMCREF,SFCTMP,Q2,NROOT,    &
      &                      RTDIS)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE TRANSP
@@ -4460,6 +4626,7 @@ IF ( OPT_THCND == 1 .OR. ( OPT_THCND == 2 .AND. (SOILTYP /= 4 .AND. SOILTYP /= 3
 
       SUBROUTINE WDFCND (WDF,WCND,SMC,SMCMAX,BEXP,DKSAT,DWSAT,          &
      &                      SICEMAX)
+!$acc routine seq
 
 ! ----------------------------------------------------------------------
 ! SUBROUTINE WDFCND

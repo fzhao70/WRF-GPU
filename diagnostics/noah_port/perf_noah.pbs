@@ -1,0 +1,250 @@
+#!/bin/bash
+#PBS -N noah_perf
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=200GB:gpu_type=v100_32gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+
+# =====================================================================================
+# UNIFIED NOAH GPU PORT -- separated performance.
+#
+# ONE estimand: `port` = candidate-host (arm H, -DNOAH_HOST_ONLY, so NOAH_COL runs serially
+# on the CPU) vs candidate-GPU (arm G, the same source in the collapse(2) kernel).  The two
+# binaries differ in exactly three archive members and nothing else, and BOTH contain the
+# restructured code -- so the step-time difference is the whole effect of moving the scheme
+# to the device, with the restructuring itself held constant.
+#
+# WHAT IS BEING MEASURED, AND THE PRIOR.  Noah is per-column 2-D work once per step, so the
+# arithmetic is not the point; the point is deleting a host holdout.  On the host path every
+# one of lsm's 2-D managed fields -- and the SMOIS/TSLB/SH2O soil columns -- is touched on
+# the CPU once per step, faulting pages back off the device that the dycore and the surface
+# layer had just produced.  The accepted slab port measured -7.404% on this same 400^3 step
+# for a strictly smaller holdout (5 soil layers, no canopy, no snowpack), so a comparable or
+# larger effect is plausible here.  That is a PRIOR, not a claim: this job reports whatever
+# it measures, and if the effect is inside the repeat floor it says so and calls it neither a
+# speedup nor a regression.
+#
+# Method, from this project's accepted performance jobs:
+#   - 400^3 on one node, 4 ranks / 4 V100, gpu_bind_pbs.sh (NOT gpu_bind.sh: that one
+#     rewrites CUDA_VISIBLE_DEVICES to 0..n-1 and silently shares GPUs between two jobs)
+#   - interleaved H G G H, twice, so drift in either direction cannot masquerade as effect
+#   - steps 4..N scored; per-run median; per-arm median of run medians
+#   - co-tenancy checked by counting DISTINCT PBS job IDs, because pbsnodes lists one entry
+#     per allocated CPU slot and a naive count calls a private node "shared"
+#   - the G4 interlock: the timed binaries must hash to the ones the model gate passed
+# =====================================================================================
+
+set -u
+umask 022
+
+abort () { echo "NOAH PERF ABORT: $*" >&2; echo "NOAH_PERFORMANCE: FAIL"; exit 1; }
+
+# Modules FIRST -- see the note in build_noah_arms.pbs; `module load ncarenv` exports WORK
+# and would clobber a same-named script variable.
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 || abort "module load failed"
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+
+NOAH_TREE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+NOAH_P=/glade/derecho/scratch/fzhao/WRF-GPU/phase0
+NOAH_BASE=$NOAH_P/noah_port
+NOAH_BUILD=$NOAH_BASE/build
+NOAH_OUT=$NOAH_BASE/perf
+NOAH_BIND=$NOAH_P/gpu_bind_pbs.sh
+NOAH_NSTEP=120
+
+rm -rf "$NOAH_OUT"; mkdir -p "$NOAH_OUT/runs" || abort "cannot create $NOAH_OUT"
+
+NPL_PYTHON=$(
+  module load conda > /dev/null 2>&1
+  conda activate npl > /dev/null 2>&1
+  command -v python3
+)
+[ -x "$NPL_PYTHON" ] || abort "cannot resolve NPL Python"
+
+# ---------------------------------------------------------------------------------
+# G4 INTERLOCK.  Ordering is not identity: a PBS afterok dependency proves this job ran
+# after the model gate, not that it is timing the binaries the model gate passed.  The
+# two arm hashes must be supplied at submission and must match, or this job refuses.
+#   qsub -v EXPECTED_H_SHA=<...>,EXPECTED_G_SHA=<...> perf_noah.pbs
+# ---------------------------------------------------------------------------------
+for a in H G; do [ -x "$NOAH_BUILD/bin/wrf.exe.$a" ] || abort "missing wrf.exe.$a"; done
+[ -x "$NOAH_BUILD/bin/ideal.exe.iL" ] || abort "missing ideal.exe.iL"
+
+: "${EXPECTED_H_SHA:?supply EXPECTED_H_SHA at submission (qsub -v)}"
+: "${EXPECTED_G_SHA:?supply EXPECTED_G_SHA at submission (qsub -v)}"
+case "$EXPECTED_H_SHA" in AUTO_*|"") abort "EXPECTED_H_SHA is unpinned" ;; esac
+case "$EXPECTED_G_SHA" in AUTO_*|"") abort "EXPECTED_G_SHA is unpinned" ;; esac
+ACTUAL_H_SHA=$(sha256sum "$NOAH_BUILD/bin/wrf.exe.H" | awk '{print $1}')
+ACTUAL_G_SHA=$(sha256sum "$NOAH_BUILD/bin/wrf.exe.G" | awk '{print $1}')
+IDEAL_IL_SHA=$(sha256sum "$NOAH_BUILD/bin/ideal.exe.iL" | awk '{print $1}')
+echo "arm H sha256=$ACTUAL_H_SHA"
+echo "arm G sha256=$ACTUAL_G_SHA"
+echo "ideal.exe.iL sha256=$IDEAL_IL_SHA"
+[ "$ACTUAL_H_SHA" = "$EXPECTED_H_SHA" ] \
+  || abort "wrf.exe.H is not the binary the model gate passed (expected $EXPECTED_H_SHA)"
+[ "$ACTUAL_G_SHA" = "$EXPECTED_G_SHA" ] \
+  || abort "wrf.exe.G is not the binary the model gate passed (expected $EXPECTED_G_SHA)"
+echo "G4 interlock: both timed binaries match the model-gate arms."
+printf 'arm\tsha256\nH\t%s\nG\t%s\nideal_iL\t%s\n' \
+  "$ACTUAL_H_SHA" "$ACTUAL_G_SHA" "$IDEAL_IL_SHA" > "$NOAH_OUT/timed_binaries.sha256"
+
+NODE=$(hostname -s)
+echo "node=$NODE"
+nvidia-smi --query-gpu=index,name,uuid --format=csv,noheader
+pbsnodes "$NODE" 2>/dev/null | sed -n '1,60p' > "$NOAH_OUT/pbsnodes_before.txt"
+# Count DISTINCT PBS job IDs, not entries: pbsnodes lists one `jobs =` entry per allocated
+# CPU slot, so a single 16-cpu job shows 16 entries and a naive count calls a private node
+# "shared".  Only a second job ID is co-tenancy.
+MYJOB=${PBS_JOBID:-none}
+JOB_IDS=$(grep -o 'jobs = .*' "$NOAH_OUT/pbsnodes_before.txt" | sed 's/^jobs = //' \
+          | tr ',' '\n' | sed 's#/.*##' | tr -d ' ' | grep -v '^$' | sort -u)
+NJOBS=$(printf '%s\n' "$JOB_IDS" | grep -c . || true)
+echo "distinct PBS jobs on $NODE: $NJOBS  ($(printf '%s ' $JOB_IDS))"
+echo "this job: $MYJOB"
+if [ "$NJOBS" -gt 1 ]; then
+  echo "WARNING: $NODE is SHARED with another job -- timings may be contaminated."
+  echo "         One config of the RRTMG performance job was lost to exactly this."
+else
+  echo "$NODE is private to this job."
+fi
+
+# -------------------------------------------------------------------------------------
+# Fixture: 400^3 LES, sf_surface_physics = 2 all-land, isfflx = 1 so the surface layer
+# produces real exchange coefficients and the scheme has work to do (isfflx = 2 would make
+# the land surface validate nothing: FLHC and FLQC stay zero and the energy budget is degenerate).
+# -------------------------------------------------------------------------------------
+NOAH_FX=$NOAH_OUT/fixture
+mkdir -p "$NOAH_FX"
+sed -e "s/^ run_seconds .*/ run_seconds                         = $NOAH_NSTEP,/" \
+    -e 's/^ e_we .*/ e_we                                = 400,   100,    151,/' \
+    -e 's/^ e_sn .*/ e_sn                                = 400,   100,    151,/' \
+    -e "s/^ history_interval_s .*/ history_interval_s                  = $NOAH_NSTEP, $NOAH_NSTEP, $NOAH_NSTEP,/" \
+    "$NOAH_BASE/fixtures/fix2_land/namelist.input" > "$NOAH_FX/namelist.input"
+cp "$NOAH_BASE/fixtures/fix2_land/input_sounding" "$NOAH_FX/"
+# Noah cannot start without these: LSMINIT -> SOIL_VEG_GEN_PARM scans VEGPARM.TBL for a
+# LUTYPE equal to MMINLU, and setting mminlu also switches on landuse_init, which reads
+# LANDUSE.TBL.  A missing table is a fatal, not a silent default.
+for t in VEGPARM.TBL SOILPARM.TBL GENPARM.TBL LANDUSE.TBL; do
+  [ -f "$NOAH_TREE/run/$t" ] || abort "missing $NOAH_TREE/run/$t"
+  ln -sf "$NOAH_TREE/run/$t" "$NOAH_FX/$t"
+done
+grep -E "e_we|e_sn|e_vert|run_seconds|sf_surface_physics|isfflx|num_soil_layers|ideal_xland|history_interval_s" "$NOAH_FX/namelist.input"
+cp -p "$NOAH_BUILD/bin/ideal.exe.iL" "$NOAH_FX/ideal.exe"
+( cd "$NOAH_FX" && mpiexec -n 1 "$NOAH_BIND" ./ideal.exe > ideal.log 2>&1 )
+[ -f "$NOAH_FX/wrfinput_d01" ] || { tail -30 "$NOAH_FX/rsl.error.0000" >&2; abort "ideal.exe produced no 400^3 fixture"; }
+FIXSHA=$(sha256sum "$NOAH_FX/wrfinput_d01" | awk '{print $1}')
+echo "fixture wrfinput_d01 sha256=$FIXSHA"
+
+# -------------------------------------------------------------------------------------
+# Runs
+# -------------------------------------------------------------------------------------
+: > "$NOAH_OUT/timings.tsv"
+printf 'block\tposition\trun\tarm\tstep\telapsed_s\tscored\n' > "$NOAH_OUT/timings.tsv"
+
+run_one () {                            # run_one <block> <position> <arm>
+  local block=$1 pos=$2 arm=$3
+  local label="b${block}_p${pos}_${arm}"
+  local d=$NOAH_OUT/runs/$label
+  rm -rf "$d"; mkdir -p "$d"
+  cp "$NOAH_FX/namelist.input" "$d/"
+  cp -p "$NOAH_FX/wrfinput_d01" "$d/"
+  for t in VEGPARM.TBL SOILPARM.TBL GENPARM.TBL LANDUSE.TBL; do
+    ln -sf "$NOAH_TREE/run/$t" "$d/$t"
+  done
+  cp -p "$NOAH_BUILD/bin/wrf.exe.$arm" "$d/wrf.exe"
+  ( cd "$d" && mpiexec -n 4 "$NOAH_BIND" ./wrf.exe > wrf.log 2>&1 )
+  local rc=$?
+  [ $rc -eq 0 ] || { tail -40 "$d/wrf.log" >&2; abort "$label rc=$rc"; }
+  grep -q 'SUCCESS COMPLETE WRF' "$d/rsl.error.0000" || abort "$label did not complete"
+  if grep -Ei 'ILLEGAL_ADDRESS|LAUNCH_FAILED|out of memory|FATAL CALLED|(^|[^A-Za-z])NaN([^A-Za-z]|$)' \
+       "$d"/rsl.error.* >/dev/null 2>&1; then
+    abort "$label contains a crash/fatal signature"
+  fi
+  local n
+  n=$(awk -v block="$block" -v pos="$pos" -v run="$label" -v arm="$arm" -v out="$NOAH_OUT/timings.tsv" '
+        /Timing for main/ {n++; printf "%d\t%d\t%s\t%s\t%d\t%.9g\t%d\n",
+          block,pos,run,arm,n,$(NF-2)+0,(n>3) >> out}
+        END {print n+0}' "$d/rsl.out.0000")
+  [ "$n" -eq "$NOAH_NSTEP" ] || abort "$label has $n timing records, expected $NOAH_NSTEP"
+  # Record what was actually executed BEFORE deleting it, so the audit can re-derive
+  # arm identity from retained evidence rather than from this job's word.
+  sha256sum "$d/wrf.exe" | awk '{print $1}' > "$d/wrf.exe.sha256"
+  local ransha; ransha=$(cat "$d/wrf.exe.sha256")
+  case "$arm" in
+    H) [ "$ransha" = "$ACTUAL_H_SHA" ] || abort "$label executed a binary that is not arm H" ;;
+    G) [ "$ransha" = "$ACTUAL_G_SHA" ] || abort "$label executed a binary that is not arm G" ;;
+  esac
+  # WHICH PATH RAN?  A timing pair is meaningless if arm G silently fell back to the host
+  # loop, and nothing else in this job would notice.  lsm reports its path on step 1.
+  local pth
+  pth=$(grep -ho 'NOAH_PATH=[A-Z_]*' "$d"/rsl.out.* 2>/dev/null | sort -u | tr '\n' ' ')
+  echo "$pth" > "$d/noah_path.txt"
+  case "$arm" in
+    H) [ "$pth" = "NOAH_PATH=HOST_KERNEL " ] || abort "$label is arm H but reported '$pth'" ;;
+    G) [ "$pth" = "NOAH_PATH=DEVICE " ]      || abort "$label is arm G but reported '$pth'" ;;
+  esac
+  echo "  $label: $n steps, path=$pth exe sha256=$ransha, wrfout sha256=$(sha256sum "$d"/wrfout_d01_* | awk '{print $1}')"
+  sha256sum "$d"/wrfout_d01_* | awk '{print $1}' > "$d/wrfout.sha256"
+  # keep only the timing evidence and the identity records
+  rm -f "$d"/wrfout_d01_* "$d"/wrf.exe "$d"/wrfinput_d01
+}
+
+echo "=== block 1 (H G G H) ==="
+run_one 1 1 H; run_one 1 2 G; run_one 1 3 G; run_one 1 4 H
+echo "=== block 2 (H G G H) ==="
+run_one 2 1 H; run_one 2 2 G; run_one 2 3 G; run_one 2 4 H
+
+pbsnodes "$NODE" 2>/dev/null | sed -n '1,60p' > "$NOAH_OUT/pbsnodes_after.txt"
+
+# -------------------------------------------------------------------------------------
+# Statistics
+# -------------------------------------------------------------------------------------
+"$NPL_PYTHON" - "$NOAH_OUT/timings.tsv" <<'PY' | tee "$NOAH_OUT/summary.txt"
+import csv, statistics, sys, collections
+rows = list(csv.DictReader(open(sys.argv[1]), delimiter='\t'))
+scored = [r for r in rows if r['scored'] == '1']
+by_run = collections.OrderedDict()
+for r in scored:
+    by_run.setdefault((r['arm'], r['run']), []).append(float(r['elapsed_s']))
+
+print(f"scored step records: {len(scored)}  runs: {len(by_run)}")
+print()
+print(f"{'run':<14}{'arm':<4}{'n':>5}{'median':>12}{'min':>12}{'max':>12}")
+run_medians = collections.defaultdict(list)
+for (arm, run), v in by_run.items():
+    m = statistics.median(v)
+    run_medians[arm].append(m)
+    print(f"{run:<14}{arm:<4}{len(v):>5}{m:>12.5f}{min(v):>12.5f}{max(v):>12.5f}")
+
+print()
+out = {}
+for arm in ('H', 'G'):
+    v = run_medians[arm]
+    out[arm] = dict(median=statistics.median(v), floor=min(v), top=max(v), span=max(v)-min(v))
+    print(f"arm {arm}: run-median={out[arm]['median']:.5f} s  "
+          f"floor-max={out[arm]['floor']:.5f}-{out[arm]['top']:.5f}  "
+          f"repeat span={out[arm]['span']:.5f} s")
+
+h, g = out['H']['median'], out['G']['median']
+delta = g - h
+ratio = g / h
+span = max(out['H']['span'], out['G']['span'])
+print()
+print(f"estimand `port` (candidate-host H -> candidate-GPU G) on the 400^3 LES step:")
+print(f"  H = {h:.5f} s/step,  G = {g:.5f} s/step")
+print(f"  delta = {delta:+.5f} s/step   G/H = {ratio:.10f}   change = {100*(ratio-1):+.6f}%")
+print(f"  larger repeat span = {span:.5f} s   |delta|/span = {abs(delta)/span if span else float('inf'):.3f}")
+if abs(delta) <= span:
+    print("  VERDICT: the effect is NOT resolved by this measurement -- |delta| is inside the "
+          "repeat floor.  Report it as below the floor, not as a speedup or a regression.")
+else:
+    print("  VERDICT: the effect exceeds the repeat span by "
+          f"{abs(delta)/span:.2f}x and is resolved.")
+PY
+
+echo
+echo "NOAH_PERFORMANCE: DONE"

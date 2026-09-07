@@ -17,7 +17,7 @@ Read `phase0/SLAB_PORT_RESULTS.md` for the evidence; this section is the index.
 | A3 the port | **done** — and wider than planned, see below |
 | A4 gate | **done** — `UNIVERSAL_PORT_GATE.md` G1/G2/G3/G4 all PASS; model 5618036 (9/9 exact), decomposition 5618126 (6/6 exact incl. 1×2), audit 176 checks 0 failed, packet published |
 | A5 performance | **done**, and it resolved: −7.404001% on the 400³ step (5618127, under the G4 interlock) |
-| Phase B (Noah) | not started |
+| Phase B (Noah) | **IMPLEMENTED 2026-08-17** -- L0-B done, the port written, G1 oracle passing; G2/G3/G4 in flight.  Read `NOAH_PORT_RESULTS.md`; §4 below is the plan it was built against, with the amendments recorded in §4.8 |
 
 **A3 covers more than the plan scoped.**  Three physics sources, not one:
 `phys/module_sf_slab.F` (the scheme), `phys/module_sf_sfcdiags.F`, and the three elementwise
@@ -242,6 +242,10 @@ It was the easiest physics port in the project so far, as expected.
 
 Only start after A is landed and gated.  Roughly 5× the work of A.
 
+> **STATUS 2026-08-17 — B1–B7 and L0-B are implemented.**  `NOAH_PORT_RESULTS.md` is the
+> record; this section is the plan the work was done against.  §4.8 lists where the plan was
+> wrong or incomplete, which is the part worth reading if you are continuing it.
+
 ### 4.0 TASK L0-B — the fixture blocker Noah hits before any kernel work
 
 **The L0 fixture committed with slab (`02d6e63`) does NOT cover `sf_surface_physics = 2`.**
@@ -306,6 +310,93 @@ direct oracle.  Use it.
   `SNOPAC` only execute below freezing, so a warm-only fixture leaves the hardest arithmetic
   untested — the WSM5/WSM7 `RE_SNOW` defects were both cold-regime-only and both would have
   passed a warm gate.
+
+  **RESOLVED 2026-08-17: the calibration specialisation is NOT needed, and the reason is that
+  every GATED claim is an exactness claim.**  The oracle measured the restructured core
+  bit-identical to upstream on the host under both codegens, so the transcription gate needs no
+  tolerance; the whole-model gate compares host-vs-host arms (P vs H, sP vs sH) plus an
+  all-water fixture where Noah writes nothing and even the device arm must be byte-identical.
+  The host-vs-device difference is real but is *reported and attributed*, never gated — so
+  there is no tolerance to choose after seeing a result, which is the only thing the
+  calibration → freeze → fresh-acceptance chain exists to prevent.
+
+### 4.8 Where this plan was wrong or incomplete
+
+Recorded 2026-08-17, from doing it.
+
+- **B1 undercounted the call tree.**  The plan lists 27 routines; the actual set that needs
+  `!$acc routine seq` is `SFLX` plus **28** callees — 29 directives.  `DEVAP_hydro` and
+  `SFCDIF_off` are in the file but are never called and are correctly excluded.
+- **B1 missed the run-time-sized locals, which are the real device blocker.**  Twelve local
+  arrays in the call tree are dimensioned by the `NSOIL` dummy; inside an `acc routine seq`
+  each is a per-thread device-heap allocation.  They all had to be bounded by a new
+  compile-time `NSOLD`.  This is the same class of trap as slab's `FLUX`, but there is no
+  single array — there are twelve, spread over eight routines.
+- **B4 undercounted the abort sites and missed a `PRINT`.**  There are 5 reachable
+  `FATAL_ERROR` sites in the core (not 7 — two of the seven are the `#define`s), and
+  `FRH2O` also emits a `PRINT` from inside its Newton loop.  One of the five wrote a formatted
+  message into the module-level `err_message` string first, which is both a cross-column race
+  and a device formatted `WRITE`.
+- **The plan did not mention `iloc`/`jloc` as a problem.**  §1 of this plan calls them
+  "vestigial, not a race", which is right about upstream and wrong about the port: `SFLX`
+  *assigns* them, so in a per-column kernel every gang races to write them.  They are removed.
+- **`sh2o` is uninitialised in `wrfinput_d01`, but that turns out NOT to matter.**
+  `init_soil_2_ideal` does not set it and the LES case never did.  The obvious conclusion --
+  that every land column would start completely frozen, since `SMC - SH2O` is soil ice -- is
+  WRONG, and was written down here before being checked: `LSMINIT` recomputes `SH2O` for every
+  column from `TSLB` and `SMOIS`, and its `IF(.NOT.FNDSOILW)` guard is commented out
+  (`module_sf_noahdrv.F:2634`), so the recomputation is unconditional.  L0-B sets `sh2o`
+  anyway, for a self-consistent fixture and a meaningful sanity check, but it is not a fix.
+- **`process_soil_ideal`'s `INTENT(OUT)` arguments force the placement of L0-B's second half.**
+  It declares `xland, xice, vegfra, snow, canwat, ivgtyp, isltyp` as `INTENT(OUT)` and
+  `init_soil_2_ideal` assigns none of them, so anything set before the call is formally
+  undefined after it.
+- **The guard has to be `== 2`, not `/= 0`.**  §4.0 says "inside the existing
+  `sf_surface_physics /= 0` guard", which would have moved the slab port's published fixtures.
+  Guarding on `== 2` makes both the `= 0` and the `= 1` identity proofs trivial.
+- **Arms vary SIX objects, not two, and the reason is a linker symbol nobody had hit before.**
+  nvfortran emits a module-consistency symbol `_<module>_<n>_` into every object that `USE`s a
+  module.  The port changes `module_sf_noahlsm`'s public interface, so the number changes and
+  every consumer compiled against the other interface fails to LINK -- not to compile:
+  `undefined reference to '_module_sf_noahlsm_16_' from module_physics_init.o`.  An `nm` scan
+  of the clean archive gives five consumers -- but that is the LINKER's requirement, not
+  make's, and using it cost a further build: `main/depend.common`'s transitive dependents are
+  EIGHT, adding `module_sf_noah_seaice` and `module_sf_noah_seaice_drv`, which `USE` the core
+  for parameters that emit no consistency symbol yet still rebuild.  The closure that matters
+  is the dependency graph's, not the symbol scan's.  The slab port met the same mechanism as a *cosmetic* difference in
+  `ideal_em.o`; here it is a hard build failure, because the interface really changed.  Note
+  `module_physics_init.o` is one of phys/Makefile's `-O0` files, so the closure must be driven
+  by `make`, not by replaying a recovered compile line.
+- **A resumed build must regenerate `phys/*.f90`, not trust it.**  `phys/<stem>.f90` is a build
+  artefact.  After an arm loop aborts, it holds whatever the LAST ARM generated -- and the
+  without-`-w` recompile check then compiles that, not the live `.F`.  On the resume that found
+  this, the check reported four diagnostics against arm P's pre-port preprocessed driver
+  (`Argument missing for formal argument noah_ierr`) which had nothing to do with the live
+  source.  The same run also had to restore the canonical `main/*.mod` set first, for the same
+  reason.  Both are the slab port's "resume job reused its own stale pin" trap in new clothes:
+  a resume is only safe if every input it consumes is re-derived or hash-verified.
+- **nvfortran objects are not reproducible byte-for-byte, and this project already knew.**
+  Each embeds a compilation timestamp, a randomised module-consistency suffix and a temporary
+  LLVM IR filename, so identical source with identical flags still yields different objects.
+  UNIVERSAL_PORT_GATE section 2 states the rule; the slab port paid for it on `ideal_em.o`; and
+  this build still aborted a COMPLETED six-arm loop on an object-hash equality check left over
+  beside its own `.text` replacement.  A superseded check sitting next to its replacement is a
+  booby trap: it fails on correct input and looks like diligence.
+- **A resume that re-pins from the live tree can DESTROY the thing it is pinning.**  An
+  aborted arm loop leaves the tree holding that arm's staged (pre-port) sources; re-pinning
+  from it overwrote the frozen ported copies, and the ported driver then existed nowhere.  The
+  build's own "identical to the reference -- the port did not take" check caught it, and the
+  SHA-256 in `source_pins.sha256` -- written by the clean build and never rewritten on resume --
+  made an exact reconstruction possible and verifiable.  Fixes: an EXIT trap that always
+  restores the live sources, frozen copies treated as authoritative on resume, and a
+  reconciliation that distinguishes "an arm staged it" from "someone edited it".
+- **B3's positive control needed a second direction.**  Proving the device answer does not move
+  when the host tables are corrupted is only half of it: the corruption must also be shown to
+  change the HOST answer, or an inert corruption would pass silently.
+- **A branch-coverage check on the oracle earned its place immediately.**  Three of the
+  branches the case matrix claimed to reach were not reached on the first run (canopy `DRIP`,
+  dewfall, negative `ETP`), for real structural reasons.  Without the check, "0 differing"
+  would have been reported over code that never executed.
 
 ## 5. Validation rules carried over (non-negotiable)
 
