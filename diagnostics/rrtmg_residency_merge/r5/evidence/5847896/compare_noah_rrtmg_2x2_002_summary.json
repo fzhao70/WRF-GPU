@@ -1,0 +1,24 @@
+{
+  "noah_rrtmg_2x2": {
+    "reference_status": "COMPLETE",
+    "candidate_status": "COMPLETE",
+    "pair": "H:G",
+    "files": {
+      "wrfout_d01_0001-01-01_12:00:20": {
+        "byte_identical": true,
+        "reference_sha256": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33",
+        "candidate_sha256": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33"
+      }
+    },
+    "issues": [],
+    "variable_record_rows": 200,
+    "variables": 200,
+    "differing_variables": [],
+    "differing_elements": 0,
+    "byte_identical": true,
+    "new_G1_device_excess_fields": [],
+    "new_G1_control_excess_fields": [],
+    "unmapped_differing_fields": [],
+    "status": "EXACT"
+  }
+}

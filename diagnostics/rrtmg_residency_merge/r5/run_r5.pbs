@@ -1,0 +1,51 @@
+#!/bin/bash
+#PBS -N rrtmg_r5
+#PBS -A WYOM0247
+#PBS -q casper
+#PBS -l select=1:ncpus=4:mpiprocs=4:ngpus=4:mem=180GB:gpu_type=v100_32gb
+#PBS -l walltime=02:00:00
+#PBS -j oe
+set -euo pipefail
+abort() { echo "R5_RUN_FAILED=$*" >&2; exit 1; }
+[[ -n ${PBS_JOBID:-} ]] || abort 'must run as a human-submitted PBS job'
+R5_PACKET=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5
+cd "$R5_PACKET"
+module purge > /dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:${LD_LIBRARY_PATH:-}
+export OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+# ACC_NOTIFY=1 ON PURPOSE.  compare_model.exercise() counts CUDA launches matching
+# 'function=noahmpgpurun' out of rsl.error.*; with the trace off those counts are 0 and
+# would read as 'Noah-MP GPU never ran', which is false and is exactly the kind of
+# vacuous evidence this gate exists to prevent.  20 steps x 4 ranks is a tractable log.
+export NVCOMPILER_ACC_NOTIFY=1
+R5_RESULTS=$(mktemp -d "$R5_PACKET/results.${PBS_JOBID//[^A-Za-z0-9_.-]/_}.XXXXXX")
+export TMPDIR=$(mktemp -d "$R5_RESULTS/tmp.XXXXXX")
+ulimit -s unlimited
+echo "R5_MODEL_JOB=$PBS_JOBID NODE=$(hostname)"
+nvidia-smi --query-gpu=uuid,name --format=csv
+echo "R5_SUMMARY=$R5_RESULTS/summary.json"
+python3 run_r5.py \
+  --arm-h /glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe \
+  --arm-g /glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe \
+  --ideal /glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe \
+  --fixture-root "$R5_PACKET/../fixtures" \
+  --cases combo_2x2 null_rad_2x2 noah_rrtmg_2x2 \
+  --out "$R5_RESULTS/summary.json"
+
+# ---------------------------------------------------------------------------
+# R5 exercise proof for RADIATION.  compare_model.py's exercise() reports HFX/LH/TSK
+# (surface) and counts only noahmpgpurun launches, so it cannot show that RRTMG did
+# spatially varying work.  The plan requires "stated numbers showing spatially varying
+# radiative work -- not just non-zero", so run that pass explicitly over every wrfout
+# both arms produced.  A uniformly non-zero field would pass a non-zero test and is NOT
+# accepted here: spatially_varying requires >1 distinct value in the record.
+# ---------------------------------------------------------------------------
+RAD_PY=/glade/work/fzhao/conda-envs/export_data/bin/python
+find "$R5_RESULTS" -name 'wrfout_d01*' -print0 2>/dev/null \
+  | xargs -0 --no-run-if-empty "$RAD_PY" "$R5_PACKET/radiative_exercise.py" \
+  > "$R5_RESULTS/radiative_exercise.json" 2> "$R5_RESULTS/radiative_exercise.err" || true
+grep -h '^RAD_EXERCISE ' "$R5_RESULTS/radiative_exercise.json" || \
+  echo "RAD_EXERCISE: no wrfout under $R5_RESULTS; see radiative_exercise.err"
+echo "R5_RADIATIVE_EXERCISE=$R5_RESULTS/radiative_exercise.json"

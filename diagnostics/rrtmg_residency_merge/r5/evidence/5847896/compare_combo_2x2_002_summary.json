@@ -1,0 +1,24 @@
+{
+  "combo_2x2": {
+    "reference_status": "COMPLETE",
+    "candidate_status": "COMPLETE",
+    "pair": "H:G",
+    "files": {
+      "wrfout_d01_0001-01-01_12:00:20": {
+        "byte_identical": true,
+        "reference_sha256": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a",
+        "candidate_sha256": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a"
+      }
+    },
+    "issues": [],
+    "variable_record_rows": 281,
+    "variables": 281,
+    "differing_variables": [],
+    "differing_elements": 0,
+    "byte_identical": true,
+    "new_G1_device_excess_fields": [],
+    "new_G1_control_excess_fields": [],
+    "unmapped_differing_fields": [],
+    "status": "EXACT"
+  }
+}

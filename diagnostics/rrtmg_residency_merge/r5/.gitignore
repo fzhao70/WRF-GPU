@@ -1,0 +1,4 @@
+# Run scratch: each fixture dir holds a full staged WRF run directory (every *.TBL,
+# RRTMG/CAM/ozone/aerosol data file, rsl logs and wrfout) for both arms -- hundreds of MB
+# of copied inputs, not evidence. The distilled evidence is committed under r5/evidence/.
+results.*/

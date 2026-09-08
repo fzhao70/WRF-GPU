@@ -1,0 +1,15 @@
+fixture=combo_2x2
+  H acc_lines=88833 distinct_functions=82
+  G acc_lines=89273 distinct_functions=85
+  G_only_functions: function=ozn_p_int_resident function=ozn_time_int function=radiation_driver 
+  H_only_functions: 
+fixture=noah_rrtmg_2x2
+  H acc_lines=88952 distinct_functions=81
+  G acc_lines=89392 distinct_functions=84
+  G_only_functions: function=ozn_p_int_resident function=ozn_time_int function=radiation_driver 
+  H_only_functions: 
+fixture=null_rad_2x2
+  H acc_lines=83233 distinct_functions=75
+  G acc_lines=83233 distinct_functions=75
+  G_only_functions: 
+  H_only_functions: 

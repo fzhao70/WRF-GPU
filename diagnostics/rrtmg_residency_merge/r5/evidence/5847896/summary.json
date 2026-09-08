@@ -1,0 +1,839 @@
+{
+  "binaries": {
+    "arm_g": {
+      "expected_sha256": "673cd431df64511db92e5065259c5949e00c3f1828f751e5062b6ee1ab0c8b17",
+      "path": "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe",
+      "sha256": "673cd431df64511db92e5065259c5949e00c3f1828f751e5062b6ee1ab0c8b17"
+    },
+    "arm_h": {
+      "expected_sha256": "92b401f5d6d42a432a7118f47fc55040c525ddf5e97f3ff336a250c2ab327373",
+      "path": "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe",
+      "sha256": "92b401f5d6d42a432a7118f47fc55040c525ddf5e97f3ff336a250c2ab327373"
+    },
+    "ideal": {
+      "expected_sha256": "c4d56a4a77b14f7c3c6b1919a6e2b636615622c5bd6e589210b6cad0b833ae41",
+      "path": "/glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe",
+      "sha256": "c4d56a4a77b14f7c3c6b1919a6e2b636615622c5bd6e589210b6cad0b833ae41"
+    }
+  },
+  "canonical_support_root": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/run",
+  "cases": {
+    "combo_2x2": {
+      "arms": {
+        "G": {
+          "arm": "G",
+          "initial_hashes": {
+            "wrfinput_d01": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de"
+          },
+          "initial_sha256": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe"
+            ],
+            "elapsed_seconds": 44.12992614891846,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/G/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/G/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/G",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "3dac12a10c28748f991a5b2016bb36fd51cd2f1b882a7e9129d7e17973da66d4",
+            "wrfout_d01_0001-01-01_12:00:20": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a"
+          }
+        },
+        "H": {
+          "arm": "H",
+          "initial_hashes": {
+            "wrfinput_d01": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de"
+          },
+          "initial_sha256": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe"
+            ],
+            "elapsed_seconds": 46.487588030984625,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/H/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/H/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/H",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "3dac12a10c28748f991a5b2016bb36fd51cd2f1b882a7e9129d7e17973da66d4",
+            "wrfout_d01_0001-01-01_12:00:20": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a"
+          }
+        }
+      },
+      "case": "combo_2x2",
+      "comparisons": {
+        "wrfout_d01_0001-01-01_12:00:00": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/001/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/001/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/001/comparison"
+          ],
+          "elapsed_seconds": 8.482870249077678,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/001/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:00": {
+                "byte_identical": true,
+                "candidate_sha256": "3dac12a10c28748f991a5b2016bb36fd51cd2f1b882a7e9129d7e17973da66d4",
+                "reference_sha256": "3dac12a10c28748f991a5b2016bb36fd51cd2f1b882a7e9129d7e17973da66d4"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 281,
+            "variables": 281
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/001/comparison/summary.json"
+        },
+        "wrfout_d01_0001-01-01_12:00:20": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/002/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/002/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/002/comparison"
+          ],
+          "elapsed_seconds": 2.2250012499280274,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/002/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:20": {
+                "byte_identical": true,
+                "candidate_sha256": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a",
+                "reference_sha256": "58c978c6ea5628911e1a04b506d3adc4d4aa8e626ee999aa1cffd6455247ff6a"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 281,
+            "variables": 281
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/comparisons/002/comparison/summary.json"
+        }
+      },
+      "errors": [],
+      "fixture": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/fixtures/combo_2x2",
+      "fixture_hashes": {
+        "input_sounding": "6aed509b22519dcd933e3dc6ad57b60dbd0b7aa7a8b0edf983bb3c808a905b90",
+        "namelist.input": "2d876e9ae9813a7f25f8558f94c61bd5503a5c9d2bc6a7e820e6960bd9e50da6"
+      },
+      "ideal": {
+        "command": [
+          "mpiexec",
+          "-n",
+          "4",
+          "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+          "/glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe"
+        ],
+        "elapsed_seconds": 3.424960765056312,
+        "error": null,
+        "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7/ideal/launch.log",
+        "rc": 0
+      },
+      "job_id": "5847896.casper-pbs",
+      "missing_outputs": {
+        "G": [],
+        "H": []
+      },
+      "node": "casper30",
+      "nproc_x": 2,
+      "nproc_y": 2,
+      "null_control_failed": false,
+      "ranks": 4,
+      "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.combo_2x2.jinol9h7",
+      "shared_initial_hashes": {
+        "wrfinput_d01": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de"
+      },
+      "shared_initial_identical": true,
+      "shared_initial_sha256": "367f42b347c276169faf39a5da0dcf0f7fd9aa92957b281cba408b50f14f48de",
+      "support_files": [
+        "BROADBAND_CLOUD_GODDARD.bin",
+        "CAM_ABS_DATA",
+        "CAM_AEROPT_DATA",
+        "CAMtr_volume_mixing_ratio",
+        "CAMtr_volume_mixing_ratio.A1B",
+        "CAMtr_volume_mixing_ratio.A2",
+        "CAMtr_volume_mixing_ratio.RCP4.5",
+        "CAMtr_volume_mixing_ratio.RCP6",
+        "CAMtr_volume_mixing_ratio.RCP8.5",
+        "CAMtr_volume_mixing_ratio.SSP119",
+        "CAMtr_volume_mixing_ratio.SSP126",
+        "CAMtr_volume_mixing_ratio.SSP245",
+        "CAMtr_volume_mixing_ratio.SSP370",
+        "CAMtr_volume_mixing_ratio.SSP585",
+        "CCN_ACTIVATE.BIN",
+        "CLM_ALB_ICE_DFS_DATA",
+        "CLM_ALB_ICE_DRC_DATA",
+        "CLM_ASM_ICE_DFS_DATA",
+        "CLM_ASM_ICE_DRC_DATA",
+        "CLM_DRDSDT0_DATA",
+        "CLM_EXT_ICE_DFS_DATA",
+        "CLM_EXT_ICE_DRC_DATA",
+        "CLM_KAPPA_DATA",
+        "CLM_TAU_DATA",
+        "ETAMPNEW_DATA",
+        "ETAMPNEW_DATA.expanded_rain",
+        "ETAMPNEW_DATA.expanded_rain_DBL",
+        "ETAMPNEW_DATA_DBL",
+        "GENPARM.TBL",
+        "HLC.TBL",
+        "LANDUSE.TBL",
+        "NoahmpTable.TBL",
+        "README.namelist",
+        "README.physics_files",
+        "README.rasm_diag",
+        "README.tslist",
+        "RRTMG_LW_DATA",
+        "RRTMG_LW_DATA_DBL",
+        "RRTMG_SW_DATA",
+        "RRTMG_SW_DATA_DBL",
+        "RRTM_DATA",
+        "RRTM_DATA_DBL",
+        "SOILPARM.TBL",
+        "SOILPARM.TBL_Kishne_2017",
+        "STOCHPERT.TBL",
+        "URBPARM.TBL",
+        "URBPARM_LCZ.TBL",
+        "URBPARM_UZE.TBL",
+        "VEGPARM.TBL",
+        "aerosol.formatted",
+        "aerosol_lat.formatted",
+        "aerosol_lon.formatted",
+        "aerosol_plev.formatted",
+        "bulkdens.asc_s_0_03_0_9",
+        "bulkradii.asc_s_0_03_0_9",
+        "capacity.asc",
+        "co2_trans",
+        "coeff_p.asc",
+        "coeff_q.asc",
+        "constants.asc",
+        "create_p3_lookupTable_1.f90-v5.4",
+        "create_p3_lookupTable_2.f90-v5.3",
+        "eclipse_besselian_elements.dat",
+        "grib2map.tbl",
+        "gribmap.txt",
+        "ishmael-gamma-tab.bin",
+        "ishmael-qi-qc.bin",
+        "ishmael-qi-qr.bin",
+        "kernels.asc_s_0_03_0_9",
+        "kernels_z.asc",
+        "masses.asc",
+        "ozone.formatted",
+        "ozone_lat.formatted",
+        "ozone_plev.formatted",
+        "p3_lookupTable_1.dat-v5.4_2momI",
+        "p3_lookupTable_1.dat-v5.4_3momI",
+        "p3_lookupTable_2.dat-v5.3",
+        "snicar_drdt_bst_fit_60_c070416.nc",
+        "snicar_optics_480bnd_c012422.nc",
+        "snicar_optics_5bnd_c013122.nc",
+        "termvels.asc",
+        "tr49t67",
+        "tr49t85",
+        "tr67t85",
+        "wind-turbine-1.tbl"
+      ],
+      "wrfout_identical": true
+    },
+    "noah_rrtmg_2x2": {
+      "arms": {
+        "G": {
+          "arm": "G",
+          "initial_hashes": {
+            "wrfinput_d01": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00"
+          },
+          "initial_sha256": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe"
+            ],
+            "elapsed_seconds": 42.87666469300166,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/G/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/G/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/G",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "3aaa5e8137e99c41950577baba2202a6e0405dce8fe7029de506c1ff214be164",
+            "wrfout_d01_0001-01-01_12:00:20": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33"
+          }
+        },
+        "H": {
+          "arm": "H",
+          "initial_hashes": {
+            "wrfinput_d01": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00"
+          },
+          "initial_sha256": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe"
+            ],
+            "elapsed_seconds": 44.984234158997424,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/H/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/H/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/H",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "3aaa5e8137e99c41950577baba2202a6e0405dce8fe7029de506c1ff214be164",
+            "wrfout_d01_0001-01-01_12:00:20": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33"
+          }
+        }
+      },
+      "case": "noah_rrtmg_2x2",
+      "comparisons": {
+        "wrfout_d01_0001-01-01_12:00:00": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/001/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/001/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/001/comparison"
+          ],
+          "elapsed_seconds": 2.373285635956563,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/001/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:00": {
+                "byte_identical": true,
+                "candidate_sha256": "3aaa5e8137e99c41950577baba2202a6e0405dce8fe7029de506c1ff214be164",
+                "reference_sha256": "3aaa5e8137e99c41950577baba2202a6e0405dce8fe7029de506c1ff214be164"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 200,
+            "variables": 200
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/001/comparison/summary.json"
+        },
+        "wrfout_d01_0001-01-01_12:00:20": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/002/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/002/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/002/comparison"
+          ],
+          "elapsed_seconds": 2.223929501022212,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/002/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:20": {
+                "byte_identical": true,
+                "candidate_sha256": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33",
+                "reference_sha256": "4ed7c118eb5f2bb0969a094c43d35a5acfa061eb1514801c7958722ea443fa33"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 200,
+            "variables": 200
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/comparisons/002/comparison/summary.json"
+        }
+      },
+      "errors": [],
+      "fixture": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/fixtures/noah_rrtmg_2x2",
+      "fixture_hashes": {
+        "input_sounding": "6aed509b22519dcd933e3dc6ad57b60dbd0b7aa7a8b0edf983bb3c808a905b90",
+        "namelist.input": "bc719d3028cb1fe5984013e7ebe477c1037fd2f5aa3e9e1fa8788a26b28a2a91"
+      },
+      "ideal": {
+        "command": [
+          "mpiexec",
+          "-n",
+          "4",
+          "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+          "/glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe"
+        ],
+        "elapsed_seconds": 2.7723903629230335,
+        "error": null,
+        "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q/ideal/launch.log",
+        "rc": 0
+      },
+      "job_id": "5847896.casper-pbs",
+      "missing_outputs": {
+        "G": [],
+        "H": []
+      },
+      "node": "casper30",
+      "nproc_x": 2,
+      "nproc_y": 2,
+      "null_control_failed": false,
+      "ranks": 4,
+      "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.noah_rrtmg_2x2.gbjrnq9q",
+      "shared_initial_hashes": {
+        "wrfinput_d01": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00"
+      },
+      "shared_initial_identical": true,
+      "shared_initial_sha256": "19a297a8c64d3a67e9a290deaff3dcf476122671427741f339f14bf5876ffb00",
+      "support_files": [
+        "BROADBAND_CLOUD_GODDARD.bin",
+        "CAM_ABS_DATA",
+        "CAM_AEROPT_DATA",
+        "CAMtr_volume_mixing_ratio",
+        "CAMtr_volume_mixing_ratio.A1B",
+        "CAMtr_volume_mixing_ratio.A2",
+        "CAMtr_volume_mixing_ratio.RCP4.5",
+        "CAMtr_volume_mixing_ratio.RCP6",
+        "CAMtr_volume_mixing_ratio.RCP8.5",
+        "CAMtr_volume_mixing_ratio.SSP119",
+        "CAMtr_volume_mixing_ratio.SSP126",
+        "CAMtr_volume_mixing_ratio.SSP245",
+        "CAMtr_volume_mixing_ratio.SSP370",
+        "CAMtr_volume_mixing_ratio.SSP585",
+        "CCN_ACTIVATE.BIN",
+        "CLM_ALB_ICE_DFS_DATA",
+        "CLM_ALB_ICE_DRC_DATA",
+        "CLM_ASM_ICE_DFS_DATA",
+        "CLM_ASM_ICE_DRC_DATA",
+        "CLM_DRDSDT0_DATA",
+        "CLM_EXT_ICE_DFS_DATA",
+        "CLM_EXT_ICE_DRC_DATA",
+        "CLM_KAPPA_DATA",
+        "CLM_TAU_DATA",
+        "ETAMPNEW_DATA",
+        "ETAMPNEW_DATA.expanded_rain",
+        "ETAMPNEW_DATA.expanded_rain_DBL",
+        "ETAMPNEW_DATA_DBL",
+        "GENPARM.TBL",
+        "HLC.TBL",
+        "LANDUSE.TBL",
+        "NoahmpTable.TBL",
+        "README.namelist",
+        "README.physics_files",
+        "README.rasm_diag",
+        "README.tslist",
+        "RRTMG_LW_DATA",
+        "RRTMG_LW_DATA_DBL",
+        "RRTMG_SW_DATA",
+        "RRTMG_SW_DATA_DBL",
+        "RRTM_DATA",
+        "RRTM_DATA_DBL",
+        "SOILPARM.TBL",
+        "SOILPARM.TBL_Kishne_2017",
+        "STOCHPERT.TBL",
+        "URBPARM.TBL",
+        "URBPARM_LCZ.TBL",
+        "URBPARM_UZE.TBL",
+        "VEGPARM.TBL",
+        "aerosol.formatted",
+        "aerosol_lat.formatted",
+        "aerosol_lon.formatted",
+        "aerosol_plev.formatted",
+        "bulkdens.asc_s_0_03_0_9",
+        "bulkradii.asc_s_0_03_0_9",
+        "capacity.asc",
+        "co2_trans",
+        "coeff_p.asc",
+        "coeff_q.asc",
+        "constants.asc",
+        "create_p3_lookupTable_1.f90-v5.4",
+        "create_p3_lookupTable_2.f90-v5.3",
+        "eclipse_besselian_elements.dat",
+        "grib2map.tbl",
+        "gribmap.txt",
+        "ishmael-gamma-tab.bin",
+        "ishmael-qi-qc.bin",
+        "ishmael-qi-qr.bin",
+        "kernels.asc_s_0_03_0_9",
+        "kernels_z.asc",
+        "masses.asc",
+        "ozone.formatted",
+        "ozone_lat.formatted",
+        "ozone_plev.formatted",
+        "p3_lookupTable_1.dat-v5.4_2momI",
+        "p3_lookupTable_1.dat-v5.4_3momI",
+        "p3_lookupTable_2.dat-v5.3",
+        "snicar_drdt_bst_fit_60_c070416.nc",
+        "snicar_optics_480bnd_c012422.nc",
+        "snicar_optics_5bnd_c013122.nc",
+        "termvels.asc",
+        "tr49t67",
+        "tr49t85",
+        "tr67t85",
+        "wind-turbine-1.tbl"
+      ],
+      "wrfout_identical": true
+    },
+    "null_rad_2x2": {
+      "arms": {
+        "G": {
+          "arm": "G",
+          "initial_hashes": {
+            "wrfinput_d01": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf"
+          },
+          "initial_sha256": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe"
+            ],
+            "elapsed_seconds": 7.938013239065185,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/G/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/G/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/G",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "0fce8ec02223434914477323ed3526487dc6b64d9766a3600ac2a4198a2cda65",
+            "wrfout_d01_0001-01-01_12:00:20": "415bcd832229034f44b47983a5641d6b01ba61dec461d2977423b6b77c98a537"
+          }
+        },
+        "H": {
+          "arm": "H",
+          "initial_hashes": {
+            "wrfinput_d01": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf"
+          },
+          "initial_sha256": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf",
+          "launch": {
+            "command": [
+              "mpiexec",
+              "-n",
+              "4",
+              "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+              "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe"
+            ],
+            "elapsed_seconds": 8.08535337203648,
+            "error": null,
+            "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/H/wrf/launch.log",
+            "rc": 0
+          },
+          "rc": 0,
+          "run_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/H/wrf",
+          "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/H",
+          "status": "COMPLETE",
+          "success_complete_wrf": true,
+          "wrfout_hashes": {
+            "wrfout_d01_0001-01-01_12:00:00": "0fce8ec02223434914477323ed3526487dc6b64d9766a3600ac2a4198a2cda65",
+            "wrfout_d01_0001-01-01_12:00:20": "415bcd832229034f44b47983a5641d6b01ba61dec461d2977423b6b77c98a537"
+          }
+        }
+      },
+      "case": "null_rad_2x2",
+      "comparisons": {
+        "wrfout_d01_0001-01-01_12:00:00": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/001/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/001/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/001/comparison"
+          ],
+          "elapsed_seconds": 2.2232726579532027,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/001/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:00": {
+                "byte_identical": true,
+                "candidate_sha256": "0fce8ec02223434914477323ed3526487dc6b64d9766a3600ac2a4198a2cda65",
+                "reference_sha256": "0fce8ec02223434914477323ed3526487dc6b64d9766a3600ac2a4198a2cda65"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 249,
+            "variables": 249
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/001/comparison/summary.json"
+        },
+        "wrfout_d01_0001-01-01_12:00:20": {
+          "command": [
+            "/glade/work/fzhao/conda-envs/export_data/bin/python",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py",
+            "--reference",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/002/H.json",
+            "--candidate",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/002/G.json",
+            "--output",
+            "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/002/comparison"
+          ],
+          "elapsed_seconds": 2.1752622689818963,
+          "error": null,
+          "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/002/compare.log",
+          "rc": 0,
+          "result": {
+            "byte_identical": true,
+            "candidate_status": "COMPLETE",
+            "differing_elements": 0,
+            "differing_variables": [],
+            "files": {
+              "wrfout_d01_0001-01-01_12:00:20": {
+                "byte_identical": true,
+                "candidate_sha256": "415bcd832229034f44b47983a5641d6b01ba61dec461d2977423b6b77c98a537",
+                "reference_sha256": "415bcd832229034f44b47983a5641d6b01ba61dec461d2977423b6b77c98a537"
+              }
+            },
+            "issues": [],
+            "new_G1_control_excess_fields": [],
+            "new_G1_device_excess_fields": [],
+            "pair": "H:G",
+            "reference_status": "COMPLETE",
+            "status": "EXACT",
+            "unmapped_differing_fields": [],
+            "variable_record_rows": 249,
+            "variables": 249
+          },
+          "status": "EXACT",
+          "summary_json": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/comparisons/002/comparison/summary.json"
+        }
+      },
+      "errors": [],
+      "fixture": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/fixtures/null_rad_2x2",
+      "fixture_hashes": {
+        "input_sounding": "6aed509b22519dcd933e3dc6ad57b60dbd0b7aa7a8b0edf983bb3c808a905b90",
+        "namelist.input": "6d6f2db9d4ed46fbe77d4fc219f2e3e017cc3a5d8f06e3e51d9a98b45a830f82"
+      },
+      "ideal": {
+        "command": [
+          "mpiexec",
+          "-n",
+          "4",
+          "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh",
+          "/glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe"
+        ],
+        "elapsed_seconds": 3.1731616790639237,
+        "error": null,
+        "log": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej/ideal/launch.log",
+        "rc": 0
+      },
+      "job_id": "5847896.casper-pbs",
+      "missing_outputs": {
+        "G": [],
+        "H": []
+      },
+      "node": "casper30",
+      "nproc_x": 2,
+      "nproc_y": 2,
+      "null_control_failed": false,
+      "ranks": 4,
+      "scratch": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/rrtmg_residency_merge/r5/results.5847896.casper-pbs.jE4ROt/rrtmg-r5.5847896.casper-pbs.null_rad_2x2.anycstej",
+      "shared_initial_hashes": {
+        "wrfinput_d01": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf"
+      },
+      "shared_initial_identical": true,
+      "shared_initial_sha256": "268906e083111fc2b538c83d3200f3b54125f43b48165034883e3252e2189bbf",
+      "support_files": [
+        "BROADBAND_CLOUD_GODDARD.bin",
+        "CAM_ABS_DATA",
+        "CAM_AEROPT_DATA",
+        "CAMtr_volume_mixing_ratio",
+        "CAMtr_volume_mixing_ratio.A1B",
+        "CAMtr_volume_mixing_ratio.A2",
+        "CAMtr_volume_mixing_ratio.RCP4.5",
+        "CAMtr_volume_mixing_ratio.RCP6",
+        "CAMtr_volume_mixing_ratio.RCP8.5",
+        "CAMtr_volume_mixing_ratio.SSP119",
+        "CAMtr_volume_mixing_ratio.SSP126",
+        "CAMtr_volume_mixing_ratio.SSP245",
+        "CAMtr_volume_mixing_ratio.SSP370",
+        "CAMtr_volume_mixing_ratio.SSP585",
+        "CCN_ACTIVATE.BIN",
+        "CLM_ALB_ICE_DFS_DATA",
+        "CLM_ALB_ICE_DRC_DATA",
+        "CLM_ASM_ICE_DFS_DATA",
+        "CLM_ASM_ICE_DRC_DATA",
+        "CLM_DRDSDT0_DATA",
+        "CLM_EXT_ICE_DFS_DATA",
+        "CLM_EXT_ICE_DRC_DATA",
+        "CLM_KAPPA_DATA",
+        "CLM_TAU_DATA",
+        "ETAMPNEW_DATA",
+        "ETAMPNEW_DATA.expanded_rain",
+        "ETAMPNEW_DATA.expanded_rain_DBL",
+        "ETAMPNEW_DATA_DBL",
+        "GENPARM.TBL",
+        "HLC.TBL",
+        "LANDUSE.TBL",
+        "NoahmpTable.TBL",
+        "README.namelist",
+        "README.physics_files",
+        "README.rasm_diag",
+        "README.tslist",
+        "RRTMG_LW_DATA",
+        "RRTMG_LW_DATA_DBL",
+        "RRTMG_SW_DATA",
+        "RRTMG_SW_DATA_DBL",
+        "RRTM_DATA",
+        "RRTM_DATA_DBL",
+        "SOILPARM.TBL",
+        "SOILPARM.TBL_Kishne_2017",
+        "STOCHPERT.TBL",
+        "URBPARM.TBL",
+        "URBPARM_LCZ.TBL",
+        "URBPARM_UZE.TBL",
+        "VEGPARM.TBL",
+        "aerosol.formatted",
+        "aerosol_lat.formatted",
+        "aerosol_lon.formatted",
+        "aerosol_plev.formatted",
+        "bulkdens.asc_s_0_03_0_9",
+        "bulkradii.asc_s_0_03_0_9",
+        "capacity.asc",
+        "co2_trans",
+        "coeff_p.asc",
+        "coeff_q.asc",
+        "constants.asc",
+        "create_p3_lookupTable_1.f90-v5.4",
+        "create_p3_lookupTable_2.f90-v5.3",
+        "eclipse_besselian_elements.dat",
+        "grib2map.tbl",
+        "gribmap.txt",
+        "ishmael-gamma-tab.bin",
+        "ishmael-qi-qc.bin",
+        "ishmael-qi-qr.bin",
+        "kernels.asc_s_0_03_0_9",
+        "kernels_z.asc",
+        "masses.asc",
+        "ozone.formatted",
+        "ozone_lat.formatted",
+        "ozone_plev.formatted",
+        "p3_lookupTable_1.dat-v5.4_2momI",
+        "p3_lookupTable_1.dat-v5.4_3momI",
+        "p3_lookupTable_2.dat-v5.3",
+        "snicar_drdt_bst_fit_60_c070416.nc",
+        "snicar_optics_480bnd_c012422.nc",
+        "snicar_optics_5bnd_c013122.nc",
+        "termvels.asc",
+        "tr49t67",
+        "tr49t85",
+        "tr67t85",
+        "wind-turbine-1.tbl"
+      ],
+      "wrfout_identical": true
+    }
+  },
+  "changed_pinned_files": [],
+  "comparator_python": "/glade/work/fzhao/conda-envs/export_data/bin/python",
+  "execution_failed": false,
+  "pinned_files_sha256": {
+    "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/gpu_bind_pbs.sh": "162673a506b6fcde97ffb33a7717612f2c123faef96d405b47f134b9649b5abb",
+    "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w6_oracle/matched_control_envelope.tsv": "002ae47c7076b4393fe6260a8aeb39554e97a1cacd4884644129ac7bb79bc56a",
+    "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/G1_WRF_field_map.json": "ee6e96d572dc420cd8a0bbca0f19ef6740894fd8108d053be90b79416f61e222",
+    "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/noahmp_port/w7_gates/compare_model.py": "304dba33f690f99df60d45d8b27384d5ea65dc30f245d4e6e724e927cb97ec18",
+    "/glade/derecho/scratch/fzhao/tmp/rrtmg-arm-build.H.5846345.casper-pbs.sxtXTl/tree/main/ideal.exe": "c4d56a4a77b14f7c3c6b1919a6e2b636615622c5bd6e589210b6cad0b833ae41",
+    "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/G/wrf.exe": "673cd431df64511db92e5065259c5949e00c3f1828f751e5062b6ee1ab0c8b17",
+    "/glade/derecho/scratch/fzhao/tmp/rrtmg-g2-relink.oyk954qv/H/wrf.exe": "92b401f5d6d42a432a7118f47fc55040c525ddf5e97f3ff336a250c2ab327373"
+  },
+  "schema": "r5_run/1"
+}
