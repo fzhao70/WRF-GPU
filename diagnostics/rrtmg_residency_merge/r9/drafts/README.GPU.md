@@ -1,0 +1,286 @@
+# Running the GPU (OpenACC) build of this WRF tree
+
+This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, four microphysics
+schemes (Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave +
+shortwave radiation chain, and the thermal-diffusion slab land surface.
+Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc). It is written
+from the failures that actually happened, so do not skip the verification steps — several of
+them exist because the obvious check silently lies.
+
+Current branch: `phase8-rrtmg-sw-inatm`, fast-forwarded to `phase9-rrtmg-residency` at `00db44c71eec1a602799938f870a1d4f651b0179`.
+
+R8 revision 2 records **overall PASS for the declared fixed single-domain scope**:
+G1 **CARRIED BY HASH, not re-executed**; G2 PASS; G3 PASS; G4 PASS.
+**Overall PASS does not mean no open items.** The packet carries ten residuals;
+R9 was NOT APPLIED when this post-application branch record was drafted.
+The packet and report are `diagnostics/rrtmg_residency_merge/r8/rrtmg_residency_result_reference.json`
+and `diagnostics/rrtmg_residency_merge/r8/R8_AUDIT.md`, SHA-256 respectively
+`81aee23fa2cae98a482025ec3538a231b4f6eafad5109a3dc87e0eef43a078ed` and
+`5caf28d90e64c43c0af20060a933574c269120267ddcb8b9a7cc9b458075dbec`.
+The original overall/G2/G3 FAILED verdicts remain in the R8 v1 packet.
+The revised final acceptance chain is not established by the retained logs:
+`audit_acceptance.v2.txt` has no terminal exit, `verify_acceptance.v2.txt` has
+exit 1, and `negative_control_output.v2.txt` is absent. The successful old
+acceptance chain accompanies overall FAILED. Human admission must resolve this
+record discrepancy; the packet's PASS verdict alone does not resolve it.
+
+G2 closed under the disclosed gate amendment committed as `00db44c` plus job
+`5856641`: byte-identical link command, identical host executable sections and
+device code; SASS differs only in one temporary-path identifier line per arm.
+Whole relink binaries and archive packaging are not byte-identical to the pins.
+G3 adds `5859459` (`combo_1x2` only), `5859460` (`night`, SW called 20 times per
+rank and inert), and `5859444` (combo 400x400x100, 61 steps, traced launches and
+nonuniform radiation). This is no Noah or 600-step launch-trace claim and supplies
+no new timing samples; the old R7 timings remain untraced.
+
+R5/G3 records whole-model H-vs-G bit-identity for `combo_2x2`, `noah_rrtmg_2x2`
+and `null_rad_2x2` at 100x100x100, 20 s. The two radiation fixtures have three
+G-only GPU functions (`radiation_driver`, `ozn_time_int`, `ozn_p_int_resident`);
+the null control has none (`diagnostics/rrtmg_residency_merge/r5/R5_RESULTS.md`,
+sections 1, 2 and 5).
+
+R6 measured sampled device-memory high-water in job `5848760.casper-pbs`:
+H 10731 MiB (32.75% of 32768 MiB), G 4971 MiB (15.17%), at 100x100x100, 20 s.
+G is lower, opposite to the plan's +161 MiB expectation; this is one run per arm
+and whole-card framebuffer occupancy, not an allocation ledger
+(`diagnostics/rrtmg_residency_merge/r6/R6_RESULTS.md`, sections 1-2).
+
+R7 job `5848763.casper-pbs` used 400x400x100, 600 steps, four runs per arm per
+estimand. Cumulative window-sum changes (steps 4-599) are combo -1.197428% and
+noah -1.589886%; both exceed their repeat spans. Both step-median changes are
+below the repeat floor: at STEPRA=60 radiation runs on about 9 of the 596
+window steps, so that metric does not resolve the cumulative timing effect.
+All 16 runs have byte-identical wrfout files across repeats and H/G within each
+estimand; combo and noah are separate comparisons. Source:
+`diagnostics/rrtmg_residency_merge/r7/results.5848763.casper-pbs.yJbTKd/summary.json`
+(`runs[*].score.sum_s`, `estimands.*.step_median`, `matched_400_history_identity`);
+the combo window sum is re-derived from the per-run scores.
+
+Ten retained residuals (packet IDs 1, 2, 5-12; detail and future closure in R8):
+
+- 1: G1 numerical evidence is inherited by source hash, not re-executed.
+- 2: Stage C's vertical-geometry abort is **accepted and unresolved**, reachable
+  unguarded outside the declared fixed single-domain scope. Fatal:
+  `phys/module_ra_rrtmg_sw.F:12375`; vertical nesting:
+  `share/mediation_integrate.F:678`. Acceptance did not repair the defect.
+- 5: R6 magnitude is n=1 per arm, sampled whole-card occupancy without uncertainty;
+  all process-accounted peaks are 608 MiB, a blind counter, not equal memory use.
+- 6: R7 step medians miss sparse radiation work; the producer omitted the combo
+  cumulative aggregate and used a different median window. Reanalysis is separate.
+- 7: Merge/carrier and builder admission remain separate; R9 was not applied at
+  drafting, and CONFIG_SHA still prevents build admission after tree repinning.
+- 8: Earlier timing submission refusal is retained; its approximate duration is
+  attributed, with final scheduler accounting unavailable.
+- 9: Actual alternating H/G timing order differs from the prescribed balanced
+  crossover; drift and order effects remain unbalanced.
+- 10: The gate was amended after the failed grading, then committed unchanged;
+  gate history and relink packaging differences remain disclosed provenance limits.
+- 11: Trace proof is combo/61 steps only; the node guard is a name-pattern check,
+  not a known-node inventory. Trace timings are excluded.
+- 12: The historical combo job's claimed night scope was false; the corrected
+  scope and original harness are retained. Final PBS accounting is not retained.
+
+Historical landmarks: `02d6e63` slab land surface, `ae17b88` RRTMG step 18
+(cloud-overlap modes + both McICA RNGs), `fa63eca`/`a099ba8` RRTMG SW/LW driver staging.
+The step 6a–6c g-point work was reverted at `88e2a82` — see
+`phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it.
+
+**Before porting anything else, read `UNIVERSAL_PORT_GATE.md`.** It is the acceptance
+procedure for a port in this tree — four gates and one packet — and it replaced the
+seven-gate durable-packet chain on 2026-08-16.
+
+**Running the land surface:** `sf_surface_physics=1` needs `isfflx=1`. At `isfflx=2` the
+surface layer skips its flux block, `FLHC`/`FLQC` stay zero and the surface energy budget is
+degenerate — the scheme runs and does nothing. The LES land/sea mask is the single namelist
+scalar `ideal_xland` (1=land, 2=water); a mixed mask is impossible, because `phy_init`
+overwrites `XLAND` domain-wide (`module_physics_init.F:1259`).
+
+---
+
+## 1. Environment
+
+```bash
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export WRF_GPU_ARCH=v100        # selects cc70 flags in arch/configure.defaults
+ulimit -s unlimited
+```
+
+**GPU architecture:** the build targets `cc70` (Volta) and must pin the CUDA version:
+`-gpu=cuda12.9,cc70,lineinfo,mem:managed`. **CUDA 13 dropped cc70 support** — if the compile
+dies with an unsupported-arch error after an nvhpc upgrade, that is why. `-tp` takes a single
+value (`skylake` for the V100 nodes).
+
+**Managed memory is load-bearing.** The build uses `-gpu=mem:managed`; all WRF state lives in
+managed allocations and host↔device movement is by page fault. Unported (host) physics simply
+works — it faults pages back. Do not add `!$acc declare create` to data the host also writes
+between kernels: that creates a *second*, separate device copy and the kernel reads stale data
+(this exact bug produced `CUDA_ERROR_LAUNCH_FAILED` in the LW port).
+
+## 2. Configure
+
+```bash
+./configure          # choose 86 (NVHPC OpenACC GPU, dmpar), nesting 1
+```
+
+**There is no separate V100 menu entry — that is deliberate.** Option 86's stanza emits a
+GPU TARGET SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at BUILD time
+(`a100` | `v100` | `portable`, **default `v100`**), so one configure serves both node types.
+The menu label lists both architectures.
+
+Since the commit that added this section, everything that used to need hand-patching after
+`./configure` is generated automatically (the switch block lives in `arch/configure.defaults`;
+the netcdf `lib64` path and the `-lnetcdf` detection fix live in `arch/Config.pl` and
+`configure`). After any configure, verify rather than patch:
+
+```bash
+grep -c 'WRF_GPU_ARCH' configure.wrf          # >0: switch block present
+grep 'lnetcdff -lnetcdf' configure.wrf        # BOTH libraries on the link line
+```
+
+If either check fails on a future WRF version bump, the reference is
+`phase0/configure.wrf.known-good-v100`. `external/io_netcdf/makefile` carries its own
+`-L$(NETCDFPATH)/lib64` in-tree.
+
+## 3. Build
+
+```bash
+./compile -j 1 em_les > compile.log 2>&1
+```
+
+**`-j 1` is mandatory for a full build.** WRF's build races on `.mod` files at `-j > 1`
+(`NVFORTRAN-F-0004-Unable to open MODULE file ...`). Incremental single-file rebuilds are safe
+to run in parallel with nothing.
+
+### 3a. VERIFYING the build — rc=0 is NOT a build check
+
+Three independent things have each produced a "successful" build that was broken:
+
+1. **The makefile swallows NVVM backend failures** (`Error 2 (ignored)`), so `./compile`
+   returns 0 with no object produced. An NVVM failure is neither an `NVFORTRAN-S-` nor `-F-`
+   diagnostic, so grepping severities also misses it.
+2. **The build passes `-w`**, which hides warnings that matter — e.g. `NVFORTRAN-W-1054`
+   (module variable used in an acc routine without `declare create`), which means the device
+   code reads garbage while compiling "clean".
+3. **A partial link can still produce an exe** — a wrf.exe ~6 MB smaller than usual came from
+   a `libwrflib.a` missing the entire phys directory.
+
+So after every build, check ALL of:
+
+```bash
+grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' compile.log   # MUST be 0
+ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o           # objects EXIST
+ls -l main/wrf.exe main/ideal.exe                                    # exes exist; wrf.exe ~78 MB
+```
+
+For any change to an OpenACC file, also recompile that one file by hand **without `-w`** and
+require zero `NVFORTRAN-W` (the command line is in `phase0/SESSION_2026-08-05_HANDOFF.md` §5).
+
+## 4. Running — the two things that silently void a run
+
+### 4a. `LD_LIBRARY_PATH` needs lib64 too
+
+```bash
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+```
+
+Without `lib64` the exe dies at load with **exit code 127** and no error text in rsl.
+
+### 4b. EVERY multi-rank run must go through `gpu_bind.sh`
+
+```bash
+mpiexec -n 4 /path/to/phase0/gpu_bind.sh ./wrf.exe
+```
+
+`gpu_bind.sh` is two lines — it maps each MPI rank to its own GPU via
+`CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK`. **This build has no internal binding**
+(the `acc_set_device_num` block in `module_wrf_top.F` is behind `#ifdef _ACCEL`, which is not
+defined), so without the wrapper **all ranks share GPU 0**. Measured cost of forgetting it:
+2.8× slower (205.8 vs 72.3 s radiation calls), with `nvidia-smi` showing one GPU at 32 GB and
+the rest at 9 MiB. It voided a whole session of measurements once. Check `nvidia-smi` early in
+any long run: all GPUs should show similar memory.
+
+### 4c. PBS template (Casper, 4 ranks / 4 V100)
+
+```bash
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=300GB:gpu_type=v100_8way
+module purge; module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
+ulimit -s unlimited
+cd <rundir>
+mpiexec -n 4 <phase0>/gpu_bind.sh ./ideal.exe
+mpiexec -n 4 <phase0>/gpu_bind.sh ./wrf.exe
+```
+
+Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the GPU project
+code. RRTMG runs need `ozone_plev.formatted`, `CAMtr_volume_mixing_ratio*` etc. linked into the
+run directory or WRF aborts with `FIO-F-209` before step 1.
+
+## 5. Correctness gates
+
+```bash
+bash phase0/harness/regress_correct.sh <label> <path/to/wrf.exe> <path/to/ideal.exe>
+```
+
+Runs six cases: `dry1step dry100 kesshort kessler radshort radcloud` (100³, 4 ranks, bound).
+How to read them — **the PASS/FAIL word is not the signal**:
+
+- The four non-radiation cases must reproduce the current reference vector EXACTLY for any
+  order-preserving change.
+- `radshort`/`radcloud` print FAIL against a stale 1e-6 tolerance regardless; judge them by
+  diffing **all ~74 per-field rows against the PREVIOUS step's own gate log**, not against a
+  remembered vector (a stale reference vector in the handoff once made a correct change look
+  like a regression for a whole step).
+- Once a change moves arithmetic onto the device, bit-identity is impossible (FMA contraction);
+  the bar becomes magnitude: ~1e-12 relative is noise, near 1e-6 on radiation fields is a
+  defect. SWDOWN's agreement with the independent host reference (~1e-5) is the anchor.
+
+**Known blind spots of the gates** (things they cannot catch, learned the hard way):
+uniform-surface cases hide per-column scalar bugs (`tbound`); 100³ gives ncol=50, so
+launch-shape bugs that need ncol≈200 pass the gates and crash at 400³ — **smoke-test any
+launch-shape change at 400³**; and RAINNC is identically zero in some cases, so those paths are
+simply not exercised.
+
+## 6. Measuring performance
+
+Protocol that survives this cluster's variability:
+
+- 400³, 4 ranks / 4 GPUs, `v100_8way`, through `gpu_bind.sh`, run dir `phase0/run_rad_400x4`.
+- **Never compare timings across jobs.** Node-to-node variation once manufactured a convincing
+  +9.1% regression that did not exist. Run both binaries **A/B/A/B interleaved in ONE job on
+  ONE node**, and read A1-vs-A2 / B1-vs-B2 first — that spread is the noise floor; only a gap
+  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`.
+- Parse `rsl.out.0000`'s `Timing for main` lines; calls >50 s are radiation, the rest is the
+  ordinary step. Record peak GPU memory per device from `nvidia-smi` — an unbalanced pattern
+  means the binding failed.
+- `radt` is in **minutes**. The perf namelist uses `radt=1` (radiation every 60 steps at
+  dt=1 s), which is the aggressive end of real LES practice (1–5 min).
+- **Time every refactor, including "pure enabling" ones.** A bit-identical gate says nothing
+  about cost: three enabling commits once stacked into a 2.8× radiation-call regression before
+  anything was timed.
+
+Reference numbers (400³/4 ranks, per radiation call): host everything 87.8 s → LW ported
+72.9 s → SW ported (`91d9da6`) **68.3 s**; ordinary step ~0.48 s. Per-phase SW attribution and
+the ranked remaining optimization targets are in the handoff §26/§28.
+
+## 7. Where the detail lives
+
+**For the current post-step-18 host/device boundary audit and the ordered diagnosis/improvement
+plan, read `RRTMG_GPU_DIAGNOSIS.md`.** It separates current structural evidence from historical
+phase measurements and documents the remaining LW copy-back, outer-driver, SW allocation, and
+compaction boundaries.
+
+**If you are here to make radiation faster, start with
+`phase0/RRTMG_OPTIMIZATION_PLAN.md`** — the consolidated plan: measured time budget, what has
+already been tried and reverted (so you do not repeat it), the four phases in order, and the
+options already checked and closed. It is self-contained.
+
+
+- `phase0/SESSION_2026-08-05_HANDOFF.md` — current state, per-phase measurements, every trap
+  with its evidence, and §29 on the reverted 6a–6c g-point attempt.
+- `phase0/PROJECT_LOG.md` — the whole port history.
+- `git log` on `phase7-kessler-moist` — each step's commit message carries its design
+  rationale, gate numbers, and the defects found.
