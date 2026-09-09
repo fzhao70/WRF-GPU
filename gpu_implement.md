@@ -1,7 +1,24 @@
 # WRF v4.8.0 OpenACC GPU Port — Plan & Progress
 
 
-> ## STATUS 2026-08-16 — read this before trusting anything below
+> ## R9 branch record — 2026-09-08
+>
+> Current branch: `phase8-rrtmg-sw-inatm`, fast-forwarded to `phase9-rrtmg-residency` at `00db44c71eec1a602799938f870a1d4f651b0179`.
+>
+> The measured R5/R6/R7 scope and open exposures are recorded in
+> `README.GPU.md`'s current-branch record and its cited evidence files.
+> R8 revision 2 records overall PASS for the declared fixed single-domain scope:
+> G1 CARRIED BY HASH (not re-executed), G2/G3/G4 PASS. **Overall PASS does not mean
+> no open items:** all ten packet residuals remain, including the accepted,
+> unresolved, unguarded stage-C abort outside scope and builder CONFIG_SHA mismatch.
+> R9 was NOT APPLIED when this post-application branch record was drafted.
+> The revised acceptance chain is not established by retained logs (audit terminal
+> exit absent, verify exit 1, v2 negative-control transcript absent); human admission
+> must resolve this. README.GPU.md records the pinned R8 packet/report, all ten
+> residuals, the amended G2 criterion, and the new G3 evidence and its scope limits.
+> The dated status below is historical.
+
+> ## HISTORICAL STATUS 2026-08-16
 >
 > Ported and validated since this document was last accurate: all four microphysics schemes
 > (Kessler, WSM5, WSM6, WSM7), the full RRTMG longwave+shortwave chain including every

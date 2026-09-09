@@ -7,8 +7,80 @@ Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc).
 from the failures that actually happened, so do not skip the verification steps — several of
 them exist because the obvious check silently lies.
 
-Current known-good state, 2026-08-16: branch `phase8-rrtmg-sw-inatm`, commit **`02d6e63`**
-(slab land surface). Preceding landmarks on the same branch: `ae17b88` RRTMG step 18
+Current branch: `phase8-rrtmg-sw-inatm`, fast-forwarded to `phase9-rrtmg-residency` at `00db44c71eec1a602799938f870a1d4f651b0179`.
+
+R8 revision 2 records **overall PASS for the declared fixed single-domain scope**:
+G1 **CARRIED BY HASH, not re-executed**; G2 PASS; G3 PASS; G4 PASS.
+**Overall PASS does not mean no open items.** The packet carries ten residuals;
+R9 was NOT APPLIED when this post-application branch record was drafted.
+The packet and report are `diagnostics/rrtmg_residency_merge/r8/rrtmg_residency_result_reference.json`
+and `diagnostics/rrtmg_residency_merge/r8/R8_AUDIT.md`, SHA-256 respectively
+`81aee23fa2cae98a482025ec3538a231b4f6eafad5109a3dc87e0eef43a078ed` and
+`5caf28d90e64c43c0af20060a933574c269120267ddcb8b9a7cc9b458075dbec`.
+The original overall/G2/G3 FAILED verdicts remain in the R8 v1 packet.
+The revised final acceptance chain is not established by the retained logs:
+`audit_acceptance.v2.txt` has no terminal exit, `verify_acceptance.v2.txt` has
+exit 1, and `negative_control_output.v2.txt` is absent. The successful old
+acceptance chain accompanies overall FAILED. Human admission must resolve this
+record discrepancy; the packet's PASS verdict alone does not resolve it.
+
+G2 closed under the disclosed gate amendment committed as `00db44c` plus job
+`5856641`: byte-identical link command, identical host executable sections and
+device code; SASS differs only in one temporary-path identifier line per arm.
+Whole relink binaries and archive packaging are not byte-identical to the pins.
+G3 adds `5859459` (`combo_1x2` only), `5859460` (`night`, SW called 20 times per
+rank and inert), and `5859444` (combo 400x400x100, 61 steps, traced launches and
+nonuniform radiation). This is no Noah or 600-step launch-trace claim and supplies
+no new timing samples; the old R7 timings remain untraced.
+
+R5/G3 records whole-model H-vs-G bit-identity for `combo_2x2`, `noah_rrtmg_2x2`
+and `null_rad_2x2` at 100x100x100, 20 s. The two radiation fixtures have three
+G-only GPU functions (`radiation_driver`, `ozn_time_int`, `ozn_p_int_resident`);
+the null control has none (`diagnostics/rrtmg_residency_merge/r5/R5_RESULTS.md`,
+sections 1, 2 and 5).
+
+R6 measured sampled device-memory high-water in job `5848760.casper-pbs`:
+H 10731 MiB (32.75% of 32768 MiB), G 4971 MiB (15.17%), at 100x100x100, 20 s.
+G is lower, opposite to the plan's +161 MiB expectation; this is one run per arm
+and whole-card framebuffer occupancy, not an allocation ledger
+(`diagnostics/rrtmg_residency_merge/r6/R6_RESULTS.md`, sections 1-2).
+
+R7 job `5848763.casper-pbs` used 400x400x100, 600 steps, four runs per arm per
+estimand. Cumulative window-sum changes (steps 4-599) are combo -1.197428% and
+noah -1.589886%; both exceed their repeat spans. Both step-median changes are
+below the repeat floor: at STEPRA=60 radiation runs on about 9 of the 596
+window steps, so that metric does not resolve the cumulative timing effect.
+All 16 runs have byte-identical wrfout files across repeats and H/G within each
+estimand; combo and noah are separate comparisons. Source:
+`diagnostics/rrtmg_residency_merge/r7/results.5848763.casper-pbs.yJbTKd/summary.json`
+(`runs[*].score.sum_s`, `estimands.*.step_median`, `matched_400_history_identity`);
+the combo window sum is re-derived from the per-run scores.
+
+Ten retained residuals (packet IDs 1, 2, 5-12; detail and future closure in R8):
+
+- 1: G1 numerical evidence is inherited by source hash, not re-executed.
+- 2: Stage C's vertical-geometry abort is **accepted and unresolved**, reachable
+  unguarded outside the declared fixed single-domain scope. Fatal:
+  `phys/module_ra_rrtmg_sw.F:12375`; vertical nesting:
+  `share/mediation_integrate.F:678`. Acceptance did not repair the defect.
+- 5: R6 magnitude is n=1 per arm, sampled whole-card occupancy without uncertainty;
+  all process-accounted peaks are 608 MiB, a blind counter, not equal memory use.
+- 6: R7 step medians miss sparse radiation work; the producer omitted the combo
+  cumulative aggregate and used a different median window. Reanalysis is separate.
+- 7: Merge/carrier and builder admission remain separate; R9 was not applied at
+  drafting, and CONFIG_SHA still prevents build admission after tree repinning.
+- 8: Earlier timing submission refusal is retained; its approximate duration is
+  attributed, with final scheduler accounting unavailable.
+- 9: Actual alternating H/G timing order differs from the prescribed balanced
+  crossover; drift and order effects remain unbalanced.
+- 10: The gate was amended after the failed grading, then committed unchanged;
+  gate history and relink packaging differences remain disclosed provenance limits.
+- 11: Trace proof is combo/61 steps only; the node guard is a name-pattern check,
+  not a known-node inventory. Trace timings are excluded.
+- 12: The historical combo job's claimed night scope was false; the corrected
+  scope and original harness are retained. Final PBS accounting is not retained.
+
+Historical landmarks: `02d6e63` slab land surface, `ae17b88` RRTMG step 18
 (cloud-overlap modes + both McICA RNGs), `fa63eca`/`a099ba8` RRTMG SW/LW driver staging.
 The step 6a–6c g-point work was reverted at `88e2a82` — see
 `phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it.
