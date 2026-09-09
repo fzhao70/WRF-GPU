@@ -64,9 +64,24 @@ One clean full build supplies an immutable archive, the canonical module set, an
 base link command.  Each arm then restores that archive, replaces **only** its own member, and
 runs the link target alone.
 
-Checked, not assumed: zero compiles during the link, exactly one `ranlib`, zero `ar`
-invocations, one link command byte-identical to the clean base, archive membership and order
+The procedure has two phases, and the checks below are per phase.  Conflating them makes this
+gate unsatisfiable: replacing an archive member *requires* `ar`, so a single list demanding both
+"replace only its own member" and "zero `ar` invocations" can never be met.  (Clarified
+2026-09-08 after the RRTMG-residency phase's G2 was graded FAILED on that contradiction; this
+corrects the wording of the gate, and does not lower what it requires.)
+
+**Preparation** (per arm, before the link).  Checked, not assumed: exactly one `ar r` replacing
+exactly the intended member(s), exactly one `ranlib` re-indexing the result, zero compiles, and
+archive membership and order unchanged apart from the replaced member's content.
+
+**The link itself.**  Checked, not assumed: zero compiles, zero `ar` invocations, zero `ranlib`
+invocations, one link command **byte-identical** to the clean base, archive membership and order
 unchanged, and the selected object's hash unchanged across the link.
+
+Byte-identical means byte-identical, output path included: invoke each arm's link from its own
+working directory with the *same* output argument, so the two command strings do not differ at
+all.  A command that matches "apart from `-o`" has not met this check — record it as a deviation
+rather than as a pass.
 
 Two lessons already paid for:
 - `rc=0` is not a build check.  `make -i` prints `Error 2 (ignored)`, the following `ar` then
