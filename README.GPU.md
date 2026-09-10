@@ -2,7 +2,9 @@
 
 This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, four microphysics
 schemes (Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave +
-shortwave radiation chain, and the thermal-diffusion slab land surface.
+shortwave radiation chain, periodic lateral boundaries, and three land surface models --
+thermal-diffusion slab, Noah, and Noah-MP. See the port table in [README.md](README.md) for
+which of those are tracked source and which are carried as patch files.
 Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc). It is written
 from the failures that actually happened, so do not skip the verification steps — several of
 them exist because the obvious check silently lies.
