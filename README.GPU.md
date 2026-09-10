@@ -2,12 +2,46 @@
 
 This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, four microphysics
 schemes (Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave +
-shortwave radiation chain, and the thermal-diffusion slab land surface.
+shortwave radiation chain, periodic lateral boundaries, and three land surface models --
+thermal-diffusion slab, Noah, and Noah-MP. See the port table in [README.md](README.md) for
+which of those are tracked source and which are carried as patch files.
 Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc). It is written
 from the failures that actually happened, so do not skip the verification steps — several of
 them exist because the obvious check silently lies.
 
-Current branch: `phase8-rrtmg-sw-inatm`, fast-forwarded to `phase9-rrtmg-residency` at `00db44c71eec1a602799938f870a1d4f651b0179`.
+For the upstream WRF model itself -- registration, user support, citation and the public
+domain notice -- see [README.md](README.md).
+
+Current branch: `phase10-noahmp-pio` at `e23eab524`, fast-forwarded from
+`phase9-rrtmg-residency` at `98f489f57`. Phase 10 changed no port code. It corrected two
+numbers this project had been steering by, and enabled asynchronous history I/O.
+
+**Phase 10 correction — the Noah-MP in-WRF anchor was measured on a degraded node.**
+The 61.71 us/column-step figure, and the 83.71% column-loop share derived from it, came
+from job `5649134` on `casper25`. Re-running the identical binary on identical inputs on
+three *exclusive* nodes gives **19.6578 us/column-step** (casper29/31/36, agreeing to
+0.43%) and a column-loop share of **0.65733**. Consequences, all in
+`PHASE10_TRACK_N_RESULTS.md`:
+
+  - The "2.84x unexplained gap" **does not exist**; the residual is 1.089x against a
+    matched-build standalone anchor, i.e. build and source tree explain it.
+  - The Amdahl ceiling on the WRF step is **2.918x, not 6.14x**, and the delivered 2.3271x
+    already implies 7.54x on the column loop. Remaining headroom is 1.14-1.25x, so the
+    4.06x target quoted in earlier phase documents was never reachable.
+  - Both Noah-MP acceleration hypotheses were tested and refuted independently: memory
+    layout (1.0048x) and solver iteration counts (1.359x against a 2.836x target).
+
+**Any cross-job timing comparison in this repository with `casper25` on one side is
+suspect.** Check the node before trusting a ratio: `grep hostname: rsl.out.0000`.
+Check co-tenancy too -- Phase 10 excluded a fourth node whose `pbsnodes` snapshots showed
+another job sharing it.
+
+**Phase 10 also set `nio_tasks_per_group = 1`** in `run/namelist.input` (quilting on).
+Output is bit-identical to the unquilted arm across 78 paired history files. The gain
+scales with write *frequency*: -9.95% wall at 11 writes/600 steps, -1.16% at 2 writes.
+**Launching now needs one extra MPI rank** (total = compute ranks + I/O tasks); keeping the
+old rank count silently converts a compute rank into the I/O server. See
+`PHASE10_TRACK_P_RESULTS.md`.
 
 R8 revision 2 records **overall PASS for the declared fixed single-domain scope**:
 G1 **CARRIED BY HASH, not re-executed**; G2 PASS; G3 PASS; G4 PASS.
