@@ -44,6 +44,22 @@ diagnostics/**/results*/
 diagnostics/**/run.*/
 diagnostics/**/trace400.*/
 diagnostics/**/__pycache__/
+# Phase 10 (N1) copied the Noah-MP tree three times to instrument it; each copy is a
+# real embedded clone with its own .git, so `git add diagnostics/` would create three
+# gitlinks to nonexistent remotes.  Same reason as the exclusions above.
+diagnostics/**/tree_base/
+diagnostics/**/tree_count/
+diagnostics/**/tree_forced/
+diagnostics/**/cached_selftest/
+diagnostics/**/generated/
+diagnostics/**/specialized/
+diagnostics/**/cost_decomp_work/
+diagnostics/**/soa_c10/
+diagnostics/**/profile/
+diagnostics/**/tmp_*/
+diagnostics/**/comparisons/
+diagnostics/**/polls/
+diagnostics/**/reference/
 
 # ---------------------------------------------------------------------------
 # Build leftovers and editor/tool backups.  main/wrf.exe.keep (72 MB) and

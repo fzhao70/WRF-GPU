@@ -112,7 +112,22 @@
  /
 
  &namelist_quilt
- nio_tasks_per_group = 0,
+ ! Asynchronous history I/O.  Measured 2026-09-09, job 5874880 on casper29,
+ ! 400x400x100 / 4 compute ranks / 4 V100: output is bit-identical to the
+ ! unquilted arm (78 paired history files, 0 differing variables) and the
+ ! wall-time gain scales with WRITE FREQUENCY, not with run length --
+ !   11 writes / 600 steps -> -9.95% wall     (resolved, 6.6x the repeat span)
+ !    2 writes / 600 steps -> -1.16% wall     (resolved, only 1.22x the span)
+ ! At THIS file's cadence (time_step=1 s, history_interval_m=60 -> one write
+ ! every 3600 steps) the gain is smaller still than the 2-write figure.
+ ! nio_tasks_per_group=2 was measured and is NOT better: q1->q2 flips sign
+ ! across repeats in both cadences.  See PHASE10_TRACK_P_RESULTS.md.
+ !
+ ! LAUNCH REQUIREMENT: total MPI ranks = compute ranks + nio_groups*nio_tasks_per_group.
+ ! With this setting you must add ONE rank (e.g. mpiexec -n 5 for 4 compute
+ ! ranks).  Keeping the old rank count silently converts a compute rank into
+ ! the I/O server and costs more than the I/O saves.
+ nio_tasks_per_group = 1,
  nio_groups = 1,
  /
 
