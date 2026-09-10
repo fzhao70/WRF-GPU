@@ -1,5 +1,10 @@
 ### WRF-ARW Modeling System  ###
 
+> **This fork carries an OpenACC GPU port.** For everything specific to the GPU build --
+> how to configure and compile it on NCAR Casper, which physics is ported, how to run it,
+> and the verification steps that exist because the obvious check silently lies -- see
+> **[README.GPU.md](README.GPU.md)**. The rest of this file is the upstream WRF readme.
+
 We request that all new users of WRF please register. This allows us to better determine how to support and develop the model. Please register using this form:[https://www2.mmm.ucar.edu/wrf/users/download/wrf-regist.php](https://www2.mmm.ucar.edu/wrf/users/download/wrf-regist.php).
 
 For an overview of the WRF modeling system, along with information regarding downloads, user support, documentation, publications, and additional resources, please see the WRF Model Users' Web Site: [https://www2.mmm.ucar.edu/wrf/users/](https://www2.mmm.ucar.edu/wrf/users/).
