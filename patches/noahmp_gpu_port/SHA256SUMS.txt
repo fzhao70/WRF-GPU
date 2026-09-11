@@ -1,0 +1,2 @@
+cde03dca5a9d8eb0db647016350f07f975c4149f716a2fc1b5472de03c9eeef8  patches/noahmp_gpu_port/01_forcing_reduction.patch
+79088488ad3a67c70517167fd8832a186561d3971b15bfd8ac3f51d579337245  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90

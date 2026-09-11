@@ -1,0 +1,41 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -449,6 +449,13 @@
+     profile_noahmp = NoahmpProfileEnabled()
+     if (profile_noahmp) profile_time(0) = NoahmpProfileNow()
+ #endif
++    ! Check once per wrapper call, before the per-column mapping.
++    ! Existing forcing uses level 1 (GpuForcingVarInTransferMod:46-49),
++    ! as does DZ8W (GpuConfigVarInTransferMod:108-109), while pressure
++    ! uses KTS (GpuForcingVarInTransferMod:50); these require KTS == 1.
++    if (NoahmpIO%KTS /= 1) call wrf_error_fatal( &
++      'NoahmpWRFmain: forcing reduction assumes KTS==1; got KTS/=1')
++
+     !--------- Input variable mapping start ---------
+ 
+     ! input WRF variables mapped to NoahmpIO variables
+@@ -555,16 +562,18 @@
+     NoahmpIO%XLAT(I,J)                 = XLAT(I,J)
+     NoahmpIO%XLONG(I,J)                = XLONG(I,J)
+     NoahmpIO%COSZEN(I,J)               = COSZIN(I,J)
+-    NoahmpIO%DZ8W(I,:,J)               = DZ8W(I,:,J)
+-    NoahmpIO%T_PHY(I,:,J)              = T3D(I,:,J)
+-    NoahmpIO%QV_CURR(I,:,J)            = QV3D(I,:,J)
+-    NoahmpIO%U_PHY(I,:,J)              = U_PHY(I,:,J)
+-    NoahmpIO%V_PHY(I,:,J)              = V_PHY(I,:,J)
++    NoahmpIO%DZ8W(I,1,J)               = DZ8W(I,1,J)
++    NoahmpIO%T_PHY(I,1,J)              = T3D(I,1,J)
++    NoahmpIO%QV_CURR(I,1,J)            = QV3D(I,1,J)
++    NoahmpIO%U_PHY(I,1,J)              = U_PHY(I,1,J)
++    NoahmpIO%V_PHY(I,1,J)              = V_PHY(I,1,J)
+     NoahmpIO%SWDOWN(I,J)               = SWDOWN(I,J)
+     NoahmpIO%SWDDIR(I,J)               = SWDDIR(I,J)
+     NoahmpIO%SWDDIF(I,J)               = SWDDIF(I,J)
+     NoahmpIO%GLW(I,J)                  = GLW(I,J)
+-    NoahmpIO%P8W(I,:,J)                = P8W3D(I,:,J)
++    NoahmpIO%P8W(I,1,J)                = P8W3D(I,1,J)
++    NoahmpIO%P8W(I,NoahmpIO%KTS,J)      = P8W3D(I,NoahmpIO%KTS,J)
++    NoahmpIO%P8W(I,NoahmpIO%KTS+1,J)    = P8W3D(I,NoahmpIO%KTS+1,J)
+     NoahmpIO%RAINBL(I,J)               = PRECIP_IN(I,J)
+     NoahmpIO%SR(I,J)                   = SR(I,J)
+     NoahmpIO%IRFRACT(I,J)              = IRFRACT(I,J)
