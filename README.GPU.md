@@ -253,6 +253,36 @@ Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the 
 code. RRTMG runs need `ozone_plev.formatted`, `CAMtr_volume_mixing_ratio*` etc. linked into the
 run directory or WRF aborts with `FIO-F-209` before step 1.
 
+### 4d. YSU needs a bigger device malloc heap, or the run dies misleadingly
+
+Any run of a binary containing the ported YSU PBL scheme MUST set:
+
+```bash
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
+```
+
+`bl_ysu_col` carries ~56 automatic `(kts:kte)` arrays into an `!$acc routine seq`
+call chain, and the wrapper privatises ~28 more per column. NVHPC allocates those
+through the **device malloc heap**, whose default is 8 MiB. Exceeding it aborts with:
+
+```
+Accelerator Fatal Error: cuStreamSynchronize returned error 719
+(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
+```
+
+which names neither YSU nor the heap. The real message only appears under CUDA-GDB:
+`FATAL ERROR: DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`.
+Raising the CUDA **thread stack** does not help — 16 KB, 32 KB and 128 KB all failed.
+
+256 MiB was verified sufficient at 201x201x21 on a V100-32GB (`em_tropical_cyclone`,
+job 5899848); 64 and 128 MiB failed. It is **one heap per device context, not per
+thread**, so the cost is small. The requirement scales with resident threads x
+per-thread automatics, so **256 MiB is not established for larger domains** —
+if a bigger case dies with error 719, raise this before suspecting the port.
+
+No previously ported scheme needed this: sfclayrev and the others pass scalars into
+their per-column routines and carry almost no automatic storage.
+
 ## 5. Correctness gates
 
 ```bash
