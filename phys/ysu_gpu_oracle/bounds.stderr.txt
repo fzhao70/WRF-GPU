@@ -1,0 +1,7 @@
+
+Lmod is automatically replacing "intel/2025.2.1" with "nvhpc/25.9".
+
+
+Due to MODULEPATH changes, the following have been reloaded:
+  1) hdf5/1.14.6     2) ncarcompilers/1.1.0     3) netcdf/4.9.3     4) openmpi/5.0.8
+

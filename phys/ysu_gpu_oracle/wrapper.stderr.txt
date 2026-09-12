@@ -1,0 +1,13 @@
+
+Lmod is automatically replacing "intel/2025.2.1" with "nvhpc/25.9".
+
+
+Due to MODULEPATH changes, the following have been reloaded:
+  1) hdf5/1.14.6     2) ncarcompilers/1.1.0     3) netcdf/4.9.3     4) openmpi/5.0.8
+
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/module_bl_ysu_ref.F: 240)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/module_bl_ysu_ref.F: 241)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/module_bl_ysu_ref.F: 245)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/../module_bl_ysu.F: 240)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/../module_bl_ysu.F: 241)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/ysu_gpu_oracle/../module_bl_ysu.F: 245)

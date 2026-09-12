@@ -1,0 +1,8 @@
+0: FINDLOC: unimplemented for data type
+  /glade/u/apps/casper/24.12/spack/opt/spack/nvhpc/25.9/gcc/12.4.0/luur/Linux_x86_64/25.9/compilers/lib/libnvf.so(__fort_red_unimplemented+0x37) [0x14e9030525f7]
+  /glade/u/apps/casper/24.12/spack/opt/spack/nvhpc/25.9/gcc/12.4.0/luur/Linux_x86_64/25.9/compilers/lib/libnvf.so(+0x32529d) [0x14e90312529d]
+  /glade/u/apps/casper/24.12/spack/opt/spack/nvhpc/25.9/gcc/12.4.0/luur/Linux_x86_64/25.9/compilers/lib/libnvf.so(__fort_red_array_i8+0xd20) [0x14e903122aa0]
+  /glade/u/apps/casper/24.12/spack/opt/spack/nvhpc/25.9/gcc/12.4.0/luur/Linux_x86_64/25.9/compilers/lib/libnvf.so(pghpf_findloc_i8+0x183) [0x14e903136383]
+  ysu_gpu_oracle/tmp_wrap/baseline/wrapper_oracle() [0x4018b1]
+  /lib64/libc.so.6(+0x40e6c) [0x14e900c2be6c]
+  /lib64/libc.so.6(__libc_start_main+0x87) [0x14e900c2bf35]

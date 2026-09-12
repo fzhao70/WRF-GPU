@@ -1,0 +1,79 @@
+P5 coverage: P1-P4 each run nmix=0 (native) and nmix=3 (test-only tracer storage probes).
+P1: flag_qc=T flag_qi=T ysu_topdown_pblmix=0 ctopo/ctopo2=present BEP_optionals=T
+NAME nelem ndiff first_bad_index
+rublten 176168 0 0
+rvblten 176168 0 0
+rthblten 176168 0 0
+rqvblten 176168 0 0
+rqcblten 176168 0 0
+rqiblten 176168 0 0
+rqmixblten 264252 0 0
+exch_h 176168 0 0
+exch_m 176168 0 0
+hpbl 2888 0 0
+kpbl2d 2888 0 0
+wstar 2888 0 0
+delta 2888 0 0
+u10 2888 0 0
+v10 2888 0 0
+WRAPPER: PASS
+P2: flag_qc=T flag_qi=T ysu_topdown_pblmix=1 ctopo/ctopo2=present BEP_optionals=F
+NAME nelem ndiff first_bad_index
+rublten 176168 0 0
+rvblten 176168 0 0
+rthblten 176168 0 0
+rqvblten 176168 0 0
+rqcblten 176168 0 0
+rqiblten 176168 0 0
+rqmixblten 264252 0 0
+exch_h 176168 0 0
+exch_m 176168 0 0
+hpbl 2888 0 0
+kpbl2d 2888 0 0
+wstar 2888 0 0
+delta 2888 0 0
+u10 2888 0 0
+v10 2888 0 0
+WRAPPER: PASS
+P3: flag_qc=F flag_qi=F ysu_topdown_pblmix=0 ctopo/ctopo2=present BEP_optionals=T
+rqcblten EXCLUDED (flag_qc=F: reference wrapper leaves rqcblten_hv uninitialized)
+rqiblten EXCLUDED (flag_qi=F: reference wrapper leaves rqiblten_hv uninitialized)
+NAME nelem ndiff first_bad_index
+rublten 176168 0 0
+rvblten 176168 0 0
+rthblten 176168 0 0
+rqvblten 176168 0 0
+rqcblten ZERO-CHECK nelem=122880 nbad=0
+rqiblten ZERO-CHECK nelem=122880 nbad=0
+rqmixblten 264252 0 0
+exch_h 176168 0 0
+exch_m 176168 0 0
+hpbl 2888 0 0
+kpbl2d 2888 0 0
+wstar 2888 0 0
+delta 2888 0 0
+u10 2888 0 0
+v10 2888 0 0
+WRAPPER: PASS
+P4: flag_qc=F flag_qi=F ysu_topdown_pblmix=1 ctopo/ctopo2=present BEP_optionals=F
+rqcblten EXCLUDED (flag_qc=F: reference wrapper leaves rqcblten_hv uninitialized)
+rqiblten EXCLUDED (flag_qi=F: reference wrapper leaves rqiblten_hv uninitialized)
+NAME nelem ndiff first_bad_index
+rublten 176168 0 0
+rvblten 176168 0 0
+rthblten 176168 0 0
+rqvblten 176168 0 0
+rqcblten ZERO-CHECK nelem=122880 nbad=0
+rqiblten ZERO-CHECK nelem=122880 nbad=0
+rqmixblten 264252 0 0
+exch_h 176168 0 0
+exch_m 176168 0 0
+hpbl 2888 0 0
+kpbl2d 2888 0 0
+wstar 2888 0 0
+delta 2888 0 0
+u10 2888 0 0
+v10 2888 0 0
+WRAPPER: PASS
+P6: SMOKE ONLY, new native wrapper, ctopo/ctopo2=absent, nmix=0, clouds=T, topdown=1
+P6 SMOKE: PASS (completed; every tile output element finite; no identity claim)

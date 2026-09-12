@@ -1,0 +1,34 @@
+CHECK A - device compilation and accelerator generation
+bl_ysu_col:
+    314, Generating acc routine seq
+         Generating NVIDIA GPU code
+tridi2n_col:
+   1547, Generating acc routine seq
+         Generating NVIDIA GPU code
+tridin_ysu_col:
+   1613, Generating acc routine seq
+         Generating NVIDIA GPU code
+get_pblh:
+   1831, Generating acc routine seq
+         Generating NVIDIA GPU code
+        371, !$acc loop gang, vector(128) collapse(2) ! blockidx%x threadidx%x
+        372,   ! blockidx%x threadidx%x collapsed
+No Accelerator restriction; no implicit copies of private column scratch.
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 240)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 241)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 245)
+module_bl_ysu.F standalone compile: PASS (real ccpp_kind_types and bl_ysu modules; no stubs).
+CHECK A PASS
+CHECK B - unchanged host arithmetic
+Byte audit: four directives only; immutable backups, ysu interface and host fallback unchanged.
+ORACLE: PASS
+ORACLE: PASS
+ORACLE: PASS
+ORACLE: PASS
+CHECK B PASS
+CHECK C - mutant detection
+M1: detected (exit 1)
+M2: detected (exit 1)
+M3: detected (exit 1)
+MUTANTS: PASS
+CHECK C PASS

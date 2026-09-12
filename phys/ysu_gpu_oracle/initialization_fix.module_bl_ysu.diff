@@ -1,0 +1,22 @@
+--- a/phys/module_bl_ysu.F
++++ b/phys/module_bl_ysu.F
+@@ -394,6 +394,9 @@
+             dz8w_col(k) = dz8w(i,k,j)
+             rthraten_col(k) = rthraten(i,k,j)
+             bep_zero_col(k) = 0.
++            ! qctnp/qitnp are intent(inout) and unwritten when their flags are false.
++            rqcblten_col(k) = 0.
++            rqiblten_col(k) = 0.
+          end do
+ 
+          ctopo_col = 0.
+@@ -487,6 +490,9 @@
+             pi3d_hv(i,k) = pi3d(i,k,j)
+             dz8w_hv(i,k) = dz8w(i,k,j)
+             rthraten_hv(i,k) = rthraten(i,k,j)
++            ! qctnp/qitnp are intent(inout) and unwritten when their flags are false.
++            rqcblten_hv(i,k) = 0.
++            rqiblten_hv(i,k) = 0.
+          end do
+       end do
+ 
