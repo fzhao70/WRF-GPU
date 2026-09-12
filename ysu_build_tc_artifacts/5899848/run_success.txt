@@ -1,0 +1,3 @@
+d01 2007-09-01_00:20:00 wrf: SUCCESS COMPLETE WRF
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/run_ysu_tc/attempt_5899848/wrfout_d01_2007-09-01_00:00:00 (124288960 bytes)
+Timing for main: time 2007-09-01_00:20:00 on domain   1:    7.84988 elapsed seconds

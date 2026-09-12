@@ -1,0 +1,128 @@
+
+bl_ysu.ptx.txt lines 28-58
+.version 8.8
+.target sm_70
+.address_size 64
+
+//
+.extern .func (.param .b64 func_retval0) malloc
+(
+.param .b64 malloc_param_0
+)
+;
+.func __pgi_simple_error_msg
+()
+.noreturn ;
+.extern .func (.param .b32 func_retval0) vprintf
+(
+.param .b64 vprintf_param_0,
+.param .b64 vprintf_param_1
+)
+;
+.extern .func free
+(
+.param .b64 free_param_0
+)
+;
+.global .align 1 .b8 _$_str1[86] = {70, 65, 84, 65, 76, 32, 69, 82, 82, 79, 82, 58, 32, 68, 69, 86, 73, 67, 69, 32, 70, 79, 82, 84, 82, 65, 78, 32, 65, 85, 84, 79, 32, 65, 76, 76, 79, 67, 65, 84, 73, 79, 78, 32, 70, 65, 73, 76, 69, 68, 32, 40, 85, 83, 69, 32, 78, 86, 67, 79, 77, 80, 73, 76, 69, 82, 95, 65, 67, 67, 95, 67, 85, 68, 65, 95, 72, 69, 65, 80, 83, 73, 90, 69, 41};
+.global .align 1 .b8 $str$16[4] = {37, 115, 10};
+
+.visible .func bl_ysu_bl_ysu_col_(
+.param .b64 bl_ysu_bl_ysu_col__param_0,
+.param .b64 bl_ysu_bl_ysu_col__param_1,
+.param .b64 bl_ysu_bl_ysu_col__param_2,
+
+bl_ysu.ptx.txt lines 203-238
+ld.param.u64 %rd479, [bl_ysu_bl_ysu_col__param_77];
+.loc	1 313 1
+ld.u32 %r1615, [%rd478];
+ld.u32 %r764, [%rd479];
+mul.wide.s32 %rd480, %r764, 4;
+{ //
+.reg .b32 temp_param_reg;
+.param .b64 param0;
+st.param.b64 [param0+0], %rd480;
+.param .b64 retval0;
+call.uni (retval0), 
+malloc, 
+(
+param0
+);
+ld.param.b64 %rd1, [retval0+0];
+} //
+setp.eq.s64 %p3, %rd1, 0;
+@%p3 bra $L__BB0_889;
+
+mul.wide.s32 %rd2, %r1615, 4;
+{ //
+.reg .b32 temp_param_reg;
+.param .b64 param0;
+st.param.b64 [param0+0], %rd2;
+.param .b64 retval0;
+call.uni (retval0), 
+malloc, 
+(
+param0
+);
+ld.param.b64 %rd3, [retval0+0];
+} //
+setp.eq.s64 %p4, %rd3, 0;
+@%p4 bra $L__BB0_888;
+
+
+bl_ysu.ptx.txt lines 12988-12999
+$L__BB0_889:
+.loc	1 313 1
+{ //
+.reg .b32 temp_param_reg;
+call.uni 
+__pgi_simple_error_msg, 
+(
+);
+} //
+
+$L__BB0_888:
+{ //
+
+bl_ysu.ptx.txt lines 14788-14828
+.func __pgi_simple_error_msg()
+.noreturn 
+{
+.local .align 8 .b8 __local_depot4[8];
+.reg .b64 %SP;
+.reg .b64 %SPL;
+.reg .b32 %r<2>;
+.reg .b64 %rd<7>;
+
+
+mov.u64 %SPL, __local_depot4;
+cvta.local.u64 %SP, %SPL;
+add.u64 %rd1, %SP, 0;
+add.u64 %rd2, %SPL, 0;
+mov.u64 %rd3, _$_str1;
+cvta.global.u64 %rd4, %rd3;
+st.local.u64 [%rd2], %rd4;
+mov.u64 %rd5, $str$16;
+cvta.global.u64 %rd6, %rd5;
+{ //
+.reg .b32 temp_param_reg;
+.param .b64 param0;
+st.param.b64 [param0+0], %rd6;
+.param .b64 param1;
+st.param.b64 [param1+0], %rd1;
+.param .b32 retval0;
+call.uni (retval0), 
+vprintf, 
+(
+param0, 
+param1
+);
+ld.param.b32 %r1, [retval0+0];
+} //
+//
+trap;
+//
+$L__func_end0:
+
+}
+.file	1 "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/physics_mmm/bl_ysu.tmp.f90"

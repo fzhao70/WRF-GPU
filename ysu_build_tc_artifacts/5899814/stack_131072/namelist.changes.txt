@@ -1,0 +1,1 @@
+Diagnostic override: one 60-second step; full shipped 201x201x21 grid; physics unchanged.

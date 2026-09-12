@@ -1,0 +1,14 @@
+[
+  {
+    "original": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main/ideal.exe",
+    "saved": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/pre_noahmp_g_input_map_20260911/ideal.em_tropical_cyclone.exe",
+    "md5": "76d9bf629a3a0941f5856bc9e69f1c3c",
+    "sha256": "d10b9982bc00601a2852878248e6de6018032eb6b0df4485f5ea6e6f78adb25a"
+  },
+  {
+    "original": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main/wrf.exe",
+    "saved": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/pre_noahmp_g_input_map_20260911/wrf.em_tropical_cyclone.exe",
+    "md5": "cedc3c58e5fa0e860f199122bab356fa",
+    "sha256": "d7291f79046322691d4ce3f84407e5b1b6d787501069f4862018fc0a6815a333"
+  }
+]

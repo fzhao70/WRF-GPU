@@ -1,0 +1,37 @@
+[
+  {
+    "label": "stack_default",
+    "stack": null,
+    "status": 1,
+    "passed": false,
+    "ysu_launched": true
+  },
+  {
+    "label": "stack_16384",
+    "stack": 16384,
+    "status": 1,
+    "passed": false,
+    "ysu_launched": true
+  },
+  {
+    "label": "stack_32768",
+    "stack": 32768,
+    "status": 1,
+    "passed": false,
+    "ysu_launched": true
+  },
+  {
+    "label": "stack_131072",
+    "stack": 131072,
+    "status": 1,
+    "passed": false,
+    "ysu_launched": true
+  },
+  {
+    "label": "memcheck_stack_131072",
+    "stack": 131072,
+    "status": 1,
+    "passed": false,
+    "ysu_launched": false
+  }
+]
