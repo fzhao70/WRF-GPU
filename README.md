@@ -5,7 +5,8 @@ This is WRF v4.8.0 with an OpenACC GPU port targeting large-eddy simulation on N
 **[README.GPU.md](README.GPU.md)**. The upstream WRF readme is preserved at the bottom of this
 file.
 
-Current branch: `phase10-noahmp-pio`. Last phase completed: **Phase 10** (2026-09-10).
+Current branch: `phase11-large_scale_cu_pbl`. Last phase completed: **Phase 10** (2026-09-10).
+Phase 11 (YSU PBL + KF-Eta cumulus for coarser grids) is in progress.
 
 #### What is ported  ####
 
@@ -63,6 +64,50 @@ per-scheme evidence, not as a whole-model speedup.
 - Phase 9's RRTMG residency merge passed for its declared single-domain scope but carries **ten
   recorded residuals**, including an accepted, unresolved vertical-geometry exposure. PASS there
   does not mean "no open items"; see [README.GPU.md](README.GPU.md).
+
+#### Upstream WRF defects found and fixed here  ####
+
+These are bugs in stock WRF v4.8.0, surfaced by gates built for the port rather than by the
+port itself. Each is fixed in this fork, and each fix changes observable behaviour **only
+where upstream was undefined**.
+
+**1. The YSU wrapper writes uninitialized memory into `RQCBLTEN` / `RQIBLTEN`.**
+`phys/module_bl_ysu.F`, found 2026-09-10.
+
+`qctnp` is written only inside `if(f_qc)` and `qitnp` only inside `if(f_qi)`
+(`phys/physics_mmm/bl_ysu.F90:1342,1356`). Both dummies are `intent(inout)`, so when the flags
+are false the callee legitimately leaves them untouched. The wrapper, however, declares
+`rqcblten_hv` / `rqiblten_hv` as local automatics, **never initializes them**, and scatters them
+into `RQCBLTEN` / `RQIBLTEN` unconditionally (`module_bl_ysu.F.pre-gpu:262-263, 414, 464-465`).
+So whenever `flag_qc` or `flag_qi` is false, WRF writes uninitialized stack memory into those
+tendency arrays — defeating the driver's own zeroing at `phys/module_pbl_driver.F:1063`.
+
+The fingerprint is a truncated pointer sitting in a double: observed
+`0x000000000E304230` (≈ 2.17e-30) where 0.0 was expected.
+
+Affects any configuration running YSU without cloud water or without cloud ice. `mp_physics=1`
+(Kessler) is warm-rain with no ice, so it sets `flag_qi = .false.` — that is the shipped
+`em_tropical_cyclone` configuration, where CPU and GPU builds would otherwise receive
+*different* garbage and fail a bit-identity comparison for reasons unrelated to any port.
+
+Fix: zero the qc/qi tendency staging before the call, in both the GPU and the host path of
+`phys/module_bl_ysu.F`. Both then write 0.0 — exactly what `module_pbl_driver.F:1063` already
+set — so behaviour is unchanged wherever upstream was defined and becomes deterministic where
+it was not.
+
+Found by `phys/ysu_gpu_oracle/run_wrapper_oracle.sh` (profiles P3/P4, `flag_qc=flag_qi=.false.`).
+Kept honest by mutant W4, which deletes the initialization and must be detected.
+
+**2. `get_pblh` can read past the top of the column.**
+`phys/physics_mmm/bl_ysu.F90`, found 2026-09-10.
+
+The lowest-500 m search `do while (zw1d(k) .le. 500.)` carries no upper bound, while both
+sibling `do while` loops in the same routine do have bailouts. In any column where `zw1d` never
+exceeds 500 m, `k` walks past `kte` and the loop reads out of bounds. Latent in the CPU code;
+on device it would be silent corruption rather than a trap.
+
+Fix: `if (k .ge. kte) exit` at the end of the loop body, which preserves behaviour for every
+column that terminated normally before.
 
 #### Where the detail lives  ####
 

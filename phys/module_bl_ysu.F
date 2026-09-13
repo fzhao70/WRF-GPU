@@ -310,11 +310,156 @@
    real,                   dimension(its:ite)              ::              &
                                                              frcurb_hv
 
+   ! The private clause gives each (i,j) iteration contiguous column storage.
+   real(kind=kind_phys), dimension(kts:kte) ::                         &
+      u3d_col,v3d_col,t3d_col,qv3d_col,qc3d_col,qi3d_col,               &
+      p3d_col,pi3d_col,dz8w_col,rthraten_col,                          &
+      rublten_col,rvblten_col,rthblten_col,rqvblten_col,                &
+      rqcblten_col,rqiblten_col,exch_h_col,exch_m_col,bep_zero_col
+   real(kind=kind_phys), dimension(kms:kme) :: p3di_col
+   ! Keep valid backing storage even when the column dummy has zero tracers.
+   real(kind=kind_phys), dimension(kts:kte,max(1,nmix)) :: qmix_col,rqmixblten_col
+   real(kind=kind_phys) :: ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col
+   logical :: has_dusfc,has_dvsfc,has_dtsfc,has_dqsfc,has_uox,has_vox
+   logical :: has_ctopo,has_ctopo2,has_a_u,has_a_v,has_a_t,has_a_q,has_a_e
+   logical :: has_b_u,has_b_v,has_b_t,has_b_q,has_b_e,has_sfk,has_vlk,has_dlu,has_dlg,has_frcurb
+
 !-----------------------------------------------------------------------------------------------------------------
 
    l_topdown_pblmix = .false.
    if(ysu_topdown_pblmix .eq. 1) l_topdown_pblmix = .true.
 
+   ! Resolve optional presence on the host, as in bl_ysu_run. Surface-flux
+   ! accumulations are not exposed by ysu; ocean currents are required inputs.
+   has_dusfc = .false.
+   has_dvsfc = .false.
+   has_dtsfc = .false.
+   has_dqsfc = .false.
+   has_uox = .true.
+   has_vox = .true.
+   has_ctopo = present(ctopo)
+   has_ctopo2 = present(ctopo2)
+   has_a_u = present(a_u_bep)
+   has_a_v = present(a_v_bep)
+   has_a_t = present(a_t_bep)
+   has_a_q = present(a_q_bep)
+   has_a_e = present(a_e_bep)
+   has_b_u = present(b_u_bep)
+   has_b_v = present(b_v_bep)
+   has_b_t = present(b_t_bep)
+   has_b_q = present(b_q_bep)
+   has_b_e = present(b_e_bep)
+   has_sfk = present(sf_bep)
+   has_vlk = present(vl_bep)
+   has_dlu = present(dl_u_bep)
+   has_dlg = present(dlg_bep)
+   has_frcurb = present(frc_urb2d)
+
+   ! GPU path: vertical WRF sections are strided, so gather/scatter explicitly.
+   ! BEP coupling uses the unchanged host path below. Its device-call input
+   ! placeholders share a read-only zero column; absent BEP arrays are never used.
+   if(.not. flag_bep) then
+      errmsg = 'bl_ysu_run OK'
+      errflg = 0
+
+      !$acc parallel loop gang vector collapse(2) &
+      !$acc& private(k,n,u3d_col,v3d_col,t3d_col,qv3d_col,qc3d_col,qi3d_col, &
+      !$acc&         p3d_col,p3di_col,pi3d_col,dz8w_col,rthraten_col, &
+      !$acc&         qmix_col,rqmixblten_col,rublten_col,rvblten_col,rthblten_col, &
+      !$acc&         rqvblten_col,rqcblten_col,rqiblten_col,exch_h_col,exch_m_col, &
+      !$acc&         bep_zero_col,ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col)
+      do j = jts,jte
+      do i = its,ite
+         do n = 1, nmix
+            do k = kts, kte
+               qmix_col(k,n) = qmix(i,k,j,n)
+            end do
+         end do
+
+         !$acc loop seq
+         do k = kts, kte+1
+            p3di_col(k) = p3di(i,k,j)
+         end do
+
+         !$acc loop seq
+         do k = kts, kte
+            u3d_col(k) = u3d(i,k,j)
+            v3d_col(k) = v3d(i,k,j)
+            t3d_col(k) = t3d(i,k,j)
+            qv3d_col(k) = qv3d(i,k,j)
+            qc3d_col(k) = qc3d(i,k,j)
+            qi3d_col(k) = qi3d(i,k,j)
+            p3d_col(k) = p3d(i,k,j)
+            pi3d_col(k) = pi3d(i,k,j)
+            dz8w_col(k) = dz8w(i,k,j)
+            rthraten_col(k) = rthraten(i,k,j)
+            bep_zero_col(k) = 0.
+            ! qctnp/qitnp are intent(inout) and unwritten when their flags are false.
+            rqcblten_col(k) = 0.
+            rqiblten_col(k) = 0.
+         end do
+
+         ctopo_col = 0.
+         if(has_ctopo) ctopo_col = ctopo(i,j)
+         ctopo2_col = 0.
+         if(has_ctopo2) ctopo2_col = ctopo2(i,j)
+
+         call bl_ysu_col(ux=u3d_col,vx=v3d_col,tx=t3d_col,                  &
+              qvx=qv3d_col,qcx=qc3d_col,qix=qi3d_col,                    &
+              f_qc=flag_qc,f_qi=flag_qi,nmix=nmix,qmix=qmix_col,         &
+              p2d=p3d_col,p2di=p3di_col,pi2d=pi3d_col,                  &
+              utnp=rublten_col,vtnp=rvblten_col,ttnp=rthblten_col,       &
+              qvtnp=rqvblten_col,qctnp=rqcblten_col,qitnp=rqiblten_col,  &
+              qmixtnp=rqmixblten_col,cp=cp,g=g,rovcp=rovcp,rd=rd,rovg=rovg, &
+              xlv=xlv,rv=rv,ep1=ep1,ep2=ep2,karman=karman,              &
+              dz8w2d=dz8w_col,psfcpa=psfc(i,j),znt=znt(i,j),ust=ust(i,j), &
+              hpbl=hpbl(i,j),dusfc=dusfc_col,dvsfc=dvsfc_col,            &
+              dtsfc=dtsfc_col,dqsfc=dqsfc_col,psim=psim(i,j),psih=psih(i,j), &
+              xland=xland(i,j),hfx=hfx(i,j),qfx=qfx(i,j),                &
+              wspd=wspd(i,j),br=br(i,j),dt=dt,kpbl1d=kpbl2d(i,j),       &
+              exch_hx=exch_h_col,exch_mx=exch_m_col,                    &
+              wstar=wstar(i,j),delta=delta(i,j),u10=u10(i,j),v10=v10(i,j), &
+              uox=uoce(i,j),vox=voce(i,j),rthraten=rthraten_col,         &
+              ysu_topdown_pblmix=l_topdown_pblmix,ctopo=ctopo_col,ctopo2=ctopo2_col, &
+              a_u=bep_zero_col,a_v=bep_zero_col,a_t=bep_zero_col,        &
+              a_q=bep_zero_col,a_e=bep_zero_col,b_u=bep_zero_col,        &
+              b_v=bep_zero_col,b_t=bep_zero_col,b_q=bep_zero_col,b_e=bep_zero_col, &
+              sfk=bep_zero_col,vlk=bep_zero_col,dlu=bep_zero_col,dlg=bep_zero_col, &
+              frcurb=0._kind_phys,flag_bep=flag_bep,kte=kte,kme=kme,     &
+              has_dusfc=has_dusfc,has_dvsfc=has_dvsfc,has_dtsfc=has_dtsfc,has_dqsfc=has_dqsfc, &
+              has_uox=has_uox,has_vox=has_vox,has_ctopo=has_ctopo,has_ctopo2=has_ctopo2, &
+              has_a_u=has_a_u,has_a_v=has_a_v,has_a_t=has_a_t,has_a_q=has_a_q,has_a_e=has_a_e, &
+              has_b_u=has_b_u,has_b_v=has_b_v,has_b_t=has_b_t,has_b_q=has_b_q,has_b_e=has_b_e, &
+              has_sfk=has_sfk,has_vlk=has_vlk,has_dlu=has_dlu,has_dlg=has_dlg,has_frcurb=has_frcurb)
+
+         do n = 1, nmix
+            do k = kts, kte
+               rqmixblten(i,k,j,n) = rqmixblten_col(k,n)
+            end do
+         end do
+
+         !$acc loop seq
+         do k = kts, kte
+            rublten(i,k,j) = rublten_col(k)
+            rvblten(i,k,j) = rvblten_col(k)
+#if (NEED_B4B_DURING_CCPP_TESTING == 1)
+            rthblten(i,k,j) = rthblten_col(k)/pi3d_col(k)
+#elif (NEED_B4B_DURING_CCPP_TESTING != 1)
+            rthblten(i,k,j) = rthblten_col(k)
+#endif
+            rqvblten(i,k,j) = rqvblten_col(k)
+            rqcblten(i,k,j) = rqcblten_col(k)
+            rqiblten(i,k,j) = rqiblten_col(k)
+            exch_h(i,k,j) = exch_h_col(k)
+            exch_m(i,k,j) = exch_m_col(k)
+         end do
+      end do
+      end do
+
+      return
+   endif
+
+   ! Host fallback: BEP/urban coupling retains the original row staging.
    do j = jts,jte
 !
       !  Assign input data to local tile-sized arrays.
@@ -345,6 +490,9 @@
             pi3d_hv(i,k) = pi3d(i,k,j)
             dz8w_hv(i,k) = dz8w(i,k,j)
             rthraten_hv(i,k) = rthraten(i,k,j)
+            ! qctnp/qitnp are intent(inout) and unwritten when their flags are false.
+            rqcblten_hv(i,k) = 0.
+            rqiblten_hv(i,k) = 0.
          end do
       end do
 

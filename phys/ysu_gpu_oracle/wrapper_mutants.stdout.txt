@@ -1,0 +1,18 @@
+CONTROL: P1/P2/P3/P4 PASS (exit 0; P3/P4 cloud ZERO-CHECKs PASS)
+W1: detected (exit 1; additional P1/P2 differences in rublten)
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+W2: detected (exit 1; additional P1/P2 differences in exch_h)
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+W3: detected (exit 1; additional P1/P2 differences in rqvblten)
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+WRAPPER: FAIL
+W4: detected (exit 1; rqiblten ZERO-CHECK P3 nbad=92160; rqiblten ZERO-CHECK P4 nbad=102400)
+WRAPPER MUTANTS: PASS

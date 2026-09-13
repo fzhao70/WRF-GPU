@@ -1,0 +1,23 @@
+PASS compile flags: module_bl_ysu.o
+time mpif90 -o module_bl_ysu.o -c -O2 -tp=skylake -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel  -w -Mfree -byteswapio    -I../dyn_em -module /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/esmf_time_f90  -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/io_netcdf -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/io_int -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/frame -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/share -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/wrftladj -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/chem -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/inc -I/glade/u/apps/casper/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/ajfv/include  -r4 -i4  module_bl_ysu.f90
+PASS compile flags: physics_mmm/bl_ysu.o
+time mpif90 -o physics_mmm/bl_ysu.o -c -O2 -tp=skylake -acc=gpu -gpu=cuda12.9,cc70,lineinfo,mem:managed -Minfo=accel  -w -Mfree -byteswapio    -I../dyn_em -module /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/esmf_time_f90  -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/io_netcdf -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/external/io_int -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/frame -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/share -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/wrftladj -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/chem -I/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/inc -I/glade/u/apps/casper/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/ajfv/include  -r4 -i4  physics_mmm/bl_ysu.tmp.f90
+PASS sequential accelerator routine: bl_ysu_col
+bl_ysu_col:
+    313, Generating acc routine seq
+PASS sequential accelerator routine: tridi2n_col
+tridi2n_col:
+   1540, Generating acc routine seq
+PASS sequential accelerator routine: tridin_ysu_col
+tridin_ysu_col:
+   1606, Generating acc routine seq
+PASS sequential accelerator routine: get_pblh
+get_pblh:
+   1824, Generating acc routine seq
+PASS module_bl_ysu column kernel: collapse(2)
+         Generating NVIDIA GPU code
+        370, !$acc loop gang, vector(128) collapse(2) ! blockidx%x threadidx%x
+        371,   ! blockidx%x threadidx%x collapsed
+PASS no Accelerator restriction: module_bl_ysu.o
+PASS no Accelerator restriction: physics_mmm/bl_ysu.o
+ALL STEP 2 DIRECTIVE-LIVENESS ASSERTIONS PASSED

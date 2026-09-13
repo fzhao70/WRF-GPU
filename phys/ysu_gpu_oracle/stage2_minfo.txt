@@ -1,0 +1,55 @@
+nvhpc/25.9: nvfortran -c -O2 -acc=gpu -gpu=cuda12.9,cc70 -Minfo=accel (no -w)
+
+=== ccpp_kind_types.F ===
+
+=== physics_mmm/bl_ysu.F90 ===
+bl_ysu_col:
+    314, Generating acc routine seq
+         Generating NVIDIA GPU code
+         CUDA global memory used for zfacent,thvx_1d,thlix,shear_ysu,cu,dlu2d,dza,xkzoh,xkzml,xkzq,wscalek2,xkzhl,xkzom,entfac,f1,qixl,r1,a_v2d,al,buoy_ysu,adv,za,r2,fric,ad,ad1,vlk2d,wscalek,xkzm,xkzh,zfac,el_ysu,hgamt2,qcxl,f2,tke_1d,dzq_1d,sfk2d,b_v2d,a_t2d,a_u2d,a_q2d,a_e2d,b_t2d,b_u2d,b_q2d,b_e2d,au,rhox2,tke_ysu,dlg2d,del,thvx,thx,dzq,zq_1d,zq
+tridi2n_col:
+   1547, Generating acc routine seq
+         Generating NVIDIA GPU code
+tridin_ysu_col:
+   1613, Generating acc routine seq
+         Generating NVIDIA GPU code
+         CUDA global memory used for aul
+get_pblh:
+   1831, Generating acc routine seq
+         Generating NVIDIA GPU code
+
+=== module_bl_ysu.F ===
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 240)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 241)
+NVFORTRAN-W-0435-Array declared with zero size (/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.F: 245)
+ysu:
+    365, Generating implicit firstprivate(jts,kte,ite,its,jte,kts)
+         Generating NVIDIA GPU code
+        371, !$acc loop gang, vector(128) collapse(2) ! blockidx%x threadidx%x
+        372,   ! blockidx%x threadidx%x collapsed
+        380, !$acc loop seq
+        385, !$acc loop seq
+        442, !$acc loop seq
+    365, Generating implicit copyout(exch_h(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyin(dz8w(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyout(rqcblten(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyin(qv3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyout(rqiblten(its:ite,kts:kte,jts:jte),rqvblten(its:ite,kts:kte,jts:jte),rublten(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyin(rthraten(its:ite,kts:kte,jts:jte),pi3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(xland(:,:),znt(:,:),uoce(:,:),hfx(:,:),psih(:,:),psfc(:,:),wstar(:,:)) [if not already present]
+         Generating implicit copyout(exch_m(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyin(qc3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(voce(:,:),hpbl(:,:),wspd(:,:)) [if not already present]
+         Generating implicit copyin(ctopo2(:,:),t3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(ust(:,:)) [if not already present]
+         Generating implicit copyin(u3d(its:ite,kts:kte,jts:jte),v3d(its:ite,kts:kte,jts:jte),ctopo(:,:)) [if not already present]
+         Generating implicit copyout(rthblten(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(delta(:,:)) [if not already present]
+         Generating implicit copyin(p3di(its:ite,kts:kte+1,jts:jte)) [if not already present]
+         Generating implicit copy(kpbl2d(:,:),qfx(:,:),psim(:,:)) [if not already present]
+         Generating implicit copyin(qi3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copyout(rvblten(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(v10(:,:),u10(:,:)) [if not already present]
+         Generating implicit copyin(p3d(its:ite,kts:kte,jts:jte)) [if not already present]
+         Generating implicit copy(br(:,:)) [if not already present]
+    372, Generating implicit firstprivate(has_b_v,has_ctopo,has_dlu,has_ctopo2,has_dlg,has_sfk,has_frcurb,has_a_v,has_b_e,has_b_q,has_b_u,has_b_t,g,has_a_e,has_a_q,has_a_u,has_a_t,karman,ep2,kme,cp,rovg,xlv,rv,has_vlk,ep1,dt,rovcp,l_topdown_pblmix,rd,flag_qi,flag_qc,flag_bep)

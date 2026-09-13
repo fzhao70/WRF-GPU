@@ -1,0 +1,7 @@
+run_days = 0
+run_minutes = 20
+end_day = 1
+end_minute = 20
+history_interval = 20
+20 model steps x shipped time_step=60 seconds = 1200 seconds; final history at 00:20:00
+Physics namelist preserved byte for byte
