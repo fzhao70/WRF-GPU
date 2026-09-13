@@ -34,3 +34,27 @@ Two PBS submissions; none on casper25. No baseline rerun or main executable rebu
 Detailed evidence: [Stage A A/B report](../../diagnostics/noahmp_forcing_ab_20260911/RESULTS.md).
 The checksum file pins this patch and its expected live result. The existing
 GPU-port patch and its manifest retain their original meanings and bytes.
+
+## 02 - input-map tile copies
+
+`02_inputmap_tile_copies.patch`. Hoists 118 plain per-element `NoahmpIO%X(I,J) = X(I,J)`
+assignments out of the per-column `do J / do I` loop in `NoahmpWRFmainMod.F90` into
+whole-array tile assignments. The 38 guarded assignments (the `present(MP_RAINC)...`
+block, the `SOILCL*` block) are retained verbatim in their original order, as they
+cannot be hoisted without changing when they execute.
+
+Applies on top of 01. Measured same-node on casper29, job 5910857, three repeats:
+
+| metric | baseline | candidate | delta |
+|---|---:|---:|---:|
+| wrapper input map | 0.073070 s | 0.060696 s | **-16.94%** |
+| WRF step, max rank | 0.398650 s | 0.383600 s | **-3.775%** |
+
+Both exceed their repeat spreads (1.244%/0.600% and 0.903%/0.933%). The output map
+and full driver did not move beyond spread and are not claimed.
+
+Output bit-identical: history SHA256 `9143cb69...`, unchanged. Negative control
+(adding 1 K to one mapped `T_PHY` element) produced `76bbc098...` and was detected.
+
+The input map remains 15.8% of the step afterwards; per-element loop overhead was
+only ~17% of the post-Stage-A residual, and the rest is unexplained.
