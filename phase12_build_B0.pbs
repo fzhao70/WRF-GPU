@@ -1,0 +1,81 @@
+#!/bin/bash
+#PBS -N phase12_build_B0
+#PBS -A WYOM0200
+#PBS -q casper
+#PBS -l select=1:ncpus=1:mpiprocs=1:ngpus=1:mem=60GB:gpu_type=v100_32gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phase12_build_B0.pbs.log
+set -e -o pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+S=/glade/derecho/scratch/fzhao/tmp/claude-35686/-glade-derecho-scratch-fzhao-WRF-GPU-WRFV4-8-0/fc903329-45d3-4024-bf54-9f511f9624c7/scratchpad
+D=$W/phys/noahmp/drivers/wrf
+LW=$W/phys/module_ra_rrtmg_lw.F
+cd "$W"
+test -n "${PBS_JOBID:-}" || { echo "FAIL: submit with qsub"; exit 1; }
+JOB=${PBS_JOBID%%.*}
+ART=$W/phase12_artifacts/B0_$JOB
+mkdir -p "$ART"
+exec > >(tee -a "$ART/job.log") 2>&1
+echo "JOB START: $(date -Is) $PBS_JOBID on $(hostname)"
+
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}
+ulimit -s unlimited
+export WRF_GPU_ARCH=v100 OMP_NUM_THREADS=1
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=268435456
+export TMPDIR=$ART/tmp; mkdir -p "$TMPDIR"
+
+SRC="NoahmpWRFmainMod NoahmpDriverMainMod NoahmpGpuDriverMod"
+cp -p "$LW" "$ART/module_ra_rrtmg_lw.F.orig"
+mkdir -p "$ART/noahmp_live"
+for f in $SRC; do cp -p "$D/$f.F90" "$ART/noahmp_live/$f.F90"; done
+
+restore () {
+  echo "restoring live tree"
+  cp -p "$ART/module_ra_rrtmg_lw.F.orig" "$LW"
+  for f in $SRC; do cp -p "$ART/noahmp_live/$f.F90" "$D/$f.F90"; done
+}
+trap restore EXIT
+
+# Isolate the LW change: build every arm on the PRE-A1 Noah-MP base so this track's
+# result does not depend on whether A1 is kept. A1 is restored by the EXIT trap.
+for f in $SRC; do cp -p "$S/preA1/$f.F90" "$D/$f.F90"; done
+sha256sum "$D"/NoahmpWRFmainMod.F90 "$ART/module_ra_rrtmg_lw.F.orig" | tee "$ART/base_hashes.txt"
+grep -n 'RRTMG_LW_COLMAX = ' "$LW" | tee "$ART/colmax_before.txt"
+
+build_arm () {
+  local val=$1
+  echo "=== ARM COLMAX=$val ==="
+  cp -p "$ART/module_ra_rrtmg_lw.F.orig" "$LW"
+  python3 - "$LW" "$val" <<'PY'
+import sys
+p,v=sys.argv[1],sys.argv[2]
+s=open(p,newline='').read()
+old="    integer, parameter :: RRTMG_LW_COLMAX = 1024"
+assert s.count(old)==1, s.count(old)
+open(p,'w',newline='').write(s.replace(old,"    integer, parameter :: RRTMG_LW_COLMAX = %s"%v))
+PY
+  grep -n 'RRTMG_LW_COLMAX = ' "$LW"
+  rm -f phys/module_ra_rrtmg_lw.o main/wrf.exe main/ideal.exe
+  local CL=$ART/compile.$val.log
+  set +e
+  nice -n 19 ./compile -j 1 em_les > "$CL" 2>&1
+  local st=$?
+  set -e
+  echo "arm $val compile exit=$st"
+  if [ "$st" -ne 0 ] || [ ! -x main/wrf.exe ] || grep -qE 'NVFORTRAN-[SF]-' "$CL"; then
+      echo "FAIL: arm $val build failed"; grep -E 'NVFORTRAN-[SF]-' "$CL" | head -30 || true; tail -50 "$CL"; return 1
+  fi
+  cp -p main/wrf.exe "$ART/wrf.exe.colmax$val"
+  cp -p main/ideal.exe "$ART/ideal.exe.colmax$val"
+  echo "arm $val OK"
+}
+
+build_arm 1024   # baseline: the value LW ships today, never swept in LW
+build_arm 512    # SW's measured optimum at this same niw=200 geometry
+build_arm 2048
+sha256sum "$ART"/wrf.exe.colmax* | tee "$ART/binary_hashes.txt"
+echo "JOB END OK: $(date -Is)"

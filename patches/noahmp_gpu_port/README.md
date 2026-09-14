@@ -58,3 +58,54 @@ Output bit-identical: history SHA256 `9143cb69...`, unchanged. Negative control
 
 The input map remains 15.8% of the step afterwards; per-element loop overhead was
 only ~17% of the post-Stage-A residual, and the rest is unexplained.
+
+## 03 - forcing map on the device
+
+`03_forcing_map_on_device.patch`. Applies on top of 02 and touches three files:
+`NoahmpWRFmainMod.F90`, `NoahmpDriverMainMod.F90`, `NoahmpGpuDriverMod.F90`.
+
+The eleven plain forcing copies (T_PHY, QV_CURR, U_PHY, V_PHY, DZ8W, P8W, GLW,
+SWDOWN, COSZEN, RAINBL, SR) move from host array assignment into one
+`!$acc parallel loop collapse(2)` carrying `if(inputs_on_device)`. When that flag
+is false the identical loop body runs on the host, so the fallback, replay and
+zero-land routes need no duplicated code. Stage A's level selection and the
+sequential P8W 1/KTS/KTS+1 write order are preserved; the KTS==1 assertion is
+unchanged. The conflicting refreshes are suppressed on the GPU-input route only
+(the three clauses for those ten components, and SR alone out of its clause);
+the six MP_* updates are untouched. `NoahmpGpuInputsToHost` materialises the moved
+inputs at each host boundary using four disjoint halo-minus-tile rectangles, five
+directives each, so the transfer count is constant in tile size.
+
+One trap worth recording. The kernel reads P8W3D at three runtime-variable k
+indices, so the compiler cannot narrow its implicit clause and emitted
+`implicit copyin(p8w3d(:,:,:))` -- the whole 3-D array, ~17 MB/rank/call, which is
+precisely the payload stage 01 removed. The explicit
+`copyin(P8W3D(its:ite,1:forcing_kts+1,jts:jte))` on the construct suppresses it.
+The other ten arrays were narrowed to their level-1 slices automatically. This was
+invisible to source review and to a single-index probe; only the real compile log
+showed it (job 5924411, fixed in 5924722).
+
+Gates, job 5925433 on casper36, six interleaved runs H G G H H G, arms built in
+job 5924722 from identical trees apart from these three files:
+
+Output bit-identical. All six runs produced history SHA256
+`9143cb696c5acad3d1209956038567a0176cf9749a91f268b36390e92b44bb4d`, which is also
+the pinned baseline of stages 01 and 02 -- identical to the reference, not merely
+self-consistent.
+
+| metric | baseline (H) | candidate (G) | delta |
+|---|---:|---:|---:|
+| median step, rank 0 | 0.387800 s | 0.315240 s | **-18.711%** |
+| 117-step window sum | 45.3664 s | 36.8769 s | **-18.713%** |
+
+Largest within-arm span 0.005070 s against a 0.072560 s separation, so the result
+is resolved by about 14x and the arms do not overlap. The two reductions agree
+independently. These are rank-0 `Timing for main` values; do not splice them onto
+the max-rank scale used in the stage 01/02 tables above.
+
+The saving is roughly four times the planning prediction for this stage, and
+exceeds the prediction for stages 03-05 combined. The likely cause is that the
+per-call implicit `copyin` of the host-side forcing arrays was not free, so moving
+the copy onto the device removed more than the host touch cost. That remains a
+hypothesis: this build carries no `-DNOAHMP_PROFILE`, so the input-map, output-map
+and driver components were not separated.

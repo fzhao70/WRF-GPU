@@ -1,3 +1,8 @@
+# Stage patches, in application order.
 cde03dca5a9d8eb0db647016350f07f975c4149f716a2fc1b5472de03c9eeef8  patches/noahmp_gpu_port/01_forcing_reduction.patch
-79088488ad3a67c70517167fd8832a186561d3971b15bfd8ac3f51d579337245  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
-e4c4bb6bdcba93fd5a31bbcfca60e15e0ba807e3a95c3a70c3c1499b47614180  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+e51cd8f97186b3477d563774de442e16a2934fe8d20bce2773e30318d44f4c2a  patches/noahmp_gpu_port/02_inputmap_tile_copies.patch
+a996d907c2b6d9195c5bc5c9a0c29a8c767fc824c0d52b1ef406b584292a687d  patches/noahmp_gpu_port/03_forcing_map_on_device.patch
+# Live sources after stage 03 (this is the state "sha256sum -c" checks).
+85b5eb0cc76abf4d2599d7b0c983019d88b33acb47459d03c2203aa55987eeb7  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+77036ecbfceb0b1f0245ac330e0194466b066295ad85492f0a9ad5945ec1df61  phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+8a48240eeb2b0dd6be139afbd9b518c9dc0ac47bd96cbb4b4b51fba954d83525  phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90

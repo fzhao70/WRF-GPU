@@ -1,0 +1,102 @@
+#!/bin/bash
+#PBS -N phase12_measure_B0
+#PBS -A WYOM0200
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=200GB:gpu_type=v100_4way
+#PBS -l place=excl
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phase12_measure_B0.pbs.log
+set -e -o pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+BIN=$W/phase12_artifacts/B0_5925442
+FIX=$W/diagnostics/rrtmg_residency_merge/r7/results.5848763.casper-pbs.yJbTKd/combo_02_G
+cd "$W"
+test -n "${PBS_JOBID:-}" || { echo "FAIL: submit with qsub"; exit 1; }
+JOB=${PBS_JOBID%%.*}
+ART=$W/phase12_artifacts/measureB0_$JOB
+mkdir -p "$ART"
+exec > >(tee -a "$ART/job.log") 2>&1
+HOST=$(hostname -s)
+echo "JOB START: $(date -Is) $PBS_JOBID on $HOST"
+if [ "$HOST" = casper25 ]; then echo "DISCARDED: casper25 is the recorded ~25% degraded node"; exit 25; fi
+/opt/pbs/bin/qstat -f "$PBS_JOBID" > "$ART/qstat_start.txt" 2>&1 || true
+
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=268435456
+export TMPDIR=$ART/tmp TMP=$ART/tmp TEMP=$ART/tmp; mkdir -p "$TMPDIR"
+nvidia-smi -L | tee "$ART/gpus.txt"
+sha256sum "$BIN"/wrf.exe.colmax* | tee "$ART/binaries.txt"
+
+# 1024 is the value LW ships today and is the baseline arm.
+ORDER="1024 512 2048 2048 512 1024"
+n=0
+for arm in $ORDER; do
+  n=$((n+1))
+  R=$ART/run_$(printf '%02d' $n)_c$arm
+  mkdir -p "$R"; cd "$R"
+  # Reuse the pinned R7 run directory: 94 RRTMG data tables plus the 1.4 GB wrfinput.
+  for f in $(ls "$FIX" | grep -vE '^(rsl\.|wrfout|namelist\.|wrf\.exe|ideal\.exe)'); do ln -sf "$FIX/$f" .; done
+  cp -p "$FIX/namelist.input" .
+  ln -sf "$BIN/wrf.exe.colmax$arm" ./wrf.exe
+  echo "=== run $n COLMAX=$arm in $R ==="
+  set +e
+  mpiexec -n 4 /glade/derecho/scratch/fzhao/WRF-GPU/phase0/gpu_bind_pbs.sh ./wrf.exe > wrf.log 2>&1
+  st=$?
+  set -e
+  echo "run $n arm $arm exit=$st"
+  grep -c 'SUCCESS COMPLETE WRF' rsl.error.* | tr '\n' ' '; echo
+  ls wrfout_d01* >/dev/null 2>&1 && sha256sum wrfout_d01* | tee "$ART/wrfout.$n.c$arm.sha256"
+  grep 'Timing for main' rsl.error.0000 > timing.txt || true
+  echo "timings: $(wc -l < timing.txt)"
+  cd "$W"
+done
+
+python3 - "$ART" <<'PY' | tee "$ART/RESULTS.txt"
+import re,sys,glob,os,statistics as st
+A=sys.argv[1]; rows={}
+for d in sorted(glob.glob(os.path.join(A,'run_*'))):
+    arm=d.rsplit('_c',1)[1]; n=os.path.basename(d).split('_')[1]
+    t=[float(m.group(1)) for m in (re.search(r':\s+([0-9.]+)\s+elapsed seconds',l)
+       for l in open(os.path.join(d,'timing.txt'))) if m]
+    if len(t)<50: print(f'{d}: only {len(t)} timings'); continue
+    rows.setdefault(arm,[]).append((n,t[3:-1]))   # drop 3 warmups and the final history step
+arms=['1024','512','2048']
+# R7 rule: ONE fixed threshold for every arm, 1.5x the baseline arm's median of run medians.
+base=[st.median(v) for _,v in rows.get('1024',[])]
+thr=1.5*st.median(base)
+print(f'slow-step threshold = 1.5 x baseline median of run medians = {thr:.6f} s\n')
+print(f'{"run":>4} {"COLMAX":>7} {"steps":>6} {"median":>10} {"slow n":>7} {"slow sum":>10} {"other sum":>10} {"window":>10}')
+agg={}
+for a in arms:
+    for n,v in rows.get(a,[]):
+        slow=[x for x in v if x>thr]; oth=[x for x in v if x<=thr]
+        print(f'{n:>4} {a:>7} {len(v):>6} {st.median(v):>10.6f} {len(slow):>7} {sum(slow):>10.4f} {sum(oth):>10.4f} {sum(v):>10.4f}')
+        agg.setdefault(a,[]).append((st.median(v),len(slow),sum(slow),sum(oth),sum(v)))
+def red(a,i):
+    xs=[r[i] for r in agg[a]]; return st.median(xs),min(xs),max(xs)
+print()
+for label,i in (('median step',0),('slow-partition sum',2),('other-partition sum',3),('window sum',4)):
+    if '1024' not in agg: break
+    bm,blo,bhi=red('1024',i)
+    print(f'{label}:')
+    print(f'   COLMAX 1024 (baseline) {bm:>12.6f}  range [{blo:.6f},{bhi:.6f}]')
+    for a in ('512','2048'):
+        if a not in agg: continue
+        m,lo,hi=red(a,i); d=m-bm; span=max(bhi-blo,hi-lo)
+        verdict='RESOLVED' if abs(d)>span else 'inside repeat floor'
+        print(f'   COLMAX {a:>4}            {m:>12.6f}  range [{lo:.6f},{hi:.6f}]   delta {d:+.6f} ({100*d/bm:+.3f}%)  span {span:.6f}  {verdict}')
+    print()
+PY
+
+echo "=== wrfout identity gate (columns are independent: COLMAX must not change arithmetic) ==="
+cat "$ART"/wrfout.*.sha256 | awk '{print $1"  "$2}' | sort | uniq -c | tee "$ART/wrfout_hashes.txt"
+u=$(cat "$ART"/wrfout.*.sha256 | awk '{print $1}' | sort -u | wc -l)
+if [ "$u" -le 2 ]; then echo "IDENTITY: $u unique hash(es) across runs (2 history frames per run is expected)"; else echo "IDENTITY FAIL: $u unique hashes"; fi
+/opt/pbs/bin/qstat -f "$PBS_JOBID" > "$ART/qstat_end.txt" 2>&1 || true
+echo "JOB END: $(date -Is)"
