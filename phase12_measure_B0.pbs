@@ -19,7 +19,16 @@ mkdir -p "$ART"
 exec > >(tee -a "$ART/job.log") 2>&1
 HOST=$(hostname -s)
 echo "JOB START: $(date -Is) $PBS_JOBID on $HOST"
-if [ "$HOST" = casper25 ]; then echo "DISCARDED: casper25 is the recorded ~25% degraded node"; exit 25; fi
+if [ "$HOST" = casper25 ]; then
+  n=${P12_ATTEMPT:-1}
+  if [ "$n" -lt 5 ]; then
+    echo "DISCARDED: casper25 (~25% degraded); auto-resubmitting, attempt $((n+1))"
+    cd "$W" && /opt/pbs/bin/qsub -v P12_ATTEMPT=$((n+1)) phase12_measure_B0.pbs
+  else
+    echo "GIVING UP: landed on casper25 $n times"
+  fi
+  exit 25
+fi
 /opt/pbs/bin/qstat -f "$PBS_JOBID" > "$ART/qstat_start.txt" 2>&1 || true
 
 module purge
