@@ -1,0 +1,108 @@
+#!/bin/bash
+#PBS -N phase12_measure_A2
+#PBS -A WYOM0200
+#PBS -q casper
+#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=200GB:gpu_type=v100_4way:host=casper36
+#PBS -l place=excl
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phase12_measure_A2.pbs.log
+set -e -o pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+BIN=$W/phase12_artifacts/A2_5927325
+FIX=$W/diagnostics/noahmp_inputmap_residual_20260911/fixture
+cd "$W"
+test -n "${PBS_JOBID:-}" || { echo "FAIL: submit with qsub"; exit 1; }
+JOB=${PBS_JOBID%%.*}
+ART=$W/phase12_artifacts/measureA2_$JOB
+mkdir -p "$ART"
+exec > >(tee -a "$ART/job.log") 2>&1
+HOST=$(hostname -s)
+echo "JOB START: $(date -Is) $PBS_JOBID on $HOST"
+if [ "$HOST" = casper25 ]; then
+  n=${P12_ATTEMPT:-1}
+  if [ "$n" -lt 5 ]; then
+    echo "DISCARDED: casper25 (~25% degraded); auto-resubmitting, attempt $((n+1))"
+    cd "$W" && /opt/pbs/bin/qsub -v P12_ATTEMPT=$((n+1)) phase12_measure_A2.pbs
+  else
+    echo "GIVING UP: landed on casper25 $n times"
+  fi
+  exit 25
+fi
+/opt/pbs/bin/qstat -f "$PBS_JOBID" > "$ART/qstat_start.txt" 2>&1 || true
+
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}
+ulimit -s unlimited
+export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=268435456
+export TMPDIR=$ART/tmp TMP=$ART/tmp TEMP=$ART/tmp; mkdir -p "$TMPDIR"
+module list 2>&1 | tee "$ART/modules.txt"
+nvidia-smi -L | tee "$ART/gpus.txt"
+sha256sum "$BIN/wrf.exe.G" "$BIN/wrf.exe.H" | tee "$ART/binaries.txt"
+
+# Interleaved so node drift cannot alias onto one arm.
+ORDER="H G G H H G"
+n=0
+for arm in $ORDER; do
+  n=$((n+1))
+  R=$ART/run_$(printf '%02d' $n)_$arm
+  mkdir -p "$R"; cd "$R"
+  for f in GENPARM.TBL LANDUSE.TBL NoahmpTable.TBL SOILPARM.TBL VEGPARM.TBL \
+           snicar_drdt_bst_fit_60_c070416.nc snicar_optics_480bnd_c012422.nc \
+           snicar_optics_5bnd_c013122.nc wrfinput_d01; do ln -sf "$FIX/$f" .; done
+  cp -p "$FIX/namelist.input" .
+  ln -sf "$BIN/wrf.exe.$arm" ./wrf.exe
+  echo "=== run $n arm $arm in $R ==="
+  set +e
+  mpiexec -n 4 /glade/derecho/scratch/fzhao/WRF-GPU/phase0/gpu_bind_pbs.sh ./wrf.exe > wrf.log 2>&1
+  st=$?
+  set -e
+  echo "run $n arm $arm exit=$st"
+  grep -c 'SUCCESS COMPLETE WRF' rsl.error.* | tee complete.txt
+  ls wrfout_d01* >/dev/null 2>&1 && sha256sum wrfout_d01* | tee "$ART/wrfout.$n.$arm.sha256"
+  grep 'Timing for main' rsl.error.0000 > timing.txt || true
+  wc -l < timing.txt
+  cd "$W"
+done
+
+python3 - "$ART" <<'PY' | tee "$ART/RESULTS.txt"
+import re,sys,glob,os,statistics as st
+A=sys.argv[1]
+rows={}
+for d in sorted(glob.glob(os.path.join(A,'run_*'))):
+    arm=d.rsplit('_',1)[1]; n=os.path.basename(d).split('_')[1]
+    t=[float(m.group(1)) for m in
+       (re.search(r':\s+([0-9.]+)\s+elapsed seconds',l) for l in open(os.path.join(d,'timing.txt')))
+       if m]
+    if len(t)<10: print(f'{d}: only {len(t)} timings'); continue
+    v=t[3:]                       # discard the three warmup steps
+    rows.setdefault(arm,[]).append((n,len(v),st.median(v)))
+print(f'{"run":>4} {"arm":>3} {"steps":>6} {"median step s":>15}')
+for arm in ('H','G'):
+    for n,c,m in rows.get(arm,[]): print(f'{n:>4} {arm:>3} {c:>6} {m:>15.6f}')
+out={}
+for arm in ('H','G'):
+    ms=[m for _,_,m in rows.get(arm,[])]
+    if ms: out[arm]=(st.median(ms),min(ms),max(ms))
+if 'H' in out and 'G' in out:
+    (hm,hlo,hhi),(gm,glo,ghi)=out['H'],out['G']
+    span=max(hhi-hlo,ghi-glo); d=gm-hm
+    print(f'\nH median of run medians {hm:.6f} s  range [{hlo:.6f},{hhi:.6f}]')
+    print(f'G median of run medians {gm:.6f} s  range [{glo:.6f},{ghi:.6f}]')
+    print(f'G-H {d:+.6f} s  ({100*d/hm:+.4f}%)  largest within-arm span {span:.6f} s')
+    print('RESOLVED beyond repeat spans' if abs(d)>span else 'INSIDE the repeat floor: not resolved')
+PY
+
+echo "=== wrfout identity gate ==="
+sha256sum "$ART"/wrfout.*.sha256 >/dev/null 2>&1 || true
+cat "$ART"/wrfout.*.sha256 | awk '{print $1}' | sort -u | tee "$ART/wrfout_unique_hashes.txt"
+if [ "$(wc -l < "$ART/wrfout_unique_hashes.txt")" -eq 1 ]; then
+  echo "IDENTITY PASS: every run produced a byte-identical wrfout"
+else
+  echo "IDENTITY FAIL: wrfout differs across runs; see wrfout.*.sha256"
+fi
+/opt/pbs/bin/qstat -f "$PBS_JOBID" > "$ART/qstat_end.txt" 2>&1 || true
+echo "JOB END: $(date -Is)"

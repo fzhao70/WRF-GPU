@@ -1,0 +1,70 @@
+#!/bin/bash
+#PBS -N phase12_build_A2
+#PBS -A WYOM0200
+#PBS -q casper
+#PBS -l select=1:ncpus=1:mpiprocs=1:ngpus=1:mem=60GB:gpu_type=v100_32gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phase12_build_A2.pbs.log
+set -e -o pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+S=/glade/derecho/scratch/fzhao/tmp/claude-35686/-glade-derecho-scratch-fzhao-WRF-GPU-WRFV4-8-0/fc903329-45d3-4024-bf54-9f511f9624c7/scratchpad
+D=$W/phys/noahmp/drivers/wrf
+cd "$W"
+test -n "${PBS_JOBID:-}" || { echo "FAIL: submit with qsub; never build on the login node"; exit 1; }
+JOB=${PBS_JOBID%%.*}
+ART=$W/phase12_artifacts/A2_$JOB
+mkdir -p "$ART"
+exec > >(tee -a "$ART/job.log") 2>&1
+echo "JOB START: $(date -Is) $PBS_JOBID on $(hostname)"
+case "$(hostname)" in casper*) ;; *) echo "FAIL: not a Casper node"; exit 1;; esac
+
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
+export NETCDF_classic=1
+export LD_LIBRARY_PATH=$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}
+ulimit -s unlimited
+export WRF_GPU_ARCH=v100 OMP_NUM_THREADS=1
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=268435456
+export TMPDIR=$ART/tmp; mkdir -p "$TMPDIR"
+module list 2>&1 | tee "$ART/modules.txt"
+
+SRC="NoahmpWRFmainMod NoahmpDriverMainMod NoahmpGpuDriverMod"
+
+# Preserve the candidate sources so the arms can be swapped without git (phys/noahmp is a submodule).
+mkdir -p "$ART/src_G" "$ART/src_H"
+for f in $SRC; do cp -p "$D/$f.F90" "$ART/src_G/$f.F90"; cp -p "$S/preA2/$f.F90" "$ART/src_H/$f.F90"; done
+sha256sum "$ART"/src_G/*.F90 "$ART"/src_H/*.F90 | tee "$ART/source_hashes.txt"
+
+build_arm () {
+  local arm=$1
+  echo "=== ARM $arm: installing sources and compiling ==="
+  for f in $SRC; do cp -p "$ART/src_$arm/$f.F90" "$D/$f.F90"; done
+  # Rebuild exactly the three changed objects; leave every other object in place.
+  for f in $SRC; do rm -f "$D/$f.o" "$D/$f.mod" 2>/dev/null || true; done
+  rm -f main/wrf.exe main/ideal.exe
+  local CL=$ART/compile.$arm.log
+  set +e
+  nice -n 19 ./compile -j 1 em_les > "$CL" 2>&1
+  local st=$?
+  set -e
+  echo "arm $arm compile exit=$st"
+  if [ "$st" -ne 0 ] || [ ! -x main/wrf.exe ] || grep -qE 'NVFORTRAN-[SF]-' "$CL"; then
+      echo "FAIL: arm $arm build failed; severe/fatal diagnostics:"
+      grep -E 'NVFORTRAN-[SF]-' "$CL" | head -40 || true
+      tail -60 "$CL"
+      return 1
+  fi
+  cp -p main/wrf.exe "$ART/wrf.exe.$arm"
+  cp -p main/ideal.exe "$ART/ideal.exe.$arm"
+  # Record what the compiler actually did with the new directives.
+  grep -nE 'NoahmpWRFmainMod|implicit copyin|Generating (update|enter data|present)' "$CL" | head -60 > "$ART/minfo.$arm.txt" || true
+  echo "arm $arm OK"
+}
+
+build_arm G
+build_arm H
+# Leave the tree holding the candidate sources.
+for f in $SRC; do cp -p "$ART/src_G/$f.F90" "$D/$f.F90"; done
+sha256sum "$ART"/wrf.exe.* "$ART"/ideal.exe.* | tee "$ART/binary_hashes.txt"
+echo "JOB END OK: $(date -Is)"

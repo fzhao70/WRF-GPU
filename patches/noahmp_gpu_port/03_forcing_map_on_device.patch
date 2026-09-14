@@ -1,0 +1,273 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -436,7 +436,8 @@
+     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(OUT  ) ::  SNOWENERGY
+     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(OUT  ) ::  CANHSXY
+     ! local
+-    INTEGER :: I, J
++    INTEGER :: I, J, forcing_kts
++    LOGICAL :: inputs_on_device
+ #ifdef NOAHMP_PROFILE
+     LOGICAL :: profile_noahmp
+     REAL(KIND=8) :: profile_time(0:4)
+@@ -538,7 +539,7 @@
+     if (profile_noahmp) profile_time(1) = NoahmpProfileNow()
+ #endif
+     ! 2D/3D variables
+-    ! Copy independent fields over the tile, retaining the original statement order.
++    ! Copy independent fields over the tile.
+     ! Guarded mappings remain in the per-column loop below.
+     NoahmpIO%IVGTYP(its:ite,jts:jte)               = IVGTYP(its:ite,jts:jte)
+     NoahmpIO%ISLTYP(its:ite,jts:jte)               = ISLTYP(its:ite,jts:jte)
+@@ -553,21 +554,36 @@
+     NoahmpIO%SEASON_GDD(its:ite,jts:jte)           = SEASON_GDD(its:ite,jts:jte)
+     NoahmpIO%XLAT(its:ite,jts:jte)                 = XLAT(its:ite,jts:jte)
+     NoahmpIO%XLONG(its:ite,jts:jte)                = XLONG(its:ite,jts:jte)
+-    NoahmpIO%COSZEN(its:ite,jts:jte)               = COSZIN(its:ite,jts:jte)
+-    NoahmpIO%DZ8W(its:ite,1,jts:jte)               = DZ8W(its:ite,1,jts:jte)
+-    NoahmpIO%T_PHY(its:ite,1,jts:jte)              = T3D(its:ite,1,jts:jte)
+-    NoahmpIO%QV_CURR(its:ite,1,jts:jte)            = QV3D(its:ite,1,jts:jte)
+-    NoahmpIO%U_PHY(its:ite,1,jts:jte)              = U_PHY(its:ite,1,jts:jte)
+-    NoahmpIO%V_PHY(its:ite,1,jts:jte)              = V_PHY(its:ite,1,jts:jte)
+-    NoahmpIO%SWDOWN(its:ite,jts:jte)               = SWDOWN(its:ite,jts:jte)
+     NoahmpIO%SWDDIR(its:ite,jts:jte)               = SWDDIR(its:ite,jts:jte)
+     NoahmpIO%SWDDIF(its:ite,jts:jte)               = SWDDIF(its:ite,jts:jte)
+-    NoahmpIO%GLW(its:ite,jts:jte)                  = GLW(its:ite,jts:jte)
+-    NoahmpIO%P8W(its:ite,1,jts:jte)                = P8W3D(its:ite,1,jts:jte)
+-    NoahmpIO%P8W(its:ite,NoahmpIO%KTS,jts:jte)      = P8W3D(its:ite,NoahmpIO%KTS,jts:jte)
+-    NoahmpIO%P8W(its:ite,NoahmpIO%KTS+1,jts:jte)    = P8W3D(its:ite,NoahmpIO%KTS+1,jts:jte)
+-    NoahmpIO%RAINBL(its:ite,jts:jte)               = PRECIP_IN(its:ite,jts:jte)
+-    NoahmpIO%SR(its:ite,jts:jte)                   = SR(its:ite,jts:jte)
++    call NoahmpDriverInputMapInit(NoahmpIO, inputs_on_device)
++    forcing_kts = NoahmpIO%KTS
++    ! P8W3D is read at three runtime-variable k indices (1, KTS, KTS+1), so the compiler cannot
++    ! narrow its implicit copyin and falls back to the WHOLE 3-D array (MEASURED in the Minfo of
++    ! job 5924411: "implicit copyin(... p8w3d(:,:,:) ...)"), ~17 MB/rank/call. Name the exact
++    ! levels the kernel touches; KTS >= 1, so 1:forcing_kts+1 covers 1, KTS and KTS+1. Every other
++    ! forcing array was already narrowed to its level-1 slice by the compiler.
++    !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++    !$acc& copyin(P8W3D(its:ite, 1:forcing_kts+1, jts:jte)) &
++    !$acc& firstprivate(its, ite, jts, jte, forcing_kts)
++    do J = jts, jte
++      do I = its, ite
++        NoahmpIO%COSZEN(I,J)               = COSZIN(I,J)
++        NoahmpIO%DZ8W(I,1,J)               = DZ8W(I,1,J)
++        NoahmpIO%T_PHY(I,1,J)              = T3D(I,1,J)
++        NoahmpIO%QV_CURR(I,1,J)            = QV3D(I,1,J)
++        NoahmpIO%U_PHY(I,1,J)              = U_PHY(I,1,J)
++        NoahmpIO%V_PHY(I,1,J)              = V_PHY(I,1,J)
++        NoahmpIO%SWDOWN(I,J)               = SWDOWN(I,J)
++        NoahmpIO%GLW(I,J)                  = GLW(I,J)
++        NoahmpIO%P8W(I,1,J)                = P8W3D(I,1,J)
++        NoahmpIO%P8W(I,forcing_kts,J)      = P8W3D(I,forcing_kts,J)
++        NoahmpIO%P8W(I,forcing_kts+1,J)    = P8W3D(I,forcing_kts+1,J)
++        NoahmpIO%RAINBL(I,J)               = PRECIP_IN(I,J)
++        NoahmpIO%SR(I,J)                   = SR(I,J)
++      end do
++    end do
++    !$acc end parallel loop
+     NoahmpIO%IRFRACT(its:ite,jts:jte)              = IRFRACT(its:ite,jts:jte)
+     NoahmpIO%SIFRACT(its:ite,jts:jte)              = SIFRACT(its:ite,jts:jte)
+     NoahmpIO%MIFRACT(its:ite,jts:jte)              = MIFRACT(its:ite,jts:jte)
+@@ -757,7 +773,7 @@
+     if (profile_noahmp) profile_time(2) = NoahmpProfileNow()
+ #endif
+     !-------- call main Noah-MP driver ------------
+-    call NoahmpDriverMain(NoahmpIO)
++    call NoahmpDriverMain(NoahmpIO, inputs_on_device)
+ 
+ #ifdef NOAHMP_PROFILE
+     if (profile_noahmp) profile_time(3) = NoahmpProfileNow()
+--- phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -3,22 +3,45 @@
+   use NoahmpIOVarType, only : NoahmpIO_type
+   implicit none
+   private
+-  public :: NoahmpDriverMain
++  public :: NoahmpDriverMain, NoahmpDriverInputMapInit
+ contains
+ 
+-  subroutine NoahmpDriverMain(NoahmpIO)
++  subroutine NoahmpDriverInputMapInit(NoahmpIO, inputs_on_device)
+     use NoahmpGpuCapabilityMod, only : NoahmpGpuCapable
+-    use NoahmpGpuDriverMod, only : NoahmpGpuRun, NoahmpGpuResidencyFinalize
++    use NoahmpGpuDriverMod, only : NoahmpGpuIOAllocated, NoahmpGpuResidencyInit
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+-    logical :: capable, handled
++    logical, intent(out) :: inputs_on_device
+ 
+-    ! Read-only dispatch decision precedes all preparation and GPU mutation.
+-    capable = NoahmpGpuCapable(NoahmpIO)
+-    if (.not. capable) call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
++    inputs_on_device = NoahmpGpuCapable(NoahmpIO)
++    if (.not. inputs_on_device) return
++    inputs_on_device = NoahmpGpuIOAllocated(NoahmpIO)
++    if (inputs_on_device) call NoahmpGpuResidencyInit(NoahmpIO)
++  end subroutine NoahmpDriverInputMapInit
++
++  subroutine NoahmpDriverMain(NoahmpIO, inputs_on_device)
++    use NoahmpGpuCapabilityMod, only : NoahmpGpuCapable
++    use NoahmpGpuDriverMod, only : NoahmpGpuRun, NoahmpGpuResidencyFinalize, NoahmpGpuInputsToHost
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    logical, optional, intent(in) :: inputs_on_device
++    logical :: capable, handled, device_inputs
++
++    ! Reuse the wrapper's decision; direct callers retain the capability check.
++    device_inputs = .false.
++    if (present(inputs_on_device)) then
++      device_inputs = inputs_on_device
++      capable = inputs_on_device
++    else
++      capable = NoahmpGpuCapable(NoahmpIO)
++    end if
++    if (.not. capable) then
++      call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
++      call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
++    end if
+     call NoahmpDriverPrepare(NoahmpIO)
+     if (capable) then
+-      call NoahmpGpuRun(NoahmpIO, NoahmpDriverPrepareOcean, NoahmpDriverHostColumn, handled)
++      call NoahmpGpuRun(NoahmpIO, NoahmpDriverPrepareOcean, NoahmpDriverHostColumn, handled, device_inputs)
+       if (.not. handled) then
++        call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+         call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
+         call NoahmpDriverHostLoop(NoahmpIO)
+       end if
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -869,6 +869,7 @@
+   implicit none
+   private
+   public :: NoahmpGpuRun, NoahmpGpuResidencyInit, NoahmpGpuResidencyFinalize
++  public :: NoahmpGpuIOAllocated, NoahmpGpuInputsToHost
+ 
+   ! IO mappings are independent for every canonical NoahmpIOdom(inest).
+   ! The generated SoA workspace remains serial and can be rebuilt on a nest
+@@ -1014,6 +1015,7 @@
+     if (present(host_current)) discard = host_current
+     feedback_on_host = .false.
+     if (present(feedback_current)) feedback_on_host = feedback_current
++    if (.not. discard) call NoahmpGpuInputsToHost(NoahmpIO, .true.)
+     if (discard) then
+       ! WRF input remapping does not own these two internal fractions.
+       ! Capability/packing fallback needs them before the CPU input transfer;
+@@ -1808,16 +1810,19 @@
+     ncol = 0
+   end subroutine NoahmpGpuRelease
+ 
+-  subroutine NoahmpGpuRun(NoahmpIO, HostMask, HostColumn, handled)
++  subroutine NoahmpGpuRun(NoahmpIO, HostMask, HostColumn, handled, inputs_on_device)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+     procedure(HostMaskInterface) :: HostMask
+     procedure(HostColumnInterface) :: HostColumn
+     logical, intent(out) :: handled
++    logical, optional, intent(in) :: inputs_on_device
+     type(noahmp_c4_parameter_payload_type) :: candidate
+     real(kind=kind_noahmp) :: geometry(7)
+     integer :: pack_status, c, I, J
+-    logical :: replayed
++    logical :: replayed, device_inputs
+ 
++    device_inputs = .false.
++    if (present(inputs_on_device)) device_inputs = inputs_on_device
+     handled = .false.
+     call NoahmpGpuPackParameters(NoahmpIO, candidate, pack_status)
+     if (pack_status /= NOAHMP_C4_PACK_OK) then
+@@ -1832,6 +1837,7 @@
+     handled = .true.
+     if (ncol == 0) then
+       call NoahmpGpuResidencyHostTile(NoahmpIO)
++      call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       return
+     end if
+ 
+@@ -1877,7 +1883,7 @@
+ 
+     call NoahmpGpuResidencyInit(NoahmpIO)
+     call NoahmpGpuUpdateParentScalars(NoahmpIO)
+-    call NoahmpGpuUpdateChangedInputs(NoahmpIO)
++    call NoahmpGpuUpdateChangedInputs(NoahmpIO, device_inputs)
+     call NoahmpGpuUpdateWRFInputs(NoahmpIO)
+     call NoahmpGpuResetTileAccumulators(NoahmpIO)
+     if (.not. config_valid) call NoahmpGpuUpdateColumnConfiguration(NoahmpIO)
+@@ -1896,6 +1902,7 @@
+     config_valid = .true.
+     ! Exceptional boundary: CPU ForcingVarInTransferMod:66-67 reads this state.
+     if (any(status%code /= NOAHMP_STATUS_OK) .or. any(status%severity /= NOAHMP_STATUS_OK)) then
++      call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       !$acc update self(NoahmpIO%radswdirfrac, NoahmpIO%radswvisfrac)
+     end if
+     replayed = .false.
+@@ -2080,15 +2087,65 @@
+     !$acc update device(NoahmpIO%numrad, NoahmpIO%slopetyp, NoahmpIO%soil_update_steps, NoahmpIO%zsoil)
+   end subroutine NoahmpGpuUpdateColumnConfiguration
+ 
+-  subroutine NoahmpGpuUpdateChangedInputs(NoahmpIO)
++  subroutine NoahmpGpuInputsToHost(NoahmpIO, inputs_on_device)
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    logical, intent(in) :: inputs_on_device
++    integer :: d, ims, ime, jms, jme, its, ite, jts, jte
++
++    d = NoahmpGpuDomain(NoahmpIO)
++    if (d == 0) return
++    if (.not. residency(d)%present) return
++    call NoahmpGpuResidencyInit(NoahmpIO) ! check existing allocation identity
++    ims = lbound(NoahmpIO%XLAND,1)
++    ime = ubound(NoahmpIO%XLAND,1)
++    jms = lbound(NoahmpIO%XLAND,2)
++    jme = ubound(NoahmpIO%XLAND,2)
++    its = NoahmpIO%ITS
++    ite = NoahmpIO%ITE
++    jts = NoahmpIO%JTS
++    jte = NoahmpIO%JTE
++    ! Teardown owns the whole domain; preserve freshly host-mapped tile inputs.
++    if (inputs_on_device) then
++      call NoahmpGpuInputSectionToHost(NoahmpIO, ims, ime, jms, jme)
++    else
++      call NoahmpGpuInputSectionToHost(NoahmpIO, ims, ime, jms, jts-1)
++      call NoahmpGpuInputSectionToHost(NoahmpIO, ims, ime, jte+1, jme)
++      call NoahmpGpuInputSectionToHost(NoahmpIO, ims, its-1, jts, jte)
++      call NoahmpGpuInputSectionToHost(NoahmpIO, ite+1, ime, jts, jte)
++    end if
++  end subroutine NoahmpGpuInputsToHost
++
++  subroutine NoahmpGpuInputSectionToHost(NoahmpIO, its, ite, jts, jte)
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    integer, intent(in) :: its, ite, jts, jte
++    integer :: kts
++
++    if (its > ite .or. jts > jte) return
++    kts = NoahmpIO%KTS
++    !$acc update host(NoahmpIO%t_phy(its:ite,1,jts:jte), NoahmpIO%qv_curr(its:ite,1,jts:jte), &
++    !$acc& NoahmpIO%u_phy(its:ite,1,jts:jte), NoahmpIO%v_phy(its:ite,1,jts:jte), NoahmpIO%dz8w(its:ite,1,jts:jte))
++    !$acc update host(NoahmpIO%p8w(its:ite,1,jts:jte))
++    !$acc update host(NoahmpIO%p8w(its:ite,kts,jts:jte))
++    !$acc update host(NoahmpIO%p8w(its:ite,kts+1,jts:jte))
++    !$acc update host(NoahmpIO%glw(its:ite,jts:jte), NoahmpIO%swdown(its:ite,jts:jte), &
++    !$acc& NoahmpIO%coszen(its:ite,jts:jte), NoahmpIO%rainbl(its:ite,jts:jte), NoahmpIO%sr(its:ite,jts:jte))
++  end subroutine NoahmpGpuInputSectionToHost
++
++  subroutine NoahmpGpuUpdateChangedInputs(NoahmpIO, inputs_on_device)
+     type(NoahmpIO_type), intent(in) :: NoahmpIO
+-    ! W4c: 17 WRF-assigned forcing arrays (NoahmpWRFmainMod:551-609).
++    logical, intent(in) :: inputs_on_device
++    ! W4c: refresh only host-mapped members of the 17 WRF forcing arrays.
+     ! The two internally repaired radiation fractions retain device ownership.
+-    !$acc update device(NoahmpIO%t_phy, NoahmpIO%qv_curr, NoahmpIO%u_phy, NoahmpIO%v_phy)
+-    !$acc update device(NoahmpIO%p8w, NoahmpIO%dz8w, NoahmpIO%glw, NoahmpIO%swdown)
+-    !$acc update device(NoahmpIO%coszen, NoahmpIO%rainbl)
++    if (.not. inputs_on_device) then
++      !$acc update device(NoahmpIO%t_phy, NoahmpIO%qv_curr, NoahmpIO%u_phy, NoahmpIO%v_phy)
++      !$acc update device(NoahmpIO%p8w, NoahmpIO%dz8w, NoahmpIO%glw, NoahmpIO%swdown)
++      !$acc update device(NoahmpIO%coszen, NoahmpIO%rainbl)
++    end if
+     !$acc update device(NoahmpIO%mp_rainc, NoahmpIO%mp_rainnc, NoahmpIO%mp_shcv, NoahmpIO%mp_snow)
+-    !$acc update device(NoahmpIO%mp_graup, NoahmpIO%mp_hail, NoahmpIO%sr)
++    !$acc update device(NoahmpIO%mp_graup, NoahmpIO%mp_hail)
++    if (.not. inputs_on_device) then
++      !$acc update device(NoahmpIO%sr)
++    end if
+   end subroutine NoahmpGpuUpdateChangedInputs
+ 
+   subroutine NoahmpGpuUpdateWRFInputs(NoahmpIO)

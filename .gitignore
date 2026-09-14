@@ -129,3 +129,7 @@ phys/ysu_gpu_oracle/tmp_wrap/
 # Build-time directory inventories (~1.2 MB each, regenerated per job).
 files.before.json
 files.after.json
+
+# Phase 12 build/measurement artifacts (binaries, 1.4 GB inputs, run dirs)
+phase12_artifacts/
+phase12_*.pbs.log
