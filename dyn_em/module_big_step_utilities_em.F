@@ -1416,6 +1416,22 @@ END SUBROUTINE diagnose_w
 
 !-------------------------------------------------------------------------------
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  rhs_ph was already largely on the GPU, but 42 loops in 26 blocks were
+!  still host: the reduced-order boundary stencils behind `IF ( open_?? .or. specified )` and the
+!  pure `open_??` inflow blocks.  With specified=.true. the first group is live on every call.
+!  Measured at 4,409 GPU unified-memory page faults/step (4.8%) and 279 host faults/step (4.0%),
+!  phase0/PHASE13B_ATTRIBUTION_RESULTS.md job 5941495.
+!
+!  Each block updates ph_tend(i,k,j) elementwise at a FIXED boundary j (or i), reading ph/phb/v
+!  at rows the block never writes, so there is no cross-point dependence.  Tightly nested (k,i)
+!  pairs collapse(2); the inflow blocks compute kz between the two loops so they cannot collapse
+!  and use gang/vector with kz/vb/vl/ub/ur/ul/vr private.
+!
+!  Directives are inserted ONLY outside existing !$acc parallel regions -- a first attempt used a
+!  naive "is the previous line a directive" test, nested parallel loops inside the gang regions
+!  this routine already had, and the file would not compile.
+!=================================================================================================
 SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
                    ph, ph_old, phb, w,              &
                    mut, muuf, muvf,                 &
@@ -1701,6 +1717,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+1 )  THEN
 
      j = jds+1
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1712,6 +1729,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -1725,6 +1743,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ye .or. specified) .and. jte >= jde-2 )  THEN
 
      j = jde-2
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1736,6 +1755,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -1792,6 +1812,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ids + 1
 
+     !$acc parallel loop gang vector collapse(2)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -1803,6 +1824,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -1816,6 +1838,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xe .or. specified) .and. ite >= ide-2 ) THEN
 
      i = ide-2
+     !$acc parallel loop gang vector collapse(2)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -1827,6 +1850,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -1896,6 +1920,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+2 .and. jds+2 <= jte )  THEN
 
      j = jds+2
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))* (                     &
@@ -1911,6 +1936,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))* (                              &
                  ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)              &
@@ -1926,6 +1952,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    IF ( (config_flags%open_ye .or. specified) .and. jts <= jde-3 .and. jde-3 <= jte )  THEN
      j = jde-3
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))* (                  &
@@ -1941,6 +1968,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))* (                              &
                  ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)              &
@@ -1959,6 +1987,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+1 .and. jds+1 <= jte )  THEN
 
      j = jds+1
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1970,6 +1999,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -1983,6 +2013,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ye .or. specified) .and. jts <= jde-2 .and. jde-2 <= jte )  THEN
 
      j = jde-2
+     !$acc parallel loop gang vector collapse(2)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1994,6 +2025,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -2052,6 +2084,14 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    IF ( (config_flags%open_xs) .and. its <= ids+2 .and. ids+2 <= ite ) THEN
      i = ids + 2
+!  NOTE: collapse(2) is WRONG here and was removed.  These four nests are IMPERFECTLY nested --
+!  a `k = kte` (or `k = kde`) top-level update follows the inner k loop but sits inside the j
+!  loop.  collapse(2) requires tight nesting; with it, NVHPC hoists that trailing update into the
+!  collapsed (j,k) iteration space and every k-thread of a given j writes the same
+!  ph_tend(i,top,j) -- a write race that corrupted 1-4 elements by ~884.5 and did NOT shrink
+!  under -Mnofma.  The compiler accepted it silently.  Leaving the j loop as gang vector with the
+!  k loop sequential per thread is correct.  Found by the G1 device arm, oracle job 5941859.
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
        DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*(                   &
@@ -2076,6 +2116,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    IF ( (config_flags%open_xe) .and. its <= ide-3 .and. ide-3 <= ite ) THEN
      i = ide-3
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
        DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*(                   &
@@ -2104,6 +2145,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ids + 1
 
+     !$acc parallel loop gang vector collapse(2)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -2115,6 +2157,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -2128,6 +2171,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xe .or. specified) .and. its <= ide-2 .and. ide-2 <= ite ) THEN
 
      i = ide-2
+     !$acc parallel loop gang vector collapse(2)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -2139,6 +2183,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
+     !$acc parallel loop gang vector
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -2163,6 +2208,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      j=jts
 
+     !$acc parallel loop gang vector private(kz,vb,vl)
      DO k=2,kde
        kz = min(k,kde-1)
        DO i = its,itf
@@ -2182,6 +2228,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      j=jte-1
 
+     !$acc parallel loop gang vector private(kz,vb,vr)
      DO k=2,kde
        kz = min(k,kde-1)
        DO i = its,itf
@@ -2206,6 +2253,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i=its
 
+     !$acc parallel loop gang vector private(kz,ub,ul)
      DO j = jts,jtf
        DO k=2,kde-1
          kz = k
@@ -2233,6 +2281,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ite-1
 
+     !$acc parallel loop gang vector private(kz,ub,ur)
      DO j = jts,jtf
        DO k=2,kde-1
         kz = k
@@ -5615,6 +5664,17 @@ END SUBROUTINE phy_prep
 END SUBROUTINE phy_prep_part2
 !------------------------------------------------------------
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  moist_physics_prep_em builds the diagnostic fields the microphysics
+!  needs and ran entirely on the host -- 22 loops, zero directives, no guards.  Measured at
+!  2,055 GPU unified-memory page faults/step (2.2%) and 259 host faults/step (3.7%) in
+!  phase0/PHASE13B_ATTRIBUTION_RESULTS.md, job 5941495.
+!
+!  Every nest is rectangular and elementwise and every array is a dummy argument (already in
+!  unified memory), so each nest becomes one kernel launched in source order, which preserves
+!  the inter-nest dependences exactly.  The final extrapolation nest calls exp()/log(), so that
+!  nest alone can differ from the host by a device-libm ULP.
+!=================================================================================================
    SUBROUTINE moist_physics_prep_em( t_new, t_old, t0, rho, al, alb, &
                                      p, p8w, p0, pb, ph, phb,        &
                                      th_phy, pii, pf,                &
@@ -5698,6 +5758,7 @@ END SUBROUTINE phy_prep_part2
     k_start = kts
     k_end = min( kte, kde-1 )
 
+     !$acc parallel loop gang vector collapse(3)
      DO j = j_start, j_end
      DO k = k_start, kte
      DO i = i_start, i_end
@@ -5706,6 +5767,7 @@ END SUBROUTINE phy_prep_part2
      ENDDO
      ENDDO
 
+     !$acc parallel loop gang vector collapse(3)
     do j = j_start,j_end
     do k = k_start, kte-1
     do i = i_start, i_end
@@ -5714,6 +5776,7 @@ END SUBROUTINE phy_prep_part2
     enddo
     enddo
 
+     !$acc parallel loop gang vector collapse(2)
     do j = j_start,j_end
     do i = i_start, i_end
       dz8w(i,kte,j) = 0.
@@ -5727,6 +5790,7 @@ END SUBROUTINE phy_prep_part2
            !  use h_diabatic to temporarily save pre-microphysics full theta
 
      IF ( ( config_flags%use_theta_m .EQ. 1 ) .AND. (P_Qv .GE. PARAM_FIRST_SCALAR) ) THEN
+     !$acc parallel loop gang vector collapse(3)
        DO j = j_start, j_end
        DO k = k_start, k_end
        DO i = i_start, i_end
@@ -5735,6 +5799,7 @@ END SUBROUTINE phy_prep_part2
        ENDDO
        ENDDO
      ELSE
+     !$acc parallel loop gang vector collapse(3)
        DO j = j_start, j_end
        DO k = k_start, k_end
        DO i = i_start, i_end
@@ -5744,6 +5809,7 @@ END SUBROUTINE phy_prep_part2
        ENDDO
      END IF
 
+     !$acc parallel loop gang vector collapse(3)
      DO j = j_start, j_end
      DO k = k_start, k_end
      DO i = i_start, i_end
@@ -5774,6 +5840,7 @@ END SUBROUTINE phy_prep_part2
 
 !  interp p at w points
 
+     !$acc parallel loop gang vector collapse(3)
     do j = j_start,j_end
     do k = 2, k_end
     do i = i_start, i_end
@@ -5785,6 +5852,7 @@ END SUBROUTINE phy_prep_part2
 !  extrapolate p to surface and top.
 !  we'll use an extrapolation in z for now
 
+     !$acc parallel loop gang vector collapse(2) private(z0,z1,z2,w1,w2)
     do j = j_start,j_end
     do i = i_start, i_end
 

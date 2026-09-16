@@ -49,9 +49,14 @@ CONTAINS
       INTEGER    :: i, j, k, ibs, ibe, jbs, jbe, itf, jtf, ktf
       INTEGER    :: b_dist, b_limit
 
-!     Local array
+!     Local
+!  GPU PORT (2026-09-15).  mu_old was a local automatic array DIMENSION(its:ite,jts:jte).  It is
+!  written and read inside the same (i,k,j) iteration, its value does not depend on k, and
+!  nothing outside these four loops ever reads it -- so it was only ever a temporary.  As an
+!  array in a device kernel it would have become a device-heap allocation; as a private scalar
+!  it is bit-identical and costs nothing.  The host-side automatic allocation goes away too.
 
-      REAL,  DIMENSION( its:ite , jts:jte ) :: mu_old
+      REAL       :: mu_old_s
       LOGICAL    :: periodic_x
 
       periodic_x = config_flags%periodic_x
@@ -83,14 +88,15 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
 
-              MU_OLD(i,j) = MUTS(i,j) - dt*MU_TEND(i,j)
+              mu_old_s = MUTS(i,j) - dt*MU_TEND(i,j)
 
-              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
+              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
                    dt*field_tend(i,k,j)/(c1(k)*muts(i,j)+c2(k)) +               &
-                   ph_save(i,k,j)*((c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
+                   ph_save(i,k,j)*((c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
 
             ENDDO
           ENDDO
@@ -102,14 +108,15 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
 
-              MU_OLD(i,j) = MUTS(i,j) - dt*MU_TEND(i,j)
+              mu_old_s = MUTS(i,j) - dt*MU_TEND(i,j)
 
-              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
+              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
                    dt*field_tend(i,k,j)/(c1(k)*muts(i,j)+c2(k)) +               &
-                   ph_save(i,k,j)*((c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
+                   ph_save(i,k,j)*((c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
 
             ENDDO
           ENDDO
@@ -121,14 +128,15 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
 
-              MU_OLD(i,j) = MUTS(i,j) - dt*MU_TEND(i,j)
+              mu_old_s = MUTS(i,j) - dt*MU_TEND(i,j)
 
-              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
+              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
                    dt*field_tend(i,k,j)/(c1(k)*muts(i,j)+c2(k)) +               &
-                   ph_save(i,k,j)*((c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
+                   ph_save(i,k,j)*((c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
 
             ENDDO
           ENDDO
@@ -139,14 +147,15 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
 
-              MU_OLD(i,j) = MUTS(i,j) - dt*MU_TEND(i,j)
+              mu_old_s = MUTS(i,j) - dt*MU_TEND(i,j)
 
-              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
+              field(i,k,j) = field(i,k,j)*(c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) + &
                    dt*field_tend(i,k,j)/(c1(k)*muts(i,j)+c2(k)) +               &
-                   ph_save(i,k,j)*((c1(k)*mu_old(i,j)+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
+                   ph_save(i,k,j)*((c1(k)*mu_old_s+c2(k))/(c1(k)*muts(i,j)+c2(k)) - 1.)
 
             ENDDO
           ENDDO
