@@ -21,7 +21,7 @@ The 61.71 us/column-step figure, and the 83.71% column-loop share derived from i
 from job `5649134` on `casper25`. Re-running the identical binary on identical inputs on
 three *exclusive* nodes gives **19.6578 us/column-step** (casper29/31/36, agreeing to
 0.43%) and a column-loop share of **0.65733**. Consequences, all in
-`PHASE10_TRACK_N_RESULTS.md`:
+`project_docs/results/PHASE10_TRACK_N_RESULTS.md`:
 
   - The "2.84x unexplained gap" **does not exist**; the residual is 1.089x against a
     matched-build standalone anchor, i.e. build and source tree explain it.
@@ -41,7 +41,7 @@ Output is bit-identical to the unquilted arm across 78 paired history files. The
 scales with write *frequency*: -9.95% wall at 11 writes/600 steps, -1.16% at 2 writes.
 **Launching now needs one extra MPI rank** (total = compute ranks + I/O tasks); keeping the
 old rank count silently converts a compute rank into the I/O server. See
-`PHASE10_TRACK_P_RESULTS.md`.
+`project_docs/results/PHASE10_TRACK_P_RESULTS.md`.
 
 R8 revision 2 records **overall PASS for the declared fixed single-domain scope**:
 G1 **CARRIED BY HASH, not re-executed**; G2 PASS; G3 PASS; G4 PASS.
@@ -119,7 +119,7 @@ Historical landmarks: `02d6e63` slab land surface, `ae17b88` RRTMG step 18
 The step 6a–6c g-point work was reverted at `88e2a82` — see
 `phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it.
 
-**Before porting anything else, read `UNIVERSAL_PORT_GATE.md`.** It is the acceptance
+**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** It is the acceptance
 procedure for a port in this tree — four gates and one packet — and it replaced the
 seven-gate durable-packet chain on 2026-08-16.
 
@@ -409,7 +409,7 @@ the ranked remaining optimization targets are in the handoff §26/§28.
 ## 7. Where the detail lives
 
 **For the current post-step-18 host/device boundary audit and the ordered diagnosis/improvement
-plan, read `RRTMG_GPU_DIAGNOSIS.md`.** It separates current structural evidence from historical
+plan, read `project_docs/reviews/RRTMG_GPU_DIAGNOSIS.md`.** It separates current structural evidence from historical
 phase measurements and documents the remaining LW copy-back, outer-driver, SW allocation, and
 compaction boundaries.
 
