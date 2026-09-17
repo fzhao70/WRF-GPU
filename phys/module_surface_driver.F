@@ -1301,6 +1301,11 @@ CONTAINS
    REAL    :: DTMIN,DTBL
 !
    INTEGER :: i,J,K,NK,jj,ij
+!  GPU PORT (2026-09-15): locals for the SST_UPDATE ALBSI pre-check kernel.  nbadalbsi is
+!  the reduction target that carries the abort decision back to the host; xice_eff is the
+!  side-effect-free recomputation of the lake-model xice zeroing.
+   INTEGER :: nbadalbsi
+   REAL    :: xice_eff
    INTEGER :: gfdl_ntsflg
    LOGICAL :: radiation, myj, myjpbl, frpcpn, isisfc
 #ifdef NOAHMP_PROFILE
@@ -1718,6 +1723,225 @@ CONTAINS
 ! Update SST
   IF (sst_update .EQ. 1) THEN
     CALL wrf_debug( 100, 'SST_UPDATE is on' )
+!=================================================================================================
+!  GPU PORT (2026-09-15).  The SST_UPDATE tile loop is point-local: every (i,j) reads and writes
+!  only its own (i,j) and its own (i,1:num_soil_layers,j) soil column.  There is no cross-point
+!  dependence and no halo, so it becomes one collapse(2) kernel with the arithmetic untouched.
+!  The `DO nk = 1, num_soil_layers` inner loops stay sequential inside each thread.
+!
+!  TWO THINGS MAKE THIS HARDER THAN THE sst_skin BLOCK BELOW.
+!
+!  (1) wrf_error_fatal cannot be called from a device kernel.  The body has two call sites, both
+!      the SAME check with the SAME message: ALBSI < -1.E6 under SEAICE_ALBEDO_OPT==2.  They are
+!      hoisted into a reduction pre-check kernel that counts offending points and returns ONE
+!      scalar to the host, which then aborts.  The pre-check replicates the exact guard chain of
+!      both sites, including the lake-model zeroing of xice that precedes them -- it recomputes
+!      that zeroing into a local xice_eff instead of writing xice, so the pre-check has no side
+!      effects and the main kernel still does the real zeroing.
+!      BEHAVIOUR DIFFERENCE, stated rather than hidden: the original aborts at the FIRST
+!      offending point, this aborts if ANY point offends.  Since the abort terminates the run
+!      with that message either way, the observable outcome is identical.
+!      The pre-check is skipped entirely unless SEAICE_ALBEDO_OPT==2, so the default
+!      configuration pays nothing for it.
+!
+!  (2) EMISS and TSK_SAVE are OPTIONAL in this argument list and are referenced in the middle of
+!      the body, so the block cannot be split around them.  The whole GPU path is therefore
+!      guarded by one host-side PRESENT() test and the original host loop is kept verbatim as a
+!      fall-back -- the same shape sfclayrev uses.  Every EM_CORE caller supplies both
+!      (first_rk_step_part1 passes grid%emiss and grid%tsk_save), so in practice the GPU path is
+!      always the one taken.
+!=================================================================================================
+    IF ( PRESENT(EMISS) .AND. PRESENT(TSK_SAVE) ) THEN
+
+      DO ij = 1 , num_tiles
+
+!  Pre-check: hoist the ALBSI abort out of the kernel.  One scalar crosses to the host.
+        IF ( SEAICE_ALBEDO_OPT == 2 ) THEN
+          nbadalbsi = 0
+          !$acc parallel loop gang vector collapse(2) reduction(+:nbadalbsi) private(xice_eff)
+          DO j=j_start(ij),j_end(ij)
+          DO i=i_start(ij),i_end(ij)
+            xice_eff = XICE(i,j)
+#if (EM_CORE==1)
+            if ( lakemodel==1) then
+              if(lakemask(i,j).eq.1.) then
+                if ( xice_eff .gt. xice_threshold) xice_eff = 0.0
+              endif
+            endif
+#else
+            if ( lakemodel==1) then
+              if(ht(i,j)>=lake_min_elev) then
+                if ( xice_eff .gt. xice_threshold) xice_eff = 0.0
+              endif
+            endif
+#endif
+!  site (a): the FRACTIONAL_SEAICE recomputation
+            IF ( FRACTIONAL_SEAICE == 1 ) THEN
+              IF ( ( xice_eff .NE. XICEM(I,J) ) .AND. ( XICEM(I,J) .GT. XICE_THRESHOLD ) ) THEN
+                IF ( ALBSI(I,J) < -1.E6 ) nbadalbsi = nbadalbsi + 1
+              ENDIF
+            ENDIF
+!  site (b): the water-point-turns-to-sea-ice branch
+            IF ( XLAND(i,j) .GT. 1.5 .AND. xice_eff .GE. XICE_THRESHOLD .AND. &
+                 XICEM(I,J) .LT. XICE_THRESHOLD ) THEN
+              IF ( ALBSI(I,J) < -1.E6 ) nbadalbsi = nbadalbsi + 1
+            ENDIF
+          ENDDO
+          ENDDO
+          IF ( nbadalbsi > 0 ) call wrf_error_fatal("Field ALBSI not found in input.  Field ALBSI is required if SEAICE_ALBEDO_OPT=2")
+        ENDIF
+
+        !$acc parallel loop gang vector collapse(2) private(nk)
+        DO j=j_start(ij),j_end(ij)
+        DO i=i_start(ij),i_end(ij)
+ ! check for lake model 
+#if (EM_CORE==1)
+          if ( lakemodel==1) then
+            if(lakemask(i,j).eq.1.) then
+              if ( xice(i,j).gt.xice_threshold) then   !mchen
+                   xice(i,j)=0.0
+               endif
+             endif
+          endif 
+#else
+          if ( lakemodel==1) then
+            if(ht(i,j)>=lake_min_elev) then
+              if ( xice(i,j).gt.xice_threshold) then   !mchen
+                   xice(i,j)=0.0
+               endif
+             endif
+          endif 
+#endif
+! end check lake model    
+         XICE_save(I,J) = XICEM(I,J) 
+
+         IF ( FRACTIONAL_SEAICE == 1 ) then
+            IF ( ( XICE(I,J) .NE. XICEM(I,J) ) .AND. ( XICEM(I,J) .GT. XICE_THRESHOLD ) ) THEN
+               ! Fractional values of ALBEDO and EMISSIVITY are valid according to the 
+               ! earlier fractional seaice value, XICEM.  Recompute them for the new 
+               ! seaice value XICE.
+                IF ( SEAICE_ALBEDO_OPT ==2 ) THEN
+!  ALBSI validity is proven by the reduction pre-check kernel above; a device routine cannot
+!  abort, so the test itself cannot live here.
+                    ALBEDO(I,J) = 0.08 + XICE(I,J)/XICEM(I,J) * ( ALBSI(I,J) - 0.08 )
+                ELSE
+                    ALBEDO(I,J) = 0.08 + XICE(I,J)/XICEM(I,J) * ( ALBEDO(I,J) - 0.08 )
+                ENDIF
+                EMISS (I,J) = 0.98 + XICE(I,J)/XICEM(I,J) * ( EMISS (I,J) - 0.98 )
+! use old tsk from seaice part
+                TSK(I,J) = TSK_SAVE(I,J)*XICE(I,J) + (1.-XICE(I,J))*SST(I,J)
+            ENDIF
+         ENDIF
+
+        IF ( XLAND(i,j) .GT. 1.5 .AND. XICE(I,J) .GE. XICE_THRESHOLD .AND. XICEM(I,J) .LT. XICE_THRESHOLD ) THEN
+          ! water point turns to sea-ice point
+          XICEM(I,J) = XICE(I,J)
+          XLAND(I,J) = 1.
+          IVGTYP(I,J) = ISICE
+          ISLTYP(I,J) = 16
+          VEGFRA(I,J) = 0.
+          TMN(I,J) = 271.4
+
+          ! Over new ice, initial guesses of ALBEDO and EMISS are
+          ! based on default water and ice values for albedo and
+          ! emissivity.  The land-surface schemes can update these
+          ! values
+
+          SELECT CASE ( SEAICE_ALBEDO_OPT )
+          CASE ( 0, 1 )
+
+              ALBEDO(I,J) = SEAICE_ALBEDO_DEFAULT * XICE(I,J) + 0.08 * ( 1.0-XICE(I,J) )
+              ALBBCK(I,J) = SEAICE_ALBEDO_DEFAULT
+
+          CASE ( 2 ) 
+              
+!  ALBSI validity is proven by the reduction pre-check kernel above.
+              ALBEDO(I,J) = ALBSI(I,J) * XICE(I,J) + 0.08 * ( 1.0-XICE(I,J) )
+              ALBBCK(I,J) = ALBSI(I,J)
+
+          END SELECT
+
+          EMISS(I,J)  = 0.98 * XICE(I,J) + 0.98 * ( 1.0-XICE(I,J) )
+          EMBCK(I,J)  = 0.98
+          DO nk = 1, num_soil_layers
+            TSLB(I,NK,J) = TSK(I,J)
+            SMOIS(I,NK,J) = 1.0
+            SH2O(I,NK,J) = 0.0
+          ENDDO
+        ENDIF
+     IF (lakemodel.ne.1) then
+         IF(XLAND(i,j) .GT. 1.5) THEN
+           IF ( SST(i,j) .LT. 350. .and. SST(i,j) .GT. 250.) THEN
+            TSK(i,j)   =SST(i,j)
+            TSLB(i,1,j)=SST(i,j)
+           ENDIF
+          ENDIF
+     ELSE
+#if (EM_CORE==1)
+!       if(lakeflag.eq.1) then
+!         IF(XLAND(i,j) .GT. 1.5.AND.LAKEMASK(I,J).NE.1) THEN
+!           IF ( SST(i,j) .LT. 350. .and. SST(i,j) .GT. 250.) THEN
+!            TSK(i,j)   =SST(i,j)
+!            TSLB(i,1,j)=SST(i,j)
+!           ENDIF
+!          ENDIF
+!       else
+!         if(XLAND(i,j) .GT. 1.5.and.ht(i,j).lt.lake_min_elev) then
+!           IF ( SST(i,j) .LT. 350. .and. SST(i,j) .GT. 250.) THEN
+!            TSK(i,j)   =SST(i,j)
+!            TSLB(i,1,j)=SST(i,j)
+!           ENDIF
+!          ENDIF
+!       endif   ! (lakeflag=1)
+         IF(XLAND(i,j) .GT. 1.5.AND.LAKEMASK(I,J).NE.1) THEN
+           IF ( SST(i,j) .LT. 350. .and. SST(i,j) .GT. 250.) THEN
+            TSK(i,j)   =SST(i,j)
+            TSLB(i,1,j)=SST(i,j)
+           ENDIF
+          ENDIF
+#else
+       IF(XLAND(i,j) .GT. 1.5.and.ht(i,j).lt.lake_min_elev) then
+           IF ( SST(i,j) .LT. 350. .and. SST(i,j) .GT. 250.) THEN
+            TSK(i,j)   =SST(i,j)
+            TSLB(i,1,j)=SST(i,j)
+           ENDIF
+       ENDIF
+#endif
+     ENDIF  ! (lakemodel=1)
+        IF ( XLAND(i,j) .LT. 1.5 .AND. XICEM(I,J) .GE. XICE_THRESHOLD .AND. XICE(I,J) .LT. XICE_THRESHOLD ) THEN
+! sea-ice point turns to water point
+          XICEM(I,J) = XICE(I,J)
+          XLAND(I,J) = 2.
+          IVGTYP(I,J) = ISWATER
+          ISLTYP(I,J) = 14
+          VEGFRA(I,J) = 0.
+          SNOW(I,J)  = 0.
+          SNOWC(I,J) = 0.
+          SNOWH(I,J) = 0.
+          TMN(I,J) = SST(I,J)
+          ALBEDO(I,J) = 0.08
+          ALBBCK(I,J) = 0.08
+          EMISS(I,J)  = 0.98
+          EMBCK(I,J)  = 0.98
+          DO nk = 1, num_soil_layers
+            TSLB(I,NK,J) = SST(I,J)
+            SMOIS(I,NK,J) = 1.0
+            SH2O(I,NK,J) = 1.0
+          ENDDO
+        ENDIF
+
+        XICE_save(I,J) = XICEM(I,J)
+        XICEM(i,j) = XICE(i,j)
+        TSK_SAVE(I,J) = TSK(I, J)
+
+        ENDDO
+        ENDDO
+      ENDDO
+
+    ELSE
+!-------------------------------------------------------------------------------------------------
+!  HOST FALL-BACK (unchanged): used only when EMISS or TSK_SAVE is not supplied by the caller.
+!-------------------------------------------------------------------------------------------------
     !$OMP PARALLEL DO   &
     !$OMP PRIVATE ( ij, i, j, k )
     DO ij = 1 , num_tiles
@@ -1871,15 +2095,29 @@ CONTAINS
       ENDDO
     ENDDO
     !$OMP END PARALLEL DO
+    ENDIF
   ENDIF
-
   IF(PRESENT(SST_SKIN))THEN
     IF (sst_skin .EQ. 1) THEN
 ! Calculate skin sst based on Zeng and Beljaars (2005)
       CALL wrf_debug( 100, 'in SST_SKIN_UPDATE' )
       !$OMP PARALLEL DO   &
       !$OMP PRIVATE ( ij, i, j, k )
+!  GPU PORT (2026-09-15).  The two elementwise nests bracketing SST_SKIN_UPDATE are the rest
+!  of the sst_skin path's host holdout.  SST_SKIN_UPDATE itself is now one collapse(2) kernel
+!  (phys/module_sf_sstskin.F), so left on the host these two nests would walk -- and therefore
+!  fault back -- the very TSK/SSTSK pages the kernel had just written on the device.  Neither
+!  nest has a cross-point dependence, so each becomes one collapse(2) kernel with the
+!  arithmetic untouched.  This mirrors the SLABSCHEME branch below.
+!
+!  SSTSK and DTW are OPTIONAL in this argument list (declarations above); SST, TSLB, TSK and
+!  XLAND are not.  The first nest therefore needs no extra guard, but the second references
+!  SSTSK and is wrapped in its own host-side PRESENT() test: an absent optional cannot be
+!  referenced inside a kernel at all -- not even under a false branch -- because the compiler
+!  still builds a data clause for it.  (The CALL itself already passes DTW and SSTSK
+!  unguarded; that is pre-existing behaviour, not something this port introduces.)
       DO ij = 1 , num_tiles
+        !$acc parallel loop gang vector collapse(2)
         DO j=j_start(ij),j_end(ij)
           DO i=i_start(ij),i_end(ij)
             IF(XLAND(i,j) .GT. 1.5 .and. sst_update .NE. 1) THEN
@@ -1893,11 +2131,14 @@ CONTAINS
                 ids, ide, jds, jde, kds, kde,                       &
                 ims, ime, jms, jme, kms, kme,                       &
                 i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte   )
-        DO j=j_start(ij),j_end(ij)
-          DO i=i_start(ij),i_end(ij)
-            IF(XLAND(i,j) .GT. 1.5)TSK(i,j)=SSTSK(i,j)
+        IF(PRESENT(SSTSK))THEN
+          !$acc parallel loop gang vector collapse(2)
+          DO j=j_start(ij),j_end(ij)
+            DO i=i_start(ij),i_end(ij)
+              IF(XLAND(i,j) .GT. 1.5)TSK(i,j)=SSTSK(i,j)
+            ENDDO
           ENDDO
-        ENDDO
+        ENDIF
       ENDDO
     !$OMP END PARALLEL DO
     ENDIF

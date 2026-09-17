@@ -6168,6 +6168,21 @@ END SUBROUTINE advect_w
 !----------------------------------------------------------------
 
 #endif
+!=================================================================================================
+!  GPU PORT (2026-09-15).  advect_scalar_pd already had 14 kernels covering 40 of its 139 loops;
+!  the other 99 were host and they are LIVE here.  They sit under degrade_xs/xe/ys/ye, which
+!  default to .true. and are cleared only for tiles far from a domain edge -- on this 2x2
+!  decomposition every rank owns two domain edges, so every rank executes them.  (An earlier
+!  scan of mine attributed these loops to periodic_y/polar guards and called them dead; that was
+!  a mis-read of the nearest preceding IF rather than the governing guard.)
+!
+!  They are the reduced-order positive-definite advection stencils near the boundary: elementwise
+!  flux and tendency updates over rectangular (k,i) or (k,j) blocks at a fixed boundary row, so
+!  each becomes one kernel.  Measured at 10,878 GPU unified-memory page faults/step (11.8%), the
+!  largest single non-boundary source, phase0/PHASE13B_ATTRIBUTION_RESULTS.md job 5941495.
+!
+!  Directives go only OUTSIDE existing !$acc parallel regions.
+!=================================================================================================
 SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
                                 h_tendency, z_tendency,        &
                                 ru, rv, rom,                   &
@@ -6413,6 +6428,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
 
+        !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
         DO k=kts,ktf
         DO i = i_start, i_end
 
@@ -6433,6 +6449,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6452,6 +6469,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6470,6 +6488,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6488,6 +6507,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-2 ) THEN  ! 3rd or 4th order flux 2 in from north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6540,6 +6560,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
+      !$acc parallel loop gang vector private(cr,dx,mu,vel)
       DO j = j_start, j_end
 
 !  5th order flux
@@ -6700,6 +6721,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6719,6 +6741,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF  ( j == jds+2 ) THEN  ! third of 4th order flux 2 in from south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6737,6 +6760,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6755,6 +6779,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-2 ) THEN  ! 3rd or 4th order flux 2 in from north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -6846,6 +6871,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       IF ( degrade_xs .or. degrade_xe ) THEN
 
+      !$acc parallel loop gang vector private(cr,dx,mu,vel)
       DO j = j_start, j_end
 
         IF( degrade_xs ) THEN
@@ -6998,6 +7024,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
 
+        !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
         DO k=kts,ktf
         DO i = i_start, i_end
 
@@ -7017,6 +7044,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -7036,6 +7064,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -7085,6 +7114,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
+      !$acc parallel loop gang vector private(cr,dx,mu,vel)
       DO j = j_start, j_end
 
 !  4th order flux
@@ -7196,6 +7226,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
 
+        !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
         DO k=kts,ktf
         DO i = i_start, i_end
 
@@ -7215,6 +7246,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jds+1 ) THEN   ! 2nd order flux next to south boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -7234,6 +7266,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
       ELSE IF ( j == jde-1 ) THEN  ! 2nd order flux next to north boundary
 
+            !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
             DO k=kts,ktf
             DO i = i_start, i_end
 
@@ -7283,6 +7316,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
+      !$acc parallel loop gang vector private(cr,dx,mu,vel)
       DO j = j_start, j_end
 
 !  4th order flux
@@ -7380,6 +7414,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  compute fluxes, 2nd order, y flux
 
+      !$acc parallel loop gang vector collapse(2) private(cr,dy,mu,vel)
       DO j = j_start, j_end+1
         DO k=kts,ktf
         DO i = i_start, i_end
@@ -7399,6 +7434,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
 !  next, x flux
 
+      !$acc parallel loop gang vector collapse(2) private(cr,dx,mu,vel)
       DO j = j_start, j_end
         DO k=kts,ktf
         DO i = i_start, i_end+1
@@ -7443,6 +7479,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    IF( (config_flags%open_xs) .and. (its == ids) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(ub)
        DO j = j_start, j_end
        DO k = kts, ktf
          ub = MIN( 0.5*(ru(its,k,j)+ru(its+1,k,j)), 0. )
@@ -7459,6 +7496,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    IF( (config_flags%open_xe) .and. (ite == ide) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(ub)
        DO j = j_start, j_end
        DO k = kts, ktf
          ub = MAX( 0.5*(ru(ite-1,k,j)+ru(ite,k,j)), 0. )
@@ -7475,6 +7513,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    IF( (config_flags%open_ys) .and. (jts == jds) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vb)
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MIN( 0.5*(rv(i,k,jts)+rv(i,k,jts+1)), 0. )
@@ -7491,6 +7530,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    IF( (config_flags%open_ye) .and. (jte == jde)) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vb)
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MAX( 0.5*(rv(i,k,jte-1)+rv(i,k,jte)), 0. )
@@ -7508,6 +7548,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF( (config_flags%polar) .and. (jts == jds) ) THEN
 
        ! Assuming rv(i,k,jds) = 0.
+       !$acc parallel loop gang vector collapse(2) private(vb)
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MIN( 0.5*rv(i,k,jts+1), 0. )
@@ -7525,6 +7566,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF( (config_flags%polar) .and. (jte == jde)) THEN
 
        ! Assuming rv(i,k,jde) = 0.
+       !$acc parallel loop gang vector collapse(2) private(vb)
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MAX( 0.5*rv(i,k,jte-1), 0. )
@@ -7557,6 +7599,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
     vert_order_test : IF (vert_order == 6) THEN    
 
+      !$acc parallel loop gang vector private(cr,dz,mu,vel)
       DO j = j_start, j_end
 
          DO i = i_start, i_end
@@ -7639,6 +7682,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
     ELSE IF (vert_order == 5) THEN    
 
+      !$acc parallel loop gang vector private(cr,dz,mu,vel)
       DO j = j_start, j_end
 
          DO i = i_start, i_end
@@ -7721,6 +7765,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
     ELSE IF (vert_order == 4) THEN    
 
+      !$acc parallel loop gang vector private(cr,dz,mu,vel)
       DO j = j_start, j_end
 
          DO i = i_start, i_end
@@ -7828,6 +7873,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
 
    ELSE IF (vert_order == 2) THEN    
 
+      !$acc parallel loop gang vector private(cr,dz,mu,vel)
       DO j = j_start, j_end
 
          DO i = i_start, i_end

@@ -35,6 +35,7 @@ MODULES = \
 	module_data_cam_mam_asect.o \
 	module_cam_infnan.o \
 	$(PHYS_PLUS) \
+	module_ysu_gpu_workspace.o \
 	module_bl_ysu.o \
 	module_bl_shinhong.o \
 	module_bl_mrf.o \
@@ -604,9 +605,14 @@ include ../configure.wrf
 # strips the acc-routine metadata sh relies on). Neither is in the LES target
 # (cu_physics=0). Compile both WITHOUT -acc so their !$acc lines revert to inert comments
 # (the clean CPU path). Override drops the acc flags via FCOPTIM
-# (FCFLAGS = $(FCOPTIM) $(FCBASEOPTS)); -O2 kept. (gfl_common/gfl_wrf have no !$acc.)
+# (FCFLAGS = $(FCOPTIM) $(FCBASEOPTS)); keep -O2 and the selected host CPU target
+# when compiling on a different node type. (gfl_common/gfl_wrf have no !$acc.)
 # See gpu_implement.md §3 Stage 5.
-module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2
+# YSU GPU scratch pool (phase 13 P1a/P1b): the driver USEs this module, so it must
+# compile first.
+module_bl_ysu.o: module_ysu_gpu_workspace.o
+
+module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
 
 non_nmm : $(MODULES) $(FIRE_MODULES) $(OBJS) $(DIAGNOSTIC_MODULES_EM) $(NOAHMP_MODULES)
 

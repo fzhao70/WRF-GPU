@@ -131,6 +131,28 @@ overwrites `XLAND` domain-wide (`module_physics_init.F:1259`).
 
 ---
 
+## 0. Current performance status (2026-09-16)
+
+250x250x60 specified-BC real case, 4xV100, fixed dt=40 s. `s/step` is wall clock per model
+timestep; each step advances 40 s of simulated time.
+
+| stage | mean s/step | vs previous |
+|---|---:|---|
+| frozen baseline, all physics host-side where noted | 19.75 | — |
+| + specified-BC group ported (`spec_bdyupdate`, `set_physical_bc2d/3d`, ...) | 18.98 | -3.6% |
+| + YSU scratch pool (see 4d) | **1.155** | **-93.8%, 16.3x** |
+
+The YSU pool is the whole of that second step. Everything else ported in phase 13 —
+`sst_skin`, `sst_update`, the boundary group, `smag2d_km`, `moist_physics_prep_em`, `rhs_ph`,
+`advect_scalar_pd` — is collectively worth about 3.6%, because the GPU was busy 91.9% of the
+step and 92.7% of that was the single YSU kernel. **Page-fault rankings predicted direction but
+not magnitude; do not size work from them alone.**
+
+**The bottleneck has moved to radiation.** With `radt=5` and dt=40 s, RRTMG fires every 7.5
+steps. Measured in the ported binary: radiation steps cost ~5.78 s, all other steps ~0.577 s,
+so 3 radiation steps are **55.6%** of a 27-step window. Any further optimisation should start
+there, from a FRESH profile — the pre-YSU profile is worthless now, since it was 92.7% YSU.
+
 ## 1. Environment
 
 ```bash
@@ -146,6 +168,16 @@ ulimit -s unlimited
 dies with an unsupported-arch error after an nvhpc upgrade, that is why. `-tp` takes a single
 value (`skylake` for the V100 nodes).
 
+For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
+This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU
+and AMD Zen 4 host CPU. OpenACC and single precision remain enabled. NVHPC can
+generate this code on a CPU node; a GPU allocation is needed for execution.
+Use a separate, clean build when changing architectures, and use `em_real` as the
+compile target for the supplied real case. The `phase13_real_case_1/` scripts
+explicitly select V100. The separate [L40 case](phase13_real_case_1_l40/README.md)
+provides `build_l40.pbs` to compile on an L40 node and `run_l40.pbs` to run with
+one L40 plus one I/O rank. L40 execution has not yet been validated for this model.
+
 **Managed memory is load-bearing.** The build uses `-gpu=mem:managed`; all WRF state lives in
 managed allocations and host↔device movement is by page fault. Unported (host) physics simply
 works — it faults pages back. Do not add `!$acc declare create` to data the host also writes
@@ -158,10 +190,11 @@ between kernels: that creates a *second*, separate device copy and the kernel re
 ./configure          # choose 86 (NVHPC OpenACC GPU, dmpar), nesting 1
 ```
 
-**There is no separate V100 menu entry — that is deliberate.** Option 86's stanza emits a
-GPU TARGET SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at BUILD time
-(`a100` | `v100` | `portable`, **default `v100`**), so one configure serves both node types.
-The menu label lists both architectures.
+The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) emits a GPU TARGET
+SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at build time
+(`a100` | `v100` | `l40` | `portable`, **default `v100`**). The menu label lists
+A100/V100/L40; choose the GPU with the environment variable. The `portable` option
+retains its generic CPU target and combined cc70/cc80 device code for V100/A100.
 
 Since the commit that added this section, everything that used to need hand-patching after
 `./configure` is generated automatically (the switch block lives in `arch/configure.defaults`;
@@ -253,9 +286,52 @@ Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the 
 code. RRTMG runs need `ozone_plev.formatted`, `CAMtr_volume_mixing_ratio*` etc. linked into the
 run directory or WRF aborts with `FIO-F-209` before step 1.
 
-### 4d. YSU needs a bigger device malloc heap, or the run dies misleadingly
+### 4d. YSU device malloc heap — SUPERSEDED 2026-09-16 by the YSU scratch pool
 
-Any run of a binary containing the ported YSU PBL scheme MUST set:
+**This requirement is gone for binaries built after commit `7e0c0d89f`.** `bl_ysu_col`'s
+automatic arrays now live in a pre-allocated, device-resident pool
+(`phys/module_ysu_gpu_workspace.F`), so the routine performs **no device allocation at all**:
+62/62 reachable `malloc`/`free` sites -> 0/0, verified by disassembling the linked executable.
+`NVCOMPILER_ACC_CUDA_HEAPSIZE` no longer needs raising for YSU. Setting it anyway is harmless.
+
+Measured on the 250x250x60 real case, 4xV100, 30 steps, fixed dt=40 s, same node, comparing a
+binary WITHOUT the pool against one WITH it and nothing else changed:
+
+| | mean s/step | median | min |
+|---|---:|---:|---:|
+| before (automatic arrays) | 18.784 | 18.206 | 17.918 |
+| after (pooled scratch) | **1.155** | **0.577** | **0.568** |
+| | **16.3x** | **31.6x** | **31.5x** |
+
+History (kept because the failure mode is still worth recognising if the pool is ever
+bypassed): before the pool, YSU carried ~56 automatic `(kts:kte)` arrays into an
+`!$acc routine seq` call chain. NVHPC allocated those from the device malloc heap, default
+8 MiB, and exceeding it aborted with
+
+```
+Accelerator Fatal Error: cuStreamSynchronize returned error 719
+(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
+```
+
+which names neither YSU nor the heap; the real message appeared only under CUDA-GDB as
+`DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`. Raising the CUDA
+thread stack did not help. If you ever see error 719 from a PBL kernel again, that is the
+mechanism. The old workaround was:
+
+```bash
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
+```
+
+Two limits of the pool, stated because neither is fixed:
+- the host/BEP path passes `islot=1`. That is safe only while OpenMP is disabled
+  (`configure.wrf` lines 129-131 commented out). Enabling OMP needs thread-local slots.
+- `phys/physics_mmm` is an UNINITIALISED submodule, so the `bl_ysu.F90` half of this change is
+  invisible to the root repo and is destroyed by any submodule init/update. The durable copy
+  is `patches/ysu_gpu_workspace/` — re-apply it after any submodule operation.
+
+### 4d-old. (the original text, retained above)
+
+Any run of a binary containing an UNPOOLED YSU build MUST set:
 
 ```bash
 export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB

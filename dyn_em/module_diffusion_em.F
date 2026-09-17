@@ -2007,6 +2007,24 @@ END SUBROUTINE smag_km
 !=======================================================================
 !=======================================================================
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  smag2d_km is the km_opt=4 (2-D Smagorinsky) coefficient routine, and
+!  it is the active one for this case (namelist km_opt=4, diff_opt=2).  It was entirely host.
+!
+!  Both nests are rectangular and elementwise in (j,k,i), so each becomes one collapse(3) kernel
+!  with the arithmetic untouched.  The second nest reads only its OWN (i,k,j) element of def2,
+!  so there is no cross-point dependence between the two either.
+!
+!  def2 is a local automatic array DIMENSION(its:ite,kts:kte,jts:jte) written by the first nest
+!  and read by the second.  Two independent kernel launches would each get their own device copy
+!  and the second would read garbage, so both nests sit inside one `!$acc data create(def2)`
+!  region that keeps it resident across the pair -- the same pattern this file already uses at
+!  cal_deform_and_div (`!$acc data create( hat, hatavg, tmp1, mm )`).
+!
+!  Fusing the two nests and demoting def2 to a private scalar is also valid, since the second
+!  nest only reads its own element, and would remove the array entirely.  Not done here: the
+!  data region is the smaller change and G1 must certify this routine either way.
+!=================================================================================================
 SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
                     defor11,defor22,defor12,                                   &
                     rdzw,dx,dy,msftx, msfty,zx,zy,                             &
@@ -2074,6 +2092,9 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
    pr=prandtl
    c_s = config_flags%c_s
 
+   !$acc data create(def2)
+
+   !$acc parallel loop gang vector collapse(3) private(tmp)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
@@ -2085,6 +2106,8 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
    enddo
    enddo
 !
+      !$acc parallel loop gang vector collapse(3) &
+      !$acc   private(mlen_h,tmp,dxm,dym,tmpzx,tmpzy,alpha,def_limit)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -2116,6 +2139,8 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
       ENDDO
       ENDDO
       ENDDO
+
+   !$acc end data
 
 END SUBROUTINE smag2d_km
 

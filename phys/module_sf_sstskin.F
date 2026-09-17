@@ -30,7 +30,7 @@ CONTAINS
    REAL,                                      INTENT(IN )   ::   STBOLT       ! Stefan-Boltzmann constant (W/m^2/K^4)
 !---------------------------------------------------------------------
 ! Local
-   REAL :: lw, sw, q, qn, zeta, dep, dtw3, skinmax, skinmin
+   REAL :: lw, sw, q, qn, zeta, dep, dtw3
    REAL :: fs, con1, con2, con3, con4, con5, zlan, q2, ts, phi, qn1
    REAL :: usw, qo, swo, us, tb, dtc, dtw, alw, dtwo, delt, f1
    INTEGER :: i, j, k
@@ -62,10 +62,33 @@ CONTAINS
 !     real ts      ! Skin temperature (deg C)
 !      q=lh+sh+lwo
 !
-      skinmax=-9999.
-      skinmin=9999.
-      do i=its,ite
+!=================================================================================================
+!  GPU PORT (2026-09-15).  sst_skin_update is point-local: every (i,j) reads only its own
+!  column of glw/gsw/hfx/qfx/tsk/ust/emiss/xland and read-modify-writes only its own dtw1 and
+!  sstsk.  There is no k dimension, no halo and no cross-point dependence, so the whole scheme
+!  is one collapse(2) kernel.  The arithmetic below is untouched.
+!
+!  Two changes, both provably output-neutral:
+!
+!  (a) skinmax / skinmin are GONE.  They accumulated amax1/amin1 over the tile, but their only
+!      consumer was the commented-out `print` that used to sit after the nest -- they were
+!      never returned, never stored and never read.  They were also the ONLY sequential
+!      dependence in the nest; leaving them would have forced reduction(max:)/reduction(min:)
+!      clauses on a quantity nothing uses.  Deleting them changes no output.
+!
+!  (b) the nest is now j-outer / i-inner (it was i-outer / j-inner).  With no cross-point
+!      dependence this is a pure loop interchange, and it matches the project's collapse(2)
+!      convention so the fastest-varying index is the contiguous one.
+!
+!  Every local is listed in private() explicitly rather than relying on the compiler's
+!  assigned-before-read analysis.  lw and dtw3 are declared but dead in the original and are
+!  not referenced here.
+!=================================================================================================
+      !$acc parallel loop gang vector collapse(2)                                              &
+      !$acc   private(qo,swo,us,tb,dtwo,delt,q,sw,f1,dtc,alw,con4,usw,con5,q2,zlan,dep,fs,     &
+      !$acc           con1,con2,qn,qn1,zeta,phi,con3,dtw,ts)
       do j=jts,jte
+      do i=its,ite
 !
       if(xland(i,j).ge.1.5) then
       qo=glw(i,j)-emiss(i,j)*stbolt*(sstsk(i,j)**4)-2.5e6*qfx(i,j)-hfx(i,j)
@@ -123,15 +146,12 @@ CONTAINS
       dtwo=dtw
       ts = tb + dtw + dtc
 !
-      skinmax=amax1(skinmax,ts-tb)
-      skinmin=amin1(skinmin,ts-tb)
       sstsk(i,j)=ts+273.15      ! convert ts (in C) to sstsk (in K)
       dtw1(i,j)=dtw              ! dtw always in C
       endif
 !
       end do
       end do
-!     print *, 'check skin sst skinmax = ', skinmax, '  skinmin = ', skinmin
 !
       return
 

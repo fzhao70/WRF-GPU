@@ -199,6 +199,23 @@ CONTAINS
    END subroutine boundary_condition_check
 
 !--------------------------------------------------------------------------
+!=================================================================================================
+!  GPU PORT (2026-09-15).  The open_xs / open_xe / open_ys / open_ye branches in this routine are
+!  the `specified` lateral-boundary path: every guard reads
+!  IF( open_?? .or. [polar .or.] specified .or. nested ), so for a real case with
+!  specified=.true. all of them are live on every call.  Only the PERIODIC branches of this
+!  routine were ported previously, which is why the periodic-BC work bought nothing here.
+!
+!  Each branch is a pure copy of an interior row/plane outward into the boundary zone.  The read
+!  index (ids, ide-1, jds, jde-1 ...) is never one of the written indices, so there is no
+!  cross-point dependence and each nest becomes one kernel; the three writes per thread stay.
+!  The SYMMETRY branches are deliberately NOT ported: symmetric_* is a separate namelist option
+!  and is false whenever `specified` is what activates this path.
+!
+!  Measured motivation (phase0/PHASE13B_ATTRIBUTION_RESULTS.md, job 5941495):
+!  set_physical_bc3d is the #2 source of GPU unified-memory page faults at 14,878/step = 16.1%
+!  and the #1 source of host-side faults at 30.2%; set_physical_bc2d is 5,448/step = 5.9%.
+!=================================================================================================
    SUBROUTINE set_physical_bc2d( dat, variable_in,  &
                                  config_flags,           &
                                  ids,ide, jds,jde,   & ! domain dims
@@ -392,6 +409,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( its == ids ) .and. open_bc_copy  )  THEN
 
+            !$acc parallel loop gang vector
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ids-1,j) = dat(ids,j) !  here, dat(0) = dat(1)
               dat(ids-2,j) = dat(ids,j)
@@ -410,6 +428,7 @@ CONTAINS
 
           IF ( variable /= 'u' .and. variable /= 'x') THEN
 
+            !$acc parallel loop gang vector
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ide  ,j) = dat(ide-1,j)
               dat(ide+1,j) = dat(ide-1,j)
@@ -418,6 +437,7 @@ CONTAINS
 
           ELSE
 
+            !$acc parallel loop gang vector
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ide+1,j) = dat(ide,j)
               dat(ide+2,j) = dat(ide,j)
@@ -566,6 +586,7 @@ CONTAINS
                          ( jts == jds) .and. open_bc_copy )  THEN
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
+            !$acc parallel loop gang vector
             DO i = istart, iend
               dat(i,jds-1) = dat(i,jds)
               dat(i,jds-2) = dat(i,jds)
@@ -585,6 +606,7 @@ CONTAINS
           IF  (variable /= 'v' .and. variable /= 'y' ) THEN
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
+            !$acc parallel loop gang vector
             DO i = istart, iend
               dat(i,jde  ) = dat(i,jde-1)
               dat(i,jde+1) = dat(i,jde-1)
@@ -594,6 +616,7 @@ CONTAINS
           ELSE
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
+            !$acc parallel loop gang vector
             DO i = istart, iend
               dat(i,jde+1) = dat(i,jde)
               dat(i,jde+2) = dat(i,jde)
@@ -656,6 +679,23 @@ CONTAINS
 
 !-----------------------------------
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  The open_xs / open_xe / open_ys / open_ye branches in this routine are
+!  the `specified` lateral-boundary path: every guard reads
+!  IF( open_?? .or. [polar .or.] specified .or. nested ), so for a real case with
+!  specified=.true. all of them are live on every call.  Only the PERIODIC branches of this
+!  routine were ported previously, which is why the periodic-BC work bought nothing here.
+!
+!  Each branch is a pure copy of an interior row/plane outward into the boundary zone.  The read
+!  index (ids, ide-1, jds, jde-1 ...) is never one of the written indices, so there is no
+!  cross-point dependence and each nest becomes one kernel; the three writes per thread stay.
+!  The SYMMETRY branches are deliberately NOT ported: symmetric_* is a separate namelist option
+!  and is false whenever `specified` is what activates this path.
+!
+!  Measured motivation (phase0/PHASE13B_ATTRIBUTION_RESULTS.md, job 5941495):
+!  set_physical_bc3d is the #2 source of GPU unified-memory page faults at 14,878/step = 16.1%
+!  and the #1 source of host-side faults at 30.2%; set_physical_bc2d is 5,448/step = 5.9%.
+!=================================================================================================
    SUBROUTINE set_physical_bc3d( dat, variable_in,        &
                                config_flags,                   &
                                ids,ide, jds,jde, kds,kde,  & ! domain dims
@@ -879,6 +919,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( its == ids ) .and. open_bc_copy  )  THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = jts-bdyzone, MIN(jte,jde+jstag)+bdyzone
 #if defined(INTEL_ALIGN64)
 !DEC$ ASSUME_ALIGNED dat:64
@@ -904,6 +945,7 @@ CONTAINS
 
           IF (variable /= 'u' .and. variable /= 'x' ) THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO j = jts-bdyzone, MIN(jte,jde+jstag)+bdyzone
 #if defined(INTEL_ALIGN64)
 !DEC$ ASSUME_ALIGNED dat:64
@@ -920,6 +962,7 @@ CONTAINS
           ELSE
 
 !!!!!!! I am not sure about this one!  JM 20020402
+            !$acc parallel loop gang vector collapse(2)
             DO j = MAX(jds,jts-1)-bdyzone, MIN(jte+1,jde+jstag)+bdyzone
             DO k = kts, k_end
               dat(ide+1,k,j) = dat(ide,k,j)
@@ -1076,6 +1119,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( jts == jds) .and. open_bc_copy )  THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jds-1) = dat(i,k,jds)
@@ -1096,6 +1140,7 @@ CONTAINS
 
           IF (variable /= 'v' .and. variable /= 'y' ) THEN
 
+            !$acc parallel loop gang vector collapse(2)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jde  ) = dat(i,k,jde-1)
@@ -1106,6 +1151,7 @@ CONTAINS
 
           ELSE
 
+            !$acc parallel loop gang vector collapse(2)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jde+1) = dat(i,k,jde)
@@ -1964,6 +2010,16 @@ CONTAINS
    END SUBROUTINE spec_bdyfield
 !------------------------------------------------------------------------
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  spec_bdyupdate: four independent boundary strips, each a pure elementwise
+!  update over a rectangular (k,inner) block once the outer strip index is fixed.  The strips
+!  are mutually independent -- each reads an interior row/column that none of the others
+!  writes -- and the four kernels launch in the original source order, so sequential semantics
+!  hold regardless.  The outer strip loop stays on the host: spec_zone defaults to 1
+!  (Registry.EM_COMMON:2980), so it is a single iteration and collapse(2) over (k,inner)
+!  already yields ~ktf x inner-extent threads.  b_dist/b_limit stay host scalars and arrive as
+!  firstprivate.
+!=================================================================================================
    SUBROUTINE spec_bdyupdate(  field,      &
                                field_tend, dt,            &
                                variable_in, config_flags, &
@@ -2026,6 +2082,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2039,6 +2096,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2052,6 +2110,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2064,6 +2123,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2228,6 +2288,17 @@ CONTAINS
    END SUBROUTINE spec_bdy_final
 !------------------------------------------------------------------------
 
+!=================================================================================================
+!  GPU PORT (2026-09-15).  zero_grad_bdy: four independent boundary strips, each a pure elementwise
+!  update over a rectangular (k,inner) block once the outer strip index is fixed.  The strips
+!  are mutually independent -- each reads an interior row/column that none of the others
+!  writes -- and the four kernels launch in the original source order, so sequential semantics
+!  hold regardless.  The outer strip loop stays on the host: spec_zone defaults to 1
+!  (Registry.EM_COMMON:2980), so it is a single iteration and collapse(2) over (k,inner)
+!  already yields ~ktf x inner-extent threads.  b_dist/b_limit stay host scalars and arrive as
+!  firstprivate.
+!  i_inner / j_inner are per-thread index clamps, declared private explicitly.
+!=================================================================================================
    SUBROUTINE zero_grad_bdy (  field,                     &
                                variable_in, config_flags, &
                                spec_zone,                  &
@@ -2284,6 +2355,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(i_inner)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2300,6 +2372,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(i_inner)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2316,6 +2389,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2) private(j_inner)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2330,6 +2404,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2) private(j_inner)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
