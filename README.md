@@ -5,8 +5,11 @@ This is WRF v4.8.0 with an OpenACC GPU port targeting large-eddy simulation on N
 **[README.GPU.md](README.GPU.md)**. The upstream WRF readme is preserved at the bottom of this
 file.
 
-Current branch: `phase11-large_scale_cu_pbl`. Last phase completed: **Phase 10** (2026-09-10).
-Phase 11 (YSU PBL + KF-Eta cumulus for coarser grids) is in progress.
+Current branch: `phase_13_test_real_case_1_pure_ocean`. Last phase completed: **Phase 13**
+(2026-09-16) — a 250x250x60 specified-boundary **real case**, not an idealised LES. Phase 13
+ported the specified lateral-boundary path, `sst_skin`/`sst_update`, four dycore routines, and
+replaced YSU's per-column device allocation with a scratch pool. The step went **19.75 -> 1.155
+s** on that case; radiation is now the bottleneck.
 
 #### What is ported  ####
 
@@ -20,10 +23,18 @@ Phase 11 (YSU PBL + KF-Eta cumulus for coarser grids) is in progress.
 | Thermal-diffusion slab LSM | ported | tracked in `phys/` |
 | Noah LSM | ported | tracked in `phys/` |
 | Noah-MP LSM | ported | **not in the live tree** — 385 files carried as `patches/noahmp_gpu_port/` |
+| YSU PBL | ported | wrapper tracked in `phys/`; the column routine is in the `phys/physics_mmm` submodule and is carried as `patches/ysu_gpu_workspace/` |
+| YSU per-column scratch pool | ported | `phys/module_ysu_gpu_workspace.F`, tracked |
+| Specified lateral boundaries (`spec_bdyupdate`, `zero_grad_bdy`, `spec_bdyupdate_ph`, open branches of `set_physical_bc2d/3d`) | ported | tracked in `share/`, `dyn_em/` |
+| `sst_skin`, `sst_update` | ported | tracked in `phys/` |
+| 2-D Smagorinsky (`km_opt=4`), `moist_physics_prep_em`, `rhs_ph`, `advect_scalar_pd` | ported | tracked in `dyn_em/` |
 
 Two directories are **git submodules**, so edits inside them are invisible to this repository
-and must be carried as patch files: `phys/noahmp` and `phys/physics_mmm`. This is why the two
-largest pieces of work above are patches rather than tracked source.
+and must be carried as patch files: `phys/noahmp` and `phys/physics_mmm`. This is why several of
+the largest pieces of work above are patches rather than tracked source. `phys/physics_mmm` is
+currently UNINITIALISED, so `git status` there prints nothing at all and any submodule
+init/update silently destroys the edits — always check `patches/` before assuming a scheme's
+source is tracked.
 
 #### Measured results  ####
 
@@ -39,15 +50,33 @@ in [UNIVERSAL_PORT_GATE.md](UNIVERSAL_PORT_GATE.md).
 | RRTMG shortwave | −3.16650 s/radiation call (−8.677%) | `diagnostics/sw17_validation/README.md` |
 | Slab LSM | −7.404% on the 400³ step | `SLAB_PORT_RESULTS.md`, job 5618127 |
 | Asynchronous history I/O (quilting) | −9.95% wall at 11 writes/600 steps; −1.16% at 2 | `PHASE10_TRACK_P_RESULTS.md` |
+| **YSU scratch pool** | **16.26x on the step** (mean 18.784 -> 1.155 s; median 31.6x) | `diagnostics/ysu_p1b_20260916/RESULTS_INMODEL.md`, job 5950438 |
+| Specified-BC group | −3.64% on the step | `diagnostics/phase13/PHASE13B_ATTRIBUTION_RESULTS.md`, job 5941702 |
 
-**These numbers do not add, and they have never been measured together.** Each was taken with
-one scheme under test; they share the same managed heap, the same four ranks and the same four
-GPUs (`PHASE_NOAHMP_PLAN.md:602`). **No binary has ever held every ported scheme at once** — the
-private combined build is specified but has not been run
-(`diagnostics/microphysics_1_4_6_24/FINAL_COMBINED_INTEGRATION_PLAN.md:22`). Treat the table as
-per-scheme evidence, not as a whole-model speedup.
+**These numbers do not add, and most were never measured together.** Each of the pre-phase-13
+rows was taken with one scheme under test; they share the same managed heap, the same four ranks
+and the same four GPUs (`PHASE_NOAHMP_PLAN.md:602`). Treat those rows as per-scheme evidence,
+not as a whole-model speedup.
+
+**Phase 13 is the exception and supersedes the old "no binary has ever held every ported scheme"
+statement for this configuration.** The phase-13 real case runs WSM6, RRTMG LW+SW, YSU, revised
+MM5 surface layer and Noah-MP together in one binary, with the phase-13 ports on top, and was
+measured end to end on one node: **19.75 -> 1.155 s/step**. The two phase-13 rows above are
+within-binary A/B comparisons on that case, not per-scheme extrapolations. The older
+`FINAL_COMBINED_INTEGRATION_PLAN.md` combined build remains unrun; it targets a different
+(idealised) configuration.
 
 #### Current state, honestly  ####
+
+- **Radiation is now the bottleneck, and every profile predating 2026-09-16 is useless for
+  targeting it.** With `radt=5` min at dt=40 s, RRTMG fires every 7.5 steps: ~5.78 s against
+  ~0.577 s for an ordinary step, so 3 radiation steps are **55.6%** of a 27-step window. The old
+  profiles were 92.7% YSU and say nothing about where time goes now. Get a fresh one before
+  optimising anything.
+- **Page-fault rankings predict direction, not magnitude.** Phase 13 measured a group
+  accounting for 55.3% of GPU unified-memory page faults and got **3.6%** of runtime for it,
+  because the GPU was busy 91.9% of the step and 92.7% of that was one kernel. Rank causes with
+  faults; size work with time.
 
 - **Noah-MP is finished, and there is little left to win.** Phase 10 established that the
   "2.84× unexplained cost gap" was an artifact of measuring the baseline on `casper25`, a
