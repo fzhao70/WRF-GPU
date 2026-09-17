@@ -3,6 +3,7 @@
  module module_bl_ysu
  use ccpp_kind_types,only: kind_phys
  use bl_ysu
+ use module_ysu_gpu_workspace, only: ysu_ws_alloc, ysu_ws_zero_slot
 
 
  implicit none
@@ -320,6 +321,7 @@
    ! Keep valid backing storage even when the column dummy has zero tracers.
    real(kind=kind_phys), dimension(kts:kte,max(1,nmix)) :: qmix_col,rqmixblten_col
    real(kind=kind_phys) :: ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col
+   integer :: nlev,nlevm,ncol,islot
    logical :: has_dusfc,has_dvsfc,has_dtsfc,has_dqsfc,has_uox,has_vox
    logical :: has_ctopo,has_ctopo2,has_a_u,has_a_v,has_a_t,has_a_q,has_a_e
    logical :: has_b_u,has_b_v,has_b_t,has_b_q,has_b_e,has_sfk,has_vlk,has_dlu,has_dlg,has_frcurb
@@ -359,17 +361,27 @@
    ! BEP coupling uses the unchanged host path below. Its device-call input
    ! placeholders share a read-only zero column; absent BEP arrays are never used.
    if(.not. flag_bep) then
+      ! P1b: one contiguous pool slot for every concurrently live tile column.
+      ! The existing column contract fixes kts=kms=1.
+      nlev = kte-kts+1
+      nlevm = kme-kms+1
+      ncol = (ite-its+1)*(jte-jts+1)
+      call ysu_ws_alloc(nlev, nlevm, ncol)
+
       errmsg = 'bl_ysu_run OK'
       errflg = 0
 
       !$acc parallel loop gang vector collapse(2) &
-      !$acc& private(k,n,u3d_col,v3d_col,t3d_col,qv3d_col,qc3d_col,qi3d_col, &
+      !$acc& private(islot,k,n,u3d_col,v3d_col,t3d_col,qv3d_col,qc3d_col,qi3d_col, &
       !$acc&         p3d_col,p3di_col,pi3d_col,dz8w_col,rthraten_col, &
       !$acc&         qmix_col,rqmixblten_col,rublten_col,rvblten_col,rthblten_col, &
       !$acc&         rqvblten_col,rqcblten_col,rqiblten_col,exch_h_col,exch_m_col, &
       !$acc&         bep_zero_col,ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col)
       do j = jts,jte
       do i = its,ite
+         islot = (j-jts)*(ite-its+1) + (i-its) + 1
+         ! P1b: zero reused scratch unconditionally before this column.
+         call ysu_ws_zero_slot(islot, nlev, nlevm)
          do n = 1, nmix
             do k = kts, kte
                qmix_col(k,n) = qmix(i,k,j,n)
@@ -430,7 +442,8 @@
               has_uox=has_uox,has_vox=has_vox,has_ctopo=has_ctopo,has_ctopo2=has_ctopo2, &
               has_a_u=has_a_u,has_a_v=has_a_v,has_a_t=has_a_t,has_a_q=has_a_q,has_a_e=has_a_e, &
               has_b_u=has_b_u,has_b_v=has_b_v,has_b_t=has_b_t,has_b_q=has_b_q,has_b_e=has_b_e, &
-              has_sfk=has_sfk,has_vlk=has_vlk,has_dlu=has_dlu,has_dlg=has_dlg,has_frcurb=has_frcurb)
+              has_sfk=has_sfk,has_vlk=has_vlk,has_dlu=has_dlu,has_dlg=has_dlg,has_frcurb=has_frcurb, &
+              islot=islot)
 
          do n = 1, nmix
             do k = kts, kte

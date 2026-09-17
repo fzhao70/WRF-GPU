@@ -2338,9 +2338,9 @@ RLFLAGS         =
 CC_TOOLS        =      $(SCC)
 
 ###########################################################
-#ARCH    Linux x86_64, NVHPC compiler with nvc, OpenACC GPU (Derecho A100) # serial smpar dmpar dm+sm
+#ARCH    Linux x86_64, NVHPC compiler with nvc, OpenACC GPU (A100/V100/L40) # serial smpar dmpar dm+sm
 #
-DESCRIPTION     =       NVHPC ($SFC/$SCC): OpenACC GPU (A100/V100 via WRF_GPU_ARCH, default v100)
+DESCRIPTION     =       NVHPC ($SFC/$SCC): OpenACC GPU (A100/V100/L40 via WRF_GPU_ARCH, default v100)
 DMPARALLEL      =       # 1
 OMPCPP          =       # -D_OPENMP
 OMP             =       # -mp -Minfo=mp -Mrecursive
@@ -2363,12 +2363,13 @@ else
 endif
 ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $(NOAHMP_PROFILE_CPP)
 #---------------------------------------------------------------------------------------
-# GPU TARGET SWITCH.  Select with:  export WRF_GPU_ARCH=a100 | v100 | portable
+# GPU TARGET SWITCH.  Select with:  export WRF_GPU_ARCH=a100 | v100 | l40 | portable
 #   a100     : Casper casper37-44.  CPU=milan(zen3), GPU=A100 80GB cc80, CUDA 13.0 (default toolkit).
 #   v100     : Casper casper08/24/25/28/29/30/31/36.  CPU=skylake|cascadelake, GPU=V100 32GB cc70.
 #              MUST pin -gpu=cuda12.9: nvhpc/25.9 defaults to CUDA 13.0, which DROPPED Volta/cc70
 #              ("libnvvm : error: -arch=compute_70 is an unsupported option").
-#   portable : -tp=px, fat cc70+cc80 device binary.  Runs on ANY Casper node.
+#   l40      : Casper L40 nodes.  CPU=AMD Zen 4 (znver4), GPU=L40 48GB cc89, CUDA 12.9.
+#   portable : -tp=px, fat cc70+cc80 device binary for V100/A100 nodes.
 #              FUNCTIONAL TESTING ONLY - -tp=px disables AVX2/AVX-512 host codegen; never time with it.
 # NOTE: -tp cannot take multiple values in nvhpc 25.9, so one host binary for milan AND skylake
 #       is not possible.  $(GPU_TP) is applied to CFLAGS_LOCAL too: without it the C code (incl.
@@ -2387,11 +2388,16 @@ ifeq ($(WRF_GPU_ARCH),v100)
   GPU_TP        =       -tp=skylake
   GPU_TARGET    =       -gpu=cuda12.9,cc70,lineinfo,mem:managed
 else
+ifeq ($(WRF_GPU_ARCH),l40)
+  GPU_TP        =       -tp=znver4
+  GPU_TARGET    =       -gpu=cuda12.9,cc89,lineinfo,mem:managed
+else
 ifeq ($(WRF_GPU_ARCH),portable)
   GPU_TP        =       -tp=px
   GPU_TARGET    =       -gpu=cuda12.9,cc70,cc80,lineinfo,mem:managed
 else
-  $(error WRF_GPU_ARCH must be one of: a100 v100 portable  (got "$(WRF_GPU_ARCH)"))
+  $(error WRF_GPU_ARCH must be one of: a100 v100 l40 portable  (got "$(WRF_GPU_ARCH)"))
+endif
 endif
 endif
 endif

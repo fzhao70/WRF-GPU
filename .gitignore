@@ -133,3 +133,16 @@ files.after.json
 # Phase 12 build/measurement artifacts (binaries, 1.4 GB inputs, run dirs)
 phase12_artifacts/
 phase12_*.pbs.log
+
+# Phase 13 real-case working directories: model inputs, wrfout history, build trees and
+# nsys databases -- 12 GB and 2.4 GB respectively. The scripts and namelists that define
+# them are small, but they sit inside these trees; keep the trees out of git and carry any
+# script worth preserving explicitly.
+phase13_real_case_1/
+phase13_real_case_1_l40/
+
+# The YSU submodule carrier is an exception to the *.F90.* build-artifact rule above: these
+# are the durable copies of an edit inside the UNINITIALISED phys/physics_mmm submodule, which
+# git cannot see. Losing them loses the edit.
+!patches/**/*.F90.preport
+!patches/**/*.F90.ported
