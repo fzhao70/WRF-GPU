@@ -73,6 +73,12 @@ within-binary A/B comparisons on that case, not per-scheme extrapolations. The o
   ~0.577 s for an ordinary step, so 3 radiation steps are **55.6%** of a 27-step window. The old
   profiles were 92.7% YSU and say nothing about where time goes now. Get a fresh one before
   optimising anything.
+- **The port is nearly clean of the device-heap allocation trap, and there is no second YSU
+  hiding.** A static scan of the production binary (906 device functions, 5,807 device calls,
+  all 184 `routine seq` routines) found **8 malloc sites** total, and a companion scan of seven
+  other trap classes established **no new order-of-magnitude slowdown**. The one live offender
+  is `vrtqdr_sw`'s `ztdn(klev+1)` in RRTMG shortwave. See
+  [diagnostics/STATIC_SCAN_20260916.md](diagnostics/STATIC_SCAN_20260916.md).
 - **Page-fault rankings predict direction, not magnitude.** Phase 13 measured a group
   accounting for 55.3% of GPU unified-memory page faults and got **3.6%** of runtime for it,
   because the GPU was busy 91.9% of the step and 92.7% of that was one kernel. Rank causes with
@@ -140,6 +146,8 @@ column that terminated normally before.
 
 #### Where the detail lives  ####
 
+[diagnostics/STATIC_SCAN_20260916.md](diagnostics/STATIC_SCAN_20260916.md) (what static analysis
+of the current binary does and does not show),
 [README.GPU.md](README.GPU.md) (build and run), [UNIVERSAL_PORT_GATE.md](UNIVERSAL_PORT_GATE.md)
 (what a port must prove), [BENCHMARKS.md](BENCHMARKS.md) (how to measure without fooling
 yourself), [PROJECT_LOG.md](PROJECT_LOG.md) (phases 0–3 history), and the per-phase records
