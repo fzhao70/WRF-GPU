@@ -9237,7 +9237,7 @@
       subroutine vrtqdr_sw(klev, kw, &
                            pref, prefd, ptra, ptrad, &
                            pdbt, prdnd, prup, prupd, ptdbt, &
-                           pfd, pfu)
+                           pfd, pfu, ztdn)
 !$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
 !                     routine vector alternating partitioned and redundant loops over shared
 !                     scratch is exactly the Volta independent-thread-scheduling race that
@@ -9297,7 +9297,9 @@
       integer(kind=im) :: ikp, ikx, jk
 
       real(kind=rb) :: zreflect
-      real(kind=rb) :: ztdn(klev+1)  
+! Caller owns one reusable level vector per column slot. Every element is
+! assigned below before use; clear/total-sky and spectral calls are sequential.
+      real(kind=rb), contiguous, intent(inout) :: ztdn(:)  
 
 ! Definitions
 !
@@ -9401,6 +9403,9 @@
 ! automatics (~600 KB/column, of which ztaug+ztaur are ~86%), which a one-thread-per-column
 ! kernel cannot carry on a 512 KB/thread stack -- and which concurrent gangs would race on
 ! if left as shared module scratch. Mirrors LW's rtrnmc_alloc_pool.
+! Reused for both vrtqdr_sw calls and every spectral point in this column.
+      real(kind=rb), allocatable, save :: sp_ztdn(:,:)
+      !$acc declare create(sp_ztdn)
       real(kind=rb), allocatable, save :: sp_zdbt(:,:)
       real(kind=rb), allocatable, save :: sp_zdbt_nodel(:,:)
       real(kind=rb), allocatable, save :: sp_zrdnd(:,:)
@@ -9459,12 +9464,13 @@
       subroutine spcvmc_alloc_pool(nlayers, nslot)
       integer(kind=im), intent(in) :: nlayers, nslot
       if (sp_nslot .ge. nslot) return
-      if (sp_nslot .gt. 0) deallocate(sp_zdbt, sp_zdbt_nodel, sp_zrdnd, sp_zrdndc, sp_zref, sp_zrefc,  &
+      if (sp_nslot .gt. 0) deallocate(sp_ztdn, sp_zdbt, sp_zdbt_nodel, sp_zrdnd, sp_zrdndc, sp_zref, sp_zrefc,  &
       &          sp_zrefo, sp_zrefd, sp_zrefdc, sp_zrefdo, sp_zrup, sp_zrupd, sp_zrupc, sp_zrupdc, sp_ztdbt,  &
       &          sp_ztra, sp_ztrac, sp_ztrao, sp_ztrad, sp_ztradc, sp_ztrado, sp_zdbtc, sp_ztdbtc,  &
       &          sp_zdbtc_nodel, sp_ztdbt_nodel, sp_ztdbtc_nodel, sp_zcd, sp_zcu, sp_zfd, sp_zfu, sp_zgcc,  &
       &          sp_zgco, sp_zomcc, sp_zomco, sp_ztauc, sp_ztauo, sp_zincflx, sp_zsflxzen, sp_ztaug,  &
       &          sp_ztaur, sp_lrtchkclr, sp_lrtchkcld)
+      allocate(sp_ztdn(nlayers+1,nslot))
       allocate(sp_zdbt(nlayers+1,nslot))
       allocate(sp_zdbt_nodel(nlayers+1,nslot))
       allocate(sp_zrdnd(nlayers+1,nslot))
@@ -10014,14 +10020,14 @@
             call vrtqdr_sw(klev, iw, &
                            sp_zrefc(:,islot), sp_zrefdc(:,islot), sp_ztrac(:,islot), sp_ztradc(:,islot), &
                            sp_zdbtc(:,islot), sp_zrdndc(:,islot), sp_zrupc(:,islot), sp_zrupdc(:,islot), sp_ztdbtc(:,islot), &
-                           sp_zcd(:,islot), sp_zcu(:,islot))
+                           sp_zcd(:,islot), sp_zcu(:,islot), sp_ztdn(:,islot))
       
 ! Vertical quadrature for cloudy fluxes
 
             call vrtqdr_sw(klev, iw, &
                            sp_zref(:,islot), sp_zrefd(:,islot), sp_ztra(:,islot), sp_ztrad(:,islot), &
                            sp_zdbt(:,islot), sp_zrdnd(:,islot), sp_zrup(:,islot), sp_zrupd(:,islot), sp_ztdbt(:,islot), &
-                           sp_zfd(:,islot), sp_zfu(:,islot))
+                           sp_zfd(:,islot), sp_zfu(:,islot), sp_ztdn(:,islot))
 
 ! Upwelling and downwelling fluxes at levels
 !   Two-stream calculations go from top to bottom; 
