@@ -39,17 +39,17 @@ source is tracked.
 #### Measured results  ####
 
 Each number is a controlled within-job A/B on a node verified private, against the four gates
-in [UNIVERSAL_PORT_GATE.md](UNIVERSAL_PORT_GATE.md).
+in [UNIVERSAL_PORT_GATE.md](project_docs/reviews/UNIVERSAL_PORT_GATE.md).
 
 | Port | Effect | Basis |
 | --- | --- | --- |
 | Noah-MP LSM | **2.3251× on the WRF step** (−56.991%) | `diagnostics/noahmp_port/w8_performance/W8_RESULTS.md` |
 | `sfclayrev` | −29.3% on the step | roll-up citation, `PHASE_NOAHMP_PLAN.md:602` |
-| Noah LSM | **−27.866%** on the 400³ all-land step | `NOAH_PORT_RESULTS.md`, job 5630685 |
+| Noah LSM | **−27.866%** on the 400³ all-land step | `project_docs/results/NOAH_PORT_RESULTS.md`, job 5630685 |
 | RRTMG longwave | −6.46955 s/radiation call (−15.096%) | `diagnostics/lw16_discrepancy/README.md` |
 | RRTMG shortwave | −3.16650 s/radiation call (−8.677%) | `diagnostics/sw17_validation/README.md` |
-| Slab LSM | −7.404% on the 400³ step | `SLAB_PORT_RESULTS.md`, job 5618127 |
-| Asynchronous history I/O (quilting) | −9.95% wall at 11 writes/600 steps; −1.16% at 2 | `PHASE10_TRACK_P_RESULTS.md` |
+| Slab LSM | −7.404% on the 400³ step | `project_docs/results/SLAB_PORT_RESULTS.md`, job 5618127 |
+| Asynchronous history I/O (quilting) | −9.95% wall at 11 writes/600 steps; −1.16% at 2 | `project_docs/results/PHASE10_TRACK_P_RESULTS.md` |
 | **YSU scratch pool** | **16.26x on the step** (mean 18.784 -> 1.155 s; median 31.6x) | `diagnostics/ysu_p1b_20260916/RESULTS_INMODEL.md`, job 5950438 |
 | Specified-BC group | −3.64% on the step | `diagnostics/phase13/PHASE13B_ATTRIBUTION_RESULTS.md`, job 5941702 |
 
@@ -89,7 +89,7 @@ within-binary A/B comparisons on that case, not per-scheme extrapolations. The o
   degraded node. The corrected column-loop share is **65.73%**, not 83.71%, so the Amdahl
   ceiling on the WRF step is **2.918×, not 6.14×**. The delivered 2.3251× already implies 7.54×
   on the column loop, leaving 1.14–1.25× of headroom. The 4.06× target in earlier phase
-  documents was never reachable. See [PHASE10_TRACK_N_RESULTS.md](PHASE10_TRACK_N_RESULTS.md).
+  documents was never reachable. See [PHASE10_TRACK_N_RESULTS.md](project_docs/results/PHASE10_TRACK_N_RESULTS.md).
 - **Any cross-job timing comparison with `casper25` on one side is suspect.** Check the node
   (`grep hostname: rsl.out.0000`) and check co-tenancy — Phase 10 excluded a fourth node whose
   `pbsnodes` snapshots showed another job sharing it.
@@ -148,9 +148,9 @@ column that terminated normally before.
 
 [diagnostics/STATIC_SCAN_20260916.md](diagnostics/STATIC_SCAN_20260916.md) (what static analysis
 of the current binary does and does not show),
-[README.GPU.md](README.GPU.md) (build and run), [UNIVERSAL_PORT_GATE.md](UNIVERSAL_PORT_GATE.md)
-(what a port must prove), [BENCHMARKS.md](BENCHMARKS.md) (how to measure without fooling
-yourself), [PROJECT_LOG.md](PROJECT_LOG.md) (phases 0–3 history), and the per-phase records
+[README.GPU.md](README.GPU.md) (build and run), [UNIVERSAL_PORT_GATE.md](project_docs/reviews/UNIVERSAL_PORT_GATE.md)
+(what a port must prove), [BENCHMARKS.md](project_docs/BENCHMARKS.md) (how to measure without fooling
+yourself), [PROJECT_LOG.md](project_docs/PROJECT_LOG.md) (phases 0–3 history), and the per-phase records
 `PHASE*_RESULTS.md` / `diagnostics/**/*.md`.
 
 ---
