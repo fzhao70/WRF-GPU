@@ -1354,6 +1354,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               im1 = max(i-1,ibs)
@@ -1391,6 +1392,7 @@ CONTAINS
           IF(periodic_x)b_limit = 0
 
 
+          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               im1 = max(i-1,ibs)
@@ -1424,6 +1426,7 @@ CONTAINS
 ! X-start boundary
         DO i = max(its,ibs+spec_zone), min(itf,ibs+relax_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               fls0 = field_bdy_xs(j, k, b_dist+1) &
@@ -1454,6 +1457,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-relax_zone+1), min(itf,ibe-spec_zone)
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               fls0 = field_bdy_xe(j, k, b_dist+1) &
@@ -2467,6 +2471,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(i_inner)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2487,6 +2492,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) private(i_inner)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2507,6 +2513,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2) private(j_inner)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2525,6 +2532,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2) private(j_inner)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)

@@ -2285,6 +2285,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%ra_lw_physics .gt. 0 .or. config_flags%ra_sw_physics .gt. 0) THEN
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2299,6 +2300,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%cu_physics .gt. 0) THEN
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2311,6 +2313,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2321,6 +2324,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2331,6 +2335,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2341,6 +2346,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2356,6 +2362,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%shcu_physics .gt. 0) THEN
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2368,6 +2375,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2378,6 +2386,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2388,6 +2397,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2398,6 +2408,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2408,6 +2419,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QG .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2423,6 +2435,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%bl_pbl_physics .gt. 0) THEN
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2434,6 +2447,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2444,6 +2458,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2454,6 +2469,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2471,6 +2487,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%grid_fdda .gt. 0) THEN
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=itsu,itf
@@ -2486,6 +2503,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 !     write(*,'(a,e15.5)') 'u_ten MAXIMUM after=', maxval(RUNDGDTEN)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jtsv,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2493,6 +2511,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
       ENDDO
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2507,6 +2526,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2520,6 +2540,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
 ! 4d couple scalar tendencies that have only uncoupled physics tendencies at this point
 
+   !$acc parallel loop gang vector collapse(4) private(i,j,k,im)
    DO im = PARAM_FIRST_SCALAR,num_scalar
          DO J=jts,jtf
          DO K=kts,ktf
@@ -2530,6 +2551,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
          ENDDO
    ENDDO
 
+   !$acc parallel loop gang vector collapse(4) private(i,j,k,im)
    DO im = PARAM_FIRST_SCALAR,num_tracer
          DO J=jts,jtf
          DO K=kts,ktf
@@ -2546,6 +2568,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
       wgt_iau = iau_coef(config_flags%iau_time_window_sec,config_flags%dt,itimestep)
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2557,6 +2580,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO J=jts,jtf
       DO K=kts,ktf+1
       DO I=its,itf
@@ -2565,6 +2589,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 
+      !$acc parallel loop gang vector collapse(2) private(i,j)
       DO J=jts,jtf
       DO I=its,itf
          RMUIAUTEN(I,J) =MU_IAU(I,J)*WGT_IAU
@@ -2572,6 +2597,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2582,6 +2608,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2592,6 +2619,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2602,6 +2630,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2612,6 +2641,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QG .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop gang vector collapse(3) private(i,j,k)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf

@@ -280,6 +280,7 @@ CONTAINS
            j_start = max(jts-1, jds)
            j_end = min(jte+1, jde-1)
 
+           !$acc data create(rfield)
            CALL mass_weight ( ph , mut , rfield , c1f, c2f, &
                               ids,ide, jds,jde, kds,kde,    &        ! domain dims
                               ims,ime, jms,jme, kms,kme,    &        ! memory dims
@@ -352,6 +353,7 @@ CONTAINS
                                its-1, ite+1, jts-1,jte+1,kts,kte )  ! dims of first argument
 
         END IF
+   !$acc end data
    END SUBROUTINE relax_bdy_dry
 !------------------------------------------------------------------------
    SUBROUTINE relax_bdy_scalar ( scalar_tend,                &
@@ -399,6 +401,7 @@ CONTAINS
            j_start = max(jts-1, jds)
            j_end = min(jte+1, jde-1)
 
+           !$acc data create(rscalar)
            CALL mass_weight ( scalar , mu , rscalar, c1h, c2h, &
                               ids,ide, jds,jde, kds,kde,   &          ! domain dims
                               ims,ime, jms,jme, kms,kme,   &          ! memory dims
@@ -416,6 +419,7 @@ CONTAINS
                                its,ite, jts,jte, kts,kte )
 
 
+   !$acc end data
    END SUBROUTINE relax_bdy_scalar
 
 !------------------------------------------------------------------------
@@ -1749,6 +1753,7 @@ CONTAINS
 
       INTEGER :: i , j , k
 
+      !$acc parallel loop gang vector collapse(3) private(i,j,k)
       DO j = jts , jte
          DO k = kts , kte
             DO i = its , ite

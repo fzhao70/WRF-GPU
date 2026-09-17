@@ -146,3 +146,7 @@ phase13_real_case_1_l40/
 # git cannot see. Losing them loses the edit.
 !patches/**/*.F90.preport
 !patches/**/*.F90.ported
+
+# Derecho A100 case trees (model inputs, wrfout, build trees) -- same reason as the phase13
+# Casper case dirs above: GB of data whose defining scripts are small and carried elsewhere.
+phase13_real_case_1_derecho_*a100/
