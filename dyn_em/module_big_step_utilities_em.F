@@ -5365,6 +5365,7 @@ END SUBROUTINE phy_prep
 
    IF (config_flags%ra_lw_physics .gt. 0 .or. config_flags%ra_sw_physics .gt. 0) THEN
 
+      !$acc parallel loop collapse(3)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5515,6 +5516,7 @@ END SUBROUTINE phy_prep
 
    IF (config_flags%bl_pbl_physics .gt. 0) THEN
 
+      !$acc parallel loop collapse(3)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5526,6 +5528,7 @@ END SUBROUTINE phy_prep
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop collapse(3)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5536,6 +5539,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop collapse(3)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5546,6 +5550,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop collapse(3)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5974,6 +5979,15 @@ END SUBROUTINE phy_prep_part2
      IF ( config_flags%no_mp_heating .eq. 0 ) THEN
        mptenmax = 0.
        mptenmin = 999.
+! The guard below confines this directive to the configuration it was measured in.  The DFI
+! radar variant of this nest also carries the dfi_tten_max and old_max running maxima, which
+! the clause list does not cover, and the adjoint variant changes the loop body; neither is
+! built here, so neither would be tested by anything that tests this.
+#if defined(WRF_OPENACC) && (WRFPLUS != 1) && (WRF_DFI_RADAR != 1)
+     !$acc parallel loop collapse(3) &
+     !$acc& private(mpten,qvten,qcten,imax,jmax,imin,jmin) &
+     !$acc& firstprivate(mptenmax,mptenmin)
+#endif
      DO j = j_start, j_end
      DO k = k_start, k_end
      DO i = i_start, i_end
@@ -6061,6 +6075,7 @@ END SUBROUTINE phy_prep_part2
 
      ELSE
 
+     !$acc parallel loop collapse(3)
      DO j = j_start, j_end
      DO k = k_start, k_end
      DO i = i_start, i_end

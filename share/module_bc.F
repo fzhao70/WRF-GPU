@@ -2229,6 +2229,8 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) &
+          !$acc& private(bfield) firstprivate(xmsf,xmu)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               bfield = field_bdy_ys(i, k, b_dist+1) &
@@ -2247,6 +2249,8 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
+          !$acc parallel loop gang vector collapse(2) &
+          !$acc& private(bfield) firstprivate(xmsf,xmu)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               bfield = field_bdy_ye(i, k, b_dist+1) &
@@ -2264,6 +2268,8 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
+          !$acc parallel loop gang vector collapse(2) &
+          !$acc& private(bfield) firstprivate(xmsf,xmu)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               bfield = field_bdy_xs(j, k, b_dist+1) &
@@ -2280,6 +2286,8 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
+          !$acc parallel loop gang vector collapse(2) &
+          !$acc& private(bfield) firstprivate(xmsf,xmu)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               bfield = field_bdy_xe(j, k, b_dist+1) &
