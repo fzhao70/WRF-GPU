@@ -1,0 +1,22 @@
+--- a/phys/module_ra_rrtmg_sw.F
++++ b/phys/module_ra_rrtmg_sw.F
+@@ -10968,13 +10968,12 @@
+ ! dummies did not help), not any flag knob. Two kernels compile; one does not.
+ ! So the constraint is kernel FUSION, not inatm-on-device. Keep them as two loops.
+ !
+-! seq stages + vector_length(1): anything wider re-creates the Volta race that zeroed GLW in LW.
+-! MEASURED 2026-08-05: this kernel is 21.5 s of the 35.4 s SW portion (61%) and vector_length(1)
+-! means the gang count IS the thread count -- ~400 threads at 400-wide. It is the single biggest
+-! remaining item in SW, far ahead of the driver's host staging loop (2.19 s) and scatter
+-! (0.17 s), which together are only 6.7% of SW and are NOT worth porting.
+-!$acc parallel loop gang num_gangs(ncol) vector_length(1) &
+-!$acc   reduction(max:ierr)
++! SW_MAP: each vector lane owns one logical column and its existing pool slot.
++! Device callees stay sequential, including every vertical and spectral recurrence.
++! Own scalar outputs and inner-loop indices per column; only the integer error is reduced.
++!$acc parallel loop gang vector &
++!$acc   private(cldprmc_ierr,icpr,laytrop,layswtch,laylow,cossza, &
++!$acc           ib,i,ig,ia,zdpgcp) reduction(max:ierr)
+       do iplon = 1, ncol
+ 
+ 
