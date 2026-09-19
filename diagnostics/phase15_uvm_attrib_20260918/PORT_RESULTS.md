@@ -232,3 +232,193 @@ One section moved the wrong way: `cu_driver` 0.00119 → 0.00440.  `cu_physics` 
 section should be near-empty; the absolute change is 0.0032 s and it is not explained.
 
 Leaf coverage 81.6% → 76.7%, the untimed remainder again growing as a share of a smaller step.
+
+---
+
+# Phase 15, action 4 — REJECTED
+
+Build jobs **7529547** and **7529641**, A/B jobs **7529559** and **7529962**.  Baseline is the
+action-3 binary.  **Neither half of this change is kept.  Nothing was committed.**
+
+Action 3 left 817 host page faults per rank per eight steps.  73% of them were in two places:
+Noah-MP's output variable map (61.2%) and two `surface_driver` nests (11.7%).  Both were ported
+by the same recipe that had just returned −29.64% and −19.16%.  Both failed.
+
+## Noah-MP output map: +1.22%, and migration went UP
+
+One directive on the 170-statement `do J`/`do I` nest that copies `NoahmpIO%X` back into the WRF
+arrays after `NoahmpDriverMain` has written them on the device.
+
+| radiation off, ordinary step | s/step |
+| --- | ---: |
+| action 3 | 0.17567 |
+| + Noah-MP output map + surface_driver | **0.17780** |
+
+**+1.22%**, radiation on +1.02%, bit identical.  Both candidate passes sit above both baseline
+passes and the candidate repeat span is 0.00012, so the sign is not in doubt.
+
+The failure is not the one that was expected.  `-Minfo` had predicted roughly **170 implicit
+`copyout` clauses in whole-array form** (`tsk(:,:)`, `hfx(:,:)`, `snicexy(:,:,:)` …), which if
+fired would have been ~85 MB per call.  `NVCOMPILER_ACC_TIME` shows `noahmpwrfmain` with
+**0 transfers**, 120 kernels and 0.8 ms of device time across 60 steps.  They did not fire.
+
+What went wrong is the opposite of the argument made for doing it:
+
+| per rank per step | action 3 | + output map |
+| --- | ---: | ---: |
+| host → device | 59.0 MB | **72.8 MB** (+23%) |
+| device → host | 59.0 MB | **72.8 MB** (+23%) |
+| separate transfers | 2,217 | 2,826 |
+| CPU page faults | 183 | **246** (+34%) |
+| kernel time | 0.07871 | 0.08606 |
+
+**Moving the output map onto the device increased migration.**  The reasoning for doing it was
+"a device kernel (`NoahmpDriverMain`) wrote `NoahmpIO` last, so this is the phase-12 A1 pattern
+rather than the A2 pattern."  That test was the wrong one.  The 170 destination arrays — `TSK`,
+`HFX`, `QFX`, `LH` and the rest — are **read on the host afterwards**, so writing them from the
+device relocated the host/device boundary instead of removing it and created a new ping-pong.
+Phase 12 measured its A2 sibling at +1.570% for exactly this reason; that precedent was
+explained away rather than believed.
+
+**Correction to the rule in `wrapper-copy-payoff-depends-on-last-writer`:** the last writer being
+on the device is **necessary but not sufficient**.  The next reader must be on the device too.
+
+## surface_driver's two remaining nests: no measurable gain
+
+Re-measured alone, with the Noah-MP directive reverted, so the two are not confounded:
+
+| ordinary step | action 3 | + the two nests | delta | vs the largest repeat span |
+| --- | ---: | ---: | ---: | ---: |
+| radiation off | 0.17619 (span 0.00121) | 0.17681 (span 0.00003) | +0.35% | **0.51x** |
+| radiation on | 0.23659 (span 0.00028) | 0.23962 (span 0.00238) | +1.28% | 1.27x |
+
+Bit identical.  Radiation off the difference is **half the baseline arm's own repeat span** — it
+is neither a gain nor a demonstrated regression, just not a win.  Radiation on is weak evidence
+of a small cost.  Neither justifies the change.
+
+Note what `surface_driver` did earlier by contrast: action 3's **single** directive on its
+`uratx`/`vratx`/`tratx` block took its faults 672 -> 152 (−77%) and its section time 0.05127 ->
+0.04436 (−13.5%).  The first nest carried 520 of the 616 faults removed; the next two carried
+none.
+
+## The transferable finding
+
+**Fault count has stopped predicting payoff.**  It worked twice — 63.2% of faults removed gave
+−29.64%, then 74.8% gave −19.16% — and then stopped: 73% gave +1.22% and 11.7% gave nothing.
+
+The reason is structural, not statistical.  The cheap targets are gone.  Every fault that is
+left sits in a routine whose *next reader* is on the host, so a directive relocates the boundary
+rather than removing it.  The remaining 59 MB per rank per step is not reachable by porting one
+nest at a time; it needs either the consumers moved as well (a much larger unit of work) or
+explicit residency for the specific fields.
+
+Reverted cleanly: `phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90` restored to its pre-attempt
+bytes, `patches/noahmp_gpu_port/04_output_map_on_device.patch` deleted with 01–03 intact, the
+rejected source kept under `reverted/` for the record.
+
+---
+
+# Phase 15, post-action-3 state — the scaling curve and the hardware, retaken
+
+Timing job **7530066**, Nsight job **7530068**, export/analysis **7530212**.  Action-3 binary
+(`9bcd1f2b`), all six arms on one node in one job, 60 steps.  The previous curve predates
+actions 2–4 and is superseded.
+
+## Two A100s now match a 128-core CPU node
+
+| ordinary step, radiation off | now | phase-15 baseline | change | vs CPU (0.22734) |
+| --- | ---: | ---: | ---: | --- |
+| 1×A100 | 0.43509 | 0.83997 | −48.20% | CPU 1.914× faster |
+| 2×A100 | **0.24150** | 0.47609 | −49.27% | CPU 1.062× faster |
+| 4×A100 | 0.17581 | 0.30953 | −43.20% | **GPU 1.293× faster** |
+
+Repeat spans ≤ 0.00076.  **Two A100s are at parity with the whole CPU node** (1.06×), against
+2.09× behind when phase 15 began.
+
+## But scaling got worse
+
+| | now | before |
+| --- | ---: | ---: |
+| 1→2 | 1.802× | 1.764× |
+| 2→4 | **1.374×** | 1.538× |
+| 1→4 | 2.475× (62% of ideal) | 2.714× (68%) |
+
+The port helped 1 and 2 GPUs *more* than 4 (−48%/−49% against −43%): fewer, larger patches mean
+more work removed per host touch.  The fixed per-rank costs did not shrink with it, so 2→4
+efficiency fell from 77% to 69%.  A fifth and sixth GPU would buy very little.
+
+Radiation steps are unchanged in character: 14.5663 / 7.4952 / 3.8774, i.e. 3.756× from 1→4
+(94% of ideal).  The radiation tax on *ordinary* steps now scales with GPU count — 1 GPU −3.8%
+(ordinary steps are faster with radiation on), 2 GPU +10.8%, 4 GPU +34.5% — and is still
+unexplained.
+
+## Device budget
+
+| | clean step | kernels | copy engine | GPU busy | busy % | GPU idle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1×A100 | 0.43509 | 0.25905 | 0.02428 | 0.26977 | **62.0%** | 0.16532 |
+| 2×A100 | 0.24150 | 0.11916 | 0.02044 | 0.13094 | 54.2% | 0.11056 |
+| 4×A100 | 0.17581 | 0.07632 | 0.01584 | 0.08682 | **49.4%** | 0.08899 |
+
+### What the idle is
+
+Split taken from the profiled trace (which inflates host time) and rescaled to the clean idle,
+so the proportions are measured but the absolute values carry that assumption:
+
+| | idle | MPI | host | launch | sync | other |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1×A100 | 0.16532 | 0.00000 | 0.12296 | 0.00989 | 0.01570 | 0.01677 |
+| 2×A100 | 0.11056 | 0.02937 | 0.05758 | 0.00737 | 0.00924 | 0.00699 |
+| 4×A100 | 0.08899 | 0.03414 | 0.03614 | 0.00697 | 0.00761 | 0.00413 |
+
+At 4 GPUs the idle is **39% MPI and 41% host** — 19.4% and 20.6% of the whole step.  At 1 GPU
+there are no halos at all and the idle is 74% host.
+
+## Unified memory
+
+| per rank per step | H2D | D2H | transfers | copy time | GPU faults |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1×A100 | 186.8 MB | 187.3 MB | 4,985 | 0.02420 | 9,900 |
+| 2×A100 | 100.1 MB | 100.1 MB | 3,407 | 0.01479 | 4,685 |
+| 4×A100 | 59.1 MB | 59.1 MB | 2,211 | 0.00952 | 5,429 |
+
+Node aggregate is 0.37 / 0.39 / 0.46 GB per step — **essentially flat in decomposition**.  The
+migration is a property of the host/device boundary, not of how the domain is split.  At 4 GPUs
+the copy engine is now only **5.4% of the step**; data movement has stopped being the lever.
+
+## The hardware counters kill the decomposition explanation
+
+GPU metric sampling at 10 kHz, rank 0, radiation off:
+
+| % of peak | 1×A100 | 2×A100 | 4×A100 |
+| --- | ---: | ---: | ---: |
+| SMs Active | 13.62 | 21.10 | 13.88 |
+| **SM Issue** | **1.81** | **3.42** | **2.12** |
+| Compute Warps in Flight | 5.18 | 5.67 | 3.32 |
+| DRAM Read | 2.13 | 3.89 | 1.71 |
+| DRAM Write | 1.28 | 2.41 | 1.28 |
+| PCIe TX / RX | 1.43 / 0.54 | 2.02 / 1.34 | 1.71 / 1.09 |
+
+**Giving each GPU four times the work does not fix utilisation.**  At 1 GPU every device holds
+4× the columns, so the column-parallel kernels get about 4.5 waves instead of 1.14 — and the
+issue rate is 1.81%, slightly *worse* than the 2.12% at 4 GPUs.  2 GPUs is the best point on
+every counter and is still under 3.5%.
+
+This refutes the reading carried since phase 15's first report, that the 1.4% issue rate was a
+consequence of splitting a small domain across four devices.  It is not.  The kernels are
+latency-bound per thread, and per-device problem size does not rescue them.  The corollary is
+that restructuring YSU and the other column-parallel kernels is worth doing on its own merits,
+not as a workaround for a small domain.
+
+## Where the 0.17581 s step stands
+
+| | s/step | % |
+| --- | ---: | ---: |
+| GPU kernels | 0.07632 | 43.4% |
+| GPU copy engine | 0.01584 | 9.0% |
+| idle — host | 0.03614 | 20.6% |
+| idle — MPI | 0.03414 | 19.4% |
+| idle — launch + sync + other | 0.01871 | 10.6% |
+
+and inside the kernel time, the column-parallel family is **61.1%** (107 kernels, 0.04782 s/step
+measured on the action-3 trace), YSU alone **22.1%**.
