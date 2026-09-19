@@ -121,3 +121,75 @@ so this needs the whole-pool explicit-shape interface surgery L39 did for
 `reftra_sw`/`vrtqdr_sw` — a materially bigger job than the 14-pool transpose. Unstarted.
 Until it is done, "the LW mapping does not pay" is a statement about THIS layout, not about
 lane mapping in principle.
+
+---
+
+# Addendum: the staging transpose is measured and the mapping path is CLOSED
+
+Section 6 above proposed transposing the eight 3-D staging pools as the one experiment that
+could still flip the LW mapping. It was done incrementally and it FAILS. Jobs: builds
+`5974186`, `5974219`; timing `5974189` (casper30), `5974222` (casper24); identity `5974190`,
+`5974223`.
+
+## A1. Two increments, measured
+
+Rather than the full 8-pool refactor (which needs `ldsp, islot` threaded through all 16
+`taugb` routines), the hot set was transposed in two steps. All three arrays targeted are
+the ones rtrnmc reads in its innermost g-point x layer loop.
+
+**Increment 1, `s_taut` only** (22 lines; the single hottest array -- the only 3-D pool read
+UNCONDITIONALLY at `rtrnmc:4155`, ~8,400 reads/column). casper30, 3 reps:
+
+| arm | radiation cost/call | vs base |
+|---|---|---|
+| `lwbase` | 2.2570 | — |
+| `lwseq` | 1.8889 | **-16.31%** |
+| `lw14` | 1.9659 | -12.90% |
+| `lw14_taut` | 1.9265 | -14.64% |
+
+Transposing one array bought **+1.74 pp**. That looked like the full job was justified.
+
+**Increment 2, add `s_cldfmc` + `s_taucmc`** (82 lines across `inatm`, `cldprmc`, `rtrnmc`;
+the other two innermost-loop arrays). casper24, 3 reps:
+
+| arm | radiation cost/call | vs base |
+|---|---|---|
+| `lwbase` | 2.2847 | — |
+| `lwseq` | 1.9201 | **-15.96%** |
+| `lw14_taut` | 1.9561 | -14.38% |
+| `lw14_cloud` | 2.0659 | **-9.58%** |
+
+**A 4.8 pp REGRESSION.** More transposing made it worse.
+
+## A2. Why, and why SW does not transfer
+
+A transpose trades **per-thread spatial locality** for **cross-lane coalescing**.
+
+`cldfmc(igc,lev)` in the original `(ngptlw, nlayp, nslot)` layout has `igc` contiguous, so a
+single thread walking the g-point loop streams consecutive addresses. Column-first makes
+that stride `nslot*4` bytes and destroys it, while the coalescing it buys is spent inside
+low-duty-cycle `if (cldfmc .eq. 1)` cloud branches. `s_taut` won because its access is
+unconditional; the cloud arrays lose because theirs are branchy.
+
+SW's transport pools had no comparable per-thread locality to give up, which is why L39 was
+its largest single contributor and why the same move loses here. **"Transpose everything to
+column-first" is not a portable rule. It is a trade, and its sign depends on whether the
+per-thread access is contiguous and unconditional.**
+
+## A3. Verdict
+
+The best mapping variant ever measured, `lw14_taut` at -14.38%/-14.64%, still LOSES to
+`lwseq` at -15.96%/-16.31%. Every mapping arm loses. The path is closed by measurement, not
+by argument, and the remaining untried piece (`s_fracs`/`s_taug`, needing the 16-routine
+`taugb` surgery) would have to overcome a 1.6 pp deficit while the increment before it went
+4.8 pp the wrong way.
+
+**`lw_seq` alone, already committed as `3e2b76c2c`, is the LW result: -16.0% (four
+independent jobs: -16.11, -16.03, -16.31, -15.96).**
+
+All transposes are exact: `lw14` vs `lw14_taut` and `lw14_taut` vs `lw14_cloud` are both
+BIT-IDENTICAL on all 292 float fields. They are correct, just slower.
+
+Retained: `patches/lw_taut_probe.patch`, `patches/lw_cloud_transpose.patch`.
+Both carry a `#error` guard on the `WRF_CHEM==1` path, whose clean-sky `rtrnmc` call passes
+`s_taug` in the `taut` position and would otherwise become a silent layout mismatch.

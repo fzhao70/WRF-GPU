@@ -1,0 +1,257 @@
+--- a/phys/module_ra_rrtmg_lw.F	2026-09-18 20:24:56.000000000 -0600
++++ b/phys/module_ra_rrtmg_lw.F	2026-09-18 20:32:14.000000000 -0600
+@@ -3482,7 +3482,7 @@
+ ! ------------------------------------------------------------------------------
+       subroutine cldprmc(nlayers, inflag, iceflag, liqflag, cldfmc, &
+                          ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc, &
+-                         ierr, islot)
++                         ierr, islot, ldsp)
+ !$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
+ ! ------------------------------------------------------------------------------
+ 
+@@ -3505,7 +3505,8 @@
+       integer(kind=im), intent(in) :: iceflag         ! see definitions
+       integer(kind=im), intent(in) :: liqflag         ! see definitions
+ 
+-      real(kind=rb), intent(in) :: cldfmc(:,:)        ! cloud fraction [mcica]
++      integer(kind=im), intent(in) :: ldsp            ! CLOUD_T: retained slot capacity
++      real(kind=rb), intent(in) :: cldfmc(ldsp,ngptlw,*)   ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlayers)
+       real(kind=rb), intent(in) :: ciwpmc(:,:)        ! cloud ice water path [mcica]
+                                                       !    Dimensions: (ngptlw,nlayers)
+@@ -3535,7 +3536,7 @@
+       integer(kind=im), intent(out) :: ncbands        ! number of cloud spectral bands
+       integer(kind=im), intent(out) :: ierr           ! PHASE RRTMG: 0=ok, else abort code
+       integer(kind=im), intent(in)  :: islot          ! PHASE RRTMG task 9: this gang's pool slot
+-      real(kind=rb), intent(inout) :: taucmc(:,:)     ! cloud optical depth [mcica]
++      real(kind=rb), intent(inout) :: taucmc(ldsp,ngptlw,*)  ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlayers)
+ 
+ ! ------- Local -------
+@@ -3633,8 +3634,8 @@
+ 
+         do ig = 1, ngptlw
+           cwp = ciwpmc(ig,lay) + clwpmc(ig,lay) + cswpmc(ig,lay)
+-          if (cldfmc(ig,lay) .ge. cldmin .and. &
+-             (cwp .ge. cldmin .or. taucmc(ig,lay) .ge. cldmin)) then
++          if (cldfmc(islot,ig,lay) .ge. cldmin .and. &
++             (cwp .ge. cldmin .or. taucmc(islot,ig,lay) .ge. cldmin)) then
+ 
+ ! Ice clouds and water clouds combined.
+             if (inflag .eq. 0) then
+@@ -3776,7 +3777,7 @@
+                         (absliq1(index+1,ib) - (absliq1(index,ib)))
+                endif
+ 
+-               taucmc(ig,lay) = ciwpmc(ig,lay) * c_abscoice(ig,islot) + &
++               taucmc(islot,ig,lay) = ciwpmc(ig,lay) * c_abscoice(ig,islot) + &
+                                 clwpmc(ig,lay) * c_abscoliq(ig,islot) + &
+                                 cswpmc(ig,lay) * c_abscosno(ig,islot)
+ 
+@@ -3963,9 +3964,9 @@
+ 
+ ! Clouds
+       integer(kind=im), intent(in) :: ncbands         ! number of cloud spectral bands
+-      real(kind=rb), intent(in) :: cldfmc(:,:)        ! layer cloud fraction [mcica]
++      real(kind=rb), intent(in) :: cldfmc(ldsp,ngptlw,*)   ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlayers)
+-      real(kind=rb), intent(in) :: taucmc(:,:)        ! layer cloud optical depth [mcica]
++      real(kind=rb), intent(in) :: taucmc(ldsp,ngptlw,*)   ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlayers)
+ 
+ ! ----- Output -----
+@@ -4117,7 +4118,7 @@
+ ! PHASE RRTMG PERF: r_odcld/r_abscld/r_efclfrac not stored -- ~996 KB/column of the pool, and the
+ ! production limiter is MEMORY (6.8x superlinear per-column cost at 400^3), so the recompute that
+ ! cost 13% at 100-wide may be exactly the right trade here.
+-            if (cldfmc(ig,lay) .eq. 1._rb) then
++            if (cldfmc(islot,ig,lay) .eq. 1._rb) then
+                r_icldlyr(islot,lay) = 1
+             endif
+          enddo
+@@ -4158,9 +4159,9 @@
+ !  Cloudy layer
+                if (r_icldlyr(islot,lev).eq.1) then
+                   iclddn = 1
+-                  if (cldfmc(igc,lev) .eq. 1._rb) then
+-                     odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+-                     efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
++                  if (cldfmc(islot,igc,lev) .eq. 1._rb) then
++                     odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(islot,igc,lev)
++                     efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(islot,igc,lev)
+                   else
+                      odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                   endif
+@@ -4176,7 +4177,7 @@
+                      bbd = plfrac*(blay+dplankdn*odepth_rec)
+                      radld = radld - radld * (r_atrans(islot,lev) + &
+                          efclf_l * (1. - r_atrans(islot,lev))) + &
+-                         gassrc + cldfmc(igc,lev) * &
++                         gassrc + cldfmc(islot,igc,lev) * &
+                          (bbdtot * r_atot(islot,lev) - gassrc)
+                      r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+                   
+@@ -4188,9 +4189,9 @@
+                      odepth_rec = rec_6*odepth
+                      gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(islot,lev)
+ 
+-                     if (cldfmc(igc,lev) .eq. 1._rb) then
+-                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+-                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
++                     if (cldfmc(islot,igc,lev) .eq. 1._rb) then
++                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(islot,igc,lev)
++                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(islot,igc,lev)
+                      else
+                         odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                      endif
+@@ -4204,7 +4205,7 @@
+ 
+                      radld = radld - radld * (r_atrans(islot,lev) + &
+                          efclf_l * (1._rb - r_atrans(islot,lev))) + &
+-                         gassrc + cldfmc(igc,lev) * &
++                         gassrc + cldfmc(islot,igc,lev) * &
+                          (bbdtot * r_atot(islot,lev) - gassrc)
+                      r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+ 
+@@ -4220,9 +4221,9 @@
+                      tfacgas = tfn_tbl(itgas)
+                      gassrc = r_atrans(islot,lev) * plfrac * (blay + tfacgas*dplankdn)
+ 
+-                     if (cldfmc(igc,lev) .eq. 1._rb) then
+-                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+-                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
++                     if (cldfmc(islot,igc,lev) .eq. 1._rb) then
++                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(islot,igc,lev)
++                        efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(islot,igc,lev)
+                      else
+                         odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                      endif
+@@ -4236,7 +4237,7 @@
+ 
+                   radld = radld - radld * (r_atrans(islot,lev) + &
+                     efclf_l * (1._rb - r_atrans(islot,lev))) + &
+-                    gassrc + cldfmc(igc,lev) * &
++                    gassrc + cldfmc(islot,igc,lev) * &
+                     (bbdtot * r_atot(islot,lev) - gassrc)
+                   r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+                   r_bbugas(islot,lev) = plfrac * (blay + tfacgas * dplankup)
+@@ -4293,16 +4294,16 @@
+          do lev = 1, nlayers
+ !  Cloudy layer
+             if (r_icldlyr(islot,lev) .eq. 1) then
+-               if (cldfmc(igc,lev) .eq. 1._rb) then
+-                  odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+-                  efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
++               if (cldfmc(islot,igc,lev) .eq. 1._rb) then
++                  odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(islot,igc,lev)
++                  efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(islot,igc,lev)
+                else
+                   odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                endif
+                gassrc = r_bbugas(islot,lev) * r_atrans(islot,lev)
+                radlu = radlu - radlu * (r_atrans(islot,lev) + &
+                    efclf_l * (1._rb - r_atrans(islot,lev))) + &
+-                   gassrc + cldfmc(igc,lev) * &
++                   gassrc + cldfmc(islot,igc,lev) * &
+                    (r_bbutot(islot,lev) * r_atot(islot,lev) - gassrc)
+                r_urad(islot,lev) = r_urad(islot,lev) + radlu
+ !  Clear layer
+@@ -12256,11 +12257,11 @@
+       allocate(s_fracs (nlayp, ngptlw, nslot))
+       allocate(s_taug  (nlayp, ngptlw, nslot))
+       allocate(s_taut  (nslot, nlayp, ngptlw))   ! TAUT_PROBE: column-first
+-      allocate(s_cldfmc(ngptlw, nlayp, nslot))
++      allocate(s_cldfmc(nslot, ngptlw, nlayp))   ! CLOUD_T: column-first
+       allocate(s_ciwpmc(ngptlw, nlayp, nslot))
+       allocate(s_clwpmc(ngptlw, nlayp, nslot))
+       allocate(s_cswpmc(ngptlw, nlayp, nslot))
+-      allocate(s_taucmc(ngptlw, nlayp, nslot))
++      allocate(s_taucmc(nslot, ngptlw, nlayp))   ! CLOUD_T: column-first
+ ! PHASE RRTMG step 6c: the remaining per-column locals. `nlay` here is the caller's nlay, which
+ ! is nlayp-1 -- the pooled declarations were written in terms of nlay+1, so bind nlay locally.
+       block
+@@ -12795,8 +12796,8 @@
+       do iplon = 1, ncol
+          do l = 1, nlay+1
+             do ig = 1, ngptlw
+-               s_cldfmc(ig,l,iplon) = 0.0_rb
+-               s_taucmc(ig,l,iplon) = 0.0_rb
++               s_cldfmc(iplon,ig,l) = 0.0_rb
++               s_taucmc(iplon,ig,l) = 0.0_rb
+                s_ciwpmc(ig,l,iplon) = 0.0_rb
+                s_clwpmc(ig,l,iplon) = 0.0_rb
+                s_cswpmc(ig,l,iplon) = 0.0_rb
+@@ -12832,8 +12833,8 @@
+               cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
+               nlayers, s_pavel(:,iplon), s_pz(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), s_coldry(:,iplon), &
+               s_wkl(:,:,iplon), s_wbrodl(:,iplon), s_wx(:,:,iplon), s_pwvcm(iplon), s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), &
+-              s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+-               s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), s_taua(:,:,iplon))
++              s_cldfmc, s_taucmc, s_ciwpmc(:,:,iplon), &
++               s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), s_taua(:,:,iplon), s_ld)
+ 
+       enddo
+ !  ^^ end of the HOST profile-preparation loop.
+@@ -12874,8 +12875,8 @@
+          do iplon = 1, ncol
+             do l = 1, nlay
+                do ig = 1, ngptlw
+-                  s_cldfmc(ig,l,iplon) = cldfmcl(ig,iplon,l)
+-                  s_taucmc(ig,l,iplon) = taucmcl(ig,iplon,l)
++                  s_cldfmc(iplon,ig,l) = cldfmcl(ig,iplon,l)
++                  s_taucmc(iplon,ig,l) = taucmcl(ig,iplon,l)
+                   s_ciwpmc(ig,l,iplon) = ciwpmcl(ig,iplon,l)
+                   s_clwpmc(ig,l,iplon) = clwpmcl(ig,iplon,l)
+                   s_cswpmc(ig,l,iplon) = cswpmcl(ig,iplon,l)
+@@ -12946,10 +12947,10 @@
+ !  effective radius must be passed into cldprop.  Cloud fraction and cloud
+ !  optical depth are transferred to rrtmg_lw arrays in cldprop.  
+ 
+-         call cldprmc(nlayers, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
++         call cldprmc(nlayers, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc, s_ciwpmc(:,:,iplon), &
+                       s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands, &
+-                       s_taucmc(:,:,iplon), &
+-                      cldprmc_ierr, iplon)
++                       s_taucmc, &
++                      cldprmc_ierr, iplon, s_ld)
+ ! PHASE RRTMG: rrtmg_lw cannot call wrf_error_fatal (MPI_ABORT plus formatted I/O), so cldprmc's
+ ! code is propagated out to RRTMG_LWRAD, which runs on the host and raises the fatality there.
+ ! `cycle`, not `return`: this is inside an `!$acc parallel loop gang`, and branching OUT of an
+@@ -13037,7 +13038,7 @@
+          end do
+ #endif
+          call rtrnmc(nlayers, istart, iend, iout, s_pz(:,iplon), s_semiss(:,iplon), ncbands, &
+-                     s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
++                     s_cldfmc, s_taucmc, s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                      s_pwvcm(iplon), s_fracs(:,:,iplon), s_taut, &
+                      s_totuflux(:,iplon), s_totdflux(:,iplon), s_fnet(:,iplon), s_htr(:,iplon), &
+                      s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon, s_ld )
+@@ -13093,7 +13094,7 @@
+               cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
+               nlayers, pavel, pz, tavel, tz, tbound, semiss, coldry, &
+               wkl, wbrodl, wx, pwvcm, inflag, iceflag, liqflag, &
+-              cldfmc, taucmc, ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, taua)
++              cldfmc, taucmc, ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, taua, ldsp)
+ !$acc routine seq
+ !***************************************************************************
+ !
+@@ -13202,7 +13203,7 @@
+       integer(kind=im), intent(out) :: iceflag        ! flag for ice cloud properties
+       integer(kind=im), intent(out) :: liqflag        ! flag for liquid cloud properties
+ 
+-      real(kind=rb), intent(inout) :: cldfmc(:,:)       ! cloud fraction [mcica]
++      real(kind=rb), intent(inout) :: cldfmc(ldsp,ngptlw,*)  ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlay)
+       real(kind=rb), intent(inout) :: ciwpmc(:,:)       ! in-cloud ice water path [mcica]
+                                                       !    Dimensions: (ngptlw,nlay)
+@@ -13216,8 +13217,9 @@
+                                                       !    Dimensions: (nlay)
+       real(kind=rb), intent(inout) :: resnmc(:)         ! snow effective size (microns)
+                                                       !    Dimensions: (nlay)
+-      real(kind=rb), intent(inout) :: taucmc(:,:)       ! in-cloud optical depth [mcica]
++      real(kind=rb), intent(inout) :: taucmc(ldsp,ngptlw,*)  ! CLOUD_T: whole column-first pool
+                                                       !    Dimensions: (ngptlw,nlay)
++      integer(kind=im), intent(in) :: ldsp              ! CLOUD_T: retained slot capacity
+       real(kind=rb), intent(inout) :: taua(:,:)         ! aerosol optical depth
+                                                       !    Dimensions: (nlay,nbndlw)
+ 
