@@ -1,0 +1,15 @@
+--- a/phys/module_ra_rrtmg_lw.F
++++ b/phys/module_ra_rrtmg_lw.F
+@@ -12929,8 +12929,10 @@
+ ! performance state. The right optimisation is one thread per COLUMN (columns as the vector
+ ! dimension, stage routines `!$acc routine seq`), which the slot-indexed pool now makes possible
+ ! because the ~1004 KB/column of rtrnmc locals already live in the pool rather than on the stack.
+-!$acc parallel loop gang num_gangs(ncol) vector_length(1) &
+-!$acc   reduction(max:ierr)
++! LW_MAP: each vector lane owns one logical column and its existing pool slot.
++! All solver callees are sequential; preserve the original vertical and spectral order.
++!$acc parallel loop gang vector &
++!$acc   private(cldprmc_ierr,ncbands,laytrop,k,ig) reduction(max:ierr)
+       do iplon = 1, ncol
+ 
+ !  For cloudy atmosphere, use cldprop to set cloud optical properties based on

@@ -1,0 +1,337 @@
+--- a/phys/module_ra_rrtmg_lw.F	2026-09-18 19:29:04.000000000 -0600
++++ b/phys/module_ra_rrtmg_lw.F	2026-09-18 19:29:04.000000000 -0600
+@@ -3889,20 +3889,20 @@
+       integer(kind=im), intent(in) :: nlayers, nslot
+       if (r_nslot .ge. nslot) return
+       if (r_nslot .gt. 0) deallocate(r_atot, r_atrans, r_bbugas, r_bbutot, r_clrurad, r_clrdrad, r_uflux, r_dflux, r_urad, r_drad, r_uclfl, r_dclfl, r_secdiff, r_icldlyr)
+-      allocate(r_atot(nlayers,nslot))
+-      allocate(r_atrans(nlayers,nslot))
+-      allocate(r_bbugas(nlayers,nslot))
+-      allocate(r_bbutot(nlayers,nslot))
+-      allocate(r_clrurad(0:nlayers,nslot))
+-      allocate(r_clrdrad(0:nlayers,nslot))
+-      allocate(r_uflux(0:nlayers,nslot))
+-      allocate(r_dflux(0:nlayers,nslot))
+-      allocate(r_urad(0:nlayers,nslot))
+-      allocate(r_drad(0:nlayers,nslot))
+-      allocate(r_uclfl(0:nlayers,nslot))
+-      allocate(r_dclfl(0:nlayers,nslot))
+-      allocate(r_secdiff(nbndlw,nslot))
+-      allocate(r_icldlyr(nlayers,nslot))
++      allocate(r_atot(nslot,nlayers))
++      allocate(r_atrans(nslot,nlayers))
++      allocate(r_bbugas(nslot,nlayers))
++      allocate(r_bbutot(nslot,nlayers))
++      allocate(r_clrurad(nslot,0:nlayers))
++      allocate(r_clrdrad(nslot,0:nlayers))
++      allocate(r_uflux(nslot,0:nlayers))
++      allocate(r_dflux(nslot,0:nlayers))
++      allocate(r_urad(nslot,0:nlayers))
++      allocate(r_drad(nslot,0:nlayers))
++      allocate(r_uclfl(nslot,0:nlayers))
++      allocate(r_dclfl(nslot,0:nlayers))
++      allocate(r_secdiff(nslot,nbndlw))
++      allocate(r_icldlyr(nslot,nlayers))
+       r_nslot = nslot
+       end subroutine rtrnmc_alloc_pool
+ 
+@@ -4082,33 +4082,33 @@
+ 
+       do ibnd = 1,nbndlw
+          if (ibnd.eq.1 .or. ibnd.eq.4 .or. ibnd.ge.10) then
+-           r_secdiff(ibnd,islot) = 1.66_rb
++           r_secdiff(islot,ibnd) = 1.66_rb
+          else
+-           r_secdiff(ibnd,islot) = a0(ibnd) + a1(ibnd)*exp(a2(ibnd)*pwvcm)
+-           if (r_secdiff(ibnd,islot) .gt. 1.80_rb) r_secdiff(ibnd,islot) = 1.80_rb
+-           if (r_secdiff(ibnd,islot) .lt. 1.50_rb) r_secdiff(ibnd,islot) = 1.50_rb
++           r_secdiff(islot,ibnd) = a0(ibnd) + a1(ibnd)*exp(a2(ibnd)*pwvcm)
++           if (r_secdiff(islot,ibnd) .gt. 1.80_rb) r_secdiff(islot,ibnd) = 1.80_rb
++           if (r_secdiff(islot,ibnd) .lt. 1.50_rb) r_secdiff(islot,ibnd) = 1.50_rb
+          endif
+       enddo
+ 
+-      r_urad(0,islot) = 0.0_rb
+-      r_drad(0,islot) = 0.0_rb
++      r_urad(islot,0) = 0.0_rb
++      r_drad(islot,0) = 0.0_rb
+       totuflux(0) = 0.0_rb
+       totdflux(0) = 0.0_rb
+-      r_clrurad(0,islot) = 0.0_rb
+-      r_clrdrad(0,islot) = 0.0_rb
++      r_clrurad(islot,0) = 0.0_rb
++      r_clrdrad(islot,0) = 0.0_rb
+       totuclfl(0) = 0.0_rb
+       totdclfl(0) = 0.0_rb
+ 
+       do lay = 1, nlayers
+-         r_urad(lay,islot) = 0.0_rb
+-         r_drad(lay,islot) = 0.0_rb
++         r_urad(islot,lay) = 0.0_rb
++         r_drad(islot,lay) = 0.0_rb
+          totuflux(lay) = 0.0_rb
+          totdflux(lay) = 0.0_rb
+-         r_clrurad(lay,islot) = 0.0_rb
+-         r_clrdrad(lay,islot) = 0.0_rb
++         r_clrurad(islot,lay) = 0.0_rb
++         r_clrdrad(islot,lay) = 0.0_rb
+          totuclfl(lay) = 0.0_rb
+          totdclfl(lay) = 0.0_rb
+-         r_icldlyr(lay,islot) = 0
++         r_icldlyr(islot,lay) = 0
+ 
+ ! Change to band loop?
+ ! todo permute, remove condition, vectorize expf
+@@ -4117,7 +4117,7 @@
+ ! production limiter is MEMORY (6.8x superlinear per-column cost at 400^3), so the recompute that
+ ! cost 13% at 100-wide may be exactly the right trade here.
+             if (cldfmc(ig,lay) .eq. 1._rb) then
+-               r_icldlyr(lay,islot) = 1
++               r_icldlyr(islot,lay) = 1
+             endif
+          enddo
+ 
+@@ -4152,43 +4152,43 @@
+                blay = planklay(lev,iband)
+                dplankup = planklev(lev,iband) - blay
+                dplankdn = planklev(lev-1,iband) - blay
+-               odepth = r_secdiff(iband,islot) * taut(lev,igc)
++               odepth = r_secdiff(islot,iband) * taut(lev,igc)
+                if (odepth .lt. 0.0_rb) odepth = 0.0_rb
+ !  Cloudy layer
+-               if (r_icldlyr(lev,islot).eq.1) then
++               if (r_icldlyr(islot,lev).eq.1) then
+                   iclddn = 1
+                   if (cldfmc(igc,lev) .eq. 1._rb) then
+-                     odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
++                     odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+                      efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                   else
+                      odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                   endif
+                   odtot = odepth + odcld_l
+                   if (odtot .lt. 0.06_rb) then
+-                     r_atrans(lev,islot) = odepth - 0.5_rb*odepth*odepth
++                     r_atrans(islot,lev) = odepth - 0.5_rb*odepth*odepth
+                      odepth_rec = rec_6*odepth
+-                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(lev,islot)
++                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(islot,lev)
+ 
+-                     r_atot(lev,islot) =  odtot - 0.5_rb*odtot*odtot
++                     r_atot(islot,lev) =  odtot - 0.5_rb*odtot*odtot
+                      odtot_rec = rec_6*odtot
+                      bbdtot =  plfrac * (blay+dplankdn*odtot_rec)
+                      bbd = plfrac*(blay+dplankdn*odepth_rec)
+-                     radld = radld - radld * (r_atrans(lev,islot) + &
+-                         efclf_l * (1. - r_atrans(lev,islot))) + &
++                     radld = radld - radld * (r_atrans(islot,lev) + &
++                         efclf_l * (1. - r_atrans(islot,lev))) + &
+                          gassrc + cldfmc(igc,lev) * &
+-                         (bbdtot * r_atot(lev,islot) - gassrc)
+-                     r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
++                         (bbdtot * r_atot(islot,lev) - gassrc)
++                     r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+                   
+-                     r_bbugas(lev,islot) =  plfrac * (blay+dplankup*odepth_rec)
+-                     r_bbutot(lev,islot) =  plfrac * (blay+dplankup*odtot_rec)
++                     r_bbugas(islot,lev) =  plfrac * (blay+dplankup*odepth_rec)
++                     r_bbutot(islot,lev) =  plfrac * (blay+dplankup*odtot_rec)
+ 
+                   elseif (odepth .le. 0.06_rb) then
+-                     r_atrans(lev,islot) = odepth - 0.5_rb*odepth*odepth
++                     r_atrans(islot,lev) = odepth - 0.5_rb*odepth*odepth
+                      odepth_rec = rec_6*odepth
+-                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(lev,islot)
++                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*r_atrans(islot,lev)
+ 
+                      if (cldfmc(igc,lev) .eq. 1._rb) then
+-                        odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
++                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+                         efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                      else
+                         odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+@@ -4199,28 +4199,28 @@
+                      tfactot = tfn_tbl(ittot)
+                      bbdtot = plfrac * (blay + tfactot*dplankdn)
+                      bbd = plfrac*(blay+dplankdn*odepth_rec)
+-                     r_atot(lev,islot) = 1. - exp_tbl(ittot)
++                     r_atot(islot,lev) = 1. - exp_tbl(ittot)
+ 
+-                     radld = radld - radld * (r_atrans(lev,islot) + &
+-                         efclf_l * (1._rb - r_atrans(lev,islot))) + &
++                     radld = radld - radld * (r_atrans(islot,lev) + &
++                         efclf_l * (1._rb - r_atrans(islot,lev))) + &
+                          gassrc + cldfmc(igc,lev) * &
+-                         (bbdtot * r_atot(lev,islot) - gassrc)
+-                     r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
++                         (bbdtot * r_atot(islot,lev) - gassrc)
++                     r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+ 
+-                     r_bbugas(lev,islot) = plfrac * (blay + dplankup*odepth_rec)
+-                     r_bbutot(lev,islot) = plfrac * (blay + tfactot * dplankup)
++                     r_bbugas(islot,lev) = plfrac * (blay + dplankup*odepth_rec)
++                     r_bbutot(islot,lev) = plfrac * (blay + tfactot * dplankup)
+ 
+                   else
+ 
+                      tblind = odepth/(bpade+odepth)
+                      itgas = tblint*tblind+0.5_rb
+                      odepth = tau_tbl(itgas)
+-                     r_atrans(lev,islot) = 1._rb - exp_tbl(itgas)
++                     r_atrans(islot,lev) = 1._rb - exp_tbl(itgas)
+                      tfacgas = tfn_tbl(itgas)
+-                     gassrc = r_atrans(lev,islot) * plfrac * (blay + tfacgas*dplankdn)
++                     gassrc = r_atrans(islot,lev) * plfrac * (blay + tfacgas*dplankdn)
+ 
+                      if (cldfmc(igc,lev) .eq. 1._rb) then
+-                        odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
++                        odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+                         efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                      else
+                         odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+@@ -4231,44 +4231,44 @@
+                      tfactot = tfn_tbl(ittot)
+                      bbdtot = plfrac * (blay + tfactot*dplankdn)
+                      bbd = plfrac*(blay+tfacgas*dplankdn)
+-                     r_atot(lev,islot) = 1._rb - exp_tbl(ittot)
++                     r_atot(islot,lev) = 1._rb - exp_tbl(ittot)
+ 
+-                  radld = radld - radld * (r_atrans(lev,islot) + &
+-                    efclf_l * (1._rb - r_atrans(lev,islot))) + &
++                  radld = radld - radld * (r_atrans(islot,lev) + &
++                    efclf_l * (1._rb - r_atrans(islot,lev))) + &
+                     gassrc + cldfmc(igc,lev) * &
+-                    (bbdtot * r_atot(lev,islot) - gassrc)
+-                  r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
+-                  r_bbugas(lev,islot) = plfrac * (blay + tfacgas * dplankup)
+-                  r_bbutot(lev,islot) = plfrac * (blay + tfactot * dplankup)
++                    (bbdtot * r_atot(islot,lev) - gassrc)
++                  r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
++                  r_bbugas(islot,lev) = plfrac * (blay + tfacgas * dplankup)
++                  r_bbutot(islot,lev) = plfrac * (blay + tfactot * dplankup)
+                   endif
+ !  Clear layer
+                else
+                   if (odepth .le. 0.06_rb) then
+-                     r_atrans(lev,islot) = odepth-0.5_rb*odepth*odepth
++                     r_atrans(islot,lev) = odepth-0.5_rb*odepth*odepth
+                      odepth = rec_6*odepth
+                      bbd = plfrac*(blay+dplankdn*odepth)
+-                     r_bbugas(lev,islot) = plfrac*(blay+dplankup*odepth)
++                     r_bbugas(islot,lev) = plfrac*(blay+dplankup*odepth)
+                   else
+                      tblind = odepth/(bpade+odepth)
+                      itr = tblint*tblind+0.5_rb
+                      transc = exp_tbl(itr)
+-                     r_atrans(lev,islot) = 1._rb-transc
++                     r_atrans(islot,lev) = 1._rb-transc
+                      tausfac = tfn_tbl(itr)
+                      bbd = plfrac*(blay+tausfac*dplankdn)
+-                     r_bbugas(lev,islot) = plfrac * (blay + tausfac * dplankup)
++                     r_bbugas(islot,lev) = plfrac * (blay + tausfac * dplankup)
+                   endif   
+-                  radld = radld + (bbd-radld)*r_atrans(lev,islot)
+-                  r_drad(lev-1,islot) = r_drad(lev-1,islot) + radld
++                  radld = radld + (bbd-radld)*r_atrans(islot,lev)
++                  r_drad(islot,lev-1) = r_drad(islot,lev-1) + radld
+                endif
+ !  Set clear sky stream to total sky stream as long as layers
+ !  remain clear.  Streams diverge when a cloud is reached (iclddn=1),
+ !  and clear sky stream must be computed separately from that point.
+                   if (iclddn.eq.1) then
+-                     radclrd = radclrd + (bbd-radclrd) * r_atrans(lev,islot) 
+-                     r_clrdrad(lev-1,islot) = r_clrdrad(lev-1,islot) + radclrd
++                     radclrd = radclrd + (bbd-radclrd) * r_atrans(islot,lev) 
++                     r_clrdrad(islot,lev-1) = r_clrdrad(islot,lev-1) + radclrd
+                   else
+                      radclrd = radld
+-                     r_clrdrad(lev-1,islot) = r_drad(lev-1,islot)
++                     r_clrdrad(islot,lev-1) = r_drad(islot,lev-1)
+                   endif
+             enddo
+ 
+@@ -4286,39 +4286,39 @@
+ 
+ 
+ ! Upward radiative transfer loop.
+-         r_urad(0,islot) = r_urad(0,islot) + radlu
+-         r_clrurad(0,islot) = r_clrurad(0,islot) + radclru
++         r_urad(islot,0) = r_urad(islot,0) + radlu
++         r_clrurad(islot,0) = r_clrurad(islot,0) + radclru
+ 
+          do lev = 1, nlayers
+ !  Cloudy layer
+-            if (r_icldlyr(lev,islot) .eq. 1) then
++            if (r_icldlyr(islot,lev) .eq. 1) then
+                if (cldfmc(igc,lev) .eq. 1._rb) then
+-                  odcld_l = r_secdiff(ngb(igc),islot) * taucmc(igc,lev)
++                  odcld_l = r_secdiff(islot,ngb(igc)) * taucmc(igc,lev)
+                   efclf_l = (1._rb - exp(-odcld_l)) * cldfmc(igc,lev)
+                else
+                   odcld_l = 0.0_rb ; efclf_l = 0.0_rb
+                endif
+-               gassrc = r_bbugas(lev,islot) * r_atrans(lev,islot)
+-               radlu = radlu - radlu * (r_atrans(lev,islot) + &
+-                   efclf_l * (1._rb - r_atrans(lev,islot))) + &
++               gassrc = r_bbugas(islot,lev) * r_atrans(islot,lev)
++               radlu = radlu - radlu * (r_atrans(islot,lev) + &
++                   efclf_l * (1._rb - r_atrans(islot,lev))) + &
+                    gassrc + cldfmc(igc,lev) * &
+-                   (r_bbutot(lev,islot) * r_atot(lev,islot) - gassrc)
+-               r_urad(lev,islot) = r_urad(lev,islot) + radlu
++                   (r_bbutot(islot,lev) * r_atot(islot,lev) - gassrc)
++               r_urad(islot,lev) = r_urad(islot,lev) + radlu
+ !  Clear layer
+             else
+-               radlu = radlu + (r_bbugas(lev,islot)-radlu)*r_atrans(lev,islot)
+-               r_urad(lev,islot) = r_urad(lev,islot) + radlu
++               radlu = radlu + (r_bbugas(islot,lev)-radlu)*r_atrans(islot,lev)
++               r_urad(islot,lev) = r_urad(islot,lev) + radlu
+             endif
+ !  Set clear sky stream to total sky stream as long as all layers
+ !  are clear (iclddn=0).  Streams must be calculated separately at 
+ !  all layers when a cloud is present (ICLDDN=1), because surface 
+ !  reflectance is different for each stream.
+                if (iclddn.eq.1) then
+-                  radclru = radclru + (r_bbugas(lev,islot)-radclru)*r_atrans(lev,islot) 
+-                  r_clrurad(lev,islot) = r_clrurad(lev,islot) + radclru
++                  radclru = radclru + (r_bbugas(islot,lev)-radclru)*r_atrans(islot,lev) 
++                  r_clrurad(islot,lev) = r_clrurad(islot,lev) + radclru
+                else
+                   radclru = radlu
+-                  r_clrurad(lev,islot) = r_urad(lev,islot)
++                  r_clrurad(islot,lev) = r_urad(islot,lev)
+                endif
+          enddo
+ 
+@@ -4328,18 +4328,18 @@
+ ! Process longwave output from band for total and clear streams.
+ ! Calculate upward, downward, and net flux.
+          do lev = nlayers, 0, -1
+-            r_uflux(lev,islot) = r_urad(lev,islot)*wtdiff
+-            r_dflux(lev,islot) = r_drad(lev,islot)*wtdiff
+-            r_urad(lev,islot) = 0.0_rb
+-            r_drad(lev,islot) = 0.0_rb
+-            totuflux(lev) = totuflux(lev) + r_uflux(lev,islot) * delwave(iband)
+-            totdflux(lev) = totdflux(lev) + r_dflux(lev,islot) * delwave(iband)
+-            r_uclfl(lev,islot) = r_clrurad(lev,islot)*wtdiff
+-            r_dclfl(lev,islot) = r_clrdrad(lev,islot)*wtdiff
+-            r_clrurad(lev,islot) = 0.0_rb
+-            r_clrdrad(lev,islot) = 0.0_rb
+-            totuclfl(lev) = totuclfl(lev) + r_uclfl(lev,islot) * delwave(iband)
+-            totdclfl(lev) = totdclfl(lev) + r_dclfl(lev,islot) * delwave(iband)
++            r_uflux(islot,lev) = r_urad(islot,lev)*wtdiff
++            r_dflux(islot,lev) = r_drad(islot,lev)*wtdiff
++            r_urad(islot,lev) = 0.0_rb
++            r_drad(islot,lev) = 0.0_rb
++            totuflux(lev) = totuflux(lev) + r_uflux(islot,lev) * delwave(iband)
++            totdflux(lev) = totdflux(lev) + r_dflux(islot,lev) * delwave(iband)
++            r_uclfl(islot,lev) = r_clrurad(islot,lev)*wtdiff
++            r_dclfl(islot,lev) = r_clrdrad(islot,lev)*wtdiff
++            r_clrurad(islot,lev) = 0.0_rb
++            r_clrdrad(islot,lev) = 0.0_rb
++            totuclfl(lev) = totuclfl(lev) + r_uclfl(islot,lev) * delwave(iband)
++            totdclfl(lev) = totdclfl(lev) + r_dclfl(islot,lev) * delwave(iband)
+          enddo
+ 
+ ! End spectral band loop
