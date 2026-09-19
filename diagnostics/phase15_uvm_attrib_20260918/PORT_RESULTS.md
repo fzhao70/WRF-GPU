@@ -139,3 +139,96 @@ qsub scripts/run_ab.pbs            # A-B-B-A, wrfout bit compare, ACC_TIME, pair
 ```
 
 `scripts/make_port.py` regenerates `src_port/` from `HEAD` and re-runs the directives-only check.
+
+---
+
+# Phase 15, action 3 — the residual host touches
+
+Build job **7529422** (`9bcd1f2b…`), A/B job **7529453**.  Baseline is the action-2 binary
+`a22bb6b1…`.  Same case, same node, same gates.
+
+## Headline
+
+**−19.16% on top of action 2, bit identical.**
+
+| radiation off, ordinary step | s/step |
+| --- | ---: |
+| phase-15 baseline (pre-action-2) | 0.30975 |
+| after action 2 | 0.21817 |
+| **after action 3** | **0.17637** |
+| CPU, 128 ranks, same machine | 0.22734 |
+
+Repeat span on the action-3 binary is **0.00000 s** (0.17637 twice).  Cumulatively the ordinary
+step is down **43.06%** from the phase-15 baseline, and four A100s are now **1.289× faster** than
+a full 128-core Derecho CPU node with radiation off — against 1.362× *slower* when phase 15
+started.
+
+Radiation on: ordinary step 0.28181 → 0.23637 (−16.1%); radiation step 3.93792 → 3.88372 (−1.4%).
+
+**Correctness: BIT IDENTICAL.**  269 variables, 261,248,205 elements, zero differences, against
+the action-2 arm of the same job.
+
+## What was changed
+
+6 `!$acc` lines, 6 nests, 3 files, machine-verified directives-only against HEAD:
+
+| routine | file | nests | share of the residual faults it owned |
+| --- | --- | ---: | ---: |
+| `pbl_driver` | `phys/module_pbl_driver.F:1040` | 1 | 46.4% |
+| `surface_driver` | `phys/module_surface_driver.F:2832` | 1 | 15.9% |
+| `curvature` | `dyn_em/module_big_step_utilities_em.F` | 4 | 12.5% |
+
+`noahmpwrfmain` (15.4%) and `cal_deform_and_div` (3.3%) are left for a later round.
+
+## The whole-array copy did not fire
+
+`-Minfo` predicted `implicit copy(rqiblten(:,:,:), rqvblten(:,:,:), rqniblten(:,:,:))` —
+**unbounded**, because those three sit behind `IF(PRESENT(...))` and the compiler cannot bound
+the slice.  Had it fired it would be roughly 51 MB per call and this change would be a large
+regression.  Measured with `NVCOMPILER_ACC_TIME`, against the action-2 binary as the control:
+
+| routine | action 2 (kernels / transfers / device ms) | action 3 |
+| --- | ---: | ---: |
+| `pbl_driver` | 0 / 0 / 0.0 | 60 / 294 / **0.5** |
+| `surface_driver` | 480 / 960 / 5.3 | 540 / 1080 / 6.6 |
+| `curvature` | 720 / 0 / 0.2 | 1080 / 0 / **1.3** |
+
+The new transfers are 2–5 per step and the three routines' total device time rose by 2.7 ms
+across 60 steps.  A fired whole-array copy would have dominated both.  `-Minfo` could not have
+told us this either way; only the runtime dump could.
+
+## Migration halved again
+
+| per rank per step | action 2 | action 3 | change |
+| --- | ---: | ---: | ---: |
+| host → device | 127.7 MB | **59.0 MB** | −53.8% |
+| device → host | 127.7 MB | **59.0 MB** | −53.8% |
+| separate transfers | 4,837 | 2,190 | −54.7% |
+| copy-engine time | 0.02176 s | 0.00949 s | −56.4% |
+| kernel time (union) | 0.09198 | 0.07986 | −13.2% |
+| GPU busy | 0.10667 | 0.09019 | −15.4% |
+
+Against the phase-15 baseline of 244.6 MB each way, the migration is down **75.9%**.
+
+## The action-2 regression is gone, and then some
+
+`pbl_driver` had risen 23% in action 2 because `phy_prep_part2` left the `r*blten` family
+device-resident and `pbl_driver` zeroed all six on the host.  Porting that one nest:
+
+| section | pre-action-2 | action 2 | action 3 |
+| --- | ---: | ---: | ---: |
+| `pbl_driver` | 0.03804 | 0.04693 | **0.01855** |
+| `surface_driver` | 0.05107 | 0.05127 | 0.04436 |
+| `rk_tend` (untouched) | 0.01956 | 0.01983 | 0.01086 |
+| `micro_driver` (untouched) | 0.00851 | 0.00863 | 0.00587 |
+
+`pbl_driver` is 60.5% below its action-2 value and 51% below where it started.  `rk_tend` and
+`micro_driver` were not edited in any round and fell 45% and 32% — the same spillover as before.
+
+`surface_driver` is now the largest single section at **23.95%** of the step, and it still holds
+the `noahmpwrfmain` faults inside it.  That is the next target.
+
+One section moved the wrong way: `cu_driver` 0.00119 → 0.00440.  `cu_physics` is 0, so that
+section should be near-empty; the absolute change is 0.0032 s and it is not explained.
+
+Leaf coverage 81.6% → 76.7%, the untimed remainder again growing as a share of a smaller step.

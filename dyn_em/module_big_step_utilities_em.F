@@ -4546,6 +4546,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    IF ( ( config_flags%open_xs .or. (specified .AND. .NOT. config_flags%periodic_x) .or. &
         config_flags%nested) .and. (its == ids) ) THEN
 
+     !$acc parallel loop gang vector collapse(2)
      DO j = jts, jte-1
      DO k = kts, ktf
        vxgm(its-1,k,j) =  vxgm(its,k,j)
@@ -4557,6 +4558,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    IF ( ( config_flags%open_xe .or. (specified .AND. .NOT. config_flags%periodic_x) .or. &
         config_flags%nested) .and. (ite == ide) ) THEN
 
+     !$acc parallel loop gang vector collapse(2)
      DO j = jts, jte-1
      DO k = kts, ktf
        vxgm(ite,k,j) =  vxgm(ite-1,k,j)
@@ -4571,6 +4573,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    IF ( ( config_flags%open_ys .or. specified .or. &
         config_flags%nested .or. config_flags%polar) .and. (jts == jds) ) THEN
 
+     !$acc parallel loop gang vector collapse(2)
      DO k = kts, ktf
      DO i = its-1, ite
        vxgm(i,k,jts-1) =  vxgm(i,k,jts)
@@ -4585,6 +4588,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    IF ( ( config_flags%open_ye .or. specified .or. &
         config_flags%nested .or. config_flags%polar) .and. (jte == jde) ) THEN
 
+     !$acc parallel loop gang vector collapse(2)
      DO k = kts, ktf
      DO i = its-1, ite
        vxgm(i,k,jte) =  vxgm(i,k,jte-1)
