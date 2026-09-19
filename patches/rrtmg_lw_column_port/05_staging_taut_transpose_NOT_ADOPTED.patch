@@ -1,0 +1,93 @@
+--- a/phys/module_ra_rrtmg_lw.F	2026-09-18 20:01:35.000000000 -0600
++++ b/phys/module_ra_rrtmg_lw.F	2026-09-18 20:03:13.000000000 -0600
+@@ -3912,7 +3912,7 @@
+                         cldfmc, taucmc, planklay, planklev, plankbnd, &
+                         pwvcm, fracs, taut, &
+                         totuflux, totdflux, fnet, htr, &
+-                        totuclfl, totdclfl, fnetc, htrc, islot ) 
++                        totuclfl, totdclfl, fnetc, htrc, islot, ldsp ) 
+ !$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
+ !-----------------------------------------------------------------------------
+ !
+@@ -3957,7 +3957,8 @@
+                                                       !    Dimensions: (nbndlw)
+       real(kind=rb), intent(in) :: fracs(:,:)         ! 
+                                                       !    Dimensions: (nlayers,ngptw)
+-      real(kind=rb), intent(in) :: taut(:,:)          ! gaseous + aerosol optical depths
++      integer(kind=im), intent(in) :: ldsp            ! TAUT_PROBE: retained slot capacity
++      real(kind=rb), intent(in) :: taut(ldsp,nlayers+1,*)  ! TAUT_PROBE: whole column-first pool
+                                                       !    Dimensions: (nlayers,ngptlw)
+ 
+ ! Clouds
+@@ -4152,7 +4153,7 @@
+                blay = planklay(lev,iband)
+                dplankup = planklev(lev,iband) - blay
+                dplankdn = planklev(lev-1,iband) - blay
+-               odepth = r_secdiff(islot,iband) * taut(lev,igc)
++               odepth = r_secdiff(islot,iband) * taut(islot,lev,igc)
+                if (odepth .lt. 0.0_rb) odepth = 0.0_rb
+ !  Cloudy layer
+                if (r_icldlyr(islot,lev).eq.1) then
+@@ -12254,7 +12255,7 @@
+       endif
+       allocate(s_fracs (nlayp, ngptlw, nslot))
+       allocate(s_taug  (nlayp, ngptlw, nslot))
+-      allocate(s_taut  (nlayp, ngptlw, nslot))
++      allocate(s_taut  (nslot, nlayp, ngptlw))   ! TAUT_PROBE: column-first
+       allocate(s_cldfmc(ngptlw, nlayp, nslot))
+       allocate(s_ciwpmc(ngptlw, nlayp, nslot))
+       allocate(s_clwpmc(ngptlw, nlayp, nslot))
+@@ -12586,6 +12587,7 @@
+       integer(kind=im) :: iout                ! output option flag (inactive)
+       integer(kind=im) :: iaer                ! aerosol option flag
+       integer(kind=im) :: iplon               ! column loop index
++      integer(kind=im) :: s_ld                ! TAUT_PROBE: retained slot capacity (stride)
+       integer(kind=im) :: imca                ! flag for mcica [0=off, 1=on]
+       integer(kind=im) :: ims                 ! value for changing mcica permute seed
+       integer(kind=im) :: k                   ! layer loop index
+@@ -12740,6 +12742,9 @@
+ ! made nbatch=50 die with CUDA_ERROR_LAUNCH_FAILED while nbatch=4 ran clean.
+       call rtrnmc_alloc_pool(nlay+1, ncol)
+       call cldprmc_alloc_pool(nlay+1, ncol)
++! TAUT_PROBE: a transposed pool element is base + 4*((islot-1) + s_ld*(...)), so the lane
++! stride is the RETAINED capacity. A later smaller call must keep the larger stride.
++      s_ld = rrtmg_lw_nslot
+ 
+ ! Set iaer to select aerosol option
+ ! iaer = 0, no aerosols
+@@ -12990,13 +12995,13 @@
+          if (iaer .eq. 0) then
+             do k = 1, nlayers
+                do ig = 1, ngptlw
+-                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon)
++                  s_taut(iplon,k,ig) = s_taug(k,ig,iplon)
+                enddo
+             enddo
+          elseif (iaer .eq. 10) then
+             do k = 1, nlayers
+                do ig = 1, ngptlw
+-                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon) + s_taua(k,ngb(ig),iplon)
++                  s_taut(iplon,k,ig) = s_taug(k,ig,iplon) + s_taua(k,ngb(ig),iplon)
+                enddo
+             enddo
+          endif
+@@ -13008,6 +13013,7 @@
+ ! For McICA, RTRNMC is called for clear and cloudy calculations.
+ 
+ #if (WRF_CHEM == 1)
++#error TAUT_PROBE: the clean-sky rtrnmc call passes s_taug in the taut position and only s_taut is transposed here.
+         ! Call the radiative transfer routine for "clean" sky first,
+         ! passing taug rather than taut so we have no aerosol influence.
+         ! We will keep totuclnlfl, totdclnlfl, fnetcln, and htrcln, 
+@@ -13032,9 +13038,9 @@
+ #endif
+          call rtrnmc(nlayers, istart, iend, iout, s_pz(:,iplon), s_semiss(:,iplon), ncbands, &
+                      s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+-                     s_pwvcm(iplon), s_fracs(:,:,iplon), s_taut(:,:,iplon), &
++                     s_pwvcm(iplon), s_fracs(:,:,iplon), s_taut, &
+                      s_totuflux(:,iplon), s_totdflux(:,iplon), s_fnet(:,iplon), s_htr(:,iplon), &
+-                     s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon )
++                     s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon, s_ld )
+ 
+       enddo
+ !  ^^ end of the DEVICE kernel.

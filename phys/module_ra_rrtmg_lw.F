@@ -3483,7 +3483,7 @@ contains
       subroutine cldprmc(nlayers, inflag, iceflag, liqflag, cldfmc, &
                          ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc, &
                          ierr, islot)
-!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
+!$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
 ! ------------------------------------------------------------------------------
 
 ! Purpose:  Compute the cloud optical depth(s) for each cloudy layer.
@@ -3913,7 +3913,7 @@ contains
                         pwvcm, fracs, taut, &
                         totuflux, totdflux, fnet, htr, &
                         totuclfl, totdclfl, fnetc, htrc, islot ) 
-!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
+!$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
 !-----------------------------------------------------------------------------
 !
 !  Original version:   E. J. Mlawer, et al. RRTM_V3.0
@@ -4420,7 +4420,7 @@ contains
                          rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1, &
                          selffac, selffrac, indself, forfac, forfrac, indfor, &
                          minorfrac, scaleminor, scaleminorn2, indminor)
-!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
+!$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
 !----------------------------------------------------------------------------
 !
 !  Purpose:  For a given atmosphere, calculate the indices and
@@ -5689,7 +5689,7 @@ contains
                         selffac, selffrac, indself, forfac, forfrac, indfor, &
                         minorfrac, scaleminor, scaleminorn2, indminor, &
                         fracs, taug)
-!$acc routine vector   ! PHASE RRTMG step 6: device-callable LW solver stage
+!$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
 !----------------------------------------------------------------------------
 
 ! *******************************************************************************
@@ -5979,7 +5979,7 @@ contains
       use parrrtm, only : ng1
       use rrlw_kg01, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2, kb_mn2, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -6099,7 +6099,7 @@ contains
       use parrrtm, only : ng2, ngs1
       use rrlw_kg02, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -6196,7 +6196,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg03, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2o, kb_mn2o, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -6542,7 +6542,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg04, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -6833,7 +6833,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg05, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mo3, selfref, forref, ccl4
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -7142,7 +7142,7 @@ contains
 !     use parrrtm, only : ng6, ngs5
       use rrlw_ref, only : chi_mls
       use rrlw_kg06
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -7260,7 +7260,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg07, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mco2, kb_mco2, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -7567,7 +7567,7 @@ contains
       use rrlw_kg08, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mco2, ka_mn2o, ka_mo3, kb_mco2, kb_mn2o, &
                             selfref, forref, cfc12, cfc22adj
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -7721,7 +7721,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg09, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mn2o, kb_mn2o, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8013,7 +8013,7 @@ contains
       use parrrtm, only : ng10, ngs9
       use rrlw_kg10, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8106,7 +8106,7 @@ contains
       use parrrtm, only : ng11, ngs10
       use rrlw_kg11, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             ka_mo2, kb_mo2, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8215,7 +8215,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg12, only : fracrefa, absa, ka, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8447,7 +8447,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg13, only : fracrefa, fracrefb, absa, ka, &
                             ka_mco2, ka_mco, kb_mo3, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8738,7 +8738,7 @@ contains
       use parrrtm, only : ng14, ngs13
       use rrlw_kg14, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -8826,7 +8826,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg15, only : fracrefa, absa, ka, &
                             ka_mn2, selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only
@@ -9082,7 +9082,7 @@ contains
       use rrlw_ref, only : chi_mls
       use rrlw_kg16, only : fracrefa, fracrefb, absa, ka, absb, kb, &
                             selfref, forref
-!$acc routine vector
+!$acc routine seq
 ! PHASE RRTMG: arguments made explicit. These were reached by HOST ASSOCIATION to
 ! taumol, which `!$acc routine` forbids. Declarations copied verbatim from taumol so
 ! type and rank cannot drift; fracs/taug become inout because each band writes only

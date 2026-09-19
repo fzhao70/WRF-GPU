@@ -2832,6 +2832,7 @@ CONTAINS
 
 !  Compute uratx, vratx, tratx for obs nudging
      IF(PRESENT(uratx) .and. PRESENT(vratx) .and. PRESENT(tratx))THEN
+        !$acc parallel loop gang vector collapse(2)
         DO J=j_start(ij),j_end(ij)
         DO I=i_start(ij),i_end(ij)
            IF(ABS(U10(I,J)) .GT. 1.E-10) THEN

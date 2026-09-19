@@ -1040,6 +1040,7 @@ CONTAINS
    !$OMP PRIVATE ( ij,i,j,k )
 
    DO ij = 1 , num_tiles
+      !$acc parallel loop gang vector collapse(2) private(k)
       DO j=j_start(ij),j_end(ij)
       DO i=i_start(ij),i_end(ij)
          TSKOLD(i,j)=TSK(i,j)

@@ -1,0 +1,39 @@
+--- a/phys/module_ra_rrtmg_sw.F
++++ b/phys/module_ra_rrtmg_sw.F
+@@ -11115,22 +11115,20 @@
+ 
+ ! Call the 2-stream radiation transfer model
+ 
+-         do i=1,nlayers+1
+-            sr_zbbcu(i,iplon) = 0._rb
+-            sr_zbbcd(i,iplon) = 0._rb
+-            sr_zbbfu(i,iplon) = 0._rb
+-            sr_zbbfd(i,iplon) = 0._rb
+-            sr_zbbcddir(i,iplon) = 0._rb
+-            sr_zbbfddir(i,iplon) = 0._rb
+-            sr_zuvcd(i,iplon) = 0._rb
+-            sr_zuvfd(i,iplon) = 0._rb
+-            sr_zuvcddir(i,iplon) = 0._rb
+-            sr_zuvfddir(i,iplon) = 0._rb
+-            sr_znicd(i,iplon) = 0._rb
+-            sr_znifd(i,iplon) = 0._rb
+-            sr_znicddir(i,iplon) = 0._rb
+-            sr_znifddir(i,iplon) = 0._rb
+-         enddo
++! SW_TRANSPORT Z14: the 14-vector zeroing loop that stood here is DEAD BY THE STANDARD, not
++! merely redundant. All fourteen actuals are passed to spcvmc_sw dummies declared
++! `intent(out)` (pbbcd/pbbcu/pbbfd/pbbfu/pbbcddir/pbbfddir/puvcd/puvfd/puvcddir/puvfddir/
++! pnicd/pnifd/pnicddir/pnifddir, declarations above at the spcvmc_sw interface), so every
++! actual becomes UNDEFINED on entry: nothing written here can survive the call. spcvmc_sw
++! then assigns all fourteen unconditionally over jk=1,klev+1 -- the same extent as the
++! deleted do i=1,nlayers+1, since klev=nlayers -- at the top of the routine with no branch,
++! return or cycle before it, and before any read or accumulation. The call immediately
++! follows, so nothing reads these arrays in between. Removing the loop deletes
++! 14*(nlayers+1) source-level stores per column per radiation call.
++!
++! The WRF_CHEM==1 clean-atmosphere twin below is left in place deliberately: it is not
++! compiled in this build (WRF_CHEM=0), so this campaign cannot measure or validate its
++! removal. The same intent(out) argument applies to it whenever that branch is revisited.
+ 
+          call spcvmc_sw &
+              (nlayers, istart, iend, icpr, iout, &
