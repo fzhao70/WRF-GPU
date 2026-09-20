@@ -1,0 +1,121 @@
+#!/bin/bash
+#PBS -N p17_sfcdrv_ab
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase17_surface_driver_port_20260920/logs/ab.pbs.log
+#
+# A-B-B-A the surface_driver candidate against the phase-17 baseline, in ONE job on ONE node.
+#
+# ARM=baseline uses real_case_multires_derecho_build/bin/wrf.exe; ARM=candidate uses this
+# port's own bin/wrf.exe.  The two differ in exactly one translation unit.  Never compare
+# across jobs: node-to-node variation once manufactured a convincing +9.1% regression in this
+# project that did not exist.
+#
+# THE COMPARISON SET INCLUDES CANDIDATE-AGAINST-ITSELF.  Phase 16 stage 2b passed a single
+# comparison by luck and was still a race; the A-vs-A and B-vs-B controls are what caught it.
+# A null result with no control cannot be distinguished from a test that detects nothing.
+#
+# ISOLATION: runs entirely under diagnostics/phase17_surface_driver_port_20260920/runs, takes
+# no arm .job.lock, writes nothing into any real_case_* directory.  A 7-day chain can be
+# running at the same time.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+D="$ROOT/diagnostics/phase17_surface_driver_port_20260920"
+BASE="$ROOT/real_case_multires_derecho_build"
+CASE="${CASE:-$ROOT/real_case_2.5km_derecho_4a100}"   # which arm supplies inputs + namelist
+NGPU=4; RANKS=5
+
+[[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
+LOG="$D/logs/ab.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+
+[[ -s "$BASE/bin/build.ok" ]] || { echo 'no baseline binary' >&2; exit 1; }
+[[ -s "$D/bin/build.ok"    ]] || { echo 'no candidate binary -- qsub build_candidate.pbs' >&2; exit 1; }
+( cd "$BASE/bin" && sha256sum -c SHA256SUMS >/dev/null ) || exit 1
+( cd "$D/bin"    && sha256sum -c SHA256SUMS >/dev/null ) || exit 1
+A_SHA=$(awk '/wrf.exe/{print $1}' "$BASE/bin/SHA256SUMS")
+B_SHA=$(awk '{print $1}' "$D/bin/SHA256SUMS")
+[[ "$A_SHA" != "$B_SHA" ]] || { echo 'the two arms are the same binary' >&2; exit 1; }
+echo "case      : $CASE"
+echo "baseline  : ${A_SHA:0:16}"
+echo "candidate : ${B_SHA:0:16}"
+
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA
+export WRF_NGPU=$NGPU
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+export CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+NODE=$(hostname); echo "NODE: $NODE"
+nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | tee "$LOG/gpus.txt"
+grep -q 'A100' "$LOG/gpus.txt" || { echo 'expected A100 GPUs' >&2; exit 1; }
+
+run_arm () {          # $1 = pass label, $2 = arm name, $3 = exe
+    local d="$D/runs/${PBS_JOBID}/$1"
+    rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1
+    for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+    cp "$CASE/namelist.input" namelist.input
+    # The arms write history hourly to match the reference CPU namelist, so a 20-minute run
+    # writes at t=0 ONLY -- before the first step, which would make a bit-identity comparison
+    # prove nothing.  Force a write at the END of the window here.  This override is local to
+    # the A/B run directory; the arm's own namelist is untouched.
+    sed -i 's/^ history_interval  *=.*/ history_interval                    = 20, 20, 20, 20,/' namelist.input
+    grep -qE '^ history_interval +=  *20,' namelist.input || { echo 'history override failed' >&2; return 1; }
+    cp --remove-destination "$3" ./wrf.exe
+    mpiexec --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    local rc=$?
+    local tf=rsl.error.0000
+    [[ $(grep -c 'Timing for main' $tf 2>/dev/null || echo 0) -gt 0 ]] || tf=rsl.out.0000
+    if [[ $rc -ne 0 ]]; then tail -40 wrf.log; echo "$1 ($2) FAILED rc=$rc" >&2; return $rc; fi
+    grep 'Timing for main' $tf | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+    local m
+    m=$(awk 'NR>3{s+=$1;n++} END{if(n)printf "%.5f",s/n}' steps.txt)
+    printf '%-10s %-10s mean %s s/step over %s window steps\n' "$1" "$2" "$m" "$(($(wc -l < steps.txt)-3))"
+    echo "$1 $2 $m" >> "$LOG/means.txt"
+}
+
+: > "$LOG/means.txt"
+run_arm A1 baseline  "$BASE/bin/wrf.exe" || exit 1
+run_arm B1 candidate "$D/bin/wrf.exe"    || exit 1
+run_arm B2 candidate "$D/bin/wrf.exe"    || exit 1
+run_arm A2 baseline  "$BASE/bin/wrf.exe" || exit 1
+
+echo; echo "=== result ==="
+python3 - "$LOG/means.txt" <<'PY'
+import sys
+v={}
+for l in open(sys.argv[1]):
+    k,a,m=l.split(); v[k]=(a,float(m))
+A=[v['A1'][1],v['A2'][1]]; B=[v['B1'][1],v['B2'][1]]
+a=sum(A)/2; b=sum(B)/2
+print('  baseline  A1 %.5f  A2 %.5f   mean %.5f   repeat span %.5f'%(A[0],A[1],a,abs(A[0]-A[1])))
+print('  candidate B1 %.5f  B2 %.5f   mean %.5f   repeat span %.5f'%(B[0],B[1],b,abs(B[0]-B[1])))
+eff=b-a; floor=max(abs(A[0]-A[1]),abs(B[0]-B[1]))
+print('  effect    %+.5f s/step (%+.3f%%)'%(eff,100*eff/a))
+print('  noise floor (largest within-arm repeat span) %.5f'%floor)
+print('  VERDICT   %s'%('REAL: effect is %.1fx the repeat floor'%(abs(eff)/floor)
+      if floor>0 and abs(eff)>floor else 'INSIDE THE NOISE -- not resolvable by this job'))
+PY
+
+echo; echo "=== bit-identity: candidate vs baseline, raw bits ==="
+R="$D/runs/${PBS_JOBID}"
+for pair in "A1 B1" "A1 A2" "B1 B2"; do
+    set -- $pair
+    f1=$(ls "$R/$1"/wrfout_d01_* 2>/dev/null | head -1)
+    f2=$(ls "$R/$2"/wrfout_d01_* 2>/dev/null | head -1)
+    if [[ -s "$f1" && -s "$f2" ]]; then
+        if cmp -s "$f1" "$f2"; then
+            echo "  $1 vs $2 : IDENTICAL  ($(stat -c%s "$f1") bytes)"
+        else
+            echo "  $1 vs $2 : DIFFER at $(cmp "$f1" "$f2" 2>&1 | head -1)"
+            echo "             (whole-file cmp; re-check variable-wise before believing it)"
+        fi
+    else
+        echo "  $1 vs $2 : NO WRFOUT WRITTEN -- the identity gate did not run" >&2
+    fi
+done
+echo "outputs: $R"
+echo "JOB END: $(date)"
