@@ -303,7 +303,7 @@ CONTAINS
         IF ( ( ids == ips ) .and.  ( ide == ipe ) ) THEN  ! test if east and west both on-processor
           IF ( its == ids ) THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO i = 0,-(bdyzone-1),-1
               dat(ids+i-1,j) = dat(ide+i-1,j)
@@ -314,7 +314,7 @@ CONTAINS
 
           IF ( ite == ide ) THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
 !!          DO i = 1 , bdyzone
             DO i = -istag , bdyzone
@@ -332,6 +332,7 @@ CONTAINS
 
           IF ( (variable /= 'u') .and. (variable /= 'x') ) THEN
 
+            !$acc wait(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO i = 1, bdyzone
               dat(ids-i,j) = dat(ids+i-1,j) !  here, dat(0) = dat(1), etc
@@ -409,7 +410,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( its == ids ) .and. open_bc_copy  )  THEN
 
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ids-1,j) = dat(ids,j) !  here, dat(0) = dat(1)
               dat(ids-2,j) = dat(ids,j)
@@ -428,7 +429,7 @@ CONTAINS
 
           IF ( variable /= 'u' .and. variable /= 'x') THEN
 
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ide  ,j) = dat(ide-1,j)
               dat(ide+1,j) = dat(ide-1,j)
@@ -437,7 +438,7 @@ CONTAINS
 
           ELSE
 
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
               dat(ide+1,j) = dat(ide,j)
               dat(ide+2,j) = dat(ide,j)
@@ -473,7 +474,7 @@ CONTAINS
 
           IF( jts == jds ) then
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = 0, -(bdyzone-1), -1
               !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
               DO i = istart, iend
@@ -485,7 +486,7 @@ CONTAINS
 
           IF( jte == jde ) then
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = -jstag, bdyzone
               !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
               DO i = istart, iend
@@ -504,6 +505,7 @@ CONTAINS
 
           IF ( (variable /= 'v') .and. (variable /= 'y') ) THEN
 
+            !$acc wait(1)
             DO j = 1, bdyzone
               !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
               DO i = istart, iend
@@ -586,7 +588,7 @@ CONTAINS
                          ( jts == jds) .and. open_bc_copy )  THEN
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO i = istart, iend
               dat(i,jds-1) = dat(i,jds)
               dat(i,jds-2) = dat(i,jds)
@@ -606,7 +608,7 @@ CONTAINS
           IF  (variable /= 'v' .and. variable /= 'y' ) THEN
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO i = istart, iend
               dat(i,jde  ) = dat(i,jde-1)
               dat(i,jde+1) = dat(i,jde-1)
@@ -616,7 +618,7 @@ CONTAINS
           ELSE
 
             !DO i = MAX(ids,its-1), MIN(ite+1,ide+istag)
-            !$acc parallel loop gang vector
+            !$acc parallel loop gang vector async(1)
             DO i = istart, iend
               dat(i,jde+1) = dat(i,jde)
               dat(i,jde+2) = dat(i,jde)
@@ -638,7 +640,7 @@ CONTAINS
            .and. (jds == jps) .and. (jde == jpe)                   ) THEN
 
          IF ( (its == ids) .and. (jts == jds) ) THEN  ! lower left corner fill
-           !$acc parallel loop gang vector collapse(2)
+           !$acc parallel loop gang vector collapse(2) async(1)
            DO j = 0, -(bdyzone-1), -1
            DO i = 0, -(bdyzone-1), -1
              dat(ids+i-1,jds+j-1) = dat(ide+i-1,jde+j-1)
@@ -647,7 +649,7 @@ CONTAINS
          END IF
 
          IF ( (ite == ide) .and. (jts == jds) ) THEN  ! lower right corner fill
-           !$acc parallel loop gang vector collapse(2)
+           !$acc parallel loop gang vector collapse(2) async(1)
            DO j = 0, -(bdyzone-1), -1
            DO i = 1, bdyzone
              dat(ide+i+istag,jds+j-1) = dat(ids+i+istag,jde+j-1)
@@ -656,7 +658,7 @@ CONTAINS
          END IF
 
          IF ( (ite == ide) .and. (jte == jde) ) THEN  ! upper right corner fill
-           !$acc parallel loop gang vector collapse(2)
+           !$acc parallel loop gang vector collapse(2) async(1)
            DO j = 1, bdyzone
            DO i = 1, bdyzone
              dat(ide+i+istag,jde+j+jstag) = dat(ids+i+istag,jds+j+jstag)
@@ -665,7 +667,7 @@ CONTAINS
          END IF
 
          IF ( (its == ids) .and. (jte == jde) ) THEN  ! upper left corner fill
-           !$acc parallel loop gang vector collapse(2)
+           !$acc parallel loop gang vector collapse(2) async(1)
            DO j = 1, bdyzone
            DO i = 0, -(bdyzone-1), -1
              dat(ids+i-1,jde+j+jstag) = dat(ide+i-1,jds+j+jstag)
@@ -675,6 +677,7 @@ CONTAINS
 
        END IF
 
+   !$acc wait(1)
    END SUBROUTINE set_physical_bc2d
 
 !-----------------------------------
@@ -798,7 +801,7 @@ CONTAINS
         IF ( ( ids == ips ) .and. ( ide == ipe ) ) THEN  ! test if both east and west on-processor
           IF ( its == ids ) THEN
 
-            !$acc parallel loop gang vector collapse(3)
+            !$acc parallel loop gang vector collapse(3) async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO k = kts, k_end
             DO i = 0,-(bdyzone-1),-1
@@ -812,7 +815,7 @@ CONTAINS
 
           IF ( ite == ide ) THEN
 
-            !$acc parallel loop gang vector collapse(3)
+            !$acc parallel loop gang vector collapse(3) async(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO k = kts, k_end
             DO i = -istag , bdyzone
@@ -832,6 +835,7 @@ CONTAINS
 
           IF ( istag == -1 ) THEN
 
+            !$acc wait(1)
             DO j = MAX(jds,jts-1), MIN(jte+1,jde+jstag)
             DO k = kts, k_end
             DO i = 1, bdyzone
@@ -919,7 +923,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( its == ids ) .and. open_bc_copy  )  THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = jts-bdyzone, MIN(jte,jde+jstag)+bdyzone
 #if defined(INTEL_ALIGN64)
 !DEC$ ASSUME_ALIGNED dat:64
@@ -945,7 +949,7 @@ CONTAINS
 
           IF (variable /= 'u' .and. variable /= 'x' ) THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = jts-bdyzone, MIN(jte,jde+jstag)+bdyzone
 #if defined(INTEL_ALIGN64)
 !DEC$ ASSUME_ALIGNED dat:64
@@ -962,7 +966,7 @@ CONTAINS
           ELSE
 
 !!!!!!! I am not sure about this one!  JM 20020402
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO j = MAX(jds,jts-1)-bdyzone, MIN(jte+1,jde+jstag)+bdyzone
             DO k = kts, k_end
               dat(ide+1,k,j) = dat(ide,k,j)
@@ -999,7 +1003,7 @@ CONTAINS
         IF ( ( jds == jps ) .and. ( jde == jpe ) )  THEN      ! test if both north and south on processor
           IF( jts == jds ) then
 
-            !$acc parallel loop gang vector collapse(3)
+            !$acc parallel loop gang vector collapse(3) async(1)
             DO j = 0, -(bdyzone-1), -1
             DO k = kts, k_end
             DO i = i_start, i_end
@@ -1012,7 +1016,7 @@ CONTAINS
 
           IF( jte == jde ) then
 
-            !$acc parallel loop gang vector collapse(3)
+            !$acc parallel loop gang vector collapse(3) async(1)
             DO j = -jstag, bdyzone
             DO k = kts, k_end
             DO i = i_start, i_end
@@ -1032,6 +1036,7 @@ CONTAINS
 
           IF ( jstag == -1 ) THEN
 
+            !$acc wait(1)
             DO j = 1, bdyzone
             DO k = kts, k_end
             DO i = i_start, i_end
@@ -1119,7 +1124,7 @@ CONTAINS
                        config_flags%nested            ) .and.  &
                          ( jts == jds) .and. open_bc_copy )  THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jds-1) = dat(i,k,jds)
@@ -1140,7 +1145,7 @@ CONTAINS
 
           IF (variable /= 'v' .and. variable /= 'y' ) THEN
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jde  ) = dat(i,k,jde-1)
@@ -1151,7 +1156,7 @@ CONTAINS
 
           ELSE
 
-            !$acc parallel loop gang vector collapse(2)
+            !$acc parallel loop gang vector collapse(2) async(1)
             DO k = kts, k_end
             DO i = i_start, i_end
               dat(i,k,jde+1) = dat(i,k,jde)
@@ -1168,6 +1173,7 @@ CONTAINS
 
       END IF periodicity_y
 
+   !$acc wait(1)
    END SUBROUTINE set_physical_bc3d
 
    SUBROUTINE init_module_bc
@@ -1354,7 +1360,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4)
+          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               im1 = max(i-1,ibs)
@@ -1392,7 +1398,7 @@ CONTAINS
           IF(periodic_x)b_limit = 0
 
 
-          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4)
+          !$acc parallel loop gang vector collapse(2) private(im1,ip1,fls0,fls1,fls2,fls3,fls4) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               im1 = max(i-1,ibs)
@@ -1426,7 +1432,7 @@ CONTAINS
 ! X-start boundary
         DO i = max(its,ibs+spec_zone), min(itf,ibs+relax_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4)
+          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               fls0 = field_bdy_xs(j, k, b_dist+1) &
@@ -1457,7 +1463,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-relax_zone+1), min(itf,ibe-spec_zone)
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4)
+          !$acc parallel loop gang vector collapse(2) private(fls0,fls1,fls2,fls3,fls4) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               fls0 = field_bdy_xe(j, k, b_dist+1) &
@@ -1486,6 +1492,7 @@ CONTAINS
 
 
 
+   !$acc wait(1)
    END SUBROUTINE relax_bdytend_core
 !------------------------------------------------------------------------
 
@@ -1557,7 +1564,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field_tend(i,k,j) = field_bdy_tend_ys(i, k, b_dist+1)
@@ -1575,7 +1582,7 @@ CONTAINS
           IF(periodic_x)b_limit = 0
 
 
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field_tend(i,k,j) = field_bdy_tend_ye(i, k, b_dist+1)
@@ -1589,7 +1596,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field_tend(i,k,j) = field_bdy_tend_xs(j, k, b_dist+1)
@@ -1602,7 +1609,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field_tend(i,k,j) = field_bdy_tend_xe(j, k, b_dist+1)
@@ -1612,6 +1619,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE spec_bdytend
    
 !------------------------------------------------------------------------
@@ -2090,7 +2098,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2104,7 +2112,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2118,7 +2126,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2131,7 +2139,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2)
+          !$acc parallel loop gang vector collapse(2) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               field(i,k,j) = field(i,k,j) + dt*field_tend(i,k,j)
@@ -2141,6 +2149,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE spec_bdyupdate
 !------------------------------------------------------------------------
    SUBROUTINE spec_bdy_final   ( field, mu, c1, c2, msf,               &
@@ -2230,7 +2239,7 @@ CONTAINS
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
           !$acc parallel loop gang vector collapse(2) &
-          !$acc& private(bfield) firstprivate(xmsf,xmu)
+          !$acc& private(bfield) firstprivate(xmsf,xmu) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               bfield = field_bdy_ys(i, k, b_dist+1) &
@@ -2250,7 +2259,7 @@ CONTAINS
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
           !$acc parallel loop gang vector collapse(2) &
-          !$acc& private(bfield) firstprivate(xmsf,xmu)
+          !$acc& private(bfield) firstprivate(xmsf,xmu) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               bfield = field_bdy_ye(i, k, b_dist+1) &
@@ -2269,7 +2278,7 @@ CONTAINS
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
           !$acc parallel loop gang vector collapse(2) &
-          !$acc& private(bfield) firstprivate(xmsf,xmu)
+          !$acc& private(bfield) firstprivate(xmsf,xmu) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               bfield = field_bdy_xs(j, k, b_dist+1) &
@@ -2287,7 +2296,7 @@ CONTAINS
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
           !$acc parallel loop gang vector collapse(2) &
-          !$acc& private(bfield) firstprivate(xmsf,xmu)
+          !$acc& private(bfield) firstprivate(xmsf,xmu) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               bfield = field_bdy_xe(j, k, b_dist+1) &
@@ -2301,6 +2310,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE spec_bdy_final
 !------------------------------------------------------------------------
 
@@ -2371,7 +2381,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(i_inner)
+          !$acc parallel loop gang vector collapse(2) private(i_inner) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2388,7 +2398,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(i_inner)
+          !$acc parallel loop gang vector collapse(2) private(i_inner) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2405,7 +2415,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2) private(j_inner)
+          !$acc parallel loop gang vector collapse(2) private(j_inner) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2420,7 +2430,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2) private(j_inner)
+          !$acc parallel loop gang vector collapse(2) private(j_inner) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2432,6 +2442,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE zero_grad_bdy
 !------------------------------------------------------------------------
 
@@ -2483,7 +2494,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(i_inner)
+          !$acc parallel loop gang vector collapse(2) private(i_inner) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2504,7 +2515,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(i_inner)
+          !$acc parallel loop gang vector collapse(2) private(i_inner) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
               i_inner = max(i,ibs+spec_zone)
@@ -2525,7 +2536,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2) private(j_inner)
+          !$acc parallel loop gang vector collapse(2) private(j_inner) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2544,7 +2555,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2) private(j_inner)
+          !$acc parallel loop gang vector collapse(2) private(j_inner) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
               j_inner = max(j,jbs+spec_zone)
@@ -2560,6 +2571,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE flow_dep_bdy
 
 !------------------------------------------------------------------------------

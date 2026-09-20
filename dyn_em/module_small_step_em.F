@@ -127,7 +127,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     IF ((rk_step == 1) ) THEN
 
-      !$acc parallel loop collapse(2)
+      !$acc parallel loop collapse(2) async(1)
       DO j=j_start, j_end
       DO i=i_start, i_end
         MU_1(i,j)=MU_2(i,j)
@@ -137,7 +137,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO j=j_start, j_end
       DO k=k_start, k_end
       DO i=i_start, i_endu
@@ -146,7 +146,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO j=j_start, j_endv
       DO k=k_start, k_end
       DO i=i_start, i_end
@@ -155,7 +155,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO j=j_start, j_end
       DO k=k_start, k_end
       DO i=i_start, i_end
@@ -164,7 +164,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO j=j_start, j_end
       DO k=k_start, min(kde,kte)
       DO i=i_start, i_end
@@ -174,7 +174,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-    !$acc parallel loop gang
+    !$acc parallel loop gang async(1)
     DO j=j_start, j_end
       !$acc loop vector
       DO i=i_start, i_end
@@ -186,14 +186,14 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(2)
+    !$acc parallel loop collapse(2) async(1)
     DO j=j_start, j_endv
     DO i=i_start, i_end
         MUVS(i,j) = MUV(i,j)
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(2)
+    !$acc parallel loop collapse(2) async(1)
     DO j=j_start, j_end
       DO i=i_start, i_end
         MU_SAVE(i,j)=MU_2(i,j)
@@ -203,7 +203,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     ELSE
 
-    !$acc parallel loop gang
+    !$acc parallel loop gang async(1)
     DO j=j_start, j_end
       !$acc loop vector
       DO i=i_start, i_end
@@ -215,14 +215,14 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(2)
+    !$acc parallel loop collapse(2) async(1)
     DO j=j_start, j_endv
     DO i=i_start, i_end
       MUVS(i,j)=0.5*(MUB(i,j)+MU_1(i,j)+MUB(i,j-1)+MU_1(i,j-1))
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(2)
+    !$acc parallel loop collapse(2) async(1)
     DO j=j_start, j_end
       DO i=i_start, i_end
         MU_SAVE(i,j)=MU_2(i,j)
@@ -235,7 +235,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
 
     ! set up the small timestep variables
 
-      !$acc parallel loop collapse(2)
+      !$acc parallel loop collapse(2) async(1)
       DO j=j_start, j_end
       DO i=i_start, i_end
         ww_save(i,kde,j) = 0.
@@ -243,7 +243,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -252,7 +252,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_endu
@@ -263,7 +263,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j=j_start, j_endv
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -275,7 +275,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j=j_start, j_end
     DO k=k_start, k_end
     DO i=i_start, i_end
@@ -285,7 +285,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j=j_start, j_end
 !    DO k=k_start, min(kde,kte)
     DO k=k_start, kde
@@ -299,7 +299,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
     ENDDO
     ENDDO
 
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO j=j_start, j_end
 !      DO k=k_start, min(kde,kte)
       DO k=k_start, kde
@@ -309,6 +309,7 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+!$acc wait(1)
 END SUBROUTINE small_step_prep
 
 !-------------------------------------------------------------------------
@@ -398,7 +399,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
 
 !    addition of time level t back into variables
 
-  !$acc parallel loop collapse(3)
+  !$acc parallel loop collapse(3) async(1)
   DO j = j_start, j_endv
   DO k = kds, kde-1
   DO i = i_start, i_end
@@ -408,7 +409,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
   ENDDO
 
-  !$acc parallel loop collapse(3)
+  !$acc parallel loop collapse(3) async(1)
   DO j = j_start, j_end
   DO k = kds, kde-1
   DO i = i_start, i_endu
@@ -418,7 +419,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
   ENDDO
 
-  !$acc parallel loop collapse(3)
+  !$acc parallel loop collapse(3) async(1)
   DO j = j_start, j_end
   DO k = kds, kde
   DO i = i_start, i_end
@@ -431,7 +432,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
 
   IF ( rk_step < rk_order ) THEN
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j = j_start, j_end
     DO k = kds, kde-1
     DO i = i_start, i_end
@@ -441,7 +442,7 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
     ENDDO
   ELSE
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO j = j_start, j_end
     DO k = kds, kde-1
     DO i = i_start, i_end
@@ -452,13 +453,14 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
     ENDDO
   ENDIF
 
-  !$acc parallel loop collapse(2)
+  !$acc parallel loop collapse(2) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
     mu_2(i,j) = mu_2(i,j) + mu_save(i,j)
   ENDDO
   ENDDO
 
+!$acc wait(1)
 END SUBROUTINE small_step_finish
 
 !-----------------------------------------------------------------------
@@ -541,7 +543,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
    k_end = min(kte,kde-1)
 
    IF (non_hydrostatic) THEN
-     !$acc parallel loop collapse(3)
+     !$acc parallel loop collapse(3) async(1)
      DO j=j_start, j_end
      DO k=k_start, k_end
      DO i=i_start, i_end
@@ -562,6 +564,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
 
    ELSE  ! hydrostatic calculation
 
+       !$acc wait(1)
        DO j=j_start, j_end
        DO k=k_start, k_end
        DO i=i_start, i_end
@@ -576,7 +579,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
    END IF
 !  divergence damping setup
      IF (step == 0) then   ! we're initializing small timesteps
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO j=j_start, j_end
        DO k=k_start, k_end
        DO i=i_start, i_end
@@ -585,7 +588,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
        ENDDO
        ENDDO
      ELSE                     ! we're in the small timesteps 
-       !$acc parallel loop collapse(3) private(ptmp)
+       !$acc parallel loop collapse(3) private(ptmp) async(1)
        DO j=j_start, j_end    ! and adding div damping component
        DO k=k_start, k_end
        DO i=i_start, i_end
@@ -596,6 +599,7 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
        ENDDO
        ENDDO
      END IF
+!$acc wait(1)
 END SUBROUTINE calc_p_rho
 !----------------------------------------------------------------------
 SUBROUTINE calc_coef_w( a,alpha,gamma,              &
@@ -649,7 +653,7 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
       k_end   = kte-1
       lid_flag=1
       IF(top_lid)lid_flag=0
-     !$acc parallel loop gang private(cof)
+     !$acc parallel loop gang private(cof) async(1)
      outer_j_loop:  DO j = j_start, j_end
         k = kde-1
         !$acc loop vector
@@ -685,6 +689,7 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
           gamma(i,kde,j) = c*alpha(i,kde,j)
         ENDDO
       ENDDO outer_j_loop
+!$acc wait(1)
 END SUBROUTINE calc_coef_w
 !----------------------------------------------------------------------
 SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
@@ -859,7 +864,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
 ! Numerics: identical expressions, identical evaluation order; only the thread mapping and the
 ! storage class of the scratch change.  Expected BIT-IDENTICAL; dry1step at tol 0.0 is the gate.
 ! ---------------------------------------------------------------------------------------
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = k_start, k_end
   DO i = i_start_u_tend, i_end_u_tend
@@ -868,7 +873,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1)
+  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1) async(1)
   DO j = j_start, j_end
   DO k = k_start, k_end
   DO i = i_start_up, i_end_up
@@ -918,7 +923,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
   ENDDO
   ENDDO
 ! now v
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start_v_tend, j_end_v_tend
   DO k = k_start, k_end
   DO i = i_start, i_end
@@ -927,7 +932,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1)
+  !$acc parallel loop gang vector collapse(3) private(dpxy_l,mudf_l,dpn_k,dpn_kp1) async(1)
   DO j = j_start_v_tend, j_end_v_tend
   DO k = k_start, k_end
   DO i = i_start, i_end
@@ -978,6 +983,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
   ENDDO
   ENDDO
   ENDDO
+  !$acc wait(1)
   ! The check for j_start_vp and j_end_vp makes sure that the edges in v
   ! are not updated.  Let's add a polar boundary condition check here for
   ! safety to ensure that v at the poles never gets to be non-zero in the
@@ -998,6 +1004,7 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
         ENDDO
      END IF
   END IF
+!$acc wait(1)
 END SUBROUTINE advance_uv
 !---------------------------------------------------------------------
 SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
@@ -1101,7 +1108,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
   i_endu = ite
   j_endv = jte
 !        CALCULATION OF WW (dETA/dt)
-   !$acc parallel loop gang private(dvdxi,dmdt)
+   !$acc parallel loop gang private(dvdxi,dmdt) async(1)
    DO j = j_start, j_end
      !$acc loop vector
      DO i=i_start, i_end
@@ -1178,7 +1185,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 ! adding previous tendency contribution which was map scale factor coupled
 ! (had been divided by msfty)
 ! need to uncouple before updating uncoupled Theta (by adding)
-   !$acc parallel loop collapse(3)
+   !$acc parallel loop collapse(3) async(1)
    DO j=j_start, j_end
      DO k=1,k_end
      DO i=i_start, i_end
@@ -1202,7 +1209,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 ! and at kde, and k_end+1 = kde, so the three-way branch below reproduces every value the
 ! original wrote.  Identical expressions in identical order -- expected bit-identical.
 ! ---------------------------------------------------------------------------------------
-   !$acc parallel loop gang vector collapse(3) private(wdtn_k,wdtn_kp1)
+   !$acc parallel loop gang vector collapse(3) private(wdtn_k,wdtn_kp1) async(1)
    DO j=j_start, j_end
      DO k=1,k_end
      DO i=i_start, i_end
@@ -1232,6 +1239,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      ENDDO
      ENDDO
    ENDDO
+!$acc wait(1)
 END SUBROUTINE advance_mu_t
           
 !------------------------------------------------------------
@@ -1397,14 +1405,14 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 ! value.  That is a race in the original OpenACC port.  It is dead code here (damp_opt/=3) and
 ! is now a thread-local scalar, which removes the race and is what the serial code computes.
 ! ---------------------------------------------------------------------------------------
-  !$acc parallel loop gang vector collapse(2)
+  !$acc parallel loop gang vector collapse(2) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
     rhs3(i,1,j) = 0.
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = 1, k_end
   DO i = i_start, i_end
@@ -1418,7 +1426,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
 
   IF (config_flags%phi_adv_z == 2) THEN
-    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1)
+    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1) async(1)
     DO j = j_start, j_end
     DO k = 2, k_end
     DO i = i_start, i_end
@@ -1430,7 +1438,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     ENDDO
     ENDDO
   ELSE
-    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1)
+    !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1) async(1)
     DO j = j_start, j_end
     DO k = 2, k_end
     DO i = i_start, i_end
@@ -1445,7 +1453,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     ENDDO
   ENDIF
 
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = 2, k_end+1
   DO i = i_start, i_end
@@ -1455,7 +1463,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(2)
+  !$acc parallel loop gang vector collapse(2) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
      w(i,1,j)=                                           &
@@ -1472,7 +1480,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = 2, k_end
   DO i = i_start, i_end
@@ -1493,7 +1501,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(2) private(k)
+  !$acc parallel loop gang vector collapse(2) private(k) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
      k=k_end+1
@@ -1511,7 +1519,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 
 ! Thomas forward elimination + back substitution, fused, one thread per (i,j) column.
 ! Sequential in k by construction: w(k) depends on w(k-1) then on w(k+1).
-  !$acc parallel loop gang vector collapse(2) private(k)
+  !$acc parallel loop gang vector collapse(2) private(k) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
      DO k=2,k_end+1
@@ -1524,7 +1532,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
 
   IF (config_flags%damp_opt .eq. 3) THEN
-    !$acc parallel loop gang vector collapse(3) private(htop,hk,hbot,dampwt_l)
+    !$acc parallel loop gang vector collapse(3) private(htop,hk,hbot,dampwt_l) async(1)
     DO j = j_start, j_end
     DO k = k_end+1,2,-1
     DO i = i_start, i_end
@@ -1541,7 +1549,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     ENDDO
   ENDIF
 
-  !$acc parallel loop gang vector collapse(3)
+  !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = k_end+1,2,-1
   DO i = i_start, i_end
@@ -1551,6 +1559,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
+!$acc wait(1)
 END SUBROUTINE advance_w
 
 !---------------------------------------------------------------------
@@ -1611,7 +1620,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 !</DESCRIPTION>
 
     IF (iteration == 1 )THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = jts, jte
       DO  k = kts, kte
       DO  i = its, ite
@@ -1628,7 +1637,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
   mink = min(kde-1,kte)
 
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO  j = jts, minj
     DO  k = kts, mink
     DO  i = its, mini
@@ -1640,7 +1649,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
     ENDDO
 
     IF (ite .GT. mini) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = jts, minj
       DO  k = kts, mink
       DO  i = mini+1, ite
@@ -1650,7 +1659,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF (jte .GT. minj) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = minj+1, jte
       DO  k = kts, mink
       DO  i = its, mini
@@ -1660,7 +1669,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF ( kte .GT. mink) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = jts, minj
       DO  k = mink+1, kte
       DO  i = its, mini
@@ -1672,7 +1681,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 
   IF (iteration == number_of_small_timesteps) THEN
 
-    !$acc parallel loop collapse(3)
+    !$acc parallel loop collapse(3) async(1)
     DO  j = jts, minj
     DO  k = kts, mink
     DO  i = its, mini
@@ -1688,7 +1697,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
 
 
     IF (ite .GT. mini) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = jts, minj
       DO  k = kts, mink
       DO  i = mini+1, ite
@@ -1699,7 +1708,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF (jte .GT. minj) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = minj+1, jte
       DO  k = kts, mink
       DO  i = its, mini
@@ -1710,7 +1719,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
       ENDDO
     END IF
     IF ( kte .GT. mink) THEN
-      !$acc parallel loop collapse(3)
+      !$acc parallel loop collapse(3) async(1)
       DO  j = jts, minj
       DO  k = mink+1, kte
       DO  i = its, mini
@@ -1724,6 +1733,7 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
   ENDIF
 
 
+!$acc wait(1)
 END SUBROUTINE sumflux
 
 !---------------------------------------------------------------------

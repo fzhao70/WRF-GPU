@@ -224,7 +224,7 @@
 #ifdef WRF_OPENACC
 ! Phase 4: unpack on the GPU from a device-resident MPI buffer (inbuf = acc_malloc)
 ! straight into the device-resident field. Same linear index as the host path.
-!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf) async(1)
         DO j = js, je
           DO k = ks, ke
             DO i = is, ie
@@ -491,7 +491,7 @@
         INTEGER i,j,k,p
 #ifdef WRF_OPENACC
 ! Phase 4: GPU unpack (XYZ order; 2D fields use this with a single k-level).
-!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf)
+!$acc parallel loop collapse(3) deviceptr(inbuf,outbuf) async(1)
         DO k = ks, ke
           DO j = js, je
             DO i = is, ie

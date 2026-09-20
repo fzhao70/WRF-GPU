@@ -1,0 +1,5 @@
+--- a/phys/module_ra_rrtmg_sw.F
++++ b/phys/module_ra_rrtmg_sw.F
+@@ -12089,1 +12089,1 @@
+-    integer, parameter :: RRTMG_SW_COLMAX = 8192
++    integer, parameter :: RRTMG_SW_COLMAX = 16384
