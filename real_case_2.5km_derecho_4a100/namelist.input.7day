@@ -130,8 +130,26 @@
  sst_update                          = 1,
  sst_skin                            = 1,
 
- sf_lake_physics		     = 1, 1, 1,  1, 
- use_lakedepth			     = 1, 1, 1,  1,
+ ! sf_lake_physics OFF, and it changes nothing for these inputs.  LAKEMASK==0 at every mass
+ ! point of wrfinput_d01 at all three resolutions, so the CLM lake model had no point to act
+ ! on -- but module_surface_driver.F:4879 called it every step anyway, and module_sf_lake.F:246
+ ! runs a HOST loop over the whole tile reading t_phy, p8w, dz8w, qv_curr, EMISS, GLW, RAINBL,
+ ! SWDOWN and ALBEDO for every point BEFORE the lakemask test at line 303.  module_sf_lake.F
+ ! carries zero OpenACC directives in 5,399 lines, so that is a full-tile host touch of managed
+ ! arrays that device kernels just wrote.
+ !
+ ! The only other thing lakemodel gates is the SST->TSK assignment at module_surface_driver.F
+ ! :1872 and :2029, and with LAKEMASK/=1 everywhere its two branches are identical:
+ !     lakemodel/=1 : IF (XLAND>1.5)                       TSK=SST, TSLB(:,1)=SST
+ !     lakemodel==1 : IF (XLAND>1.5 .AND. LAKEMASK/=1)     TSK=SST, TSLB(:,1)=SST
+ !
+ ! use_lakedepth goes with it: LAKEDEPTH is not in these wrfinput files at all.
+ !
+ ! THIS IS ONLY A NO-OP BECAUSE THESE INPUTS HAVE NO LAKE POINTS.  Restore both to 1 for any
+ ! domain with LAKEMASK==1 anywhere.  The saving is UNMEASURED -- A/B it on the 2.5 km arm and
+ ! require bit-identical output.
+ sf_lake_physics		     = 0, 0, 0,  0,
+ use_lakedepth			     = 0, 0, 0,  0,
 
  /
 
