@@ -3,7 +3,7 @@
 #PBS -A WYOM0247
 #PBS -q main
 #PBS -l select=1:ncpus=64:mpiprocs=3:ngpus=4:mem=480GB
-#PBS -l walltime=07:30:00
+#PBS -l walltime=12:00:00
 #PBS -j oe
 #PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_2a100/logs/run7day.pbs.log
 #
@@ -22,9 +22,11 @@
 #
 # ESTIMATED COST (extrapolated, never measured at this resolution -- see diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md):
 #   3.7 h per segment, 11.2 h for the whole 7 days on 2 A100(s).
-#   Walltime requested is 07:30:00, about 2x the estimate.  If a segment is killed for
-#   walltime the chain stops with the restart from the PREVIOUS segment intact; shorten
-#   SEG_HOURS and resume rather than raising walltime past the queue limit.
+#   Walltime requested is 12:00:00, the assumed Derecho ceiling, on every segment of every
+#   arm -- the segment estimate is an extrapolation, so the margin is deliberately the largest
+#   the queue allows rather than a multiple of a number that has never been checked.  If a
+#   segment is still killed for walltime the chain stops with the PREVIOUS segment's restart
+#   intact; shorten SEG_HOURS and resume, since walltime cannot go higher.
 #
 # DISK.  Hourly history for 7 days is 169 frames at 1.43 GB each = 241 GB for this
 # resolution (wrfout only; streams 13, 14 and 22 are off), plus one restart file per segment.  Check quota before starting, and do not run

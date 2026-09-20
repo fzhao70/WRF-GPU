@@ -3,7 +3,7 @@
 #PBS -A WYOM0247
 #PBS -q main
 #PBS -l select=1:ncpus=64:mpiprocs=2:ngpus=4:mem=480GB
-#PBS -l walltime=12:00:00
+#PBS -l walltime=03:00:00
 #PBS -j oe
 #PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_1a100/logs/run.pbs.log
 #
