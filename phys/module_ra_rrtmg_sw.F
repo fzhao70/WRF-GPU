@@ -12086,7 +12086,26 @@ CONTAINS
 ! NOTE THE COUPLING TO DECOMPOSITION: nrowmax = COLMAX/niw, so the ROW count this cap buys depends
 ! on the rank's i-extent. The plateau measured here is in COLUMNS (~400), which is the quantity the
 ! cap controls directly and the reason it is a column cap rather than a row count.
-    integer, parameter :: RRTMG_SW_COLMAX = 8192
+!
+! 2026-09-20, A100: RAISED 8192 -> 16384 ON MEASURED BLOCK OCCUPANCY, NOT ON THE SWEEP ABOVE.
+! Nsight Compute on the 250x250x60 case, four A100s, reports Block Limit Registers = 2 for this
+! kernel: at 255 registers/thread a 128-thread block reserves 4*255*32 = 32,640 of the SM's 65,536
+! registers, so an A100 holds 2*108 = 216 of these blocks at once. At COLMAX 8192 and niw=125 the
+! launch geometry is grid 64 x block 128 -- 64 of 216 slots, about 30% of the machine, twice per
+! radiation call. 16384 exceeds the 15,625 columns a rank owns here, so the whole rank stages in
+! ONE launch of 123 blocks. MEASURED -7.55% on the incremental radiation cost (1.3915 -> 1.2864 s,
+! three interleaved repetitions, spread +-0.0054) and BIT-IDENTICAL on all 301 wrfout variables
+! with both controls deterministic. Campaign: diagnostics/rrtmg_a100_changes_20260919 (arm A5),
+! timing job 7545578.desched1, correctness job 7545801.desched1.
+!
+! THIS VALUE IS TUNED TO COLUMNS PER RANK, AND 250x250 ON 4 RANKS CANNOT FILL AN A100.
+! The device-fill target is numSMs * blocksPerSM * vector_length = 108*2*128 = 27,648 columns
+! (20,480 on V100, 33,792 on H100), but this rank owns only 15,625, so 57% is the ceiling here and
+! any COLMAX >= 15,625 stages the identical batch. At 500x500 on 4 ranks, or 1000x1000 on 16,
+! each rank owns enough columns that 16384 would leave ~40% of the GPU idle and the cap should
+! rise. The measured evidence is ONE point -- 64 -> 123 blocks pays -7.55%; that 123 -> 216 also
+! pays is a MODEL, not a result, and the 2-rank 127-vs-215 comparison is what tests it.
+    integer, parameter :: RRTMG_SW_COLMAX = 16384
     integer :: jc0, jc1, nrowmax, niw, nslot
 ! PHASE RRTMG SW step 17 -- WIDENED PER-COLUMN SCRATCH and the hoisted host state.
 ! Each _b array was a 1-D (k) automatic that the HOST column loop refilled once per daylit column.
