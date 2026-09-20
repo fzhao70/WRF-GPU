@@ -1,20 +1,87 @@
 # Running the GPU (OpenACC) build of this WRF tree
 
-This tree is WRF v4.8.0 with an OpenACC port of the EM (LES) dycore, four microphysics
-schemes (Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave +
-shortwave radiation chain, periodic lateral boundaries, and three land surface models --
-thermal-diffusion slab, Noah, and Noah-MP. See the port table in [README.md](README.md) for
+This tree is WRF v4.8.0 with an OpenACC port of the EM dycore, four microphysics schemes
+(Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave + shortwave
+radiation chain, periodic and specified lateral boundaries, three land surface models
+(thermal-diffusion slab, Noah, Noah-MP), the YSU PBL, and — since phase 16 — asynchronous
+execution of the dycore and the halo unpack. See the port table in [README.md](README.md) for
 which of those are tracked source and which are carried as patch files.
-Everything below is specific to **this tree on NCAR Casper** (V100 GPUs, nvhpc). It is written
-from the failures that actually happened, so do not skip the verification steps — several of
-them exist because the obvious check silently lies.
 
-For the upstream WRF model itself -- registration, user support, citation and the public
-domain notice -- see [README.md](README.md).
+**Two machines are in use and they are not interchangeable.** The port was developed on NCAR
+**Casper** (V100, `cc70`, `-tp=skylake`) and is now measured primarily on NCAR **Derecho**
+(A100, `cc80`, `-tp=zen3`). Sections below say which one they apply to. Everything here is
+written from the failures that actually happened, so do not skip the verification steps —
+several of them exist because the obvious check silently lies.
 
-Current branch: `phase10-noahmp-pio` at `e23eab524`, fast-forwarded from
-`phase9-rrtmg-residency` at `98f489f57`. Phase 10 changed no port code. It corrected two
-numbers this project had been steering by, and enabled asynchronous history I/O.
+For the upstream WRF model itself — registration, user support, citation and the public
+domain notice — see [README.md](README.md).
+
+Current branch: `phase17_real_multi_resolution`, opened 2026-09-20 off `phase16_async_overlap`
+at `a0ca77806`. Phases 14, 15 and 16 took the 4xA100 ordinary step from 0.46448 to 0.16269
+s/step (**-64.98%**), every stage bit identical to the one before it and every stage
+directives-only.
+
+**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** It is the
+acceptance procedure for a port in this tree — four gates and one packet — and it replaced the
+seven-gate durable-packet chain on 2026-08-16.
+
+## 0. Current performance status (2026-09-19)
+
+250x250x60 specified-BC real case, **4 x A100 (Derecho)**, fixed dt=40 s, `radt=5` min.
+`s/step` is wall clock per model timestep; "ordinary" excludes the radiation steps.
+
+| stage | commit | ordinary s/step | vs previous |
+|---|---|---:|---:|
+| phase-13 tree, as phase 14 found it | `0f8242fcc` | 0.46448 | — |
+| + phase 14 action 1 (five host-only BC/tendency routines) | `67ca39323` | 0.30571 | **-34.18%** |
+| + phase 15 action 2 (three more host-only routines) | `c754b2dc5` | 0.21793 | **-29.64%** |
+| + phase 15 action 3 (residual host touches) | `1d5f40627` | 0.17637 | **-19.16%** |
+| + phase 16 stage 2a (async dycore, 524 clauses) | `a0ca77806` | 0.16605 | -5.37% |
+| + phase 16 stage 2c (async halo **unpack**, 2 clauses) | `a0ca77806` | **0.16269** | **-2.10%** |
+
+Radiation on, same case: 0.23624 -> 0.22646 (stage 2a, -4.14%) -> 0.22241 (stage 2c, -1.61%).
+
+**Against the CPU, same machine, same case:** a 128-rank Derecho CPU node (`--map-by numa`)
+runs 0.22734 s/step. Four A100s are **1.397x faster**; two A100s are a **tie** (0.22388,
+1.015x). At the start of phase 14 four A100s were 1.362x *slower* than 32 NUMA-mapped ranks.
+
+**Scaling is the open problem.** 1->2 is 1.872x, 2->4 is **1.376x** (unchanged by the async
+port), 1->4 is 2.576x = 64.4% efficiency. Phase 16 removed host- and launch-side stalls, which
+exist at every GPU count, and changed nothing about how much halo data crosses the wire or when.
+MPI idle is now the largest single bucket in the step (0.09540 s/rank/step against 0.07883 s of
+GPU kernel time), and with radiation off it decomposes 30.1% rank skew / 69.9% residual.
+
+**Radiation** is down -64.20% incrementally on A100 (3.5934 -> 1.2864 s) from the SW column
+port, the LW `routine seq` conversion and the A100 COLMAX retune. The 8-step cycle mean is
+1.909x. See `diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md`.
+
+### Standing results that are closed — do not re-open them
+
+- **The LW column->lane mapping loses on both devices.** V100: best mapping variant -14.4% vs
+  -16.0% for `routine seq` alone. A100: **+3.81%**, reproducible. A transpose trades per-thread
+  locality for cross-lane coalescing, and LW's `cldfmc(igc,lev)` already streams contiguously.
+  SW's transport pools had no locality to lose, which is why the same move is SW's single
+  largest contributor.
+- **RRTMG SW `COLMAX` is a column count near 16k, not a share of the device.** The device-fill
+  target (27,648 columns on A100) measured **1.30% worse** than 16384. The win is escaping
+  starvation, not approaching residency, and the cap does not need to grow with the domain.
+- **RRTMG LW `COLMAX` 1024 is optimal** — confirmed twice, on different cases and mappings.
+- **Phase 16 stage 2b (dropping the routine-exit drains) RACES.** NVHPC does **not** serialise
+  the OpenACC async queue against the synchronous one. Two runs of the same stage-2b binary
+  differed in 57 variables with radiation on. Zero cross-stream overlap in a trace proves
+  nothing — only removing the synchronisation tests it. A correct 2b is worth ~2.4%.
+- **Phase 16 stage 1 (overlap exchange with interior compute) is +1.5% SLOWER** as built. It is
+  correct and bit identical; it just targeted the 6th largest exchange (1.4%) for a 1.5% cost.
+
+**Running the land surface:** `sf_surface_physics=1` needs `isfflx=1`. At `isfflx=2` the
+surface layer skips its flux block, `FLHC`/`FLQC` stay zero and the surface energy budget is
+degenerate — the scheme runs and does nothing. The LES land/sea mask is the single namelist
+scalar `ideal_xland` (1=land, 2=water); a mixed mask is impossible, because `phy_init`
+overwrites `XLAND` domain-wide (`module_physics_init.F:1259`).
+
+---
+
+### Historical: phase 10 corrections and the phase 9 residuals
 
 **Phase 10 correction — the Noah-MP in-WRF anchor was measured on a degraded node.**
 The 61.71 us/column-step figure, and the 83.71% column-loop share derived from it, came
@@ -119,41 +186,28 @@ Historical landmarks: `02d6e63` slab land surface, `ae17b88` RRTMG step 18
 The step 6a–6c g-point work was reverted at `88e2a82` — see
 `phase0/SESSION_2026-08-05_HANDOFF.md` §29 before re-attempting it.
 
-**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** It is the acceptance
-procedure for a port in this tree — four gates and one packet — and it replaced the
-seven-gate durable-packet chain on 2026-08-16.
-
-**Running the land surface:** `sf_surface_physics=1` needs `isfflx=1`. At `isfflx=2` the
-surface layer skips its flux block, `FLHC`/`FLQC` stay zero and the surface energy budget is
-degenerate — the scheme runs and does nothing. The LES land/sea mask is the single namelist
-scalar `ideal_xland` (1=land, 2=water); a mixed mask is impossible, because `phy_init`
-overwrites `XLAND` domain-wide (`module_physics_init.F:1259`).
+The phase-13 Casper V100 picture this file used to lead with — 19.75 -> 1.155 s/step on the
+same case, with radiation then 55.6% of a 27-step window — is superseded by section 0 above.
+It remains the correct account of *that* tree on *that* machine.
 
 ---
 
-## 0. Current performance status (2026-09-16)
-
-250x250x60 specified-BC real case, 4xV100, fixed dt=40 s. `s/step` is wall clock per model
-timestep; each step advances 40 s of simulated time.
-
-| stage | mean s/step | vs previous |
-|---|---:|---|
-| frozen baseline, all physics host-side where noted | 19.75 | — |
-| + specified-BC group ported (`spec_bdyupdate`, `set_physical_bc2d/3d`, ...) | 18.98 | -3.6% |
-| + YSU scratch pool (see 4d) | **1.155** | **-93.8%, 16.3x** |
-
-The YSU pool is the whole of that second step. Everything else ported in phase 13 —
-`sst_skin`, `sst_update`, the boundary group, `smag2d_km`, `moist_physics_prep_em`, `rhs_ph`,
-`advect_scalar_pd` — is collectively worth about 3.6%, because the GPU was busy 91.9% of the
-step and 92.7% of that was the single YSU kernel. **Page-fault rankings predicted direction but
-not magnitude; do not size work from them alone.**
-
-**The bottleneck has moved to radiation.** With `radt=5` and dt=40 s, RRTMG fires every 7.5
-steps. Measured in the ported binary: radiation steps cost ~5.78 s, all other steps ~0.577 s,
-so 3 radiation steps are **55.6%** of a 27-step window. Any further optimisation should start
-there, from a FRESH profile — the pre-YSU profile is worthless now, since it was 92.7% YSU.
-
 ## 1. Environment
+
+**Derecho, A100 — the machine the current numbers come from.**
+
+```bash
+module purge
+module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3
+export NETCDF_classic=1
+export WRFIO_NCD_LARGE_FILE_SUPPORT=1
+export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
+export WRF_GPU_ARCH=a100        # selects cc80 / -tp=zen3 in arch/configure.defaults
+export OMP_NUM_THREADS=1
+ulimit -s unlimited
+```
+
+**Casper, V100 — the machine the port was developed on.**
 
 ```bash
 module purge
@@ -163,10 +217,20 @@ export WRF_GPU_ARCH=v100        # selects cc70 flags in arch/configure.defaults
 ulimit -s unlimited
 ```
 
-**GPU architecture:** the build targets `cc70` (Volta) and must pin the CUDA version:
-`-gpu=cuda12.9,cc70,lineinfo,mem:managed`. **CUDA 13 dropped cc70 support** — if the compile
-dies with an unsupported-arch error after an nvhpc upgrade, that is why. `-tp` takes a single
-value (`skylake` for the V100 nodes).
+The full Derecho environment, including the `unset`s that stop a stray profiling variable from
+silently changing a timing run, is `real_case_5km_derecho_4a100/environment.sh`. Source that
+file rather than retyping it.
+
+**GPU architecture and the CUDA pin.** Both targets must pin the CUDA version:
+`-gpu=cuda12.9,cc80,lineinfo,mem:managed` on A100, `-gpu=cuda12.9,cc70,lineinfo,mem:managed` on
+V100. **CUDA 13 dropped cc70 support** — if the compile dies with an unsupported-arch error
+after an nvhpc upgrade, that is why. On A100 the pin exists for a different reason: nvhpc/25.9
+defaults to CUDA 13.0, which is newer than the Derecho driver is guaranteed to support and would
+also move the toolkit away from the V100 reference. `-tp` takes a single value — `zen3` for the
+Derecho Milan hosts, `skylake` for the Casper V100 nodes.
+
+`nvhpc/25.9` is the same physical install on both machines (shared GLADE path), so the compiler
+is not a variable between them. The MPI and netcdf builds are machine-native and are.
 
 For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
 This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU
@@ -268,7 +332,27 @@ defined), so without the wrapper **all ranks share GPU 0**. Measured cost of for
 the rest at 9 MiB. It voided a whole session of measurements once. Check `nvidia-smi` early in
 any long run: all GPUs should show similar memory.
 
-### 4c. PBS template (Casper, 4 ranks / 4 V100)
+### 4c. PBS templates
+
+**Derecho, 4 x A100.** A Derecho GPU job is allocated a **whole 4-GPU node whatever it asks
+for**, so any GPU job there holds the node privately — which is why the phase-14/15/16 A/B
+measurements are trustworthy without a separate exclusivity check. The working scripts are
+`real_case_5km_derecho_4a100/build_a100.pbs` (build, on a CPU node in `cpudev` — nvfortran
+emits cc80 without a GPU present) and `run_a100.pbs` (run, in `gpu`). Use them; the sketch is:
+
+```bash
+#PBS -A <GPU project code>
+#PBS -q gpu
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4
+source <case>/environment.sh
+cd <rundir>
+mpiexec -n 5 <case>/gpu_bind_pbs.sh ./wrf.exe     # 4 compute (2x2) + 1 quilting rank
+```
+
+The quilting rank shares the first compute GPU — it still needs a CUDA context in this
+managed-memory build.
+
+**Casper, 4 ranks / 4 V100.**
 
 ```bash
 #PBS -q casper
@@ -388,39 +472,68 @@ simply not exercised.
 
 Protocol that survives this cluster's variability:
 
-- 400³, 4 ranks / 4 GPUs, `v100_8way`, through `gpu_bind.sh`, run dir `phase0/run_rad_400x4`.
 - **Never compare timings across jobs.** Node-to-node variation once manufactured a convincing
-  +9.1% regression that did not exist. Run both binaries **A/B/A/B interleaved in ONE job on
+  +9.1% regression that did not exist. Run both binaries **A-B-B-A interleaved in ONE job on
   ONE node**, and read A1-vs-A2 / B1-vs-B2 first — that spread is the noise floor; only a gap
-  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`.
-- Parse `rsl.out.0000`'s `Timing for main` lines; calls >50 s are radiation, the rest is the
-  ordinary step. Record peak GPU memory per device from `nvidia-smi` — an unbalanced pattern
-  means the binding failed.
-- `radt` is in **minutes**. The perf namelist uses `radt=1` (radiation every 60 steps at
-  dt=1 s), which is the aggressive end of real LES practice (1–5 min).
+  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`. Every phase-14/15/16 number in
+  section 0 was taken this way; phase 15 action 3's two clean passes both returned 0.17637, a
+  repeat span of zero at five decimal places, against an effect of 0.0418.
+- **A race can pass a single comparison by luck.** Since phase 16 the comparison set also
+  includes **candidate against itself**, and an A-vs-A control so that a null result cannot be
+  the test failing to detect anything. That is what caught stage 2b: two runs of the same
+  binary differed in 57 variables.
+- **`WRF_PROF_SYNC=1` before trusting any per-section timer on an async binary.** It drains the
+  device at every clock read. On a binary with zero `async` clauses, drain ON and OFF agree to
+  +0.12% on the total, which is what makes the instrumented numbers comparable across the async
+  port. `diagnostics/phase16_async_overlap_20260919/STAGE0_RESULTS.md`
+- Parse `rsl.out.0000`'s `Timing for main` lines and split ordinary from radiation steps by
+  magnitude. Record peak GPU memory per device from `nvidia-smi` — an unbalanced pattern means
+  the binding failed.
+- `radt` is in **minutes**. At `radt=5` and `dt=40` s, radiation fires every 7.5 steps, which is
+  the split used throughout section 0.
+- **Size work with time, rank causes with faults.** Phase 13 measured a group accounting for
+  55.3% of GPU page faults and got 3.6% of runtime for it. Phase 14 saw the reverse: the five
+  ported routines gave up 0.10589 s of their own cost and the step fell 0.15981 s, because the
+  host loops had been dragging pages the next kernel dragged back. Page-fault rankings predict
+  direction, not magnitude, in either direction.
+- **`-Minfo` cannot settle whether a data clause fires.** "implicit copyout(...) [if not already
+  present]" is decided at runtime. Only an `NVCOMPILER_ACC_TIME` dump, with the previous binary
+  as the control, answers it — that is how phase 14 proved the `rfield`/`rscalar` staging moved
+  zero bytes and how phase 15 proved an unbounded `copy` on three `IF(PRESENT(...))` arrays
+  never fires.
 - **Time every refactor, including "pure enabling" ones.** A bit-identical gate says nothing
   about cost: three enabling commits once stacked into a 2.8× radiation-call regression before
   anything was timed.
 
-Reference numbers (400³/4 ranks, per radiation call): host everything 87.8 s → LW ported
-72.9 s → SW ported (`91d9da6`) **68.3 s**; ordinary step ~0.48 s. Per-phase SW attribution and
-the ranked remaining optimization targets are in the handoff §26/§28.
+Historical reference numbers (Casper, 400³/4 ranks, per radiation call): host everything 87.8 s
+→ LW ported 72.9 s → SW ported (`91d9da6`) **68.3 s**; ordinary step ~0.48 s. These predate the
+RRTMG column port and the A100 move; section 0 is the current picture.
 
 ## 7. Where the detail lives
 
-**For the current post-step-18 host/device boundary audit and the ordered diagnosis/improvement
-plan, read `project_docs/reviews/RRTMG_GPU_DIAGNOSIS.md`.** It separates current structural evidence from historical
-phase measurements and documents the remaining LW copy-back, outer-driver, SW allocation, and
-compaction boundaries.
+**If you are here to make the ordinary step faster**, the standing candidates and everything
+already measured away are in `diagnostics/phase16_async_overlap_20260919/` — `RESULTS.md` for
+the state, `PLAN.md` for the design, `PROBE_RESULTS.md` for what MPI idle is actually made of,
+and `STAGE2B_RESULTS.md` / `stage3/NOTES.md` for the two things not to build speculatively.
 
-**If you are here to make radiation faster, start with
-`phase0/RRTMG_OPTIMIZATION_PLAN.md`** — the consolidated plan: measured time budget, what has
-already been tried and reverted (so you do not repeat it), the four phases in order, and the
-options already checked and closed. It is self-contained.
+**If you are here to make radiation faster**, start with
+`diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md` (the A100 profile and its two
+addenda) and `diagnostics/rrtmg_v100_port_20260917/PLAN.md` with the per-candidate
+`candidates/*/RESULTS.md`. Both record what was tried and rejected, with the measurement, so you
+do not repeat it. `project_docs/reviews/RRTMG_GPU_DIAGNOSIS.md` is the older structural audit of
+the host/device boundary and `phase0/RRTMG_OPTIMIZATION_PLAN.md` the older consolidated plan;
+both predate the column port.
 
+**If you are here to port another host routine**, the method is in
+`diagnostics/phase15_uvm_attrib_20260918/PORT_RESULTS.md`: profile with Nsight, resolve the
+unified-memory fault instruction pointers back to source lines, and port what the faults name.
+`diagnostics/phase14_hotspot_20260917/RESULTS.md` and `PORT_REPORT.md` are the same method one
+phase earlier.
 
-- `phase0/SESSION_2026-08-05_HANDOFF.md` — current state, per-phase measurements, every trap
-  with its evidence, and §29 on the reverted 6a–6c g-point attempt.
+- `project_docs/reviews/UNIVERSAL_PORT_GATE.md` — what a port must prove before it lands.
+- `phase0/SESSION_2026-08-05_HANDOFF.md` — per-phase measurements, every trap with its
+  evidence, and §29 on the reverted 6a–6c g-point attempt.
 - `phase0/PROJECT_LOG.md` — the whole port history.
-- `git log` on `phase7-kessler-moist` — each step's commit message carries its design
-  rationale, gate numbers, and the defects found.
+- `git log` — each commit message carries its design rationale, its measurement, the repeat
+  span it was judged against, and the defects found. That is the primary record; these files
+  summarise it.
