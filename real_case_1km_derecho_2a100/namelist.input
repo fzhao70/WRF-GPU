@@ -30,8 +30,15 @@
  adjust_output_times                 = .true.,
  override_restart_timers             = .true.,
 
- io_form_history                     = 2
- io_form_restart                     = 2
+ ! PnetCDF, 2026-09-20.  io_form 11 is PnetCDF (run/README.namelist:61).  The serial netCDF
+ ! path (io_form 2) gathers the whole record to one rank through frame/collect_on_comm.c,
+ ! whose displace[] is a signed int; at 1 km the 5.7 GB record makes the partial sum pass
+ ! INT_MAX and WRF aborts itself at line 137.  Measured: 5 km 0.36 GB and 2.5 km 1.43 GB are
+ ! under the limit and ran; 1 km is not and did not (jobs 7549120 and 7549193).
+ ! RESTART MATTERS AS MUCH AS HISTORY: a 1 km wrfrst is the same order as a wrfout, and the
+ ! 7-day chain writes one at every segment boundary, so it would abort in the same place.
+ io_form_history                     = 11
+ io_form_restart                     = 11
  io_form_input                       = 2
  io_form_boundary                    = 2
 

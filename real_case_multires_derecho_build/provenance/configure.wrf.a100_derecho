@@ -117,7 +117,7 @@ LIBWRFLIB = libwrflib.a
                       $(WRF_SRC_ROOT_DIR)/frame/pack_utils.o
 
  LIB_EXTERNAL    = \
-                      -L$(WRF_SRC_ROOT_DIR)/external/io_netcdf -lwrfio_nf -L/glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/lib -L/glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/lib64 -lnetcdff -lnetcdf       
+                      -L$(WRF_SRC_ROOT_DIR)/external/io_netcdf -lwrfio_nf -L/glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/lib -L/glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/lib64 -lnetcdff -lnetcdf   -L$(WRF_SRC_ROOT_DIR)/external/io_pnetcdf -lwrfio_pnf -L/glade/u/apps/derecho/25.10/spack/opt/spack/parallel-netcdf/1.14.1/openmpi/5.0.9/nvhpc/25.9/43qe/lib -lpnetcdf    
 
 
 #### Architecture specific settings ####
@@ -223,7 +223,7 @@ ARCHFLAGS       =    $(COREDEFS) -DIWORDSIZE=$(IWORDSIZE) -DDWORDSIZE=$(DWORDSIZ
                        \
                       -DNETCDF \
                        \
-                       \
+                      -DPNETCDF \
                        \
                        \
                        \
@@ -274,21 +274,21 @@ CC_TOOLS_CFLAGS = -DNMM_CORE=$(WRF_NMM_CORE)
 
 LIB             =    $(LIB_BUNDLED) $(LIB_EXTERNAL) $(LIB_LOCAL) $(LIB_WRF_HYDRO) 
 LDFLAGS         =    $(OMP) $(FCFLAGS) $(LDFLAGS_LOCAL) 
-ENVCOMPDEFS     =    
+ENVCOMPDEFS     =     -DPNETCDF_QUILT=1
 WRF_CHEM	=	0 
 CPPFLAGS        =    $(ARCHFLAGS) $(ENVCOMPDEFS) -I$(LIBINCLUDE) $(TRADFLAG) 
 NETCDFPATH      =    /glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b
 HDF5PATH        =    
 WRFPLUSPATH     =    
 RTTOVPATH       =    
-PNETCDFPATH     =    
+PNETCDFPATH     =    /glade/u/apps/derecho/25.10/spack/opt/spack/parallel-netcdf/1.14.1/openmpi/5.0.9/nvhpc/25.9/43qe
 ADIOS2PATH      =    
 NETCDFPAR_BUILD	=    echo SKIPPING
 
 
 bundled:  io_only 
 external: io_only $(WRF_SRC_ROOT_DIR)/external/RSL_LITE/librsl_lite.a gen_comms_rsllite module_dm_rsllite $(ESMF_TARGET)
-io_only:  esmf_time wrfio_nf     \
+io_only:  esmf_time wrfio_nf  wrfio_pnf   \
 	  wrf_ioapi_includes wrfio_grib_share wrfio_grib1 wrfio_int fftpack
 
 

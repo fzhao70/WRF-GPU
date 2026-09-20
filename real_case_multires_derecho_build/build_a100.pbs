@@ -75,6 +75,8 @@ fi
 for exe in wrf real; do
     [[ -x main/$exe.exe && -s main/$exe.exe ]] || { echo "Missing $exe.exe" >&2; exit 1; }
 done
+[[ -s external/io_pnetcdf/libwrfio_pnf.a ]] || { echo 'PnetCDF IO layer not built' >&2; exit 1; }
+grep -q -- '-DPNETCDF_QUILT=1' "$LOG/compile.log" || { echo 'PNETCDF_QUILT flag absent from the build' >&2; exit 1; }
 for obj in phys/module_bl_ysu.o phys/module_ysu_gpu_workspace.o phys/module_mp_wsm6.o \
            phys/module_ra_rrtmg_lw.o phys/module_ra_rrtmg_sw.o phys/module_sf_sstskin.o \
            share/module_bc.o dyn_em/module_bc_em.o \
@@ -103,6 +105,9 @@ if command -v cuobjdump >/dev/null 2>&1; then
         if grep -q 'sm_70' "$LOG/sm_arch.txt"; then echo 'sm_70 ELF present in an A100-only build' >&2; exit 1; fi
     fi
 fi
+echo "=== PnetCDF really linked in ==="
+nm -C main/wrf.exe | grep -c 'ext_pnc_' | xargs printf '  ext_pnc_ symbols: %s\n'
+[[ $(nm -C main/wrf.exe | grep -c 'ext_pnc_') -gt 0 ]] || { echo 'no PnetCDF symbols in wrf.exe' >&2; exit 1; }
 ldd main/wrf.exe > "$LOG/ldd.wrf.txt"
 if grep -q 'not found' "$LOG/ldd.wrf.txt"; then cat "$LOG/ldd.wrf.txt"; exit 1; fi
 

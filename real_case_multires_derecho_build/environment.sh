@@ -7,6 +7,14 @@
 # is guaranteed to support and would also change the toolkit away from the V100 reference.
 module purge
 module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3
+# PnetCDF, added 2026-09-20.  At 1 km the quilted history gather aborts in
+# frame/collect_on_comm.c:137 -- displace[] is a signed int and the partial sum of a 5.7 GB
+# record passes INT_MAX.  PnetCDF writes the patches directly instead of gathering them.
+# ./configure reads $PNETCDF (configure:322) and $PNETCDF_QUILT (configure:498); the latter
+# compiles write_outbuf_pnc in frame/module_quilt_outbuf_ops.F, which is what keeps quilting
+# usable.  parallel-netcdf/1.14.1 is built against this exact openmpi/nvhpc pair.
+module load parallel-netcdf/1.14.1
+export PNETCDF_QUILT=1
 export NETCDF_classic=1
 export WRFIO_NCD_LARGE_FILE_SUPPORT=1
 export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
