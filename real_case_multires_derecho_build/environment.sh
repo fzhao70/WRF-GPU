@@ -17,7 +17,11 @@ module load parallel-netcdf/1.14.1
 export PNETCDF_QUILT=1
 export NETCDF_classic=1
 export WRFIO_NCD_LARGE_FILE_SUPPORT=1
-export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
+# $PNETCDF/lib must be here too.  NCAR's spack module for parallel-netcdf prepends only
+# NCAR_LDFLAGS_PARALLEL_NETCDF and PATH, NOT LD_LIBRARY_PATH, so wrf.exe links fine and then
+# dies at load with "libpnetcdf.so.7 => not found" -- the same trap README.GPU.md 4a records
+# for netcdf lib64, which exits 127 with no message in rsl.  Caught by build 7549329's ldd check.
+export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:$PNETCDF/lib:${LD_LIBRARY_PATH:-}"
 export WRF_GPU_ARCH=a100
 export WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_CHEM=0
 export WRF_HYDRO=0 WRF_KPP=0 WRF_PLUS_CORE=0
