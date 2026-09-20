@@ -1035,7 +1035,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
 ! For scalars we need the final tendency to include an inverse msf (msfty)
 ! advection tendency is OK, physics/bc tendency needs to be divided by msf
 
-   !$acc parallel loop collapse(3)
+   !$acc parallel loop collapse(3) async(1)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte-1
    DO i = its,ite
@@ -1047,7 +1047,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
-   !$acc parallel loop collapse(3)
+   !$acc parallel loop collapse(3) async(1)
    DO j = jts,jte
    DO k = kts,kte-1
    DO i = its,MIN(ite,ide-1)
@@ -1059,7 +1059,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
-   !$acc parallel loop collapse(3)
+   !$acc parallel loop collapse(3) async(1)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte
    DO i = its,MIN(ite,ide-1)
@@ -1074,7 +1074,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
-   !$acc parallel loop collapse(3)
+   !$acc parallel loop collapse(3) async(1)
    DO j = jts,MIN(jte,jde-1)
    DO k = kts,kte-1
    DO i = its,MIN(ite,ide-1)
@@ -1087,7 +1087,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
-   !$acc parallel loop collapse(2)
+   !$acc parallel loop collapse(2) async(1)
    DO j = jts,MIN(jte,jde-1)
    DO i = its,MIN(ite,ide-1)
 ! mu tendencies not coupled with 1/msf
@@ -1095,6 +1095,7 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+!$acc wait(1)
 END SUBROUTINE rk_addtend_dry
 
 !-------------------------------------------------------------------------------
@@ -1704,7 +1705,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       !$acc data create(tendency)
       DO  im = scs,sce
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1713,7 +1714,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = j_start,j_end
        DO  k = k_start,k_end
        DO  i = i_start,i_end
@@ -1723,7 +1724,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1732,7 +1733,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-      !$acc parallel loop collapse(3) private(muold_i,munew_i)
+      !$acc parallel loop collapse(3) private(muold_i,munew_i) async(1)
       DO  j = jts, min(jte,jde-1)
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
@@ -1749,6 +1750,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       ENDDO
 
       ENDDO
+      !$acc wait(1)
       !$acc end data
 
     ELSE
@@ -1758,7 +1760,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       !$acc data create(tendency)
       DO  im = scs, sce
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1767,7 +1769,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = j_start,j_end
        DO  k = k_start,k_end
        DO  i = i_start,i_end
@@ -1777,7 +1779,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1786,7 +1788,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        ENDDO
        ENDDO
 
-      !$acc parallel loop collapse(3) private(muold_i,munew_i)
+      !$acc parallel loop collapse(3) private(muold_i,munew_i) async(1)
       DO  j = jts, min(jte,jde-1)
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
@@ -1804,7 +1806,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       ! This is separated from the k/i-loop above for better performance
       IF ( PRESENT(advh_t) .AND. PRESENT(advz_t) ) THEN
         IF(tenddec.and.rk_step.eq.config_flags%rk_ord) THEN
-          !$acc parallel loop collapse(3) private(munew_i)
+          !$acc parallel loop collapse(3) private(munew_i) async(1)
           DO  j = jts, min(jte,jde-1)
           DO  k = kts, min(kte,kde-1)
           DO  i = its, min(ite,ide-1)
@@ -1820,10 +1822,12 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       END IF
 
       ENDDO
+      !$acc wait(1)
       !$acc end data
 
     END IF
 
+!$acc wait(1)
 END SUBROUTINE rk_update_scalar
 
 !-------------------------------------------------------------------------------
@@ -1925,7 +1929,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
       !$acc data create(tendency)
       DO  im = scs, sce
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
@@ -1934,7 +1938,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
        ENDDO
        ENDDO
 
-       !$acc parallel loop collapse(3)
+       !$acc parallel loop collapse(3) async(1)
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
@@ -1944,7 +1948,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
        ENDDO
        ENDDO
 
-      !$acc parallel loop collapse(3) private(muold_i,munew_i)
+      !$acc parallel loop collapse(3) private(muold_i,munew_i) async(1)
       DO  j = jts, min(jte,jde-1)
       DO  k = kts, min(kte,kde-1)
       DO  i = its, min(ite,ide-1)
@@ -1959,8 +1963,10 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
       ENDDO
 
       ENDDO
+      !$acc wait(1)
       !$acc end data
 
+!$acc wait(1)
 END SUBROUTINE rk_update_scalar_pd
 
 !------------------------------------------------------------
@@ -2285,7 +2291,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%ra_lw_physics .gt. 0 .or. config_flags%ra_sw_physics .gt. 0) THEN
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2300,7 +2306,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%cu_physics .gt. 0) THEN
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2313,7 +2319,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2324,7 +2330,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2335,7 +2341,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2346,7 +2352,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2362,7 +2368,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%shcu_physics .gt. 0) THEN
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2375,7 +2381,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2386,7 +2392,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2397,7 +2403,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2408,7 +2414,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2419,7 +2425,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QG .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2435,7 +2441,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%bl_pbl_physics .gt. 0) THEN
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2447,7 +2453,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2458,7 +2464,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR) THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2469,7 +2475,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR) THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2487,7 +2493,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    IF (config_flags%grid_fdda .gt. 0) THEN
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=itsu,itf
@@ -2503,7 +2509,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 !     write(*,'(a,e15.5)') 'u_ten MAXIMUM after=', maxval(RUNDGDTEN)
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jtsv,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2511,7 +2517,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
       ENDDO
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2526,7 +2532,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2540,7 +2546,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
 ! 4d couple scalar tendencies that have only uncoupled physics tendencies at this point
 
-   !$acc parallel loop gang vector collapse(4) private(i,j,k,im)
+   !$acc parallel loop gang vector collapse(4) private(i,j,k,im) async(1)
    DO im = PARAM_FIRST_SCALAR,num_scalar
          DO J=jts,jtf
          DO K=kts,ktf
@@ -2551,7 +2557,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
          ENDDO
    ENDDO
 
-   !$acc parallel loop gang vector collapse(4) private(i,j,k,im)
+   !$acc parallel loop gang vector collapse(4) private(i,j,k,im) async(1)
    DO im = PARAM_FIRST_SCALAR,num_tracer
          DO J=jts,jtf
          DO K=kts,ktf
@@ -2568,7 +2574,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
       wgt_iau = iau_coef(config_flags%iau_time_window_sec,config_flags%dt,itimestep)
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf
       DO I=its,itf
@@ -2580,7 +2586,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO J=jts,jtf
       DO K=kts,ktf+1
       DO I=its,itf
@@ -2589,7 +2595,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
       ENDDO
 
-      !$acc parallel loop gang vector collapse(2) private(i,j)
+      !$acc parallel loop gang vector collapse(2) private(i,j) async(1)
       DO J=jts,jtf
       DO I=its,itf
          RMUIAUTEN(I,J) =MU_IAU(I,J)*WGT_IAU
@@ -2597,7 +2603,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDDO
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2608,7 +2614,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2619,7 +2625,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2630,7 +2636,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2641,7 +2647,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
       ENDIF
 
       IF(P_QG .ge. PARAM_FIRST_SCALAR)THEN
-         !$acc parallel loop gang vector collapse(3) private(i,j,k)
+         !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
          DO J=jts,jtf
          DO K=kts,ktf
          DO I=its,itf
@@ -2653,6 +2659,7 @@ SUBROUTINE calculate_phy_tend (config_flags,c1,c2,                     &
 
    ENDIF
 
+!$acc wait(1)
 END SUBROUTINE calculate_phy_tend
 
 !-----------------------------------------------------------------------
@@ -2713,7 +2720,7 @@ SUBROUTINE bound_tke ( tke, tke_upper_bound,       &
 !
 !</DESCRIPTION>
 
-  !$acc parallel loop collapse(3)
+  !$acc parallel loop collapse(3) async(1)
   DO j=jts,min(jte,jde-1)
   DO k=kts,kte-1
   DO i=its,min(ite,ide-1)
@@ -2722,6 +2729,7 @@ SUBROUTINE bound_tke ( tke, tke_upper_bound,       &
   ENDDO
   ENDDO
 
+  !$acc wait(1)
   END SUBROUTINE bound_tke
 
 !-----------------------------------------------------------------------

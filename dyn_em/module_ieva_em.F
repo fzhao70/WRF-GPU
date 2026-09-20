@@ -166,7 +166,7 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 !
 !=========================================================================
 
-     !$acc parallel loop gang
+     !$acc parallel loop gang async(1)
      DO j = j_start, j_end
        !$acc loop vector collapse(2)
        DO k = kts+1, ktf-1
@@ -179,7 +179,7 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 
 ! Set upper and lower boundary values to be explicit advection
 
-     !$acc parallel loop gang
+     !$acc parallel loop gang async(1)
      DO j = j_start, j_end
        !$acc loop vector
        DO i = i_start,i_end
@@ -193,7 +193,7 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
        ENDDO
      ENDDO
        
-     !$acc parallel loop gang
+     !$acc parallel loop gang async(1)
      DO j = j_start, j_end
 
        !$acc loop vector collapse(2) private(cr,cx,cy,cw_max,cw_max2,cw_min,cw,cff,wfrac)
@@ -299,7 +299,7 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
      
    ELSE  ! NOT doing IEVA, pure explicit advection
 
-     !$acc parallel loop gang
+     !$acc parallel loop gang async(1)
      DO j = j_start, j_end
        !$acc loop vector collapse(2)
        DO k = kts, ktf
@@ -327,7 +327,9 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 !
 !=========================================================================
 
+!$acc wait(1)
 RETURN
+!$acc wait(1)
 END SUBROUTINE WW_SPLIT
  
  

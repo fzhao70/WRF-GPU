@@ -88,7 +88,7 @@ CONTAINS
           b_dist = j - jbs
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
 
@@ -108,7 +108,7 @@ CONTAINS
           b_dist = jbe - j
           b_limit = b_dist
           IF(periodic_x)b_limit = 0
-          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s) async(1)
           DO k = kts, ktf
             DO i = max(its,b_limit+ibs), min(itf,ibe-b_limit)
 
@@ -128,7 +128,7 @@ CONTAINS
 ! X-start boundary
         DO i = its, min(itf,ibs+spec_zone-1)
           b_dist = i - ibs
-          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
 
@@ -147,7 +147,7 @@ CONTAINS
 ! X-end boundary
         DO i = max(its,ibe-spec_zone+1), itf
           b_dist = ibe - i
-          !$acc parallel loop gang vector collapse(2) private(mu_old_s)
+          !$acc parallel loop gang vector collapse(2) private(mu_old_s) async(1)
           DO k = kts, ktf
             DO j = max(jts,b_dist+jbs+1), min(jtf,jbe-b_dist-1)
 
@@ -163,6 +163,7 @@ CONTAINS
       ENDIF
     ENDIF
 
+   !$acc wait(1)
    END SUBROUTINE spec_bdyupdate_ph
 
 !------------------------------------------------------------------------
@@ -1275,7 +1276,7 @@ CONTAINS
 !  page faults/step at 400^3, 5.0% of all host-side UM faults.  Both nests are pointwise.  The
 !  jm1/jp1 assignments are moved inside the i loop so the nest is tight enough to collapse;
 !  they depend only on j, so the values used are identical.
-     !$acc parallel loop collapse(2) private(im1,ip1,jm1,jp1)
+     !$acc parallel loop collapse(2) private(im1,ip1,jm1,jp1) async(1)
      DO j = jts,min(jte,jde-1)
      DO i = its,min(ite,ide-1)
        jm1 = max(j-1, jm1_limit)
@@ -1301,7 +1302,7 @@ CONTAINS
 
 ! Fill the atmospheric w field with smoothly decaying values
       IF (fill_w_flag) THEN
-        !$acc parallel loop collapse(3)
+        !$acc parallel loop collapse(3) async(1)
         DO j = jts,min(jte,jde-1)
         DO k = kts+1,kte
         DO i = its,min(ite,ide-1)
@@ -1311,6 +1312,7 @@ CONTAINS
         ENDDO
       ENDIF
 
+  !$acc wait(1)
   END SUBROUTINE set_w_surface
 
   SUBROUTINE lbc_fcx_gcx ( fcx , gcx , spec_bdy_width , &
@@ -1753,7 +1755,7 @@ CONTAINS
 
       INTEGER :: i , j , k
 
-      !$acc parallel loop gang vector collapse(3) private(i,j,k)
+      !$acc parallel loop gang vector collapse(3) private(i,j,k) async(1)
       DO j = jts , jte
          DO k = kts , kte
             DO i = its , ite
@@ -1762,6 +1764,7 @@ CONTAINS
          END DO
       END DO
 
+   !$acc wait(1)
    END SUBROUTINE mass_weight
   
 END MODULE module_bc_em
