@@ -12098,13 +12098,28 @@ CONTAINS
 ! with both controls deterministic. Campaign: diagnostics/rrtmg_a100_changes_20260919 (arm A5),
 ! timing job 7545578.desched1, correctness job 7545801.desched1.
 !
-! THIS VALUE IS TUNED TO COLUMNS PER RANK, AND 250x250 ON 4 RANKS CANNOT FILL AN A100.
-! The device-fill target is numSMs * blocksPerSM * vector_length = 108*2*128 = 27,648 columns
-! (20,480 on V100, 33,792 on H100), but this rank owns only 15,625, so 57% is the ceiling here and
-! any COLMAX >= 15,625 stages the identical batch. At 500x500 on 4 ranks, or 1000x1000 on 16,
-! each rank owns enough columns that 16384 would leave ~40% of the GPU idle and the cap should
-! rise. The measured evidence is ONE point -- 64 -> 123 blocks pays -7.55%; that 123 -> 216 also
-! pays is a MODEL, not a result, and the 2-rank 127-vs-215 comparison is what tests it.
+! DO NOT RAISE THIS FURTHER TO "FILL" A BIGGER GPU. That reasoning was tested and REFUTED.
+! Block-occupancy arithmetic suggested a device-fill target of numSMs*blocksPerSM*vector_length
+! = 108*2*128 = 27,648 columns, i.e. all 216 block slots. Measured on two A100s with
+! nproc_x=2,nproc_y=1 (niw=125 as here, but 250 j-rows, so the rank owns 31,250 columns and the
+! cap is what binds): COLMAX 16384 stages 16,375 columns in 128 blocks, COLMAX 27648 stages
+! 27,625 in 216 blocks, TWO launches either way so launch count is not a confound.
+!
+!   COLMAX 16384, 128 blocks   incremental radiation 2.5659 +-0.0069 s
+!   COLMAX 27648, 216 blocks                         2.5993 +-0.0066 s   +1.30% WORSE
+!
+! Three repetitions each, non-overlapping ranges (2.5611-2.5749 against 2.5922-2.6055).
+! Arm A7, timing job 7548280.desched1. So the two measured steps on this ladder are
+! 64 -> 128 blocks = -7.55% and 128 -> 216 blocks = +1.30%: the win is ESCAPING STARVATION,
+! and there is a plateau below full residency past which the larger staging footprint costs
+! more than the extra parallelism buys. This reproduces the non-monotonic, early-arriving
+! plateau the V100 sweep above already reported -- that sweep was the better guide, and the
+! occupancy arithmetic was not.
+!
+! CONSEQUENCE FOR OTHER DOMAINS: the optimum is a COLUMN COUNT near 16k, not a share of the
+! device, so 16384 does not need to grow with the domain. At 500x500 on 4 ranks it stages
+! 16,250 columns in 127 blocks -- already at the measured optimum. The peak has only been
+! bracketed between 64 and 216 blocks, not located; a finer sweep would place it.
     integer, parameter :: RRTMG_SW_COLMAX = 16384
     integer :: jc0, jc1, nrowmax, niw, nslot
 ! PHASE RRTMG SW step 17 -- WIDENED PER-COLUMN SCRATCH and the hoisted host state.

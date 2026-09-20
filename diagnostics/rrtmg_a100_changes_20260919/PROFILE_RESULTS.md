@@ -284,3 +284,62 @@ A5 clears both gates: **-7.55% with zero bit change.**
    before `rtrnmc` so transport and coefficient preparation can map independently -- which
    does not depend on lane coalescing.
 4. The step-45 managed-memory transient still has no mechanism.
+
+---
+
+# Addendum 2, 2026-09-20: the device-fill model is refuted
+
+Arm A7 = A4 chain with `RRTMG_SW_COLMAX = 27648`, the block-occupancy target
+`numSMs * blocksPerSM * vector_length` = 108*2*128. Build `7548274.desched1`, relink
+`7548275.desched1` (only the two RRTMG objects differ among 747 archive members),
+timing `7548280.desched1`.
+
+Measured on **two** A100s with `nproc_x=2, nproc_y=1`, which keeps `niw=125` exactly as in
+the four-rank runs but gives each rank 250 j-rows and 31,250 columns, so the cap is what
+binds rather than the rank size. Both arms issue TWO launches, so launch count cannot
+confound the comparison.
+
+| Arm | COLMAX | columns staged | blocks | launches | Incremental radiation (s) | vs A5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A5 | 16384 | 16,375 | 128 | 2 | 2.5659 +-0.0069 | -- |
+| A7 | 27648 | 27,625 | 216 | 2 | 2.5993 +-0.0066 | **+1.30%** |
+
+Three repetitions each, three interleaved orders, non-overlapping ranges (A5 2.5611-2.5749,
+A7 2.5922-2.6055).
+
+**Filling the remaining block slots costs 1.30%; it does not pay.** The two measured steps on
+this ladder are therefore:
+
+    64  -> 128 blocks   -7.55%    (arm A4 -> A5, four ranks)
+    128 -> 216 blocks   +1.30%    (arm A5 -> A7, two ranks)
+
+So the A5 win is **escaping starvation**, not approaching residency, and there is a plateau
+below full occupancy past which the larger staging footprint costs more than the extra
+parallelism buys. This reproduces the non-monotonic, early-arriving plateau that the original
+V100 `COLMAX` sweep already recorded in `phys/module_ra_rrtmg_sw.F`. **That sweep was the
+better guide; the block-occupancy arithmetic in section 3 was not**, and the recommendation
+in section A3 item 2 -- make the batch device-adaptive -- is withdrawn.
+
+Two consequences:
+
+1. **16384 does not need to grow with the domain.** The optimum is a column count near 16k,
+   not a share of the device. At 500x500 on four ranks, 16384 stages 16,250 columns in 127
+   blocks, already at the measured optimum. The adaptive-batch work would have targeted the
+   wrong number.
+2. **The peak is bracketed, not located.** All that is established is that it lies between
+   64 and 216 blocks. A finer sweep (say 12288, 16384, 20480) would place it; the present
+   evidence only says 16384 beats both 8192 and 27648.
+
+The committed source comment and `patches/rrtmg_sw_column_port/README.md` asserted the
+device-fill target and predicted the cap should rise at larger domains. Both were written
+before this measurement and are corrected in the follow-up commit.
+
+## Revised next work
+
+1. `RRTMG_SW_COLMAX = 16384` is installed and correct; **do not make it adaptive.**
+2. Optional: a three-point sweep to locate the plateau exactly. Low value -- the arms either
+   side of 16384 are 8192 (-7.55% worse) and 27648 (+1.30% worse), so the remaining headroom
+   is bounded by roughly one percent.
+3. LW's lever remains reducing live state (splitting the kernel before `rtrnmc`). The lane
+   mapping is closed on both devices.
+4. The step-45 managed-memory transient still has no mechanism.

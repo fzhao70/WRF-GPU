@@ -24,9 +24,23 @@ one launch of 123 blocks. **Measured -7.55% on incremental radiation cost and bi
 on all 301 wrfout variables**, campaign `diagnostics/rrtmg_a100_changes_20260919`
 (`PROFILE_RESULTS.md`, arm A5).
 
-**The value is tuned to columns per rank, not to the device alone.** The device-fill target is
-`numSMs * blocksPerSM * vector_length` = 27,648 on A100, 20,480 on V100, 33,792 on H100, but
-a 250x250 rank owns only 15,625 columns, so 57% of the A100 is the ceiling at this problem
-size and any COLMAX >= 15,625 is equivalent. At 500x500 on 4 ranks and above, 16384 would
-leave about 40% of the GPU idle. That 123 -> 216 blocks still pays is a MODEL extrapolated
-from the single measured step 64 -> 123; it has not been measured.
+**Do not raise it further to fill a bigger GPU -- that was tested and refuted.** The
+block-occupancy target `numSMs * blocksPerSM * vector_length` = 27,648 columns on A100 (all
+216 block slots) was built as arm A7 and measured on two A100s with `nproc_x=2,nproc_y=1`,
+where the rank owns 31,250 columns so the cap is what binds:
+
+| COLMAX | columns staged | blocks | launches | incremental radiation |
+|---:|---:|---:|---:|---:|
+| 16384 | 16,375 | 128 | 2 | 2.5659 +-0.0069 s |
+| 27648 | 27,625 | 216 | 2 | 2.5993 +-0.0066 s (**+1.30% worse**) |
+
+Three repetitions each, non-overlapping ranges, timing job `7548280.desched1`. The two
+measured steps are therefore **64 -> 128 blocks = -7.55%** and **128 -> 216 blocks = +1.30%**:
+the win is escaping starvation, and there is a plateau below full residency. This reproduces
+the non-monotonic, early plateau the V100 sweep reported; that sweep was the better guide and
+the occupancy arithmetic was not.
+
+The optimum is a **column count near 16k, not a share of the device**, so the value does not
+need to grow with the domain: at 500x500 on 4 ranks, 16384 stages 16,250 columns in 127
+blocks, already at the measured optimum. The peak is bracketed between 64 and 216 blocks, not
+located.
