@@ -10,6 +10,9 @@
 #             (RRTM/CAM tables, ozone, land tables, ...) plus the three files WRF reads at run
 #             time.  run_a100.pbs links every entry of run/ into the per-job run directory.
 #
+# vario.txt is deliberately NOT linked.  The namelists leave iofields_filename unset, so the
+# runs write standard wrfout fields only; a copy is kept in each arm's provenance/.
+#
 # wrfbdy/wrfinput/wrflowinp go in run/; wrffdda_d01 does NOT, because it is the 5 km file at
 # every resolution and grid_fdda=0 means nothing opens it.  It is linked in inputs/ only,
 # because it was named as a supplied input.  See PLAN.md.

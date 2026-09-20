@@ -13,10 +13,18 @@
  end_hour                            = 00,   00,   00, 00,
  interval_seconds                    = 21600
  input_from_file                     = .true.,.true.,.true.,.true.,
- history_interval                    = 20, 20, 20, 20,
- frames_per_outfile                  = 10, 10, 10, 10,
+ ! Output frequency matches the reference CPU namelist exactly
+ ! (/glade/derecho/scratch/srahimi/GPUTesting/em_real_clean_5km/namelist.input, byte-identical
+ ! to 5km/em_real/namelist.input): hourly history, 4 frames per file, restart every 10 days.
+ ! CONSEQUENCE FOR TIMING: a 20-minute run writes history at t=0 only, i.e. BEFORE the first
+ ! timed step, so the timing window now contains no history write.  The phase-13 5 km numbers
+ ! (1.15545 s/step on 4xV100 job 5950438, 1.00787 on 4xA100 job 7499011) were taken with
+ ! history_interval=20, which put one write inside the window.  They are not comparable to
+ ! anything measured with this file.
+ history_interval                    = 60,  360,   360, 360,
+ frames_per_outfile                  = 4, 1, 1, 1,
  restart                             = .false.,
- restart_interval                    = 100000,
+ restart_interval                    = 14400,
 
  write_hist_at_0h_rst                = .true.,
  adjust_output_times                 = .true.,
@@ -34,8 +42,10 @@
  auxinput4_interval_m                = 360, 360, 360, 360,
 
  !Outputs
- ! Source vario.txt is unreadable (mode 0600); use standard history fields.
- ! Restore iofields_filename = "vario.txt" after obtaining a readable copy.
+ ! Standard history fields, NOT the reference's custom vario.txt list.  Phase 17 matches the
+ ! reference CPU namelist on output INTERVAL only; the field selection and the extra streams are
+ ! deliberately not reproduced, because the arms exist to be timed and compared, not to deliver
+ ! the reference's diagnostics.  vario.txt is kept in provenance/ if it is ever wanted.
  ignore_iofields_warning             = .true.,
 
  auxhist14_outname                   = "wrf5min_d<domain>_<date>",
@@ -51,7 +61,9 @@
  auxhist22_outname = "wrf2d_d<domain>_<date>",
  auxhist22_interval = 60, 60, 60, 60
  frames_per_auxhist22 = 24, 24, 24, 24,
- io_form_auxhist22 = 0  ! Custom stream depends on the source Registry/vario.txt.
+ io_form_auxhist22 = 0
+ ! wrfout ONLY.  Streams 13, 14 and 22 are all off: 13 and 14 are off in the reference too, and
+ ! 22 (the hourly wrf2d file) is off here because it needs the vario.txt field list.
 
 
  debug_level 			     = 0,

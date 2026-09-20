@@ -80,9 +80,17 @@ half the assumed ceiling, so that an estimate that is 2x optimistic still fits:
 | 1 km | 5.70 GB | **963 GB** |
 
 plus one restart file per segment, each of the same order as a history frame. Scratch had 11 TB
-free on 2026-09-20. **Run one resolution's 7-day production at a time**, and if the run is for
-timing rather than for science, set `history_interval` high enough that nothing is written —
-a 5.7 GB write at 1 km lands inside a step and is charged to it.
+free on 2026-09-20. **Run one resolution's 7-day production at a time.**
+
+These are wrfout only. Streams 13, 14 and 22 are all off, so nothing else is written; the
+356.3 MB/frame anchor was measured on exactly this field set.
+
+**The 20-minute timing runs now write nothing inside their window.** With `history_interval=60`
+matching the reference, a 20-minute run writes history and `wrf2d` at t=0 only, which is before
+the first timed step. That makes the timing cleaner, but it also means the quilting rank is idle
+throughout and the phase-13 5 km numbers (1.15545 s/step on 4xV100 job 5950438, 1.00787 on
+4xA100 job 7499011) are NOT comparable — those were taken with `history_interval=20`, which put
+one write inside the window.
 
 ## The 1 km 1-GPU arm is the one that may not behave
 

@@ -27,7 +27,7 @@
 #   SEG_HOURS and resume rather than raising walltime past the queue limit.
 #
 # DISK.  Hourly history for 7 days is 169 frames at 0.36 GB each = 60 GB for this
-# resolution, plus one restart file per segment.  Check quota before starting, and do not run
+# resolution (wrfout only; streams 13, 14 and 22 are off), plus one restart file per segment.  Check quota before starting, and do not run
 # more than one resolution's 7-day production at a time.
 set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100

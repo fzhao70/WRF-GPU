@@ -34,8 +34,10 @@
  auxinput4_interval_m                = 360, 360, 360, 360,
 
  !Outputs
- ! Source vario.txt is unreadable (mode 0600); use standard history fields.
- ! Restore iofields_filename = "vario.txt" after obtaining a readable copy.
+ ! Standard history fields, NOT the reference's custom vario.txt list.  Phase 17 matches the
+ ! reference CPU namelist on output INTERVAL only; the field selection and the extra streams are
+ ! deliberately not reproduced, because the arms exist to be timed and compared, not to deliver
+ ! the reference's diagnostics.  vario.txt is kept in provenance/ if it is ever wanted.
  ignore_iofields_warning             = .true.,
 
  auxhist14_outname                   = "wrf5min_d<domain>_<date>",
@@ -51,7 +53,9 @@
  auxhist22_outname = "wrf2d_d<domain>_<date>",
  auxhist22_interval = 60, 60, 60, 60
  frames_per_auxhist22 = 24, 24, 24, 24,
- io_form_auxhist22 = 0  ! Custom stream depends on the source Registry/vario.txt.
+ io_form_auxhist22 = 0
+ ! wrfout ONLY.  Streams 13, 14 and 22 are all off: 13 and 14 are off in the reference too, and
+ ! 22 (the hourly wrf2d file) is off here because it needs the vario.txt field list.
 
 
  debug_level 			     = 0,
