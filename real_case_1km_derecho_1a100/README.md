@@ -79,6 +79,29 @@ that arm made to the source configuration and that still apply here:
 - The inputs are symlinked read-only out of `/glade/derecho/scratch/srahimi/GPUTesting/1km/em_real`, not copied. Nothing here
   writes to them.
 
+## The 7-day production run
+
+`namelist.input` above is the **timing** configuration: 20 simulated minutes, fixed dt, one job.
+`namelist.input.7day` plus `run_7day.pbs` is the **production** configuration the source namelist
+asks for: the full 7 simulated days, the **adaptive** time step, hourly history, run as a chain of
+42 restart segment(s) of 4 simulated hours each because a single job cannot hold it.
+
+| | |
+| --- | --- |
+| Estimated wall clock, 7 days | **165.0 h** (6.9 days) on 1 A100(s) |
+| Estimated per segment | 3.9 h; walltime requested 08:00:00 |
+| History output | 169 frames x 5.70 GB = **963 GB** |
+
+```bash
+qsub run_7day.pbs      # segment 0; each segment resubmits the next
+```
+
+**The estimate is an extrapolation and the step count is not known in advance** — the adaptive
+stepper has never been run at this resolution on this case. The first segment prints the mean dt
+it chose and the mean s/step; rescale before committing to the rest of the chain. The derivation,
+its assumptions and the disk and queue limits are in
+`diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md`.
+
 ## What has not been established
 
 - **Nothing in this directory has been run.** There is no reference number for this resolution

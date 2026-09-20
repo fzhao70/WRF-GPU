@@ -75,6 +75,19 @@ port work to a change of resolution.
 - The source namelists differ from each other in exactly four lines: `e_we`, `e_sn`, `dx`, `dy`.
   Everything else — physics, `spec_bdy_width=15`, `specified=.true.`, `radt=5` — is identical.
 
+## Production runs are a separate thing
+
+The nine arms above are the **timing** configuration: 20 simulated minutes, fixed dt, one job per
+arm. Each arm also carries `namelist.input.7day` and `run_7day.pbs`, which run the source
+namelist's full **7 simulated days** with the adaptive stepper and hourly history, as a chain of
+restart segments. Estimated cost, extrapolated from the one measured anchor and never verified at
+these resolutions: **1.4 h** (5 km), **8.1 h** (2.5 km) and **64 h** (1 km) on 4 x A100, rising to
+3.5 h / 21 h / 165 h on one. History output is 60 GB / 241 GB / 963 GB. Derivation, assumptions
+and limits: `RUNTIME_7DAY.md`.
+
+Do not read a scaling number off a 7-day job: with adaptive stepping the arms do not take the
+same number of steps.
+
 ## Order of work
 
 1. `bash real_case_multires_derecho_build/refresh_sources.sh`
