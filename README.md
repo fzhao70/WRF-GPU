@@ -7,7 +7,12 @@ How to configure, build, run and verify it is in **[README.GPU.md](README.GPU.md
 WRF readme is preserved at the bottom of this file.
 
 Current branch: `phase17_real_multi_resolution`, opened 2026-09-20 off `phase16_async_overlap`
-at `a0ca77806`. Last phase completed: **Phase 16** (2026-09-19).
+at `a0ca77806`. Last phase completed: **Phase 16** (2026-09-19). Phase 17 takes the same real
+case to **2.5 km (500x500x60) and 1 km (1000x1000x60)** at 1, 2 and 4 A100s, because every
+number below was measured at 250x250x60 and the port's open problems — 2->4 GPU scaling, the
+RRTMG batch size, managed-memory behaviour — are all size-dependent. Its nine arms are built and
+its assumptions are written down; **nothing in it has been run**. See
+`diagnostics/phase17_multires_20260920/PLAN.md`.
 
 Phases 14-16 were one continuous line of work on the **ordinary (non-radiation) step** of the
 250x250x60 real case on 4 x A100, and they are the reason the fork is now faster than a CPU node
@@ -222,6 +227,7 @@ Per-phase records for the current line of work, all under `diagnostics/`:
 | 16 — asynchronous execution | `diagnostics/phase16_async_overlap_20260919/` — `PLAN.md`, `RESULTS.md`, `STAGE0/2A/2B/2C/4_RESULTS.md`, `PROBE_RESULTS.md`, `stage2/DESIGN.md` |
 | RRTMG on V100 | `diagnostics/rrtmg_v100_port_20260917/` — `PLAN.md` and `candidates/*/RESULTS.md` |
 | RRTMG on A100 | `diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md` (with its two addenda) |
+| 17 — the real case at three resolutions, 1 to 4 GPUs | `diagnostics/phase17_multires_20260920/PLAN.md`; the nine arms are `real_case_{5km,2.5km,1km}_derecho_{1,2,4}a100/` and the shared build is `real_case_multires_derecho_build/` — **scaffolding only, nothing run** |
 | Derecho A100 hardware arms (pre-phase-14 baseline) | `real_case_5km_derecho_{1,2,4}a100/RESULTS.md` — **superseded on performance**, see above |
 
 Only markdown records and small result packets under `diagnostics/` are tracked; the run trees,
