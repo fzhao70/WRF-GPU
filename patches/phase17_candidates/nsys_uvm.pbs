@@ -1,0 +1,94 @@
+#!/bin/bash
+#PBS -N p17_nsys_uvm
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase17_surface_driver_port_20260920/logs/nsys.log
+#
+# Attribute surf_driver's host time on the CURRENT baseline binary.  No rebuild.
+#
+# Under -gpu=mem:managed a host loop that touches device-resident data pays a page fault, so
+# the CPU-fault table grouped by source location is the direct proxy for where the host time
+# in a ported routine goes.  This is the phase-15 technique (diagnostics/phase15_uvm_attrib_
+# 20260918), re-run against the phase-17 baseline because the weights have moved: phase 15
+# actions 2 and 3 and the phase-16 async port all landed after that ranking was taken.
+#
+# RANKING ONLY.  nsys buckets inflate this project's numbers 2.18x to 9x; use the ORDER of the
+# rows, never their magnitude, and never compare a profiled step time to a clean one.
+#
+# Rank 0 only, so the trace stays small and one process's addresses stay self-consistent --
+# phase 15 lost a run to joining a trace against another process's address map.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+D="$ROOT/diagnostics/phase17_surface_driver_port_20260920"
+BASE="$ROOT/real_case_multires_derecho_build"
+CASE="${CASE:-$ROOT/real_case_5km_derecho_4a100}"
+MINUTES="${MINUTES:-40}"
+DELAY="${DELAY:-60}"       # seconds of wall clock to skip: init, so the table is stepping only
+DUR="${DUR:-45}"           # seconds to capture
+NGPU=4; RANKS=5
+
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+LOG="$D/logs/nsys.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+trap 'echo "JOB_END status=$?"; date' EXIT
+
+( cd "$BASE/bin" && sha256sum -c SHA256SUMS >/dev/null ) || exit 1
+echo "baseline : $(awk '/wrf.exe/{print substr($1,1,16)}' "$BASE/bin/SHA256SUMS")"
+echo "case     : $CASE   ${MINUTES} min, capture -y $DELAY -d $DUR"
+
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA
+export WRF_NGPU=$NGPU
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+export NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE: $(hostname)"
+nvidia-smi --query-gpu=index,name --format=csv,noheader | tee "$LOG/gpus.txt"
+grep -q A100 "$LOG/gpus.txt" || { echo 'expected A100' >&2; exit 1; }
+
+# nsys wraps rank 0 only
+cat > "$LOG/wrap.sh" <<WRAP
+#!/bin/bash
+set -u
+if [[ \${OMPI_COMM_WORLD_RANK:-1} -eq 0 ]]; then
+  exec nsys profile --force-overwrite true -o "$LOG/rank0" \\
+       --trace=cuda,nvtx,openacc --cuda-um-cpu-page-faults=true --cuda-um-gpu-page-faults=true \\
+       --sample=none --cpuctxsw=none -y $DELAY -d $DUR \\
+       "\$@"
+else
+  exec "\$@"
+fi
+WRAP
+chmod +x "$LOG/wrap.sh"
+
+d="$D/runs/nsys.${PBS_JOBID}"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1
+for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+cp "$CASE/namelist.input" namelist.input
+sed -i "s/^ run_minutes  *=.*/ run_minutes                         = ${MINUTES},/" namelist.input
+cp --remove-destination "$BASE/bin/wrf.exe" ./wrf.exe
+
+t0=$(date +%s)
+mpiexec --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" "$LOG/wrap.sh" ./wrf.exe > wrf.log 2>&1
+rc=$?; t1=$(date +%s)
+n=$(grep -c 'Timing for main' rsl.error.0000 2>/dev/null || echo 0)
+echo "exit=$rc steps=$n wall=$((t1-t0))s"
+[[ $rc -eq 0 && $n -gt 0 ]] || { tail -40 wrf.log; tail -20 rsl.error.0000 2>/dev/null; exit 1; }
+grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > "$LOG/steps.txt"
+awk 'NR>3{s+=$1;c++} END{if(c)printf "profiled mean %.5f s/step over %d steps (clean baseline 0.31577)\n",s/c,c}' "$LOG/steps.txt"
+
+REP="$LOG/rank0.nsys-rep"
+[[ -s "$REP" ]] || { echo "no nsys report written" >&2; exit 1; }
+ls -l "$REP"
+
+echo; echo '=== Unified Memory CPU page faults, by source location ==='
+timeout 2400 nsys stats --force-export=true --report um_cpu_page_faults_sum --format table "$REP" \
+    2>"$LOG/stats.err" | tee "$LOG/um_cpu_page_faults_sum.txt" | head -60
+echo; echo '=== Unified Memory totals ==='
+timeout 1200 nsys stats --report um_total_sum --format table "$REP" 2>>"$LOG/stats.err" | tee "$LOG/um_total_sum.txt"
+echo; echo '=== OpenACC regions ==='
+timeout 1200 nsys stats --report openacc_sum --format table "$REP" 2>>"$LOG/stats.err" \
+    | tee "$LOG/openacc_sum.txt" | head -40
+echo; echo "artifacts: $LOG"
