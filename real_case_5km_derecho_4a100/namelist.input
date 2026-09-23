@@ -77,13 +77,8 @@
  /
 
  &domains
- time_step                           = 40,
- use_adaptive_time_step              = .false.
- ! dt=40 is the value the adaptive stepper settled on in production job 5938244.  Fixing the
- ! step re-arms WRF sanity check dt/dx=8.46 s/km > default 6.0, which adaptive stepping
- ! bypasses.  Raised past the value WRF itself printed so this arm does the SAME work per
- ! step as production; the step size is unchanged, only the advisory threshold.
- reasonable_time_step_ratio          = 9.0
+ time_step                           = 120,
+ use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51

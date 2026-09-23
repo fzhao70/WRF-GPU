@@ -14,14 +14,14 @@
 # 7 days, ADAPTIVE time step, hourly history -- and its step count is therefore not known in
 # advance.  Do not read a scaling number off this job.
 #
-# CHAINED RESTARTS.  3 segment(s) of 56 simulated hours each.  Every segment writes a
+# CHAINED RESTARTS.  4 segment(s) of 42 simulated hours each.  Every segment writes a
 # restart at its end and resubmits the next one; the chain state lives in chain/state.txt and is
 # the only thing that says where the run is.  All segments share ONE working directory,
 # runs/7day, because WRF restarts read wrfrst_d01_<date> from the working directory and the
 # history files have to accumulate somewhere.
 #
 # ESTIMATED COST (extrapolated, never measured at this resolution -- see diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md):
-#   3.7 h per segment, 11.2 h for the whole 7 days on 2 A100(s).
+#   2.8 h per segment, 11.2 h for the whole 7 days on 2 A100(s).
 #   Walltime requested is 12:00:00, the assumed Derecho ceiling, on every segment of every
 #   arm -- the segment estimate is an extrapolation, so the margin is deliberately the largest
 #   the queue allows rather than a multiple of a number that has never been checked.  If a
@@ -35,8 +35,8 @@ set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_2a100
 NGPU=2
 RANKS=3
-SEG_HOURS=56
-NSEG=3
+SEG_HOURS=42
+NSEG=4
 BASE_EPOCH=$(date -u -d '2020-07-15 00:00:00' +%s)
 
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
@@ -132,6 +132,9 @@ grep 'Timing for main' rsl.out.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; 
 NEXT=$((SEG+1))
 NEXT_EPOCH=$(( BASE_EPOCH + NEXT * SEG_HOURS * 3600 ))
 NEXT_RST="wrfrst_d01_$(date -u -d "@$NEXT_EPOCH" +%Y-%m-%d_%H:00:00)"
+# io_form_restart=11: the PnetCDF writer turns ':' into '_' (external/io_pnetcdf/wrf_io.F90:1258)
+# but its reader opens the colon name unchanged (line 981), so link the colon name to the file.
+[[ -s "${NEXT_RST//:/_}" ]] && ln -sfn "${NEXT_RST//:/_}" "$NEXT_RST"
 if [[ $NEXT -lt $NSEG ]]; then
     [[ -s "$NEXT_RST" ]] || { echo "segment $SEG finished but did not write $NEXT_RST -- chain stopped" >&2; exit 1; }
 fi

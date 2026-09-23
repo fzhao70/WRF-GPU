@@ -16,7 +16,7 @@
  history_interval                    = 60,  360,   360, 360,
  frames_per_outfile                  = 4, 1, 1, 1,
  restart                             = @RESTART@,
- restart_interval                    = 1680,
+ restart_interval                    = 1440,
 
  write_hist_at_0h_rst                = .true.,
  adjust_output_times                 = .true.,
@@ -69,25 +69,14 @@
  /
 
  &domains
- ! PRODUCTION CONFIGURATION -- adaptive stepping, unlike namelist.input.
- !
- ! A fixed step is what makes the 30-step timing window a clean A/B.  Over 7 simulated days a
- ! single CFL excursion with a fixed step ends the run, so this file uses the adaptive stepper
- ! the source namelist specifies and time_step below is only the starting value.
- !
- ! CONSEQUENCE FOR TIMING: the step count of a 7-day run is NOT known in advance.  The runtime
- ! estimate in diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md assumes dt=20 s throughout, i.e. the 8.0 s/km the 5 km production
- ! run settled on (job 5938244).  That has never been tested at this resolution.  If the
- ! adaptive stepper settles lower, the run takes proportionally longer -- read the mean dt the
- ! first segment reports and rescale the estimate before committing to the rest of the chain.
- time_step                           = 20,
+ time_step                           = 120,
  use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51
- starting_time_step                  = 20,
- max_time_step                       = -1,
- min_time_step                       = -1,
+ starting_time_step                  = 180
+ max_time_step                       = -1
+ min_time_step                       = -1
  time_step_fract_num                 = 0,
  time_step_fract_den                 = 1,
 

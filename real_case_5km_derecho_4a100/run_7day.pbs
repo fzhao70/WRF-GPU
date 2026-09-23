@@ -2,7 +2,7 @@
 #PBS -N p17_5km_4g_7d
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
 #PBS -l walltime=12:00:00
 #PBS -j oe
 #PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/logs/run7day.pbs.log
@@ -14,27 +14,31 @@
 # 7 days, ADAPTIVE time step, hourly history -- and its step count is therefore not known in
 # advance.  Do not read a scaling number off this job.
 #
-# CHAINED RESTARTS.  1 segment(s) of 168 simulated hours each.  Every segment writes a
-# restart at its end and resubmits the next one; the chain state lives in chain/state.txt and is
-# the only thing that says where the run is.  All segments share ONE working directory,
-# runs/7day, because WRF restarts read wrfrst_d01_<date> from the working directory and the
-# history files have to accumulate somewhere.
+# ONE SEGMENT.  1 segment of 168 simulated hours -- the whole 7 days in a single job.  The
+# chain machinery below is kept but never fires a second segment; chain/state.txt still
+# records where the run is.  Working directory is runs/7day.
 #
-# ESTIMATED COST (extrapolated, never measured at this resolution -- see diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md):
-#   1.4 h per segment, 1.4 h for the whole 7 days on 4 A100(s).
-#   Walltime requested is 12:00:00, the assumed Derecho ceiling, on every segment of every
-#   arm -- the segment estimate is an extrapolation, so the margin is deliberately the largest
-#   the queue allows rather than a multiple of a number that has never been checked.  If a
-#   segment is still killed for walltime the chain stops with the PREVIOUS segment's restart
-#   intact; shorten SEG_HOURS and resume, since walltime cannot go higher.
+# MEASURED COST (job 7549752, 2026-09-20, this arm, and it COMPLETED): 168 simulated hours in
+# 4917 s = 1.37 h against the 12:00:00 requested.  15120 steps at a median 0.1605 s/step with
+# the adaptive stepper sitting at dt=40 s -- the same dt the CPU reference settles on at this
+# resolution.  50 GB of output in runs/7day, restart 1.52 GB.
 #
-# DISK.  Hourly history for 7 days is 169 frames at 0.36 GB each = 60 GB for this
-# resolution (wrfout only; streams 13, 14 and 22 are off), plus one restart file per segment.  Check quota before starting, and do not run
-# more than one resolution's 7-day production at a time.
+# NO I/O QUILTING.  nio_tasks_per_group=0, hence RANKS=4: there is no separate I/O server
+# rank.  Unlike the 2.5 km arm this is NOT a bug fix -- the 5 km records are small enough that
+# the quilt server's signed-int gather never overflowed, and job 7549752 ran clean with
+# quilting on.  It is turned off for consistency: the CPU reference runs unquilted, the 1 km
+# and 2.5 km arms must run unquilted, and io_form 11 (PnetCDF) already has every rank writing
+# its own patch, so the quilt buys only async overlap -- 3.55%% of main-loop time here.
+# CONSEQUENCE: a re-run will not reproduce 4917 s exactly, because the I/O path has changed.
+#
+# DISK.  Hourly history for 7 days is 169 frames at 0.31 GB each = 50 GB for this resolution
+# (wrfout only; streams 13, 14 and 22 are off), plus one 1.52 GB restart at the end of the
+# run.  Check quota before starting, and do not run more than one resolution's 7-day
+# production at a time.
 set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100
 NGPU=4
-RANKS=5
+RANKS=4
 SEG_HOURS=168
 NSEG=1
 BASE_EPOCH=$(date -u -d '2020-07-15 00:00:00' +%s)
@@ -132,6 +136,9 @@ grep 'Timing for main' rsl.out.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; 
 NEXT=$((SEG+1))
 NEXT_EPOCH=$(( BASE_EPOCH + NEXT * SEG_HOURS * 3600 ))
 NEXT_RST="wrfrst_d01_$(date -u -d "@$NEXT_EPOCH" +%Y-%m-%d_%H:00:00)"
+# io_form_restart=11: the PnetCDF writer turns ':' into '_' (external/io_pnetcdf/wrf_io.F90:1258)
+# but its reader opens the colon name unchanged (line 981), so link the colon name to the file.
+[[ -s "${NEXT_RST//:/_}" ]] && ln -sfn "${NEXT_RST//:/_}" "$NEXT_RST"
 if [[ $NEXT -lt $NSEG ]]; then
     [[ -s "$NEXT_RST" ]] || { echo "segment $SEG finished but did not write $NEXT_RST -- chain stopped" >&2; exit 1; }
 fi

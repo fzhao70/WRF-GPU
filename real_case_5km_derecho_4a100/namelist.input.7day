@@ -69,25 +69,14 @@
  /
 
  &domains
- ! PRODUCTION CONFIGURATION -- adaptive stepping, unlike namelist.input.
- !
- ! A fixed step is what makes the 30-step timing window a clean A/B.  Over 7 simulated days a
- ! single CFL excursion with a fixed step ends the run, so this file uses the adaptive stepper
- ! the source namelist specifies and time_step below is only the starting value.
- !
- ! CONSEQUENCE FOR TIMING: the step count of a 7-day run is NOT known in advance.  The runtime
- ! estimate in diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md assumes dt=40 s throughout, i.e. the 8.0 s/km the 5 km production
- ! run settled on (job 5938244).  That has never been tested at this resolution.  If the
- ! adaptive stepper settles lower, the run takes proportionally longer -- read the mean dt the
- ! first segment reports and rescale the estimate before committing to the rest of the chain.
- time_step                           = 40,
+ time_step                           = 120,
  use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51
- starting_time_step                  = 40,
- max_time_step                       = -1,
- min_time_step                       = -1,
+ starting_time_step                  = 180
+ max_time_step                       = -1
+ min_time_step                       = -1
  time_step_fract_num                 = 0,
  time_step_fract_den                 = 1,
 
@@ -230,6 +219,13 @@
  /
 
  &namelist_quilt
- nio_tasks_per_group = 1,
+ ! QUILTING OFF.  Not a bug fix here: at 5 km the records are small enough that the quilt
+ ! server's single collect_on_comm gather never passes INT_MAX, and job 7549752 completed
+ ! all 168 h with quilting on.  It is off for consistency with the CPU reference (which
+ ! runs nio_tasks_per_group=0) and with the 1 km and 2.5 km arms, which have no choice --
+ ! their restart records are 24 GB and 6 GB and overflow the signed-int displacement.
+ ! io_form 11 is PnetCDF, so each rank writes its own patch and nothing is gathered; the
+ ! only loss is async I/O overlap, 3.55%% of main-loop time in job 7549752.
+ nio_tasks_per_group = 0,
  nio_groups = 1,
  /

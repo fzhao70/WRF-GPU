@@ -77,16 +77,8 @@
  /
 
  &domains
- time_step                           = 8,
- use_adaptive_time_step              = .false.
- ! dt=8 holds dt/dx at 8.0 s/km, the ratio the 5 km arm runs at (40 s / 5 km), so every
- ! resolution does the same work per step per unit CFL and the comparison is of resolution
- ! rather than of time-step policy.  The 5 km value itself is what the adaptive stepper settled
- ! on in production job 5938244.  These two values are NOT measured -- no adaptive run has been
- ! made at 2.5 km or 1 km on this case.  Fixing the step re-arms a WRF sanity check on dt/dx
- ! that adaptive stepping bypasses; reasonable_time_step_ratio below raises the advisory
- ! threshold past it, and changes nothing about the step size.
- reasonable_time_step_ratio          = 9.0
+ time_step                           = 120,
+ use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51
@@ -235,6 +227,20 @@
  /
 
  &namelist_quilt
- nio_tasks_per_group = 1,
+ ! QUILTING OFF AT 1 km, and only at 1 km.  io_form 11 alone does NOT fix the overflow: the
+ ! quilt server buffers the WHOLE history record and gathers it in one call
+ ! (module_io_quilt_old.F:718 ALLOCATE(obuf(obufsize)) then one collect_on_comm), so at 1 km
+ ! that single gather is 5.7 GB and displace[] passes INT_MAX.  Measured: PNETCDF_QUILT was
+ ! compiled in and quilt_pnc was in the binary (34 symbols), and job 7549754 still aborted with
+ ! the identical displace[2] = -1829142424.
+ ! With quilting off the PnetCDF path writes each rank's own patch --
+ ! frame/module_io.F:2689 sets starts=PatchStart, ends=PatchEnd and calls ext_pnc_write_field,
+ ! which never gathers.  The only collect_on_comm outside the quilt modules is in
+ ! wrf_patch_to_global_generic / wrf_global_to_patch_generic, and the PnetCDF write path calls
+ ! neither.  Cost: no async I/O overlap, worth -9.95%% wall at 11 writes/600 steps and -1.16%%
+ ! at 2 writes by PHASE10_TRACK_P_RESULTS.md.
+ ! 5 km and 2.5 km keep quilting: their records (0.36 and 1.43 GB) are under the limit and both
+ ! are running.
+ nio_tasks_per_group = 0,
  nio_groups = 1,
  /

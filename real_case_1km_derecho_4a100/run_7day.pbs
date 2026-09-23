@@ -2,7 +2,7 @@
 #PBS -N p17_1km_4g_7d
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
 #PBS -l walltime=12:00:00
 #PBS -j oe
 #PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_4a100/logs/run7day.pbs.log
@@ -14,7 +14,7 @@
 # 7 days, ADAPTIVE time step, hourly history -- and its step count is therefore not known in
 # advance.  Do not read a scaling number off this job.
 #
-# CHAINED RESTARTS.  12 segment(s) of 14 simulated hours each.  Every segment writes a
+# CHAINED RESTARTS.  14 segment(s) of 12 simulated hours each.  Every segment writes a
 # restart at its end and resubmits the next one; the chain state lives in chain/state.txt and is
 # the only thing that says where the run is.  All segments share ONE working directory,
 # runs/7day, because WRF restarts read wrfrst_d01_<date> from the working directory and the
@@ -34,9 +34,9 @@
 set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_4a100
 NGPU=4
-RANKS=5
-SEG_HOURS=14
-NSEG=12
+RANKS=4
+SEG_HOURS=12
+NSEG=14
 BASE_EPOCH=$(date -u -d '2020-07-15 00:00:00' +%s)
 
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
@@ -132,6 +132,9 @@ grep 'Timing for main' rsl.out.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; 
 NEXT=$((SEG+1))
 NEXT_EPOCH=$(( BASE_EPOCH + NEXT * SEG_HOURS * 3600 ))
 NEXT_RST="wrfrst_d01_$(date -u -d "@$NEXT_EPOCH" +%Y-%m-%d_%H:00:00)"
+# io_form_restart=11: the PnetCDF writer turns ':' into '_' (external/io_pnetcdf/wrf_io.F90:1258)
+# but its reader opens the colon name unchanged (line 981), so link the colon name to the file.
+[[ -s "${NEXT_RST//:/_}" ]] && ln -sfn "${NEXT_RST//:/_}" "$NEXT_RST"
 if [[ $NEXT -lt $NSEG ]]; then
     [[ -s "$NEXT_RST" ]] || { echo "segment $SEG finished but did not write $NEXT_RST -- chain stopped" >&2; exit 1; }
 fi

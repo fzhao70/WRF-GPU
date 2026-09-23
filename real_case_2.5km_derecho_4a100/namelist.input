@@ -77,16 +77,8 @@
  /
 
  &domains
- time_step                           = 20,
- use_adaptive_time_step              = .false.
- ! dt=20 holds dt/dx at 8.0 s/km, the ratio the 5 km arm runs at (40 s / 5 km), so every
- ! resolution does the same work per step per unit CFL and the comparison is of resolution
- ! rather than of time-step policy.  The 5 km value itself is what the adaptive stepper settled
- ! on in production job 5938244.  These two values are NOT measured -- no adaptive run has been
- ! made at 2.5 km or 1 km on this case.  Fixing the step re-arms a WRF sanity check on dt/dx
- ! that adaptive stepping bypasses; reasonable_time_step_ratio below raises the advisory
- ! threshold past it, and changes nothing about the step size.
- reasonable_time_step_ratio          = 9.0
+ time_step                           = 120,
+ use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51

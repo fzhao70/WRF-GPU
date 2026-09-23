@@ -16,7 +16,7 @@
  history_interval                    = 60,  360,   360, 360,
  frames_per_outfile                  = 4, 1, 1, 1,
  restart                             = @RESTART@,
- restart_interval                    = 240,
+ restart_interval                    = 360,
 
  write_hist_at_0h_rst                = .true.,
  adjust_output_times                 = .true.,
@@ -69,25 +69,14 @@
  /
 
  &domains
- ! PRODUCTION CONFIGURATION -- adaptive stepping, unlike namelist.input.
- !
- ! A fixed step is what makes the 30-step timing window a clean A/B.  Over 7 simulated days a
- ! single CFL excursion with a fixed step ends the run, so this file uses the adaptive stepper
- ! the source namelist specifies and time_step below is only the starting value.
- !
- ! CONSEQUENCE FOR TIMING: the step count of a 7-day run is NOT known in advance.  The runtime
- ! estimate in diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md assumes dt=8 s throughout, i.e. the 8.0 s/km the 5 km production
- ! run settled on (job 5938244).  That has never been tested at this resolution.  If the
- ! adaptive stepper settles lower, the run takes proportionally longer -- read the mean dt the
- ! first segment reports and rescale the estimate before committing to the rest of the chain.
- time_step                           = 8,
+ time_step                           = 120,
  use_adaptive_time_step              = .true.
  step_to_output_time                 = .true.
  target_cfl                          = 1.2
  max_step_increase_pct               = 5, 51
- starting_time_step                  = 8,
- max_time_step                       = -1,
- min_time_step                       = -1,
+ starting_time_step                  = 180
+ max_time_step                       = -1
+ min_time_step                       = -1
  time_step_fract_num                 = 0,
  time_step_fract_den                 = 1,
 
@@ -230,6 +219,22 @@
  /
 
  &namelist_quilt
- nio_tasks_per_group = 1,
+ ! QUILTING OFF AT 1 km, and only at 1 km.  io_form 11 alone does NOT fix the overflow: the
+ ! quilt server buffers the WHOLE history record and gathers it in one call
+ ! (module_io_quilt_old.F:718 ALLOCATE(obuf(obufsize)) then one collect_on_comm), so at 1 km
+ ! that single gather is 5.7 GB and displace[] passes INT_MAX.  Measured: PNETCDF_QUILT was
+ ! compiled in and quilt_pnc was in the binary (34 symbols), and job 7549754 still aborted with
+ ! the identical displace[2] = -1829142424.
+ ! With quilting off the PnetCDF path writes each rank's own patch --
+ ! frame/module_io.F:2689 sets starts=PatchStart, ends=PatchEnd and calls ext_pnc_write_field,
+ ! which never gathers.  The only collect_on_comm outside the quilt modules is in
+ ! wrf_patch_to_global_generic / wrf_global_to_patch_generic, and the PnetCDF write path calls
+ ! neither.  Cost: no async I/O overlap, worth -9.95%% wall at 11 writes/600 steps and -1.16%%
+ ! at 2 writes by PHASE10_TRACK_P_RESULTS.md.
+ ! 5 km keeps quilting: its records are under the limit and it runs.  2.5 km does NOT -- its
+ ! HISTORY record (1.23 GB/frame) is under the limit, but its RESTART record is ~6 GB and
+ ! overflows the same way (job 7549753, displace[2] = -1236231992), so the 4xA100 2.5 km arm
+ ! now runs unquilted as well.
+ nio_tasks_per_group = 0,
  nio_groups = 1,
  /

@@ -2,7 +2,7 @@
 #PBS -N p17_1km_4gpu
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
 #PBS -l walltime=06:00:00
 #PBS -j oe
 #PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_4a100/logs/run.pbs.log
@@ -23,7 +23,7 @@
 set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_4a100
 NGPU=4
-RANKS=5
+RANKS=4
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
 exec 9>"$CASE/.job.lock"
 flock -n 9 || { echo 'Another build or run is using this case.' >&2; exit 1; }
@@ -62,7 +62,7 @@ grep -E '^ (nproc_x|nproc_y|time_step|run_minutes|use_adaptive_time_step|e_we|e_
 # wrong grid here.  grid_fdda=0 means it is never opened; refuse to launch if that ever changes.
 grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda is on but wrffdda_d01 is the 5 km grid' >&2; exit 1; }
 
-printf 'Launching %s compute rank(s) (%s) + 1 quilt rank on %s A100(s); heap=%s bytes\n' \
+printf 'Launching %s compute rank(s) (%s) (unquilted) on %s A100(s); heap=%s bytes\n' \
        "$NGPU" "2x2" "$NGPU" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
 t0=$(date +%s)
 mpiexec --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
