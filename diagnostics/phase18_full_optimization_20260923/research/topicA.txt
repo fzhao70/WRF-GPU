@@ -1,0 +1,8 @@
+SCOPE A — WRF-specific GPU ports. Cover at least:
+1. https://www2.mmm.ucar.edu/wrf/users/workshops/WS2016/oral_presentations/4.4.pdf (download the PDF and read it; it is a 2016 WRF workshop talk)
+2. AceCAST (TempoQuest) docs: https://acecast-docs.readthedocs.io/en/latest/ — read ALL relevant pages: supported physics options/namelist restrictions, installation (compilers, CUDA, MPI), running (GPUs per node, MPI ranks per GPU, environment variables, gpu_launch scripts), performance/benchmark pages, any tips (e.g. I/O, quilting, nproc_x/nproc_y), what is NOT supported, and anything about how the code is built (CUDA vs OpenACC) and memory.
+3. TempoQuest / AceCAST papers or talks (e.g. WRF workshop talks 2017-2024, AMS talks, NVIDIA GTC talks about WRFg / AceCAST).
+4. NVIDIA / PGI OpenACC WRF work (e.g. Carl Ponder, Jeff Larkin, "WRF OpenACC", GTC talks), and NCAR's own WRF GPU efforts (e.g. WRF v4 GPU, "WRF-GPU" at NCAR/CISL, any recent 2022-2026 efforts).
+5. SSEC / UW-Madison (Bormin Huang, Jarno Mielikainen et al.) CUDA ports of WRF physics: WSM5, WSM6, Goddard microphysics, RRTMG LW/SW, YSU PBL, Noah LSM, Kessler, etc. Note their reported speedups and methods (e.g. one thread per column? layout? coalescing? streams?).
+6. Michalakes & Vachharajani 2008 GPU WSM5 paper; Price et al. RRTMG on GPU; any other GPU RRTMG in WRF.
+7. Any WRF release notes mentioning GPU or RRTMG-fast / RRTMGP in WRF (WRF v4.x added ra_lw/sw options?), e.g. https://github.com/wrf-model/WRF release notes.

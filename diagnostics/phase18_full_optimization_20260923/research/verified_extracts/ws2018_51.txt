@@ -1,0 +1,302 @@
+GPU developments for the WRF and MPAS Models
+ Jeff Adie, Carl Ponder, Alexey Romanenko, Stan Posey, NVIDIA, Santa Clara, CA, USA
+             • GPU INTRODUCTION
+
+TOPICS OF
+             • WRF DEVELOPMENTS
+DISCUSSION
+             • MPAS DEVELOPMENTS
+
+
+                                   2
+NVIDIA GPU: Introduction and Hardware Features
+     GPU Introduction                   ORNL Summit: 4,600 nodes; 27,600 x V100 GPUs
+               PCIe or
+               NVLink
+                         Tesla
+       CPU               P100
+                         GPU
+
+
+          1x                 3x – 10x
+
+        Unified Memory
+
+ •   Co-processor to the CPU
+
+ •   Threaded Parallel (SIMT)
+ •   CPUs: x86 | Power | ARM
+ •   HPC Motivation:
+      o Performance
+      o Efficiency
+      o Cost Savings                                                                   3
+NVIDIA GPU: Introduction and Hardware Features
+                                V100 (2017)               P100 (2016)        K40 (2014)
+  Double Precision TFlop/s           7.5    1.4x – 5.4x       5.3    3.8x        1.4
+  Single Precision TFlop/s           15.0 1.4x – 3.5x         10.6   2.5x        4.3
+   Half Precision TFlop/s          120 (DL)    ~6x            21.2               n/a
+    Memory Bandwidth
+                                     990    1.3x – 3.4x       720    2.5x        288
+        (GB/s)
+       Memory Size               16 or 32GB 2.00x            16GB 1.33x         12GB
+                             NVLink: Up to 300 GB/s       NVLink: 160 GB/s
+       Interconnect              PCIe: 32 GB/s            PCIe: 32 GB/s
+                                                                             PCIe: 16 GB/s
+
+           Power                    300W      1.00x          300W               235W
+
+                                      DGX-1: Q3 2017;      OEM : Q4 2017
+    V100 Availability
+                                                                                        4
+Programming Strategies for GPU Acceleration
+
+
+
+
+   Examples
+       IFS: FFT, DGEMM        FV3               ACME        COSMO (Dycore)
+       COSMO: Tridiag Solve   MPAS              CAM-SE      NUMA
+                              IFS               NICAM       ICON
+                              ICON              ICON        NICAM (Dycore)
+                              COSMO (Physics)   NEMO
+                              WRFg              UM/Gungho                    5
+             • GPU INTRODUCTION
+
+TOPICS OF
+             • WRF DEVELOPMENTS
+DISCUSSION
+             • MPAS DEVELOPMENTS
+
+
+                                   6
+WRF Current GPU Status – June 2018
+   NVIDIA
+       Based on release 3.7.1 – COMMUNITY version; also some 3.6.1 code
+        (Further details later in this presentation)
+
+   TQI
+         Based on WRF release 3.8.1 – PROPRIETARY (see TQI for licensing)
+         NVIDIA alliance with TQI; NVIDIA engineering support provided
+         TQI early round investors include NVIDIA
+
+   NCAR
+      Release 4.0 during Q2 2018
+      Development relationship with both NVIDIA and TQI
+      Have expressed interest and value on commercialization of WRF
+
+
+
+                                                                            7
+WRF Current GPU Status – WRFg – June 2018
+
+  WRFg                                      WRFg Physics Options
+    Based on ARW release 3.7.1              Microphysics            Option
+    Limited physics options:                    WSM6                    6
+         Enough for full model on GPU           Thompson                8
+                                                WSM5                    4
+         Further development ongoing        Radiation
+    Community release:                          RRTM(lw)                1
+         Freely available objects/exe           Dudhia (sw)             1
+                                                RRTMG_fast(lw,sw)      24
+         Restricted source availability     Planetary boundary layer
+    Availability during Q4 2018:                YSU                     1
+         Benchmark tests – NOW                  GWDO
+                                            Surface layer:
+    Support – TBD; Roadmap – TBD                Revised MM5             1
+    Performance demonstrations:             Land surface:
+         ~4x speedup full model (CPU:GPU)       5-layer TDS             1
+
+                                                                             8
+WRFg Dycore Performance
+                                                                       CPU   GPU
+
+                     350000
+
+                     300000
+
+                     250000
+                                                                                                            Smaller is better
+ Elapsed Time (μs)
+
+
+
+
+                     200000
+
+                     150000
+
+                     100000
+
+                     50000
+
+                         0
+
+
+
+
+                              Average speedup = 5.5x, Best speedup for calc_p_rho = 18x
+                                       ConUS 2.5km 2018* Model, 2xE5-2697V3 CPU, 4xPascal P100 GPU
+
+                                   *Modifications to standard ConUS 2.5: WSM6, RRTMG, radt=3, 5-layer TDS
+                                                                                                                          9
+WRFg Full model Performance
+
+                                                                                 Smaller is better
+                                   ConUS 2018 2.5km, Node Scaling                                                                                   ConUS 2018 2.5km, Single Node
+                         10                                                    20.000                                                 45000
+                          9                                                    18.000
+
+
+
+
+                                                                                        Speedup Node to Node
+                                                                                                                                      40000
+  Average Timestep (s)
+
+
+
+
+                          8                                                    16.000
+                          7                                                    14.000                                                 35000
+
+
+
+
+                                                                                                               Elapsed Walltime (s)
+                          6                                                    12.000
+                                                                                                                                      30000
+                          5                                                    10.000
+                          4
+                          3
+                                                                               8.000
+                                                                               6.000
+                                                                                                                                      25000                     4x
+                                                                                                                                      20000
+                          2                                                    4.000
+                          1                                                    2.000                                                  15000
+                          0                                                    0.000
+                                                                                                                                      10000
+                              1       2         4           8    16       32
+                                                    Nodes                                                                             5000
+
+                                                                                                                                         0
+                                          CPU          GPU      Speedup                                                                       1xE5-2698V4   1xV100   2xV100   4xV100   8xV100
+
+
+
+                                  1x CPU: 10hr 42m, 1x GPU: 2hr 45m, 4x GPU: 41m, 8x GPU: < 21 m
+                                                      ConUS 2.5km 2018* Model, 2xE5-2698V4 CPU, 8xVolta V100 GPU
+
+                                                *Modifications to standard ConUS 2.5: WSM6, RRTMG, radt=3, 5-layer TDS                                                                     10
+Proposed: NVIDIA—TQI Development Agreement
+   NVIDIA has proposed an exclusive GPU WRF
+   development agreement with TempoQuest
+   NVIDIA recognizes TempoQuest as the world leader in GPU WRF
+      Proven GPU expertise at TQI for WRF development (see talk 5.5, Abdi)
+
+   TQI to lead validation of the community release “WRFg” model
+      During Q3, NVIDIA will provide WRFg development code to TQI for testing
+      During Q4, WRF users will have a choice of solutions for GPU WRF from TQI:
+          WRFg – community available (free) software – moderate performance
+          AceCAST – commercial licensed software – high performance option
+
+   NCAR has endorsed an NVIDIA – TQI development alliance for WRFg
+      TQI and NVIDIA synergies will strengthen overall GPU WRF deployments
+
+   Details of the final agreement will be announced during Q3 2018                 11
+             • GPU INTRODUCTION
+
+TOPICS OF
+             • WRF DEVELOPMENTS
+DISCUSSION
+             • MPAS DEVELOPMENTS
+
+
+                                   12
+GPU Developments for the MPAS Model
+            Weather and Climate Acceleration (WACA) Collaboration
+
+
+
+
+ Motivation                                           Project Plan
+    Project Led by NCAR to prepare MPAS                  NCAR to focus on dycore initially,
+    for accelerator evaluation                           later physics for full model approach
+    Collaboration team at NCAR:                          KISTI (KR) focus on critical physics,
+         Rich Loft, CISL Director, WACA PI               in collaboration with NCAR
+         Raghu Raj Kumar, CISL Scientist, GPU lead
+         Michael Duda, MMM Scientist, MPAS HPC lead      NCAR to complete re-integration
+                                                         of GPU-based dycore and physics
+    Vendor technical teams:                              for fully accelerated MPAS model
+        PGI/NVIDIA: Brent Leback, Carl Ponder
+        IBM/TWC: Constantinos Evangelinos, Todd          IBM to test on P9 + V100 and NVLink
+        Hutchinson
+                                                                                          13
+GPU Developments for the MPAS Model
+
+ Results Provided From an Invited Talk at NVIDIA GTC, March 2018:
+
+
+    MPAS on GPUs Using OpenACC:
+    Portability, Scalability & Performance
+
+
+
+
+    http://on-demand.gputechconf.com/gtc/2018/presentation/s8812-an-approach-to-developing-mpas-on-gpus.pdf
+
+                                                                                                              14
+NCAR Talk at GTC 2018 (R. Kumar)
+
+
+
+
+  Test Case: Baroclinic Instability Test
+  •   Dry dynamics test-case produces baroclinic storms from analytic initial conditions
+  •   Split Dynamics: 2 sub-steps, 3 split steps
+  •   Current work: 60km resolution (163k grid points, dt=300s), 120km (40k grid points, dt=600s)
+  •   Number of levels = 56
+  •   Double precision
+  •   Execution time for simulating 1 day
+           144 timesteps (600 sec) for 120 km; 288 timesteps (300 sec) for 60 km
+
+            Source: MPAS on GPUs Using OpenACC: Portability, Scalability & Performance
+                                                                                                                              16
+                    http://on-demand.gputechconf.com/gtc/2018/presentation/s8812-an-approach-to-developing-mpas-on-gpus.pdf
+NCAR Talk at GTC 2018 (R. Kumar)
+
+
+
+                                                                                                    NVIDIA PSG Cluster,
+                                                                                                     4 x P100 per node,
+                                                                                                    32 GPUs = 8 nodes
+
+
+
+
+    Source: MPAS on GPUs Using OpenACC: Portability, Scalability & Performance
+                                                                                                                      17
+            http://on-demand.gputechconf.com/gtc/2018/presentation/s8812-an-approach-to-developing-mpas-on-gpus.pdf
+Summary: GPU developments for the WRF and MPAS Models
+   Good progress with GPU acceleration of the WRF and MPAS models
+      NVIDIA and TQI to provide community WRFg – benchmarks available TODAY
+      TQI to provide proprietary AceCAST – contact TQI: www.tempoquest.com
+      NCAR and WACA alliance to provide MPAS on GPUs – contact PI, Dr. Rich Loft
+      \
+
+
+
+
+   Future work will develop more physics options based on user demand
+      NVIDIA—TQI proposal for additional physics in WRFg based on user priorities
+      Outcome of NVIDIA—TQI development agreement announced during Q3 2018
+
+
+
+   Contact NVIDIA for details on GPU benefits to NWP and climate models
+      HPC progress on several numerical models and AI models using deep learning
+      Contacts: Technical – jadie@nvidia.com; General – Stan Posey, sposey@nvidia.com
+                                                                                    18
+Questions?
+Jeff Adie jadie@nvidia.com
+
