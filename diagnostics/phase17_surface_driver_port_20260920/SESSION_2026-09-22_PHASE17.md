@@ -450,7 +450,13 @@ not merged into `gpu-porting`).
 
 1. 1 km 4xA100 7-day chain: job 7578854, 14 x 12 h segments on the baseline binary. When it
    finishes, verify it against `srahimi/GPUTesting/1km/em_real` (43 `wrfout` files).
-2. Probe 7578814 (§10.3): the cause of the 1 km 1.46 -> 2.31 / 3.64 s jump is still unknown.
+2. Probe 7578814 (§10.3) RAN (logs in `diagnostics/phase17_1km_regime_20260923/`). The jump is
+   **reproducible and deterministic**: cold start 1.47 -> 2.14 -> 2.28 s from step 4 (production segment 0: 2.31);
+   restart 1.46 -> 30.8 s (radiation, step 9) -> 3.63 s (production segment 1: 3.64). **GPU memory is NOT full**:
+   peak memory.used 29.8 GB of 40 GB per GPU at 1 km (cold) and 30.8 GB (restart), against 19.4 GB at 2.5 km, and
+   the restart step was already at 3.63 s when GPU memory was ~18 GB. The "device is full" form of the
+   oversubscription hypothesis is refuted. Summed host RSS: 46.2 GB (1 km cold), 42.6 GB (restart), 13.8 GB (2.5 km).
+   Cause still unknown; next is an nsys trace of steps 1-12 (kernel times + UVM migrations) around the jump.
 3. S2 rebuild: `refresh_sources.sh`, then `build_a100.pbs` with its `stage_bins.sh` call
    (line 121) disabled, then stage by hand, skipping `real_case_1km_derecho_4a100` while its
    chain runs. If the hash differs from `d417be8d`, run an identity pass against `bin_S2`.
