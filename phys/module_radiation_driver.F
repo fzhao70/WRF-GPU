@@ -2315,15 +2315,23 @@ CONTAINS
      END SELECT lwrad_select    
 
      IF (lw_physics .gt. 0 .and. .not.gfdl_lw .and. .not.flg_lw) THEN
+        !$acc parallel loop gang vector collapse(3) if(residency_supported)
         DO j=jts,jte
         DO k=kts,kte
         DO i=its,ite
            RTHRATENLW(I,K,J)=RTHRATEN(I,K,J)
+        ENDDO
+        ENDDO
+        ENDDO
 ! OLR ALSO WILL CONTAIN OUTGOING LONGWAVE FOR RRTM 
-           IF(PRESENT(OLR) .AND. K .EQ. 1)OLR(I,J)=RLWTOA(I,J)
+        IF(PRESENT(OLR) .AND. kts .LE. 1 .AND. kte .GE. 1)THEN
+        !$acc parallel loop gang vector collapse(2) if(residency_supported)
+        DO j=jts,jte
+        DO i=its,ite
+           OLR(I,J)=RLWTOA(I,J)
         ENDDO
         ENDDO
-        ENDDO
+        ENDIF
      ENDIF
 
 !NUWRF JJS 20090623 vvvvv
@@ -2931,6 +2939,7 @@ CONTAINS
 !NUWRF JJS 20090623  ^^^^^
 
      IF (sw_physics .gt. 0 .and. .not.gfdl_sw .and. .not.flg_sw) THEN
+        !$acc parallel loop gang vector collapse(3) if(residency_supported)
         DO j=jts,jte
         DO k=kts,kte
         DO i=its,ite
@@ -2939,6 +2948,7 @@ CONTAINS
         ENDDO
         ENDDO
 
+        !$acc parallel loop gang vector collapse(2) if(residency_supported)
         DO j=jts,jte
         DO i=its,ite
            SWDOWN(I,J)=GSW(I,J)/(1.-ALBEDO(I,J))
@@ -2982,6 +2992,7 @@ CONTAINS
      ENDIF
 
      IF ( PRESENT( diffuse_frac ) ) THEN 
+         !$acc parallel loop gang vector collapse(2) if(residency_supported)
          DO j=jts,jte
          DO i=its,ite
            if (swdown(i,j).gt.0.001) then
@@ -3874,6 +3885,7 @@ CONTAINS
 !  REAL thresh
    INTEGER:: i,j,k
    REAL    :: RHUM, tc, esw, esi, weight, qvsw, qvsi, qvs_weight, QIMID, QWMID, QCLD, DENOM, ARG, SUBSAT
+   LOGICAL :: hasqi, hasqc, hasqs, hasfice
 
    REAL    ,PARAMETER :: ALPHA0=100., GAMMA=0.49, QCLDMIN=1.E-12,    &
                                         PEXP=0.25, RHGRID=1.0
@@ -3927,6 +3939,12 @@ CONTAINS
 
 !---------------------------------------------------------------------
 
+    hasqi   = PRESENT(F_QI)
+    hasqc   = PRESENT(F_QC)
+    hasqs   = PRESENT(F_QS)
+    hasfice = PRESENT(F_ICE_PHY)
+!$acc parallel loop gang vector collapse(3) &
+!$acc private(RHUM,tc,esw,esi,weight,qvsw,qvsi,qvs_weight,QIMID,QWMID,QCLD,DENOM,ARG,SUBSAT)
     DO j = jts,jte
     DO k = kts,kte
     DO i = its,ite
@@ -3936,7 +3954,7 @@ CONTAINS
       QVSW = EP_2 * esw / ( p_phy(i,k,j) - esw )
       QVSI = EP_2 * esi / ( p_phy(i,k,j) - esi )
 
-      ifouter: IF ( PRESENT(F_QI) .and. PRESENT(F_QC) .and. PRESENT(F_QS) ) THEN
+      ifouter: IF ( hasqi .and. hasqc .and. hasqs ) THEN
 
 ! mji - For MP options 2, 4, 6, 7, 8, etc. (qc = liquid, qi = ice, qs = snow)
          IF ( F_QI .and. F_QC .and. F_QS) THEN
@@ -3971,7 +3989,7 @@ CONTAINS
          ENDIF
 
 ! mji - For MP option 5; (qc = liquid, qs = ice)
-         IF ( F_QC .and. .not. F_QI .and. F_QS .and. PRESENT(F_ICE_PHY) ) THEN
+         IF ( F_QC .and. .not. F_QI .and. F_QS .and. hasfice ) THEN
 
 ! Mixing ratios of cloud water & total ice (cloud ice + snow).
 ! Mixing ratios of rain are not considered in this scheme.
