@@ -1560,6 +1560,7 @@ BENCH_END(fire_driver_tim)
 #endif
 
 BENCH_START(cu_driver_tim)
+      IF ( config_flags%cu_physics /= 0 ) THEN
       CALL cumulus_driver(grid                                             &
                  ! Prognostic variables
      &             ,U=grid%u_phy   ,V=grid%v_phy   ,TH=th_phy  ,T=grid%t_phy                  &
@@ -1725,6 +1726,7 @@ BENCH_START(cu_driver_tim)
                    ,aeropcu=grid%aeropcu,ID=grid%id                                     &
                    ,JULDAY=grid%julday, JULIAN=grid%julian                              &
                    ,aerovar=grid%aerovar,EFCS=grid%EFCS,EFIS=grid%EFIS,EFSS=grid%EFSS)
+      ENDIF
 BENCH_END(cu_driver_tim)
 !
 ! this for calculating (G3 scheme only)  time averaged variables for online (WRF-CHem) or offline (other models) chem runs

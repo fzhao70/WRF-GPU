@@ -147,6 +147,26 @@ phase13_real_case_1_l40/
 !patches/**/*.F90.preport
 !patches/**/*.F90.ported
 
-# Derecho A100 case trees (model inputs, wrfout, build trees) -- same reason as the phase13
-# Casper case dirs above: GB of data whose defining scripts are small and carried elsewhere.
-phase13_real_case_1_derecho_*a100/
+# Derecho A100 case trees.  The phase-13 arms were renamed
+# phase13_real_case_1_derecho_*a100 -> real_case_5km_derecho_*a100 when phase 17 added the
+# 2.5 km and 1 km resolutions, so the old blanket rule no longer matched anything.
+#
+# These now track what defines a case -- the PBS scripts, the namelist, the README and the
+# provenance files, all small -- and exclude what a job regenerates or what is GB of data:
+#   build/   a 1.5 GB private WRF source tree
+#   runs/    per-job run directories holding wrfout
+#   logs/    per-job job logs, compile logs and nsys databases
+#   bin/     staged executables (also covered by *.exe)
+#   inputs/, run/  hundreds of symlinks into two other trees; recreated by
+#                  real_case_multires_derecho_build/link_inputs.sh, which IS tracked
+real_case_*_derecho_*a100/build/
+real_case_*_derecho_*a100/runs/
+real_case_*_derecho_*a100/logs/
+real_case_*_derecho_*a100/bin/
+real_case_*_derecho_*a100/inputs/
+real_case_*_derecho_*a100/run/
+real_case_multires_derecho_build/build/
+real_case_multires_derecho_build/runs/
+real_case_multires_derecho_build/logs/
+real_case_multires_derecho_build/bin/
+.job.lock

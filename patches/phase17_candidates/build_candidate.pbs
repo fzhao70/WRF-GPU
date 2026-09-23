@@ -1,0 +1,143 @@
+#!/bin/bash
+#PBS -N p17_cand_build
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase17_surface_driver_port_20260920/logs/build.cand.log
+#
+# Build one or more phase-17 candidate binaries.
+#     qsub -v CANDS="cu A" build_candidate.pbs
+#
+# ISOLATION IS THE POINT.  This never writes inside real_case_multires_derecho_build/, never
+# runs stage_bins.sh, never takes an arm .job.lock and never modifies a source file in the
+# repository working tree.  The nine arms keep the baseline binary; the three timing runs and
+# any 7-day chain are unaffected.
+#
+# ONE SHARED BUILD TREE, RESTORED BEFORE EACH CANDIDATE.  Every file any candidate can touch is
+# restored from `git show HEAD:` first, so one candidate's edit can never leak into another's
+# binary.  Only the touched files recompile, so each candidate differs from the baseline in
+# exactly the translation units its manifest names.
+set -euo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P="$ROOT/patches/phase17_candidates"
+BASE="$ROOT/real_case_multires_derecho_build"
+D="$ROOT/diagnostics/phase17_surface_driver_port_20260920"
+: "${CANDS:?qsub -v CANDS=\"cu A\"}"
+: "${HUNKS:=}"
+
+[[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
+LOG="$D/logs/build.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+echo "candidates: $CANDS   ${HUNKS:+HUNKS=$HUNKS}"; date; hostname
+
+[[ -s "$BASE/bin/build.ok" ]] || { echo 'the BASELINE build must finish first' >&2; exit 1; }
+( cd "$BASE/bin" && sha256sum -c SHA256SUMS >/dev/null ) || exit 1
+BASE_SHA=$(awk '/wrf.exe/{print $1}' "$BASE/bin/SHA256SUMS")
+echo "baseline wrf.exe: ${BASE_SHA:0:16}"
+
+cd "$ROOT"
+git diff --quiet HEAD -- dyn_em phys share frame external Registry main \
+  || { echo 'model source is dirty in the working tree' >&2; exit 1; }
+HEADSHA=$(git rev-parse --short HEAD); echo "HEAD: $HEADSHA"
+# phys/noahmp is a recorded-but-not-checked-out submodule, so `git diff` above says nothing about
+# its contents.  Pin them by hash.
+( cd "$ROOT" && sha256sum -c --quiet "$P/baseline/SHA256SUMS" ) \
+  || { echo 'phys/noahmp working tree does not match the pinned baseline' >&2; exit 1; }
+echo "phys/noahmp baseline: pinned hashes OK"
+
+B="$D/build/WRFV4.8.0"
+if [[ ! -d "$B" ]]; then
+    echo "copying the baseline tree (objects included) ..."
+    mkdir -p "$D/build"; cp -a "$BASE/build/WRFV4.8.0" "$B"
+fi
+ALL=$(python3 - "$P" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import candidates as C
+print(' '.join(sorted({h[1] for hs in C.CANDIDATES.values() for h in hs})))
+PY
+)
+echo "files any candidate can touch: $ALL"
+
+source "$BASE/environment.sh"
+export WRF_SRC_ROOT_DIR="$B"
+export GIT_CEILING_DIRECTORIES="$D/build"
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+nvfortran --version | head -2
+
+for CAND in $CANDS; do
+  echo; echo "================================================== $CAND"
+  mkdir -p "$D/bin_$CAND"
+  cd "$ROOT"
+  python3 "$P/make_candidate.py" "$CAND" ${HUNKS:+HUNKS=$HUNKS} | tee "$LOG/manifest.$CAND.txt"
+  FILES=$(awk -F': ' '/^files to recompile/{print $2}' "$LOG/manifest.$CAND.txt")
+  [[ -n "$FILES" ]] || { echo 'generator produced no file list' >&2; exit 1; }
+
+  for f in $ALL; do
+      case "$f" in
+        phys/noahmp/*) cp -p "$P/baseline/$f" "$B/$f" ;;   # not checked out; pinned copy
+        *)             git show "HEAD:$f" > "$B/$f" ;;
+      esac
+  done
+  for f in $FILES; do
+      cp -p "$P/src/$CAND/$f" "$B/$f"
+      cmp -s "$P/src/$CAND/$f" "$B/$f" || { echo "overlay failed for $f" >&2; exit 1; }
+      echo "overlaid $f"
+  done
+
+  cd "$B"
+  [[ -s configure.wrf ]] || { echo 'no configure.wrf in the copied tree' >&2; exit 1; }
+  # Per-candidate link flags.  LDFLAGS_LOCAL is configure.wrf's own hook and is empty in the
+  # baseline, so this is reset every time and only set for candidates that declare one --
+  # a previous candidate's value can never leak into the next binary.
+  # PF needs -cudalib=cudart: libcudart is loaded at RUNTIME as a transitive dependency (ldd
+  # shows it), but it is not on the link line, so a DIRECT reference to cudaMemPrefetchAsync
+  # fails with "undefined reference to symbol cudaMemPrefetchAsync@@libcudart.so.12".
+  sed -i 's|^LDFLAGS_LOCAL .*=.*|LDFLAGS_LOCAL   =|' configure.wrf
+  if [[ -s "$P/ldflags/$CAND.txt" ]]; then
+      LDX=$(cat "$P/ldflags/$CAND.txt")
+      sed -i "s|^LDFLAGS_LOCAL .*=.*|LDFLAGS_LOCAL   = $LDX|" configure.wrf
+      echo "LDFLAGS_LOCAL = $LDX"
+      rm -f main/wrf.exe main/libwrflib.a 2>/dev/null || true
+  fi
+  grep -n '^LDFLAGS_LOCAL' configure.wrf
+  rm -f "$D/bin_$CAND/build.ok" main/wrf.exe
+  for f in $ALL; do rm -f "${f%.F}.o" "${f%.F90}.o"; touch "$f"; done
+  set +e
+  ./compile -j 1 em_real > "$LOG/compile.$CAND.log" 2>&1
+  rc=$?
+  set -e
+  if [[ $rc -ne 0 ]] || grep -Eq 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|undefined reference' "$LOG/compile.$CAND.log"; then
+      echo "--- compile errors, $CAND ---"
+      grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|undefined reference' "$LOG/compile.$CAND.log" | head -30
+      tail -40 "$LOG/compile.$CAND.log"
+      echo "candidate $CAND build FAILED" >&2; exit 1
+  fi
+  for f in $FILES; do o="${f%.F}.o"; [[ $f == *.F90 ]] && o="${f%.F90}.o"; [[ -s "$o" ]] || { echo "object for $f not produced" >&2; exit 1; }; done
+  [[ -s main/wrf.exe ]] || { echo 'wrf.exe not produced' >&2; exit 1; }
+  grep -q -- '-gpu=cuda12.9,cc80,lineinfo,mem:managed' "$LOG/compile.$CAND.log" \
+      || { echo 'cc80/managed flags absent' >&2; exit 1; }
+
+  echo "--- NVIDIA GPU code blocks generated in the whole compile ---"
+  grep -c 'Generating NVIDIA GPU code' "$LOG/compile.$CAND.log" || true
+  echo "--- implicit copy clauses (the phase-15 unbounded-clause trap) ---"
+  grep -nE 'Generating implicit copy(in|out)?\(' "$LOG/compile.$CAND.log" | tail -20 || echo '  none'
+
+  cp -p main/wrf.exe "$D/bin_$CAND/wrf.exe"
+  ( cd "$D/bin_$CAND" && sha256sum wrf.exe > SHA256SUMS && cat SHA256SUMS )
+  CAND_SHA=$(awk '{print $1}' "$D/bin_$CAND/SHA256SUMS")
+  [[ "$CAND_SHA" != "$BASE_SHA" ]] || { echo "$CAND IS BYTE-IDENTICAL TO THE BASELINE -- the recompile did not take" >&2; exit 1; }
+  printf 'CAND=%s\nPBS_JOBID=%s\nHEAD=%s\nBASE_SHA=%s\nCAND_SHA=%s\nFILES=%s\n' \
+    "$CAND" "$PBS_JOBID" "$HEADSHA" "$BASE_SHA" "$CAND_SHA" "$FILES" > "$D/bin_$CAND/build.ok"
+  echo "candidate $CAND ready: $D/bin_$CAND/wrf.exe  (${CAND_SHA:0:16})"
+done
+
+# leave the tree clean so the next job starts from HEAD whatever happened above
+cd "$ROOT"
+for f in $ALL; do
+  case "$f" in
+    phys/noahmp/*) cp -p "$P/baseline/$f" "$B/$f" ;;
+    *)             git show "HEAD:$f" > "$B/$f" ;;
+  esac
+done
+echo; echo "baseline untouched: still ${BASE_SHA:0:16}"; date

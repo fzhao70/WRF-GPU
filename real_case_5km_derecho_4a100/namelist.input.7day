@@ -1,0 +1,231 @@
+ &time_control
+ run_days                            = 0,
+ run_hours                           = @SEG_HOURS@,
+ run_minutes                         = 0,
+ run_seconds                         = 0,
+ start_year                          = @SY@, 2020, 2020, 2020
+ start_month                         = @SM@,   08,   08, 08,
+ start_day                           = @SD@,   01,   01, 01,
+ start_hour                          = @SH@,   00,   00, 00,
+ end_year                            = 2020, 2021, 2021, 2021
+ end_month                           = 07,   09,   09, 09,
+ end_day                             = 22,   01,   01, 01,
+ end_hour                            = 00,   00,   00, 00,
+ interval_seconds                    = 21600
+ input_from_file                     = .true.,.true.,.true.,.true.,
+ history_interval                    = 60,  360,   360, 360,
+ frames_per_outfile                  = 4, 1, 1, 1,
+ restart                             = @RESTART@,
+ restart_interval                    = 10080,
+
+ write_hist_at_0h_rst                = .true.,
+ adjust_output_times                 = .true.,
+ override_restart_timers             = .true.,
+
+ ! PnetCDF, 2026-09-20.  io_form 11 is PnetCDF (run/README.namelist:61).  The serial netCDF
+ ! path (io_form 2) gathers the whole record to one rank through frame/collect_on_comm.c,
+ ! whose displace[] is a signed int; at 1 km the 5.7 GB record makes the partial sum pass
+ ! INT_MAX and WRF aborts itself at line 137.  Measured: 5 km 0.36 GB and 2.5 km 1.43 GB are
+ ! under the limit and ran; 1 km is not and did not (jobs 7549120 and 7549193).
+ ! RESTART MATTERS AS MUCH AS HISTORY: a 1 km wrfrst is the same order as a wrfout, and the
+ ! 7-day chain writes one at every segment boundary, so it would abort in the same place.
+ io_form_history                     = 11
+ io_form_restart                     = 11
+ io_form_input                       = 2
+ io_form_boundary                    = 2
+
+ io_form_auxinput2		     = 2
+
+ io_form_auxinput4                   = 2
+ auxinput4_inname                    = "wrflowinp_d<domain>",
+ auxinput4_interval_m                = 360, 360, 360, 360,
+
+ !Outputs
+ ! Standard history fields, NOT the reference's custom vario.txt list.  Phase 17 matches the
+ ! reference CPU namelist on output INTERVAL only; the field selection and the extra streams are
+ ! deliberately not reproduced, because the arms exist to be timed and compared, not to deliver
+ ! the reference's diagnostics.  vario.txt is kept in provenance/ if it is ever wanted.
+ ignore_iofields_warning             = .true.,
+
+ auxhist14_outname                   = "wrf5min_d<domain>_<date>",
+ auxhist14_interval_m                = 5
+ frames_per_auxhist14                = 288
+ io_form_auxhist14                   = 0
+
+ auxhist13_outname                   = "wrf3d_d<domain>_<date>",
+ auxhist13_interval_m                = 360
+ frames_per_auxhist13                = 4
+ io_form_auxhist13                   = 0
+
+ auxhist22_outname = "wrf2d_d<domain>_<date>",
+ auxhist22_interval = 60, 60, 60, 60
+ frames_per_auxhist22 = 24, 24, 24, 24,
+ io_form_auxhist22 = 0
+ ! wrfout ONLY.  Streams 13, 14 and 22 are all off: 13 and 14 are off in the reference too, and
+ ! 22 (the hourly wrf2d file) is off here because it needs the vario.txt field list.
+
+
+ debug_level 			     = 0,
+ /
+
+ &domains
+ time_step                           = 120,
+ use_adaptive_time_step              = .true.
+ step_to_output_time                 = .true.
+ target_cfl                          = 1.2
+ max_step_increase_pct               = 5, 51
+ starting_time_step                  = 180
+ max_time_step                       = -1
+ min_time_step                       = -1
+ time_step_fract_num                 = 0,
+ time_step_fract_den                 = 1,
+
+
+ max_dom                             = 1,
+ nproc_x                             = 2,
+ nproc_y                             = 2,
+
+ parent_id         = 1,
+ parent_grid_ratio = 1,
+ i_parent_start    = 1,
+ j_parent_start    = 1,
+
+ e_we = 250,
+ e_sn = 250,
+
+ dx = 5000,
+ dy = 5000,
+
+ e_vert                              = 60,    60,   60,  60,
+ p_top_requested                     = 5000,
+ num_metgrid_levels                  = 38,
+ num_metgrid_soil_levels             = 4,
+ dx                                  = 5000, 9000,  3000, 3000,
+ dy                                  = 5000, 9000,  3000, 3000,
+ grid_id                             = 1, 2, 3,    4,
+ parent_time_step_ratio              =  1, 5,     3,   3,
+
+ feedback                            = 0,
+ smooth_option                       = 0
+ smooth_cg_topo                      = .true.,
+/
+
+ &physics
+ mp_physics                          = 6,    51,    51,  51,
+ cu_physics                          = 0,    6,     0,  0,
+ ra_lw_physics                       = 4,    4,    4, 4,
+ ra_sw_physics                       = 4,    4,    4, 4,
+
+ ghg_input                           = 1,
+
+ bl_pbl_physics                      = 1,    1,    1, 1,
+ sf_sfclay_physics                   = 1,    1,    1, 1,
+ sf_surface_physics                  = 4,    4,    4,  4,
+ radt                                = 5,    9,    3,  3,
+ bldt                                = 0,     0,     0,   0,
+ cudt                                = 0,     0,  0,  0, 
+ icloud                              = 1,
+ num_land_cat                        = 28,
+ sf_urban_physics                    = 0,     0,     0,   0,
+ sst_update                          = 1,
+ sst_skin                            = 1,
+
+ ! sf_lake_physics OFF, and it changes nothing for these inputs.  LAKEMASK==0 at every mass
+ ! point of wrfinput_d01 at all three resolutions, so the CLM lake model had no point to act
+ ! on -- but module_surface_driver.F:4879 called it every step anyway, and module_sf_lake.F:246
+ ! runs a HOST loop over the whole tile reading t_phy, p8w, dz8w, qv_curr, EMISS, GLW, RAINBL,
+ ! SWDOWN and ALBEDO for every point BEFORE the lakemask test at line 303.  module_sf_lake.F
+ ! carries zero OpenACC directives in 5,399 lines, so that is a full-tile host touch of managed
+ ! arrays that device kernels just wrote.
+ !
+ ! The only other thing lakemodel gates is the SST->TSK assignment at module_surface_driver.F
+ ! :1872 and :2029, and with LAKEMASK/=1 everywhere its two branches are identical:
+ !     lakemodel/=1 : IF (XLAND>1.5)                       TSK=SST, TSLB(:,1)=SST
+ !     lakemodel==1 : IF (XLAND>1.5 .AND. LAKEMASK/=1)     TSK=SST, TSLB(:,1)=SST
+ !
+ ! use_lakedepth goes with it: LAKEDEPTH is not in these wrfinput files at all.
+ !
+ ! THIS IS ONLY A NO-OP BECAUSE THESE INPUTS HAVE NO LAKE POINTS.  Restore both to 1 for any
+ ! domain with LAKEMASK==1 anywhere.  The saving is UNMEASURED -- A/B it on the 2.5 km arm and
+ ! require bit-identical output.
+ sf_lake_physics		     = 0, 0, 0,  0,
+ use_lakedepth			     = 0, 0, 0,  0,
+
+ /
+
+ &noah_mp
+
+ !Tzu-Shen 
+ ! opt_som=1 belongs to the source's custom WRF 4.7 soil code.
+ ! It is omitted in WRF 4.8; the supplied wrfinput has zero land cells.
+ opt_runsrf                          = 3,
+ opt_runsub                          = 3,
+ opt_sfc                             = 1,
+ opt_rsf                             = 1,
+ opt_snf                             = 1,
+ opt_rad			     = 3
+ /
+
+ &fdda
+ grid_fdda                           = 0
+ gfdda_inname                        = "wrffdda_d<domain>"
+ gfdda_interval_m                    = 360,
+ gfdda_end_h                         = 4800000,
+ io_form_gfdda                       = 2
+ fgdt                                = 0,
+ if_no_pbl_nudging_uv                = 1
+ if_no_pbl_nudging_t                 = 1
+ if_no_pbl_nudging_q                 = 1
+ if_no_pbl_nudging_ph	 	     = 1
+ if_zfac_uv                          = 0
+ if_zfac_t                           = 0
+ if_zfac_q                           = 0
+ guv                                 = 0.0003
+ gt                                  = 0.0003
+ gq			             = 0.0
+ gph                                 = 0.0003
+ xwavenum			     = 3
+ ywavenum                            = 3
+
+ /
+
+ &dynamics
+ hybrid_opt                          = 0, 
+ w_damping                           = 1,
+ diff_opt                            = 2,      1,      1,    1,
+ km_opt                              = 4,      4,      4,    4,
+ diff_6th_opt                        = 0,      0,      0,    0, 
+ diff_6th_factor                     = 0.12,   0.12,   0.12,    0.12,
+ base_temp                           = 290.
+ damp_opt                            = 3,
+ zdamp                               = 10000.,  10000.,  10000.,
+ dampcoef                            = 0.2,    0.2,    0.2,  0.2,
+ khdif                               = 0,      0,      0,    0.,
+ kvdif                               = 0,      0,      0,    0.,
+ non_hydrostatic                     = .true., .true., .true., .true.,
+ moist_adv_opt                       = 1,      1,      1,     1,
+ scalar_adv_opt                      = 1,      1,      1,     1,
+ gwd_opt                             = 0,
+ /
+
+ &bdy_control
+ spec_bdy_width                      = 15,
+ specified                           = .true.
+ periodic_x                          = .false.,
+ periodic_y                          = .false.,
+ /
+
+ &grib2
+ /
+
+ &namelist_quilt
+ ! QUILTING OFF.  Not a bug fix here: at 5 km the records are small enough that the quilt
+ ! server's single collect_on_comm gather never passes INT_MAX, and job 7549752 completed
+ ! all 168 h with quilting on.  It is off for consistency with the CPU reference (which
+ ! runs nio_tasks_per_group=0) and with the 1 km and 2.5 km arms, which have no choice --
+ ! their restart records are 24 GB and 6 GB and overflow the signed-int displacement.
+ ! io_form 11 is PnetCDF, so each rank writes its own patch and nothing is gathered; the
+ ! only loss is async I/O overlap, 3.55%% of main-loop time in job 7549752.
+ nio_tasks_per_group = 0,
+ nio_groups = 1,
+ /
