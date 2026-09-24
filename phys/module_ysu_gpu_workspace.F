@@ -27,7 +27,7 @@
 !  So: no cudaMalloc, no C binding, no explicit enter/exit data, no device-identity logic.
 !  Module allocatables are per-process, so each MPI rank owns its own pool by construction.
 !
-!  SLOT DISCIPLINE.  The slot index is the LAST dimension of every array, matching RRTMG.  Every
+!  SLOT DISCIPLINE.  The slot index is the FIRST dimension: adjacent threads own adjacent slots for coalescing.  Every
 !  CONCURRENTLY EXECUTING column must hold a distinct slot.  Do not map an unrestricted GPU
 !  launch onto mod(thread_id, nslot): live columns would overwrite each other.  If a tile has
 !  more columns than slots, the caller must process disjoint batches.
@@ -113,29 +113,29 @@ CONTAINS
          call ysu_ws_free()
       endif
 
-      allocate(ws_thx(nlev,nslot),      ws_thvx(nlev,nslot),     ws_thlix(nlev,nslot))
-      allocate(ws_del(nlev,nslot),      ws_dza(nlev,nslot),      ws_dzq(nlev,nslot))
-      allocate(ws_xkzom(nlev,nslot),    ws_xkzoh(nlev,nslot),    ws_za(nlev,nslot))
-      allocate(ws_xkzh(nlev,nslot),     ws_xkzm(nlev,nslot),     ws_xkzq(nlev,nslot))
-      allocate(ws_f1(nlev,nslot),       ws_f2(nlev,nslot),       ws_r1(nlev,nslot))
-      allocate(ws_r2(nlev,nslot),       ws_ad(nlev,nslot),       ws_au(nlev,nslot))
-      allocate(ws_cu(nlev,nslot),       ws_al(nlev,nslot),       ws_zfac(nlev,nslot))
-      allocate(ws_rhox2(nlev,nslot),    ws_hgamt2(nlev,nslot),   ws_ad1(nlev,nslot))
-      allocate(ws_adv(nlev,nslot),      ws_wscalek(nlev,nslot),  ws_wscalek2(nlev,nslot))
-      allocate(ws_xkzml(nlev,nslot),    ws_xkzhl(nlev,nslot),    ws_zfacent(nlev,nslot))
-      allocate(ws_entfac(nlev,nslot),   ws_qcxl(nlev,nslot),     ws_qixl(nlev,nslot))
-      allocate(ws_fric(nlev,nslot),     ws_tke_ysu(nlev,nslot),  ws_el_ysu(nlev,nslot))
-      allocate(ws_shear_ysu(nlev,nslot),ws_buoy_ysu(nlev,nslot))
-      allocate(ws_a_u2d(nlev,nslot),    ws_a_v2d(nlev,nslot),    ws_a_t2d(nlev,nslot))
-      allocate(ws_a_q2d(nlev,nslot),    ws_a_e2d(nlev,nslot))
-      allocate(ws_b_u2d(nlev,nslot),    ws_b_v2d(nlev,nslot),    ws_b_t2d(nlev,nslot))
-      allocate(ws_b_q2d(nlev,nslot),    ws_b_e2d(nlev,nslot))
-      allocate(ws_sfk2d(nlev,nslot),    ws_vlk2d(nlev,nslot),    ws_dlu2d(nlev,nslot))
-      allocate(ws_dlg2d(nlev,nslot))
-      allocate(ws_thvx_1d(nlev,nslot),  ws_tke_1d(nlev,nslot),   ws_dzq_1d(nlev,nslot))
-      allocate(ws_zq(nlevm,nslot))
-      allocate(ws_zq_1d(nlev+1,nslot))
-      allocate(ws_aul(nlev,nslot))
+      allocate(ws_thx(nslot,nlev),      ws_thvx(nslot,nlev),     ws_thlix(nslot,nlev))
+      allocate(ws_del(nslot,nlev),      ws_dza(nslot,nlev),      ws_dzq(nslot,nlev))
+      allocate(ws_xkzom(nslot,nlev),    ws_xkzoh(nslot,nlev),    ws_za(nslot,nlev))
+      allocate(ws_xkzh(nslot,nlev),     ws_xkzm(nslot,nlev),     ws_xkzq(nslot,nlev))
+      allocate(ws_f1(nslot,nlev),       ws_f2(nslot,nlev),       ws_r1(nslot,nlev))
+      allocate(ws_r2(nslot,nlev),       ws_ad(nslot,nlev),       ws_au(nslot,nlev))
+      allocate(ws_cu(nslot,nlev),       ws_al(nslot,nlev),       ws_zfac(nslot,nlev))
+      allocate(ws_rhox2(nslot,nlev),    ws_hgamt2(nslot,nlev),   ws_ad1(nslot,nlev))
+      allocate(ws_adv(nslot,nlev),      ws_wscalek(nslot,nlev),  ws_wscalek2(nslot,nlev))
+      allocate(ws_xkzml(nslot,nlev),    ws_xkzhl(nslot,nlev),    ws_zfacent(nslot,nlev))
+      allocate(ws_entfac(nslot,nlev),   ws_qcxl(nslot,nlev),     ws_qixl(nslot,nlev))
+      allocate(ws_fric(nslot,nlev),     ws_tke_ysu(nslot,nlev),  ws_el_ysu(nslot,nlev))
+      allocate(ws_shear_ysu(nslot,nlev),ws_buoy_ysu(nslot,nlev))
+      allocate(ws_a_u2d(nslot,nlev),    ws_a_v2d(nslot,nlev),    ws_a_t2d(nslot,nlev))
+      allocate(ws_a_q2d(nslot,nlev),    ws_a_e2d(nslot,nlev))
+      allocate(ws_b_u2d(nslot,nlev),    ws_b_v2d(nslot,nlev),    ws_b_t2d(nslot,nlev))
+      allocate(ws_b_q2d(nslot,nlev),    ws_b_e2d(nslot,nlev))
+      allocate(ws_sfk2d(nslot,nlev),    ws_vlk2d(nslot,nlev),    ws_dlu2d(nslot,nlev))
+      allocate(ws_dlg2d(nslot,nlev))
+      allocate(ws_thvx_1d(nslot,nlev),  ws_tke_1d(nslot,nlev),   ws_dzq_1d(nslot,nlev))
+      allocate(ws_zq(nslot,nlevm))
+      allocate(ws_zq_1d(nslot,nlev+1))
+      allocate(ws_aul(nslot,nlev))
 
       ysu_ws_nlev  = nlev
       ysu_ws_nlevm = nlevm
@@ -174,27 +174,27 @@ CONTAINS
       integer, intent(in) :: s, nlev, nlevm
       integer :: k
       do k = 1, nlev
-         ws_thx(k,s)=0.; ws_thvx(k,s)=0.; ws_thlix(k,s)=0.; ws_del(k,s)=0.; ws_dza(k,s)=0.
-         ws_dzq(k,s)=0.; ws_xkzom(k,s)=0.; ws_xkzoh(k,s)=0.; ws_za(k,s)=0.; ws_xkzh(k,s)=0.
-         ws_xkzm(k,s)=0.; ws_xkzq(k,s)=0.; ws_f1(k,s)=0.; ws_f2(k,s)=0.; ws_r1(k,s)=0.
-         ws_r2(k,s)=0.; ws_ad(k,s)=0.; ws_au(k,s)=0.; ws_cu(k,s)=0.; ws_al(k,s)=0.
-         ws_zfac(k,s)=0.; ws_rhox2(k,s)=0.; ws_hgamt2(k,s)=0.; ws_ad1(k,s)=0.; ws_adv(k,s)=0.
-         ws_wscalek(k,s)=0.; ws_wscalek2(k,s)=0.; ws_xkzml(k,s)=0.; ws_xkzhl(k,s)=0.
-         ws_zfacent(k,s)=0.; ws_entfac(k,s)=0.; ws_qcxl(k,s)=0.; ws_qixl(k,s)=0.
-         ws_fric(k,s)=0.; ws_tke_ysu(k,s)=0.; ws_el_ysu(k,s)=0.; ws_shear_ysu(k,s)=0.
-         ws_buoy_ysu(k,s)=0.
-         ws_a_u2d(k,s)=0.; ws_a_v2d(k,s)=0.; ws_a_t2d(k,s)=0.; ws_a_q2d(k,s)=0.
-         ws_a_e2d(k,s)=0.; ws_b_u2d(k,s)=0.; ws_b_v2d(k,s)=0.; ws_b_t2d(k,s)=0.
-         ws_b_q2d(k,s)=0.; ws_b_e2d(k,s)=0.
-         ws_sfk2d(k,s)=0.; ws_vlk2d(k,s)=0.; ws_dlu2d(k,s)=0.; ws_dlg2d(k,s)=0.
-         ws_thvx_1d(k,s)=0.; ws_tke_1d(k,s)=0.; ws_dzq_1d(k,s)=0.
-         ws_aul(k,s)=0.
+         ws_thx(s,k)=0.; ws_thvx(s,k)=0.; ws_thlix(s,k)=0.; ws_del(s,k)=0.; ws_dza(s,k)=0.
+         ws_dzq(s,k)=0.; ws_xkzom(s,k)=0.; ws_xkzoh(s,k)=0.; ws_za(s,k)=0.; ws_xkzh(s,k)=0.
+         ws_xkzm(s,k)=0.; ws_xkzq(s,k)=0.; ws_f1(s,k)=0.; ws_f2(s,k)=0.; ws_r1(s,k)=0.
+         ws_r2(s,k)=0.; ws_ad(s,k)=0.; ws_au(s,k)=0.; ws_cu(s,k)=0.; ws_al(s,k)=0.
+         ws_zfac(s,k)=0.; ws_rhox2(s,k)=0.; ws_hgamt2(s,k)=0.; ws_ad1(s,k)=0.; ws_adv(s,k)=0.
+         ws_wscalek(s,k)=0.; ws_wscalek2(s,k)=0.; ws_xkzml(s,k)=0.; ws_xkzhl(s,k)=0.
+         ws_zfacent(s,k)=0.; ws_entfac(s,k)=0.; ws_qcxl(s,k)=0.; ws_qixl(s,k)=0.
+         ws_fric(s,k)=0.; ws_tke_ysu(s,k)=0.; ws_el_ysu(s,k)=0.; ws_shear_ysu(s,k)=0.
+         ws_buoy_ysu(s,k)=0.
+         ws_a_u2d(s,k)=0.; ws_a_v2d(s,k)=0.; ws_a_t2d(s,k)=0.; ws_a_q2d(s,k)=0.
+         ws_a_e2d(s,k)=0.; ws_b_u2d(s,k)=0.; ws_b_v2d(s,k)=0.; ws_b_t2d(s,k)=0.
+         ws_b_q2d(s,k)=0.; ws_b_e2d(s,k)=0.
+         ws_sfk2d(s,k)=0.; ws_vlk2d(s,k)=0.; ws_dlu2d(s,k)=0.; ws_dlg2d(s,k)=0.
+         ws_thvx_1d(s,k)=0.; ws_tke_1d(s,k)=0.; ws_dzq_1d(s,k)=0.
+         ws_aul(s,k)=0.
       enddo
       do k = 1, nlevm
-         ws_zq(k,s)=0.
+         ws_zq(s,k)=0.
       enddo
       do k = 1, nlev+1
-         ws_zq_1d(k,s)=0.
+         ws_zq_1d(s,k)=0.
       enddo
    end subroutine ysu_ws_zero_slot
 
