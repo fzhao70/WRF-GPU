@@ -9550,7 +9550,7 @@
       !$acc              sp_lrtchkcld)
       integer(kind=im), save :: sp_nslot = 0
 ! PHASE 18 R-SW step 4b: per-(column, g-point) scratch for spcvmc_sw_gpt. Same shapes as the
-! sp_ scratch, slot = g-point + ngptsw*(column-in-chunk - 1), g-point fastest.
+! sp_ scratch, slot = column-in-chunk + nc*(g-point - 1), COLUMN fastest (PHASE 18 R-SW 4d).
       real(kind=rb), allocatable, save :: sg_zcd(:,:)
       real(kind=rb), allocatable, save :: sg_zcu(:,:)
       real(kind=rb), allocatable, save :: sg_zdbt(:,:)
@@ -11150,7 +11150,7 @@
       integer(kind=im) :: c0_g, nc_g, icl_g, iw_g, icol_g, islot_g, ibm_g, iwc_g, jk_g, ikl_g, ld_g   ! R-SW 4b
       real(kind=rb) :: cossza_g, zinc_g, bbfu_g, bbfd_g, bbcu_g, bbcd_g, bbfddir_g, bbcddir_g, &
                        uvcd_g, uvfd_g, uvcddir_g, uvfddir_g, nicd_g, nifd_g, nicddir_g, nifddir_g
-      integer(kind=im), parameter :: sw_gpt_chunk = 2048   ! columns per (column x g-point) launch
+      integer(kind=im), parameter :: sw_gpt_chunk = 1024   ! columns per (column x g-point) launch
       integer(kind=im) :: cldprmc_ierr        ! PHASE RRTMG SW step 2: per-column error code
       integer(kind=im) :: iout                ! output option flag (inactive)
       integer(kind=im) :: iaer                ! aerosol option flag
@@ -11637,10 +11637,13 @@
          nc_g = min(sw_gpt_chunk, ncol - c0_g + 1)
 !$acc parallel loop gang vector collapse(2) vector_length(128) &
 !$acc   private(icol_g, islot_g, ibm_g, iwc_g, cossza_g)
-         do icl_g = 1, nc_g
-            do iw_g = 1, ngptsw
+! PHASE 18 R-SW 4d: column fastest, in both the thread order and the sg_ slot (slot = column-in-
+! chunk + nc_g*(g-point - 1)). A warp now holds 32 columns of ONE g-point (one band, uniform
+! branches), and K_r below reads 32 consecutive slots per g-point. Layout and thread order only.
+         do iw_g = 1, ngptsw
+            do icl_g = 1, nc_g
                icol_g = c0_g + icl_g - 1
-               islot_g = iw_g + (icl_g - 1)*ngptsw
+               islot_g = icl_g + (iw_g - 1)*nc_g
                ibm_g = 1
                iwc_g = ngc_g(1)
                do while (iw_g .gt. iwc_g)
@@ -11658,8 +11661,8 @@
 !$acc parallel loop gang vector collapse(2) &
 !$acc   private(icol_g, ikl_g, ibm_g, iwc_g, iw_g, islot_g, zinc_g, bbfu_g, bbfd_g, bbcu_g, bbcd_g, &
 !$acc           bbfddir_g, bbcddir_g, uvcd_g, uvfd_g, uvcddir_g, uvfddir_g, nicd_g, nifd_g, nicddir_g, nifddir_g)
-         do icl_g = 1, nc_g
-            do jk_g = 1, nlayers+1
+         do jk_g = 1, nlayers+1
+            do icl_g = 1, nc_g
                icol_g = c0_g + icl_g - 1
                ikl_g = nlayers + 2 - jk_g
                bbfu_g = 0._rb ; bbfd_g = 0._rb ; bbcu_g = 0._rb ; bbcd_g = 0._rb
@@ -11674,7 +11677,7 @@
                      ibm_g = ibm_g + 1
                      iwc_g = iwc_g + ngc_g(ibm_g)
                   endif
-                  islot_g = iw_g + (icl_g - 1)*ngptsw
+                  islot_g = icl_g + (iw_g - 1)*nc_g
                   bbfu_g = bbfu_g + sp_zincflx(iw_g,icol_g)*sg_zfu(islot_g,jk_g)
                   bbfd_g = bbfd_g + sp_zincflx(iw_g,icol_g)*sg_zfd(islot_g,jk_g)
                   bbcu_g = bbcu_g + sp_zincflx(iw_g,icol_g)*sg_zcu(islot_g,jk_g)
