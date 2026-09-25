@@ -1,0 +1,132 @@
+--- tracks/RLW4a_swsplit/orig/phys/module_ra_rrtmg_sw.F	2026-09-23 16:41:06.000000000 -0600
++++ tracks/RLW4a_swsplit/src/phys/module_ra_rrtmg_sw.F	2026-09-25 10:51:02.000000000 -0600
+@@ -9536,7 +9536,7 @@
+              fac00, fac01, fac10, fac11, &
+              selffac, selffrac, indself, forfac, forfrac, indfor, &
+              pbbfd, pbbfu, pbbcd, pbbcu, puvfd, puvcd, pnifd, pnicd, &
+-             pbbfddir, pbbcddir, puvfddir, puvcddir, pnifddir, pnicddir, islot, ldsp)
++             pbbfddir, pbbcddir, puvfddir, puvcddir, pnifddir, pnicddir, islot, ldsp, ido_taumol)
+ !$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+ !                     routine vector alternating partitioned and redundant loops over shared
+ !                     scratch is exactly the Volta independent-thread-scheduling race that
+@@ -9585,6 +9585,7 @@
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: layswtch
+       integer(kind=im), intent(in) :: laylow
++      integer(kind=im), intent(in) :: ido_taumol   ! PHASE 18 R-SW 4a: 1 = call taumol_sw here; 0 = the caller did
+       integer(kind=im), intent(in) :: islot   ! PHASE RRTMG SW step 1b: this column's pool slot
+ ! SW_LAYOUT L39: ldsp is the RETAINED pool capacity, i.e. the leading dimension of every
+ ! transposed sp_ pool -- not ncol. A smaller later call must keep the larger stride.
+@@ -9764,12 +9765,14 @@
+ 
+ ! Calculate the optical depths for gaseous absorption and Rayleigh scattering
+ 
++      if (ido_taumol .eq. 1) then
+       call taumol_sw(klev, &
+                      colh2o, colco2, colch4, colo2, colo3, colmol, &
+                      laytrop, jp, jt, jt1, &
+                      fac00, fac01, fac10, fac11, &
+                      selffac, selffrac, indself, forfac, forfrac, indfor, &
+                      sp_zsflxzen(:,islot), sp_ztaug(:,:,islot), sp_ztaur(:,:,islot))
++      endif
+ 
+ ! Top of shortwave spectral band loop, jb = 16 -> 29; ibm = 1 -> 14
+ 
+@@ -10161,7 +10164,8 @@
+ ! use association to GCM initialization area ***
+ !      use rrtmg_sw_init, only: rrtmg_sw_ini
+       use rrtmg_sw_setcoef, only: setcoef_sw
+-      use rrtmg_sw_spcvmc, only: spcvmc_sw, spcvmc_alloc_pool, sp_nslot
++      use rrtmg_sw_spcvmc, only: spcvmc_sw, spcvmc_alloc_pool, sp_nslot, sp_zsflxzen, sp_ztaug, sp_ztaur
++      use rrtmg_sw_taumol, only: taumol_sw   ! PHASE 18 R-SW 4a
+ 
+       implicit none
+ 
+@@ -10185,6 +10189,8 @@
+ ! declarations -- this was a scalar and silently carried only the last column's value once
+ ! step 3 moved inatm_sw into its own loop.
+       real(kind=rb), allocatable, save :: sr_tbound(:)
++      integer(kind=im), allocatable, save :: sr_laytrop(:), sr_layswtch(:), sr_laylow(:)   ! PHASE 18 R-SW 4a
++      !$acc declare create(sr_laytrop, sr_layswtch, sr_laylow)
+       real(kind=rb), allocatable, save :: sr_coldry(:,:)
+       real(kind=rb), allocatable, save :: sr_wkl(:,:,:)
+       real(kind=rb), allocatable, save :: sr_adjflux(:,:)
+@@ -10289,6 +10295,7 @@
+       integer(kind=im), intent(in) :: nlay, nslot
+       if (sr_nslot .ge. nslot) return
+       if (sr_nslot .gt. 0) deallocate(sr_tbound)
++      if (sr_nslot .gt. 0) deallocate(sr_laytrop, sr_layswtch, sr_laylow)
+       if (sr_nslot .gt. 0) deallocate(sr_pavel, sr_tavel, sr_pz, sr_tz, sr_pdp, sr_coldry, sr_wkl,  &
+       &          sr_adjflux, sr_solvar, sr_albdir, sr_albdif, sr_taua, sr_ssaa, sr_asma, sr_jp, sr_jt,  &
+       &          sr_jt1, sr_colh2o, sr_colco2, sr_colo3, sr_coln2o, sr_colch4, sr_colo2, sr_colmol,  &
+@@ -10302,6 +10309,7 @@
+       &          sr_zuvclnddir, sr_zniclnd, sr_zniclnddir, sr_swnflx, sr_swnflxc, sr_dirdflux,  &
+       &          sr_difdflux, sr_uvdflx, sr_nidflx, sr_dirdnuv, sr_difdnuv, sr_dirdnir, sr_difdnir)
+       allocate(sr_tbound(nslot))
++      allocate(sr_laytrop(nslot), sr_layswtch(nslot), sr_laylow(nslot))
+       allocate(sr_pavel(nlay+1,nslot))
+       allocate(sr_tavel(nlay+1,nslot))
+       allocate(sr_pz(0:nlay+1,nslot))
+@@ -11150,6 +11158,35 @@
+             sr_znifddir(i,iplon) = 0._rb
+          enddo
+ 
++! PHASE 18 R-SW step 4a: taumol_sw, formerly the first call inside spcvmc_sw, ends kernel S1
++! (cldprmc_sw + setcoef_sw + optical-property staging + taumol_sw). Arithmetic unchanged: same
++! routine, same arguments, same pool slots (sp_* is indexed by islot = iplon).
++         call taumol_sw(nlayers, &
++                        sr_colh2o(:,iplon), sr_colco2(:,iplon), sr_colch4(:,iplon), sr_colo2(:,iplon), &
++                        sr_colo3(:,iplon), sr_colmol(:,iplon), &
++                        laytrop, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
++                        sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
++                        sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), &
++                        sr_forfrac(:,iplon), sr_indfor(:,iplon), &
++                        sp_zsflxzen(:,iplon), sp_ztaug(:,:,iplon), sp_ztaur(:,:,iplon))
++         sr_laytrop(iplon) = laytrop
++         sr_layswtch(iplon) = layswtch
++         sr_laylow(iplon) = laylow
++      enddo
++!  ^^ end of SW kernel S1 (optics). A column whose cldprmc_sw failed was skipped by `cycle`; the
++!  host aborts on ierr before any output is read, so S2 is skipped entirely in that case.
++
++      if (ierr .eq. 0) then
++!$acc parallel loop gang vector &
++!$acc   private(icpr,laytrop,layswtch,laylow,cossza,ib,i,ig,ia,zdpgcp)
++      do iplon = 1, ncol
++         icpr = 1
++         cossza = coszen(iplon)
++         if (cossza .le. zepzen) cossza = zepzen
++         laytrop = sr_laytrop(iplon)
++         layswtch = sr_layswtch(iplon)
++         laylow = sr_laylow(iplon)
++
+          call spcvmc_sw &
+              (nlayers, istart, iend, icpr, iout, &
+               sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), sr_albdif(:,iplon), &
+@@ -11166,7 +11203,7 @@
+               sr_zbbfd(:,iplon), sr_zbbfu(:,iplon), sr_zbbcd(:,iplon), sr_zbbcu(:,iplon), sr_zuvfd(:,iplon), &
+                    sr_zuvcd(:,iplon), sr_znifd(:,iplon), sr_znicd(:,iplon), &
+               sr_zbbfddir(:,iplon), sr_zbbcddir(:,iplon), sr_zuvfddir(:,iplon), sr_zuvcddir(:,iplon), sr_znifddir(:,iplon), &
+-                   sr_znicddir(:,iplon), iplon, sp_ld)
++                   sr_znicddir(:,iplon), iplon, sp_ld, 0)
+ 
+ ! Transfer up and down, clear and total sky fluxes to output arrays.
+ ! Vertical indexing goes from bottom to top; reverse here for GCM if necessary.
+@@ -11255,7 +11292,7 @@
+                   sr_zbbclnd(:,iplon), sr_zbbclnu(:,iplon), sr_zbbcd(:,iplon), sr_zbbcu(:,iplon), sr_zuvclnd(:,iplon), &
+                        sr_zuvcd(:,iplon), sr_zniclnd(:,iplon), sr_znicd(:,iplon), &
+                   sr_zbbclnddir(:,iplon), sr_zbbcddir(:,iplon), sr_zuvclnddir(:,iplon), sr_zuvcddir(:,iplon), &
+-                       sr_zniclnddir(:,iplon), sr_znicddir(:,iplon), iplon, sp_ld)
++                       sr_zniclnddir(:,iplon), sr_znicddir(:,iplon), iplon, sp_ld, 1)
+ 
+             do i = 1, nlayers+1
+                swuflxcln(iplon,i) = sr_zbbclnu(i,iplon) 
+@@ -11277,6 +11314,8 @@
+ #endif
+ ! End longitude loop
+       enddo
++      endif
++!  ^^ end of SW kernel S2 (spcvmc_sw solver + output transfer).
+ 
+ ! begin WRF-CMAQ twoway coupled model block
+       sw_zbbcddir = sr_zbbcddir(1,ncol)

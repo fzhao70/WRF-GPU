@@ -1,0 +1,30 @@
+--- diagnostics/phase18_full_optimization_20260923/tracks/RLW1_split/orig/phys/module_ra_rrtmg_lw.F	2026-09-23 16:41:06.000000000 -0600
++++ diagnostics/phase18_full_optimization_20260923/tracks/RLW1_split/src/phys/module_ra_rrtmg_lw.F	2026-09-23 16:49:49.000000000 -0600
+@@ -13001,6 +13001,17 @@
+             enddo
+          endif
+ 
++      enddo
++!  ^^ end of DEVICE kernel 1 of 2 (cldprmc + setcoef + taumol + taut).
++! PHASE 18 R-LW step 1: the former single column kernel is split in two launches with no change
++! to any arithmetic, so each stage's cost is visible separately. Every value crossing the split
++! already lives in the slot-indexed pool in global memory. A column whose cldprmc failed was
++! skipped by `cycle` above; the host aborts on ierr before any output is read, so kernel 2 is
++! skipped entirely in that case instead of carrying a per-column flag.
++      if (ierr .eq. 0) then
++!$acc parallel loop gang num_gangs(ncol) vector_length(1)
++      do iplon = 1, ncol
++
+ ! Call the radiative transfer routine.
+ ! Either routine can be called to do clear sky calculation.  If clouds
+ ! are present, then select routine based on cloud overlap assumption
+@@ -13037,7 +13048,8 @@
+                      s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon )
+ 
+       enddo
+-!  ^^ end of the DEVICE kernel.
++      endif
++!  ^^ end of DEVICE kernel 2 of 2 (rtrnmc).
+ 
+ ! *** PHASE RRTMG BUGFIX: keep the kernel's results on the device.
+ ! The following device kernels copy fluxes and heating rates to the whole output arrays.

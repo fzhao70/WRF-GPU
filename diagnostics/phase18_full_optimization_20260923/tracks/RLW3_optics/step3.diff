@@ -1,0 +1,966 @@
+--- orig/phys/module_ra_rrtmg_lw.F	2026-09-24 14:25:46.000000000 -0600
++++ src/phys/module_ra_rrtmg_lw.F	2026-09-24 19:17:47.000000000 -0600
+@@ -3482,7 +3482,7 @@
+ 
+ 
+ ! ------------------------------------------------------------------------------
+-      subroutine cldprmc(nlayers, inflag, iceflag, liqflag, cldfmc, &
++      subroutine cldprmc(nlayers, lay_lo, lay_hi, inflag, iceflag, liqflag, cldfmc, &
+                          ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, ncbands, taucmc, &
+                          ierr, islot)
+ !$acc routine seq   ! PHASE RRTMG step 6: device-callable LW solver stage
+@@ -3503,6 +3503,7 @@
+ ! ------- Input -------
+ 
+       integer(kind=im), intent(in) :: nlayers         ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: inflag          ! see definitions
+       integer(kind=im), intent(in) :: iceflag         ! see definitions
+       integer(kind=im), intent(in) :: liqflag         ! see definitions
+@@ -3551,6 +3552,9 @@
+ !POOLED       real(kind=rb) :: abscoice(ngptlw)               ! ice absorption coefficients
+ !POOLED       real(kind=rb) :: abscoliq(ngptlw)               ! liquid absorption coefficients
+ !POOLED       real(kind=rb) :: abscosno(ngptlw)               ! snow absorption coefficients
++! PHASE 18 R-LW step 3: were c_absco*(ig,islot) in the slot pool; (column x layer) threads share a
++! slot, so each value (written and read within one (ig,lay) iteration) is now a scalar.
++      real(kind=rb) :: abscoice_l, abscoliq_l, abscosno_l
+       real(kind=rb) :: cwp                            ! cloud water path
+       real(kind=rb) :: radice                         ! cloud ice effective size (microns)
+       real(kind=rb) :: factor                         ! 
+@@ -3631,7 +3635,7 @@
+ !      enddo
+ 
+ ! Main layer loop
+-      do lay = 1, nlayers
++      do lay = lay_lo, lay_hi
+ 
+         do ig = 1, ngptlw
+           cwp = ciwpmc(ig,lay) + clwpmc(ig,lay) + cswpmc(ig,lay)
+@@ -3658,8 +3662,8 @@
+ 
+ ! Calculation of absorption coefficients due to ice clouds.
+                if ((ciwpmc(ig,lay)+cswpmc(ig,lay)) .eq. 0.0_rb) then
+-                  c_abscoice(ig,islot) = 0.0_rb
+-                  c_abscosno(ig,islot) = 0.0_rb
++                  abscoice_l = 0.0_rb
++                  abscosno_l = 0.0_rb
+ 
+                elseif (iceflag .eq. 0) then
+ !                 PHASE RRTMG: was `stop 'ICE RADIUS TOO SMALL'`. A Fortran STOP compiles on the
+@@ -3671,8 +3675,8 @@
+                      ierr = 4
+                      return
+                   end if
+-                  c_abscoice(ig,islot) = absice0(1) + absice0(2)/radice
+-                  c_abscosno(ig,islot) = 0.0_rb
++                  abscoice_l = absice0(1) + absice0(2)/radice
++                  abscosno_l = 0.0_rb
+ 
+                elseif (iceflag .eq. 1) then
+                   if (radice .lt. 13.0_rb .or. radice .gt. 130._rb) then
+@@ -3681,8 +3685,8 @@
+                   end if
+                   ncbands = 5
+                   ib = icb(ngb(ig))
+-                  c_abscoice(ig,islot) = absice1(1,ib) + absice1(2,ib)/radice
+-                  c_abscosno(ig,islot) = 0.0_rb
++                  abscoice_l = absice1(1,ib) + absice1(2,ib)/radice
++                  abscosno_l = 0.0_rb
+ 
+ ! For iceflag=2 option, ice particle effective radius is limited to 5.0 to 131.0 microns
+ 
+@@ -3697,10 +3701,10 @@
+                      if (index .eq. 43) index = 42
+                      fint = factor - float(index)
+                      ib = ngb(ig)
+-                     c_abscoice(ig,islot) = &
++                     abscoice_l = &
+                          absice2(index,ib) + fint * &
+                          (absice2(index+1,ib) - (absice2(index,ib))) 
+-                     c_abscosno(ig,islot) = 0.0_rb
++                     abscosno_l = 0.0_rb
+                
+ ! For iceflag=3 option, ice particle generalized effective size is limited to 5.0 to 140.0 microns
+ 
+@@ -3718,10 +3722,10 @@
+                      if (index .eq. 46) index = 45
+                      fint = factor - float(index)
+                      ib = ngb(ig)
+-                     c_abscoice(ig,islot) = &
++                     abscoice_l = &
+                          absice3(index,ib) + fint * &
+                          (absice3(index+1,ib) - (absice3(index,ib)))
+-                     c_abscosno(ig,islot) = 0.0_rb
++                     abscosno_l = 0.0_rb
+    
+                endif
+ 
+@@ -3739,7 +3743,7 @@
+                      if (index .eq. 46) index = 45
+                      fint = factor - float(index)
+                      ib = ngb(ig)
+-                     c_abscosno(ig,islot) = &
++                     abscosno_l = &
+                          absice3(index,ib) + fint * &
+                          (absice3(index+1,ib) - (absice3(index,ib)))
+                endif
+@@ -3747,10 +3751,10 @@
+                   
+ ! Calculation of absorption coefficients due to water clouds.
+                if (clwpmc(ig,lay) .eq. 0.0_rb) then
+-                  c_abscoliq(ig,islot) = 0.0_rb
++                  abscoliq_l = 0.0_rb
+ 
+                elseif (liqflag .eq. 0) then
+-                   c_abscoliq(ig,islot) = absliq0
++                   abscoliq_l = absliq0
+ 
+                elseif (liqflag .eq. 1) then
+                   radliq = relqmc(lay)
+@@ -3773,14 +3777,14 @@
+                   if (index .eq. 58) index = 57
+                   fint = radliq - 1.5_rb - float(index)
+                   ib = ngb(ig)
+-                  c_abscoliq(ig,islot) = &
++                  abscoliq_l = &
+                         absliq1(index,ib) + fint * &
+                         (absliq1(index+1,ib) - (absliq1(index,ib)))
+                endif
+ 
+-               taucmc(ig,lay) = ciwpmc(ig,lay) * c_abscoice(ig,islot) + &
+-                                clwpmc(ig,lay) * c_abscoliq(ig,islot) + &
+-                                cswpmc(ig,lay) * c_abscosno(ig,islot)
++               taucmc(ig,lay) = ciwpmc(ig,lay) * abscoice_l + &
++                                clwpmc(ig,lay) * abscoliq_l + &
++                                cswpmc(ig,lay) * abscosno_l
+ 
+             endif
+          endif
+@@ -4434,7 +4438,7 @@
+       contains
+ 
+ !----------------------------------------------------------------------------
+-      subroutine setcoef(nlayers, istart, pavel, tavel, tz, tbound, semiss, &
++      subroutine setcoef(nlayers, lay_lo, lay_hi, istart, pavel, tavel, tz, tbound, semiss, &
+                          coldry, wkl, wbroad, &
+                          laytrop, jp, jt, jt1, planklay, planklev, plankbnd, &
+                          colh2o, colco2, colo3, coln2o, colco, colch4, colo2, &
+@@ -4456,6 +4460,7 @@
+ 
+ ! ----- Input -----
+       integer(kind=im), intent(in) :: nlayers         ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: istart          ! beginning band of calculation
+ 
+       real(kind=rb), intent(in) :: pavel(:)           ! layer pressures (mb) 
+@@ -4573,7 +4578,7 @@
+ ! Begin layer loop 
+ !  Calculate the integrated Planck functions for each band at the
+ !  surface, level, and layer temperatures.
+-      do lay = 1, nlayers
++      do lay = lay_lo, lay_hi
+          indlay = tavel(lay) - 159._rb
+          if (indlay .lt. 1) then
+             indlay = 1
+@@ -5703,7 +5708,7 @@
+       contains
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol(nlayers, pavel, wx, coldry, &
++      subroutine taumol(nlayers, lay_lo, lay_hi, pavel, wx, coldry, &
+                         laytrop, jp, jt, jt1, planklay, planklev, plankbnd, &
+                         colh2o, colco2, colo3, coln2o, colco, colch4, colo2, &
+                         colbrd, fac00, fac01, fac10, fac11, &
+@@ -5852,6 +5857,7 @@
+ 
+ ! ----- Input -----
+       integer(kind=im), intent(in) :: nlayers         ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: pavel(:)           ! layer pressures (mb) 
+                                                       !    Dimensions: (nlayers)
+       real(kind=rb), intent(in) :: wx(:,:)            ! cross-section amounts (mol/cm2)
+@@ -5933,56 +5939,56 @@
+ 
+ ! Calculate gaseous optical depth and planck fractions for each spectral band.
+ 
+-      call taugb1(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor, selffac,  &
++      call taugb1(nlayers, lay_lo, lay_hi, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, indminor, minorfrac, scaleminorn2, fac00, fac01, fac10,  &
+            fac11, fracs, taug)
+-      call taugb2(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
++      call taugb2(nlayers, lay_lo, lay_hi, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+            forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+-      call taugb3(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself, indfor,  &
++      call taugb3(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself, indfor,  &
+            selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+            rat_h2oco2, rat_h2oco2_1, fracs, taug)
+-      call taugb4(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor, selffac,  &
++      call taugb4(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2, rat_h2oco2_1,  &
+            rat_o3co2, rat_o3co2_1, fracs, taug)
+-      call taugb5(nlayers, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
++      call taugb5(nlayers, lay_lo, lay_hi, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+            selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+            rat_h2oco2, rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
+-      call taugb6(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
++      call taugb6(nlayers, lay_lo, lay_hi, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
+            selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+            fracs, taug)
+-      call taugb7(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
++      call taugb7(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+            selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+            rat_h2oo3, rat_h2oo3_1, fracs, taug)
+-      call taugb8(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
++      call taugb8(nlayers, lay_lo, lay_hi, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+            indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+            fac10, fac11, fracs, taug)
+-      call taugb9(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself, indfor,  &
++      call taugb9(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself, indfor,  &
+            selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10, fac11,  &
+            rat_h2och4, rat_h2och4_1, fracs, taug)
+-      call taugb10(nlayers, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
++      call taugb10(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+            forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+-      call taugb11(nlayers, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
++      call taugb11(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01, fac10, fac11,  &
+            fracs, taug)
+-      call taugb12(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
++      call taugb12(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2, rat_h2oco2_1, fracs,  &
+            taug)
+-      call taugb13(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o, colco,  &
++      call taugb13(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o, colco,  &
+            indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+            fac10, fac11, rat_h2on2o, rat_h2on2o_1, fracs, taug)
+-      call taugb14(nlayers, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
++      call taugb14(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
+            forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+-      call taugb15(nlayers, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor, selffac,  &
++      call taugb15(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01, fac10, fac11,  &
+            rat_n2oco2, rat_n2oco2_1, fracs, taug)
+-      call taugb16(nlayers, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
++      call taugb16(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
+            selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2och4, rat_h2och4_1, fracs,  &
+            taug)
+ 
+       contains
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb1(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor,  &
++      subroutine taugb1(nlayers, lay_lo, lay_hi, pavel, laytrop, jp, jt, jt1, colh2o, colbrd, indself, indfor,  &
+                      selffac, selffrac, forfac, forfrac, indminor, minorfrac, scaleminorn2, fac00,  &
+                      fac01, fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -6009,6 +6015,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: pavel(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -6048,7 +6055,7 @@
+ ! foreign continuum is interpolated (in temperature) separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(1) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(1) + 1
+@@ -6080,7 +6087,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(1) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(1) + 1
+@@ -6108,7 +6115,7 @@
+       end subroutine taugb1
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb2(nlayers, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac,  &
++      subroutine taugb2(nlayers, lay_lo, lay_hi, pavel, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac,  &
+                      selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+ !
+@@ -6129,6 +6136,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: pavel(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -6160,7 +6168,7 @@
+ ! foreign continuum is interpolated (in temperature) separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(2) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(2) + 1
+@@ -6184,7 +6192,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(2) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(2) + 1
+@@ -6205,7 +6213,7 @@
+       end subroutine taugb2
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb3(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself,  &
++      subroutine taugb3(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, coln2o, indself,  &
+                      indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                      fac10, fac11, rat_h2oco2, rat_h2oco2_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -6226,6 +6234,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -6291,7 +6300,7 @@
+ ! separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2oco2(lay)*colco2(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -6468,7 +6477,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          speccomb = colh2o(lay) + rat_h2oco2(lay)*colco2(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -6552,7 +6561,7 @@
+       end subroutine taugb3
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb4(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
++      subroutine taugb4(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+                      selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2,  &
+                      rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -6572,6 +6581,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -6624,7 +6634,7 @@
+ ! separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2oco2(lay)*colco2(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -6776,7 +6786,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          speccomb = colo3(lay) + rat_o3co2(lay)*colco2(lay)
+          specparm = colo3(lay)/speccomb
+@@ -6842,7 +6852,7 @@
+       end subroutine taugb4
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb5(nlayers, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
++      subroutine taugb5(nlayers, lay_lo, lay_hi, wx, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself, indfor,  &
+                      selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10,  &
+                      fac11, rat_h2oco2, rat_h2oco2_1, rat_o3co2, rat_o3co2_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -6863,6 +6873,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: wx(:,:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -6929,7 +6940,7 @@
+ ! interpolated (in temperature) separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2oco2(lay)*colco2(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -7096,7 +7107,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          speccomb = colo3(lay) + rat_o3co2(lay)*colco2(lay)
+          specparm = colo3(lay)/speccomb
+@@ -7151,7 +7162,7 @@
+       end subroutine taugb5
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb6(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
++      subroutine taugb6(nlayers, lay_lo, lay_hi, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor,  &
+                      selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01, fac10,  &
+                      fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -7172,6 +7183,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: wx(:,:)
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+@@ -7214,7 +7226,7 @@
+ ! is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+ ! In atmospheres where the amount of CO2 is too great to be considered
+ ! a minor species, adjust the column amount of CO2 by an empirical factor 
+@@ -7256,7 +7268,7 @@
+ 
+ ! Upper atmosphere loop
+ ! Nothing important goes on above laytrop in this band.
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          do ig = 1, ng6
+             taug(lay,ngs5+ig) = 0.0_rb &
+@@ -7269,7 +7281,7 @@
+       end subroutine taugb6
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb7(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself,  &
++      subroutine taugb7(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, indself,  &
+                      indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                      fac10, fac11, rat_h2oo3, rat_h2oo3_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -7290,6 +7302,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -7352,7 +7365,7 @@
+ ! (in temperature) separately. 
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2oo3(lay)*colo3(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -7530,7 +7543,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+ !  In atmospheres where the amount of CO2 is too great to be considered
+ !  a minor species, adjust the column amount of CO2 by an empirical factor 
+@@ -7575,7 +7588,7 @@
+       end subroutine taugb7
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb8(nlayers, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
++      subroutine taugb8(nlayers, lay_lo, lay_hi, wx, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+                      indself, indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac,  &
+                      fac00, fac01, fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -7597,6 +7610,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: wx(:,:)
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+@@ -7644,7 +7658,7 @@
+ ! separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+ !  In atmospheres where the amount of CO2 is too great to be considered
+ !  a minor species, adjust the column amount of CO2 by an empirical factor 
+@@ -7691,7 +7705,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+ !  In atmospheres where the amount of CO2 is too great to be considered
+ !  a minor species, adjust the column amount of CO2 by an empirical factor 
+@@ -7730,7 +7744,7 @@
+       end subroutine taugb8
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb9(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself,  &
++      subroutine taugb9(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, coln2o, colch4, indself,  &
+                      indfor, selffac, selffrac, forfac, forfrac, indminor, minorfrac, fac00, fac01,  &
+                      fac10, fac11, rat_h2och4, rat_h2och4_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -7751,6 +7765,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -7813,7 +7828,7 @@
+ ! (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2och4(lay)*colch4(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -7991,7 +8006,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+ !  In atmospheres where the amount of N2O is too great to be considered
+ !  a minor species, adjust the column amount of N2O by an empirical factor 
+@@ -8025,7 +8040,7 @@
+       end subroutine taugb9
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb10(nlayers, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
++      subroutine taugb10(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, indself, indfor, selffac, selffrac,  &
+                      forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+ !
+@@ -8043,6 +8058,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -8073,7 +8089,7 @@
+ ! foreign continuum is interpolated (in temperature) separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(10) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(10) + 1
+          inds = indself(lay)
+@@ -8095,7 +8111,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(10) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(10) + 1
+          indf = indfor(lay)
+@@ -8116,7 +8132,7 @@
+       end subroutine taugb10
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb11(nlayers, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
++      subroutine taugb11(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colo2, indself, indfor, selffac,  &
+                      selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00, fac01,  &
+                      fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -8136,6 +8152,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -8174,7 +8191,7 @@
+ ! foreign continuum is interpolated (in temperature) separately.
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(11) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(11) + 1
+          inds = indself(lay)
+@@ -8200,7 +8217,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(11) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(11) + 1
+          indf = indfor(lay)
+@@ -8225,7 +8242,7 @@
+       end subroutine taugb11
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb12(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
++      subroutine taugb12(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, indself, indfor, selffac,  &
+                      selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2oco2,  &
+                      rat_h2oco2_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -8245,6 +8262,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -8294,7 +8312,7 @@
+ ! (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2oco2(lay)*colco2(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -8446,7 +8464,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+ 
+          do ig = 1, ng12
+             taug(lay,ngs11+ig) = 0.0_rb
+@@ -8457,7 +8475,7 @@
+       end subroutine taugb12
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb13(nlayers, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
++      subroutine taugb13(nlayers, lay_lo, lay_hi, coldry, laytrop, jp, jt, jt1, colh2o, colco2, colo3, coln2o,  &
+                      colco, indself, indfor, selffac, selffrac, forfac, forfrac, indminor,  &
+                      minorfrac, fac00, fac01, fac10, fac11, rat_h2on2o, rat_h2on2o_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -8477,6 +8495,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       real(kind=rb), intent(in) :: coldry(:)
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+@@ -8546,7 +8565,7 @@
+ ! (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2on2o(lay)*coln2o(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -8737,7 +8756,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          indm = indminor(lay)
+          do ig = 1, ng13
+             abso3 = kb_mo3(indm,ig) + minorfrac(lay) * &
+@@ -8750,7 +8769,7 @@
+       end subroutine taugb13
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb14(nlayers, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
++      subroutine taugb14(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colco2, indself, indfor, selffac, selffrac,  &
+                      forfac, forfrac, fac00, fac01, fac10, fac11, fracs, taug)
+ !----------------------------------------------------------------------------
+ !
+@@ -8768,6 +8787,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -8798,7 +8818,7 @@
+ ! and foreign continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(14) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(14) + 1
+          inds = indself(lay)
+@@ -8819,7 +8839,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(14) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(14) + 1
+          do ig = 1, ng14
+@@ -8835,7 +8855,7 @@
+       end subroutine taugb14
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb15(nlayers, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor,  &
++      subroutine taugb15(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colco2, coln2o, colbrd, indself, indfor,  &
+                      selffac, selffrac, forfac, forfrac, indminor, minorfrac, scaleminor, fac00,  &
+                      fac01, fac10, fac11, rat_n2oco2, rat_n2oco2_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -8856,6 +8876,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -8915,7 +8936,7 @@
+ ! (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = coln2o(lay) + rat_n2oco2(lay)*colco2(lay)
+          specparm = coln2o(lay)/speccomb
+@@ -9082,7 +9103,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          do ig = 1, ng15
+             taug(lay,ngs14+ig) = 0.0_rb
+             fracs(lay,ngs14+ig) = 0.0_rb
+@@ -9092,7 +9113,7 @@
+       end subroutine taugb15
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taugb16(nlayers, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
++      subroutine taugb16(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colch4, indself, indfor, selffac,  &
+                      selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, rat_h2och4,  &
+                      rat_h2och4_1, fracs, taug)
+ !----------------------------------------------------------------------------
+@@ -9112,6 +9133,7 @@
+ ! type and rank cannot drift; fracs/taug become inout because each band writes only
+ ! its own g-point slice of them.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-LW step 3: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:)
+       integer(kind=im), intent(in) :: jt(:)
+@@ -9161,7 +9183,7 @@
+ ! (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+ 
+          speccomb = colh2o(lay) + rat_h2och4(lay)*colch4(lay)
+          specparm = colh2o(lay)/speccomb
+@@ -9313,7 +9335,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(16) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(16) + 1
+          do ig = 1, ng16
+@@ -12105,6 +12127,8 @@
+       real(kind=rb), allocatable, save :: s_tbound(:), s_pwvcm(:)
+       integer(kind=im), allocatable, save :: s_inflag(:), s_iceflag(:), s_liqflag(:)
+ !$acc declare create(s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
++      integer(kind=im), allocatable, save :: s_laytrop(:)   ! PHASE 18 R-LW step 3: per-column tropopause index
++!$acc declare create(s_laytrop)
+       integer(kind=im), save :: rrtmg_lw_nslot = 0     ! number of concurrent column slots
+       integer(kind=im), save :: rrtmg_lw_nlayp = 0     ! nlay+1 the scratch was sized for
+       real(kind=rb), allocatable, save :: s_fracs(:,:,:), s_taug(:,:,:), s_taut(:,:,:)
+@@ -12273,7 +12297,7 @@
+ ! PHASE RRTMG step 6c-batch: the per-column SCALARS must be released here too. Omitting them made
+ ! the grow-on-demand path (ncol > nslot, which batching triggers on the very first radiation call)
+ ! die with `ALLOCATE: array already allocated`.
+-         deallocate(s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
++         deallocate(s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag, s_laytrop)
+          deallocate(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss, s_taua, s_jp, s_jt, s_jt1, s_planklay, s_planklev, s_plankbnd, s_colh2o, s_colco2, s_colo3, s_coln2o, s_colco, s_colch4, s_colo2, s_colbrd, s_indself, s_indfor, s_selffac, s_selffrac, s_forfac, s_forfrac, s_indminor, s_minorfrac, s_scaleminor, s_scaleminorn2, s_fac00, s_fac01, s_fac10, s_fac11, s_rat_h2oco2, s_rat_h2oco2_1, s_rat_h2oo3, s_rat_h2oo3_1, s_rat_h2on2o, s_rat_h2on2o_1, s_rat_h2och4, s_rat_h2och4_1, s_rat_n2oco2, s_rat_n2oco2_1, s_rat_o3co2, s_rat_o3co2_1, s_relqmc, s_reicmc, s_resnmc, s_totuflux, s_totdflux, s_fnet, s_htr, s_totuclfl, s_totdclfl, s_fnetc, s_htrc, s_totuclnlfl, s_totdclnlfl, s_fnetcln, s_htrcln)
+       endif
+       allocate(s_fracs (nlayp, ngptlw, nslot))
+@@ -12356,6 +12380,7 @@
+         allocate(s_htrcln(nlay+2,nslot))
+       end block
+       allocate(s_tbound(nslot), s_pwvcm(nslot))
++      allocate(s_laytrop(nslot))
+       allocate(s_inflag(nslot), s_iceflag(nslot), s_liqflag(nslot))
+       rrtmg_lw_nlayp = nlayp
+       rrtmg_lw_nslot = nslot
+@@ -13016,6 +13041,7 @@
+ ! Atmosphere/clouds - cldprop
+       integer(kind=im) :: ncbands             ! number of cloud spectral bands
+       integer(kind=im) :: cldprmc_ierr        ! PHASE RRTMG: cldprmc abort code (0 = ok)
++      integer(kind=im) :: lay3, laytrop_d, ncbands_d   ! PHASE 18 R-LW step 3: (column x layer) kernels
+ !POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_inflag              ! flag for cloud property method
+ !POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_iceflag             ! flag for ice cloud properties
+ !POOLED (step 6c, per-column scalar)       integer(kind=im) :: s_liqflag             ! flag for liquid cloud properties
+@@ -13279,38 +13305,28 @@
+ ! performance state. The right optimisation is one thread per COLUMN (columns as the vector
+ ! dimension, stage routines `!$acc routine seq`), which the slot-indexed pool now makes possible
+ ! because the ~1004 KB/column of rtrnmc locals already live in the pool rather than on the stack.
+-!$acc parallel loop gang num_gangs(ncol) vector_length(1) &
+-!$acc   reduction(max:ierr)
++! PHASE 18 R-LW step 3: the optics kernel over (column x layer), RRTMG-fast `taugb*g` style.
++! Was one thread per column (num_gangs(ncol) vector_length(1)) running cldprmc, setcoef, taumol and
++! the taut combine for all layers. Each stage computes every (layer, g-point) value from that
++! layer's inputs only, so the stages now take a layer range [lay_lo, lay_hi] and each thread does
++! one layer with unchanged arithmetic. The one column-wide quantity is laytrop, the count of
++! layers setcoef puts in the lower atmosphere; KB counts it from setcoef's own branch marker
++! (indfor = 3 exactly on the upper branch) instead of re-deriving it.
++!   KA (col x lay): cldprmc + setcoef.  KB (col): laytrop.  KC (col x lay): taumol + taut.
++! Error path: cldprmc's first-failing-element order is gone; ierr becomes the max code over the
++! column's layers. Any nonzero code still aborts on the host before an output is read.
++!$acc parallel loop gang vector collapse(2) vector_length(128) &
++!$acc   private(ncbands_d, laytrop_d, cldprmc_ierr) reduction(max:ierr)
+       do iplon = 1, ncol
+-
+-!  For cloudy atmosphere, use cldprop to set cloud optical properties based on
+-!  input cloud physical properties.  Select method based on choices described
+-!  in cldprop.  Cloud fraction, water path, liquid droplet and ice particle
+-!  effective radius must be passed into cldprop.  Cloud fraction and cloud
+-!  optical depth are transferred to rrtmg_lw arrays in cldprop.  
+-
+-         call cldprmc(nlayers, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+-                      s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands, &
++         do lay3 = 1, nlayers
++         call cldprmc(nlayers, lay3, lay3, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
++                      s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands_d, &
+                        s_taucmc(:,:,iplon), &
+                       cldprmc_ierr, iplon)
+-! PHASE RRTMG: rrtmg_lw cannot call wrf_error_fatal (MPI_ABORT plus formatted I/O), so cldprmc's
+-! code is propagated out to RRTMG_LWRAD, which runs on the host and raises the fatality there.
+-! `cycle`, not `return`: this is inside an `!$acc parallel loop gang`, and branching OUT of an
+-! accelerator region is illegal. Abandoning the column is harmless -- the host aborts on this
+-! code before any of its outputs is read.
+-         if (cldprmc_ierr .ne. 0) then
+-            ierr = max(ierr, cldprmc_ierr)
+-            cycle
+-         endif
+-
+-! Calculate information needed by the radiative transfer routine
+-! that is specific to this atmosphere, especially some of the 
+-! coefficients and indices needed to compute the optical depths
+-! by interpolating data from stored reference atmospheres. 
+-
+-         call setcoef(nlayers, istart, s_pavel(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), &
++         ierr = max(ierr, cldprmc_ierr)
++         call setcoef(nlayers, lay3, lay3, istart, s_pavel(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), &
+                       s_coldry(:,iplon), s_wkl(:,:,iplon), s_wbrodl(:,iplon), &
+-                      laytrop, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
++                      laytrop_d, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                       s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                       s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                       s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+@@ -13318,12 +13334,26 @@
+                       s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
+                       s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
+                       s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon))
++         enddo
++      enddo
++!  ^^ end of DEVICE kernel KA (cldprmc + setcoef).
+ 
+-!  Calculate the gaseous optical depths and Planck fractions for 
+-!  each longwave spectral band.
++      if (ierr .eq. 0) then
++!$acc parallel loop gang vector
++      do iplon = 1, ncol
++         s_laytrop(iplon) = 0
++!$acc loop seq
++         do lay3 = 1, nlayers
++            if (s_indfor(lay3,iplon) .ne. 3) s_laytrop(iplon) = s_laytrop(iplon) + 1
++         enddo
++      enddo
++!  ^^ end of DEVICE kernel KB (laytrop).
+ 
+-         call taumol(nlayers, s_pavel(:,iplon), s_wx(:,:,iplon), s_coldry(:,iplon), &
+-                     laytrop, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
++!$acc parallel loop gang vector collapse(2) vector_length(128) private(ig)
++      do iplon = 1, ncol
++         do lay3 = 1, nlayers
++         call taumol(nlayers, lay3, lay3, s_pavel(:,iplon), s_wx(:,:,iplon), s_coldry(:,iplon), &
++                     s_laytrop(iplon), s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                      s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                      s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                      s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+@@ -13333,29 +13363,21 @@
+                      s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon), &
+                      s_fracs(:,:,iplon), s_taug(:,:,iplon))
+ 
+-
+ ! Combine gaseous and aerosol optical depths, if aerosol active
+          if (iaer .eq. 0) then
+-            do k = 1, nlayers
+-               do ig = 1, ngptlw
+-                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon)
++            do ig = 1, ngptlw
++                  s_taut(lay3,ig,iplon) = s_taug(lay3,ig,iplon)
+                enddo
+-            enddo
+          elseif (iaer .eq. 10) then
+-            do k = 1, nlayers
+-               do ig = 1, ngptlw
+-                  s_taut(k,ig,iplon) = s_taug(k,ig,iplon) + s_taua(k,ngb(ig),iplon)
++            do ig = 1, ngptlw
++                  s_taut(lay3,ig,iplon) = s_taug(lay3,ig,iplon) + s_taua(lay3,ngb(ig),iplon)
+                enddo
+-            enddo
+          endif
+-
++         enddo
+       enddo
+-!  ^^ end of DEVICE kernel 1 of 2 (cldprmc + setcoef + taumol + taut).
+-! PHASE 18 R-LW step 1: the former single column kernel is split in two launches with no change
+-! to any arithmetic, so each stage's cost is visible separately. Every value crossing the split
+-! already lives in the slot-indexed pool in global memory. A column whose cldprmc failed was
+-! skipped by `cycle` above; the host aborts on ierr before any output is read, so kernel 2 is
+-! skipped entirely in that case instead of carrying a per-column flag.
++!  ^^ end of DEVICE kernel KC (taumol + taut).
++      endif
++
+       if (ierr .eq. 0) then
+ #if (WRF_CHEM == 1)
+ !$acc parallel loop gang num_gangs(ncol) vector_length(1)

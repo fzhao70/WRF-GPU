@@ -1,0 +1,43 @@
+#!/bin/bash
+#PBS -N sw_uvm
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/tracks/RLW1_split/nsys1b/
+# R-LW step 1b: per-stage GPU kernel times on a binary (default: the RLW1 split binary).
+# 5 km, 4xA100, 20 simulated minutes; rank 0 under nsys (cuda trace only), others plain.
+# BIN_DIR=<dir with wrf.exe> TAG=<name>
+set -euo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+H=$ROOT/diagnostics/phase18_full_optimization_20260923/tracks/RLW1_split/nsys1b
+CASE=$ROOT/real_case_5km_derecho_4a100
+BIN_DIR=${BIN_DIR:-$ROOT/diagnostics/phase18_full_optimization_20260923/tracks/RLW1_split/bin}
+TAG=${TAG:-rlw1}
+MINUTES=${MINUTES:-20}
+D=$H/runs/${PBS_JOBID%%.*}_$TAG; mkdir -p "$D"; cd "$D"
+for f in "$CASE"/run/*; do n=$(basename "$f")
+  case $n in namelist.input|wrf.exe|namelist.output|rsl.*|wrfout*|wrfrst*) continue;; esac
+  ln -sfn "$(readlink -f "$f")" "$n"; done
+cp "$CASE/namelist.input" namelist.input
+sed -i -E "s/^( run_minutes[ \t]*=).*/\1 $MINUTES,/; s/^( history_interval[ \t]*=).*/\1 $MINUTES, $MINUTES, $MINUTES, $MINUTES,/" namelist.input
+grep -E '^ (run_minutes|history_interval|radt)' namelist.input
+cp "$BIN_DIR/wrf.exe" ./wrf.exe; sha256sum wrf.exe
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR=$D/tmp; mkdir -p $TMPDIR; export CUDA_CACHE_PATH=$TMPDIR/cuda_cache
+cat > rank.sh <<'W'
+#!/bin/bash
+if [[ ${OMPI_COMM_WORLD_RANK:-0} == 0 ]]; then
+  exec nsys profile --trace=cuda,openacc --cuda-um-gpu-page-faults=true --cuda-um-cpu-page-faults=true --sample=none --cpuctxsw=none -o rank0 --force-overwrite=true "$@"
+fi
+exec "$@"
+W
+chmod +x rank.sh
+hostname; nvidia-smi --query-gpu=name --format=csv,noheader | head -1
+mpiexec --bind-to core --map-by slot -n 5 "$CASE/gpu_bind_pbs.sh" ./rank.sh ./wrf.exe > wrf.log 2>&1
+grep -c 'Timing for main' rsl.error.0000 || true
+nsys stats --report cuda_gpu_kern_sum --format csv --output kern rank0.nsys-rep > /dev/null
+nsys export --type=sqlite --output rank0.sqlite rank0.nsys-rep > /dev/null; ls kern* rank0.sqlite
