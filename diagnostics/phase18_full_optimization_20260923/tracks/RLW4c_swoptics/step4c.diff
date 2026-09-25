@@ -1,0 +1,980 @@
+--- tracks/RLW4c_swoptics/orig/phys/module_ra_rrtmg_sw.F	2026-09-25 12:20:45.000000000 -0600
++++ tracks/RLW4c_swoptics/src/phys/module_ra_rrtmg_sw.F	2026-09-25 13:19:29.000000000 -0600
+@@ -2901,7 +2901,7 @@
+       end subroutine cldprmc_alloc_pool
+ 
+ ! ----------------------------------------------------------------------------
+-      subroutine cldprmc_sw(nlayers, inflag, iceflag, liqflag, cldfmc, &
++      subroutine cldprmc_sw(nlayers, lay_lo, lay_hi, inflag, iceflag, liqflag, cldfmc, &
+                             ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
+                             taormc, taucmc, ssacmc, asmcmc, fsfcmc, ierr, islot)
+ !$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
+@@ -2918,6 +2918,7 @@
+ ! ------- Input -------
+ 
+       integer(kind=im), intent(in) :: nlayers         ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: inflag          ! see definitions
+       integer(kind=im), intent(in) :: iceflag         ! see definitions
+       integer(kind=im), intent(in) :: liqflag         ! see definitions
+@@ -3002,7 +3003,7 @@
+       ierr = 0
+ 
+ ! Some of these initializations are done elsewhere
+-      do lay = 1, nlayers
++      do lay = lay_lo, lay_hi
+          do ig = 1, ngptsw
+             taormc(ig,lay) = taucmc(ig,lay)
+ !            taucmc(ig,lay) = 0.0_rb
+@@ -3012,7 +3013,7 @@
+       enddo
+ 
+ ! Main layer loop
+-      do lay = 1, nlayers
++      do lay = lay_lo, lay_hi
+ 
+ ! Main g-point interval loop
+          do ig = 1, ngptsw 
+@@ -3786,7 +3787,7 @@
+       contains
+ 
+ !----------------------------------------------------------------------------
+-      subroutine setcoef_sw(nlayers, pavel, tavel, pz, tz, tbound, coldry, wkl, &
++      subroutine setcoef_sw(nlayers, lay_lo, lay_hi, pavel, tavel, pz, tz, tbound, coldry, wkl, &
+                             laytrop, layswtch, laylow, jp, jt, jt1, &
+                             co2mult, colch4, colco2, colh2o, colmol, coln2o, &
+                             colo2, colo3, fac00, fac01, fac10, fac11, &
+@@ -3809,6 +3810,7 @@
+ 
+ ! ----- Input -----
+       integer(kind=im), intent(in) :: nlayers         ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+ 
+       real(kind=rb), intent(in) :: pavel(:)           ! layer pressures (mb) 
+                                                       !    Dimensions: (nlayers)
+@@ -3904,7 +3906,7 @@
+       laylow   = 0
+ 
+ ! Begin layer loop
+-      do lay = 1, nlayers
++      do lay = lay_lo, lay_hi
+ ! Find the two reference pressures on either side of the
+ ! layer pressure.  Store them in JP and JP1.  Store in FP the
+ ! fraction of the difference (in ln(pressure)) between these
+@@ -4140,7 +4142,7 @@
+       contains
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol_sw(nlayers, &
++      subroutine taumol_sw(nlayers, lay_lo, lay_hi, &
+                            colh2o, colco2, colch4, colo2, colo3, colmol, &
+                            laytrop, jp, jt, jt1, &
+                            fac00, fac01, fac10, fac11, &
+@@ -4282,6 +4284,7 @@
+ 
+ ! ----- Input -----
+       integer(kind=im), intent(in) :: nlayers            ! total number of layers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+ 
+       integer(kind=im), intent(in) :: laytrop            ! tropopause layer index
+       integer(kind=im), intent(in) :: jp(:)              ! 
+@@ -4336,37 +4339,39 @@
+ 
+ ! Initialize sfluxzen to 0.0 to prevent junk values when nlayers = laytrop
+ 
+-      sfluxzen(:) = 0.0
++! PHASE 18 R-SW 4c: zeroed here only for a whole-column call; the per-layer path zeroes it in
++! its per-column kernel first (each band's sfluxzen is written by ONE layer thread).
++      if (lay_lo .eq. 1 .and. lay_hi .eq. nlayers) sfluxzen(:) = 0.0
+ 
+ ! Calculate gaseous optical depth and planck fractions for each spectral band.
+ 
+-      call taumol16(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol16(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol17(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol17(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol18(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol18(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol19(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol19(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol20(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol20(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol21(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol21(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol22(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol22(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol23(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol23(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol24(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol24(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol25(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol25(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol26(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol26(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol27(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol27(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol28(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol28(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+-      call taumol29(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
++      call taumol29(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol, indself,  &
+            indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11, sfluxzen, taug, taur)
+ 
+ !-------------
+@@ -4374,7 +4379,7 @@
+ !-------------
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol16(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol16(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4394,6 +4399,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4418,7 +4424,7 @@
+ ! vapor self-continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat1*colch4(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -4464,9 +4470,14 @@
+       laysolfr = nlayers
+ 
+ ! Upper atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = laytrop+1, nlayers
+          if (jp(lay-1) .lt. layreffr .and. jp(lay) .ge. layreffr) &
+             laysolfr = lay
++      enddo
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(16) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(16) + 1
+          tauray = colmol(lay) * rayl
+@@ -4486,7 +4497,7 @@
+       end subroutine taumol16
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol17(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol17(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4506,6 +4517,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4530,7 +4542,7 @@
+ ! vapor self-continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat*colco2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -4576,9 +4588,14 @@
+       laysolfr = nlayers
+ 
+ ! Upper atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = laytrop+1, nlayers
+          if (jp(lay-1) .lt. layreffr .and. jp(lay) .ge. layreffr) &
+             laysolfr = lay
++      enddo
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          speccomb = colh2o(lay) + strrat*colco2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -4622,7 +4639,7 @@
+       end subroutine taumol17
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol18(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol18(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4642,6 +4659,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4668,9 +4686,14 @@
+       laysolfr = laytrop
+       
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat*colch4(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -4716,7 +4739,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(18) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(18) + 1
+          tauray = colmol(lay) * rayl
+@@ -4735,7 +4758,7 @@
+        end subroutine taumol18
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol19(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol19(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4755,6 +4778,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4781,9 +4805,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop      
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat*colco2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -4829,7 +4858,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(19) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(19) + 1
+          tauray = colmol(lay) * rayl
+@@ -4848,7 +4877,7 @@
+       end subroutine taumol19
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol20(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol20(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4870,6 +4899,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4895,9 +4925,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(20) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(20) + 1
+          inds = indself(lay)
+@@ -4924,7 +4959,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(20) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(20) + 1
+          indf = indfor(lay)
+@@ -4948,7 +4983,7 @@
+       end subroutine taumol20
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol21(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol21(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -4968,6 +5003,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -4994,9 +5030,14 @@
+       laysolfr = laytrop
+       
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat*colco2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -5042,7 +5083,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          speccomb = colh2o(lay) + strrat*colco2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -5084,7 +5125,7 @@
+       end subroutine taumol21
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol22(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol22(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5104,6 +5145,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5135,9 +5177,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          o2cont = 4.35e-4_rb*colo2(lay)/(350.0_rb*2.0_rb)
+          speccomb = colh2o(lay) + o2adj*strrat*colo2(lay)
+          specparm = colh2o(lay)/speccomb 
+@@ -5186,7 +5233,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          o2cont = 4.35e-4_rb*colo2(lay)/(350.0_rb*2.0_rb)
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(22) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(22) + 1
+@@ -5207,7 +5254,7 @@
+       end subroutine taumol22
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol23(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol23(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5227,6 +5274,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5253,9 +5301,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(23) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(23) + 1
+          inds = indself(lay)
+@@ -5281,7 +5334,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          do ig = 1, ng23
+ !            taug(lay,ngs22+ig) = colmol(lay) * rayl(ig)
+ !            ssa(lay,ngs22+ig) = 1.0_rb
+@@ -5293,7 +5346,7 @@
+       end subroutine taumol23
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol24(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol24(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5314,6 +5367,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5340,9 +5394,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colh2o(lay) + strrat*colo2(lay)
+          specparm = colh2o(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -5390,7 +5449,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(24) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(24) + 1
+ 
+@@ -5410,7 +5469,7 @@
+       end subroutine taumol24
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol25(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol25(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5430,6 +5489,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5456,9 +5516,14 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = 1, laytrop
+          if (jp(lay) .lt. layreffr .and. jp(lay+1) .ge. layreffr) &
+             laysolfr = min(lay+1,laytrop)
++      enddo
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(25) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(25) + 1
+ 
+@@ -5477,7 +5542,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          do ig = 1, ng25
+             tauray = colmol(lay) * rayl(ig)
+             taug(lay,ngs24+ig) = colo3(lay) * abso3b(ig) 
+@@ -5489,7 +5554,7 @@
+       end subroutine taumol25
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol26(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol26(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5508,6 +5573,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5534,7 +5600,7 @@
+       laysolfr = laytrop
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          do ig = 1, ng26 
+ !            taug(lay,ngs25+ig) = colmol(lay) * rayl(ig)
+ !            ssa(lay,ngs25+ig) = 1.0_rb
+@@ -5545,7 +5611,7 @@
+       enddo
+ 
+ ! Upper atmosphere loop
+-      do lay = laytrop+1, nlayers
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          do ig = 1, ng26
+ !            taug(lay,ngs25+ig) = colmol(lay) * rayl(ig)
+ !            ssa(lay,ngs25+ig) = 1.0_rb
+@@ -5557,7 +5623,7 @@
+       end subroutine taumol26
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol27(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol27(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5577,6 +5643,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5601,7 +5668,7 @@
+ ! vapor self-continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(27) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(27) + 1
+ 
+@@ -5620,9 +5687,14 @@
+       laysolfr = nlayers
+ 
+ ! Upper atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = laytrop+1, nlayers
+          if (jp(lay-1) .lt. layreffr .and. jp(lay) .ge. layreffr) &
+             laysolfr = lay
++      enddo
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(27) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(27) + 1
+ 
+@@ -5642,7 +5714,7 @@
+       end subroutine taumol27
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol28(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol28(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5662,6 +5734,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5686,7 +5759,7 @@
+ ! vapor self-continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          speccomb = colo3(lay) + strrat*colo2(lay)
+          specparm = colo3(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -5723,9 +5796,14 @@
+       laysolfr = nlayers
+ 
+ ! Upper atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = laytrop+1, nlayers
+          if (jp(lay-1) .lt. layreffr .and. jp(lay) .ge. layreffr) &
+             laysolfr = lay
++      enddo
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          speccomb = colo3(lay) + strrat*colo2(lay)
+          specparm = colo3(lay)/speccomb 
+          if (specparm .ge. oneminus) specparm = oneminus
+@@ -5764,7 +5842,7 @@
+       end subroutine taumol28
+ 
+ !----------------------------------------------------------------------------
+-      subroutine taumol29(nlayers, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
++      subroutine taumol29(nlayers, lay_lo, lay_hi, laytrop, jp, jt, jt1, colh2o, colco2, colo3, colch4, colo2, colmol,  &
+                     indself, indfor, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11,  &
+                     sfluxzen, taug, taur)
+ !----------------------------------------------------------------------------
+@@ -5784,6 +5862,7 @@
+ ! so they cannot drift. sfluxzen/taug/taur are intent(inout), not intent(out): each band writes
+ ! only its own g-point slice, and intent(out) would make the other bands' slices undefined.
+       integer(kind=im), intent(in) :: nlayers
++      integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+       integer(kind=im), intent(in) :: laytrop
+       integer(kind=im), intent(in) :: jp(:), jt(:), jt1(:)
+       real(kind=rb), intent(in) :: colh2o(:), colco2(:), colo3(:), colch4(:)
+@@ -5808,7 +5887,7 @@
+ ! vapor self-continuum is interpolated (in temperature) separately.  
+ 
+ ! Lower atmosphere loop
+-      do lay = 1, laytrop
++      do lay = lay_lo, min(laytrop, lay_hi)
+          ind0 = ((jp(lay)-1)*5+(jt(lay)-1))*nspa(29) + 1
+          ind1 = (jp(lay)*5+(jt1(lay)-1))*nspa(29) + 1
+          inds = indself(lay)
+@@ -5836,9 +5915,14 @@
+       laysolfr = nlayers
+ 
+ ! Upper atmosphere loop
++! PHASE 18 R-SW 4c: laysolfr is a running scan over the layers. Every earlier sfluxzen write is
++! overwritten by the one at its FINAL value, so the scan runs first over the full original range
++! (same statement) and only the thread at that layer writes sfluxzen.
+       do lay = laytrop+1, nlayers
+          if (jp(lay-1) .lt. layreffr .and. jp(lay) .ge. layreffr) &
+             laysolfr = lay
++      enddo
++      do lay = max(laytrop+1, lay_lo), lay_hi
+          ind0 = ((jp(lay)-13)*5+(jt(lay)-1))*nspb(29) + 1
+          ind1 = ((jp(lay)-12)*5+(jt1(lay)-1))*nspb(29) + 1
+          tauray = colmol(lay) * rayl
+@@ -10146,7 +10230,7 @@
+ ! Calculate the optical depths for gaseous absorption and Rayleigh scattering
+ 
+       if (ido_taumol .eq. 1) then
+-      call taumol_sw(klev, &
++      call taumol_sw(klev, 1, klev, &
+                      colh2o, colco2, colch4, colo2, colo3, colmol, &
+                      laytrop, jp, jt, jt1, &
+                      fac00, fac01, fac10, fac11, &
+@@ -11061,6 +11145,8 @@
+       integer(kind=im) :: istart              ! beginning band of calculation
+       integer(kind=im) :: iend                ! ending band of calculation
+       integer(kind=im) :: icpr                ! cldprop/cldprmc use flag
++      integer(kind=im) :: lay_c, laytrop_d, layswtch_d, laylow_d   ! PHASE 18 R-SW 4c
++      real(kind=rb) :: plog_c                                      ! PHASE 18 R-SW 4c
+       integer(kind=im) :: c0_g, nc_g, icl_g, iw_g, icol_g, islot_g, ibm_g, iwc_g, jk_g, ikl_g, ld_g   ! R-SW 4b
+       real(kind=rb) :: cossza_g, zinc_g, bbfu_g, bbfd_g, bbcu_g, bbcd_g, bbfddir_g, bbcddir_g, &
+                        uvcd_g, uvfd_g, uvcddir_g, uvfddir_g, nicd_g, nifd_g, nicddir_g, nifddir_g
+@@ -11382,59 +11468,95 @@
+ ! dummies did not help), not any flag knob. Two kernels compile; one does not.
+ ! So the constraint is kernel FUSION, not inatm-on-device. Keep them as two loops.
+ !
+-! SW_MAP: each vector lane owns one logical column and its existing pool slot.
+-! Device callees stay sequential, including every vertical and spectral recurrence.
+-! Own scalar outputs and inner-loop indices per column; only the integer error is reduced.
+-!$acc parallel loop gang vector &
+-!$acc   private(cldprmc_ierr,icpr,laytrop,layswtch,laylow,cossza, &
+-!$acc           ib,i,ig,ia,zdpgcp) reduction(max:ierr)
++! PHASE 18 R-SW step 4c: the SW optics over (column x layer), as LW step 3.
++! cldprmc_sw, setcoef_sw and taumol_sw (and its 14 band routines) take a layer range [lay_lo, lay_hi]
++! and each thread does one layer with unchanged arithmetic. Column-wide quantities:
++!  * laytrop: count of layers setcoef_sw puts in the lower atmosphere (plog > 4.56), counted in KB
++!    from setcoef_sw's own branch marker (indfor = 3 exactly on the upper branch); laylow is the
++!    lower-branch count with plog >= 6.62 (same log(pavel)); layswtch is always 0. taumol_sw and
++!    spcvmc_sw read only laytrop.
++!  * laysolfr inside each band routine: see the note there (pre-scan, one writer per band).
++!  * sfluxzen is zeroed in KB, before KC, instead of inside taumol_sw.
++! Per-layer staging (cloud transpose, aerosol iaer=6/10) moves into KA; per-column staging
++! (albedo, the icld=0 / iaer=0 whole-array fills, flux zeroing) into KB.
++!   KA (col x lay): cldprmc_sw + setcoef_sw + per-layer staging.  KB (col).  KC (col x lay): taumol_sw.
++! Error path: ierr is the max code over a column's layers, not the first hit.
++!$acc parallel loop gang vector collapse(2) vector_length(128) &
++!$acc   private(cldprmc_ierr, laytrop_d, layswtch_d, laylow_d, ib, ig, ia) reduction(max:ierr)
+       do iplon = 1, ncol
+-
+-
+-!  For cloudy atmosphere, use cldprop to set cloud optical properties based on
+-!  input cloud physical properties.  Select method based on choices described
+-!  in cldprop.  Cloud fraction, water path, liquid droplet and ice particle
+-!  effective radius must be passed in cldprop.  Cloud fraction and cloud
+-!  optical properties are transferred to rrtmg_sw arrays in cldprop.  
+-
+-         call cldprmc_sw(nlayers, inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), &
++         do lay_c = 1, nlayers
++         call cldprmc_sw(nlayers, lay_c, lay_c, inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), &
+                          sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), sr_cswpmc(:,:,iplon), sr_reicmc(:,iplon), &
+                               sr_relqmc(:,iplon), sr_resnmc(:,iplon), &
+                          sr_taormc(:,:,iplon), sr_taucmc(:,:,iplon), sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), &
+                               sr_fsfcmc(:,:,iplon), cldprmc_ierr, iplon)
+-! `cycle`, not `return`: this loop becomes an `!$acc parallel loop gang` at step 3, and
+-! branching OUT of an accelerator region is illegal. Abandoning the column is harmless -- the
+-! host aborts on this code before any of its outputs is read.
+          if (cldprmc_ierr .ne. 0) then
+             ierr = max(ierr, cldprmc_ierr)
+             cycle
+          endif
+-         icpr = 1
+-
+-! Calculate coefficients for the temperature and pressure dependence of the 
+-! molecular absorption coefficients by interpolating data from stored
+-! reference atmospheres.
+-
+-         call setcoef_sw(nlayers, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
++         call setcoef_sw(nlayers, lay_c, lay_c, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
+                          sr_tz(:,iplon), sr_tbound(iplon), sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+-                         laytrop, layswtch, laylow, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
++                         laytrop_d, layswtch_d, laylow_d, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                          sr_co2mult(:,iplon), sr_colch4(:,iplon), sr_colco2(:,iplon), sr_colh2o(:,iplon), sr_colmol(:,iplon), &
+                               sr_coln2o(:,iplon), &
+                          sr_colo2(:,iplon), sr_colo3(:,iplon), sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), &
+                               sr_fac11(:,iplon), &
+                          sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), &
+                               sr_forfrac(:,iplon), sr_indfor(:,iplon))
++         if (icld.ge.1) then
++               do ig=1,ngptsw
++                  sr_zcldfmc(lay_c,ig,iplon) = sr_cldfmc(ig,lay_c,iplon)
++                  sr_ztaucmc(lay_c,ig,iplon) = sr_taucmc(ig,lay_c,iplon)
++                  sr_ztaormc(lay_c,ig,iplon) = sr_taormc(ig,lay_c,iplon)
++                  sr_zasycmc(lay_c,ig,iplon) = sr_asmcmc(ig,lay_c,iplon)
++                  sr_zomgcmc(lay_c,ig,iplon) = sr_ssacmc(ig,lay_c,iplon)
++            enddo
++         endif
++         if (iaer.eq.6) then
++            do ib = 1, nbndsw
++                  sr_ztaua(lay_c,ib,iplon) = 0._rb
++                  sr_zasya(lay_c,ib,iplon) = 0._rb
++                  sr_zomga(lay_c,ib,iplon) = 0._rb
++                  do ia = 1, naerec
++                     sr_ztaua(lay_c,ib,iplon) = sr_ztaua(lay_c,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,lay_c,ia)
++                     sr_zomga(lay_c,ib,iplon) = sr_zomga(lay_c,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,lay_c,ia) * &
++                                   rsrpiza(ib,ia)
++                     sr_zasya(lay_c,ib,iplon) = sr_zasya(lay_c,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,lay_c,ia) * &
++                                   rsrpiza(ib,ia) * rsrasya(ib,ia)
++                  enddo
++                  if (sr_zomga(lay_c,ib,iplon) /= 0._rb) then
++                     sr_zasya(lay_c,ib,iplon) = sr_zasya(lay_c,ib,iplon) / sr_zomga(lay_c,ib,iplon)
++                  endif
++                  if (sr_ztaua(lay_c,ib,iplon) /= 0._rb) then
++                     sr_zomga(lay_c,ib,iplon) = sr_zomga(lay_c,ib,iplon) / sr_ztaua(lay_c,ib,iplon)
++                  endif
++            enddo
++         elseif (iaer.eq.10) then
++            do ib = 1 ,nbndsw
++                  sr_ztaua(lay_c,ib,iplon) = sr_taua(lay_c,ib,iplon)
++                  sr_ztauacln(lay_c,ib,iplon) = 0.0
++                  sr_zasya(lay_c,ib,iplon) = sr_asma(lay_c,ib,iplon)
++                  sr_zomga(lay_c,ib,iplon) = sr_ssaa(lay_c,ib,iplon)
++            enddo
++         endif
++         enddo
++      enddo
++!  ^^ end of SW kernel KA.
+ 
+-
+-! Cosine of the solar zenith angle 
+-!  Prevent using value of zero; ideally, SW model is not called from host model when sun 
+-!  is below horizon
+-
+-         cossza = coszen(iplon)
+-         if (cossza .le. zepzen) cossza = zepzen
+-
+-! Transfer albedo, cloud and aerosol properties into arrays for 2-stream radiative transfer 
+-
++      if (ierr .eq. 0) then
++!$acc parallel loop gang vector private(ib, ig, i, lay_c, plog_c)
++      do iplon = 1, ncol
++         sr_laytrop(iplon) = 0
++         sr_layswtch(iplon) = 0
++         sr_laylow(iplon) = 0
++!$acc loop seq
++         do lay_c = 1, nlayers
++            if (sr_indfor(lay_c,iplon) .ne. 3) then
++               sr_laytrop(iplon) = sr_laytrop(iplon) + 1
++               plog_c = log(sr_pavel(lay_c,iplon))
++               if (plog_c .ge. 6.62_rb) sr_laylow(iplon) = sr_laylow(iplon) + 1
++            endif
++         enddo
+ ! Surface albedo
+ !  Near-IR bands 16-24 and 29 (1-9 and 14), 820-16000 cm-1, 0.625-12.195 microns
+          do ib=1,9
+@@ -11449,8 +11571,6 @@
+             sr_albdif(ib,iplon) = asdif(iplon)
+          enddo
+ 
+-
+-! Clouds
+          if (icld.eq.0) then
+ 
+             sr_zcldfmc(:,:,iplon) = 0._rb
+@@ -11458,77 +11578,13 @@
+             sr_ztaormc(:,:,iplon) = 0._rb
+             sr_zasycmc(:,:,iplon) = 0._rb
+             sr_zomgcmc(:,:,iplon) = 1._rb
+-
+-         elseif (icld.ge.1) then
+-            do i=1,nlayers
+-               do ig=1,ngptsw
+-                  sr_zcldfmc(i,ig,iplon) = sr_cldfmc(ig,i,iplon)
+-                  sr_ztaucmc(i,ig,iplon) = sr_taucmc(ig,i,iplon)
+-                  sr_ztaormc(i,ig,iplon) = sr_taormc(ig,i,iplon)
+-                  sr_zasycmc(i,ig,iplon) = sr_asmcmc(ig,i,iplon)
+-                  sr_zomgcmc(i,ig,iplon) = sr_ssacmc(ig,i,iplon)
+-               enddo
+-            enddo
+-
+-         endif   
+-
+-! Aerosol
+-! IAER = 0: no aerosols
++         endif
+          if (iaer.eq.0) then
+ 
+             sr_ztaua(:,:,iplon) = 0._rb
+             sr_zasya(:,:,iplon) = 0._rb
+             sr_zomga(:,:,iplon) = 1._rb
+-
+-! IAER = 6: Use ECMWF six aerosol types. See rrsw_aer.f90 for details.
+-! Input aerosol optical thickness at 0.55 micron for each aerosol type (ecaer), 
+-! or set manually here for each aerosol and layer.
+-         elseif (iaer.eq.6) then
+-
+-!            do i = 1, nlayers
+-!               do ia = 1, naerec
+-!                  ecaer(iplon,i,ia) = 1.0e-15_rb
+-!               enddo
+-!            enddo
+-
+-            do ib = 1, nbndsw
+-               do i = 1, nlayers
+-                  sr_ztaua(i,ib,iplon) = 0._rb
+-                  sr_zasya(i,ib,iplon) = 0._rb
+-                  sr_zomga(i,ib,iplon) = 0._rb
+-                  do ia = 1, naerec
+-                     sr_ztaua(i,ib,iplon) = sr_ztaua(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia)
+-                     sr_zomga(i,ib,iplon) = sr_zomga(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
+-                                   rsrpiza(ib,ia)
+-                     sr_zasya(i,ib,iplon) = sr_zasya(i,ib,iplon) + rsrtaua(ib,ia) * ecaer(iplon,i,ia) * &
+-                                   rsrpiza(ib,ia) * rsrasya(ib,ia)
+-                  enddo
+-                  if (sr_zomga(i,ib,iplon) /= 0._rb) then
+-                     sr_zasya(i,ib,iplon) = sr_zasya(i,ib,iplon) / sr_zomga(i,ib,iplon)
+-                  endif
+-                  if (sr_ztaua(i,ib,iplon) /= 0._rb) then
+-                     sr_zomga(i,ib,iplon) = sr_zomga(i,ib,iplon) / sr_ztaua(i,ib,iplon)
+-                  endif
+-               enddo
+-            enddo
+-
+-! IAER=10: Direct specification of aerosol optical properties from GCM
+-         elseif (iaer.eq.10) then
+-
+-            do ib = 1 ,nbndsw
+-               do i = 1 ,nlayers
+-                  sr_ztaua(i,ib,iplon) = sr_taua(i,ib,iplon)
+-                  sr_ztauacln(i,ib,iplon) = 0.0
+-                  sr_zasya(i,ib,iplon) = sr_asma(i,ib,iplon)
+-                  sr_zomga(i,ib,iplon) = sr_ssaa(i,ib,iplon)
+-               enddo
+-            enddo
+-
+          endif
+-
+-
+-! Call the 2-stream radiation transfer model
+-
+          do i=1,nlayers+1
+             sr_zbbcu(i,iplon) = 0._rb
+             sr_zbbcd(i,iplon) = 0._rb
+@@ -11545,24 +11601,28 @@
+             sr_znicddir(i,iplon) = 0._rb
+             sr_znifddir(i,iplon) = 0._rb
+          enddo
++         do ig = 1, ngptsw
++            sp_zsflxzen(ig,iplon) = 0.0
++         enddo
++      enddo
++!  ^^ end of SW kernel KB.
+ 
+-! PHASE 18 R-SW step 4a: taumol_sw, formerly the first call inside spcvmc_sw, ends kernel S1
+-! (cldprmc_sw + setcoef_sw + optical-property staging + taumol_sw). Arithmetic unchanged: same
+-! routine, same arguments, same pool slots (sp_* is indexed by islot = iplon).
+-         call taumol_sw(nlayers, &
++!$acc parallel loop gang vector collapse(2) vector_length(128)
++      do iplon = 1, ncol
++         do lay_c = 1, nlayers
++         call taumol_sw(nlayers, lay_c, lay_c, &
+                         sr_colh2o(:,iplon), sr_colco2(:,iplon), sr_colch4(:,iplon), sr_colo2(:,iplon), &
+                         sr_colo3(:,iplon), sr_colmol(:,iplon), &
+-                        laytrop, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
++                        sr_laytrop(iplon), sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
+                         sr_fac00(:,iplon), sr_fac01(:,iplon), sr_fac10(:,iplon), sr_fac11(:,iplon), &
+                         sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), &
+                         sr_forfrac(:,iplon), sr_indfor(:,iplon), &
+                         sp_zsflxzen(:,iplon), sp_ztaug(:,:,iplon), sp_ztaur(:,:,iplon))
+-         sr_laytrop(iplon) = laytrop
+-         sr_layswtch(iplon) = layswtch
+-         sr_laylow(iplon) = laylow
++         enddo
+       enddo
+-!  ^^ end of SW kernel S1 (optics). A column whose cldprmc_sw failed was skipped by `cycle`; the
+-!  host aborts on ierr before any output is read, so S2 is skipped entirely in that case.
++!  ^^ end of SW kernel KC (taumol_sw).
++      endif
++
+ 
+       if (ierr .eq. 0) then
+ #if (WRF_CHEM != 1)
