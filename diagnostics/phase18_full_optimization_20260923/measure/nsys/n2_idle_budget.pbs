@@ -1,0 +1,44 @@
+#!/bin/bash
+#PBS -N n2_idle_budget
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/measure/nsys/logs/n2_idle_budget.pbs.log
+# namelist.input has one quilt rank: match run_a100.pbs (-n 5), not the
+# unquilted namelist.input.7day / run_7day.pbs pairing (-n 4).
+# BIN_DIR is required (absolute; wrf.exe, SHA256SUMS, build.ok).
+# DRYRUN=1 stages both cases and runs the hash and NVTX-marker preflights.
+set -euo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W="$ROOT/diagnostics/phase18_full_optimization_20260923/measure/nsys"
+JOB_KIND=n2_idle_budget
+source "$W/profile_common.sh"
+job_init
+preflight_rc=0
+for resolution in 5km 2.5km; do
+    minutes=20
+    [[ $resolution != 5km ]] || minutes=40
+    stage_case "$resolution" budget "$minutes" 5
+    if [[ ${DRYRUN:-0} == 1 ]]; then
+        if binary_preflight; then
+            echo "DRYRUN_STOP $resolution: preflight passed, no mpiexec or nsys executed"
+        else
+            preflight_rc=1
+        fi
+        continue
+    fi
+    binary_preflight
+    run_environment
+    "${MPI_CMD[@]}" > wrf.log 2>&1
+    check_run
+    export_ranks
+    python3 "$W/analyze_nsys.py" "${SQLITE_ARGS[@]}" --tag "$resolution" --out "$D/analysis"
+    python3 "$W/summarize_budget.py" "${SQLITE_ARGS[@]}" --analysis-dir "$D/analysis" \
+        --tag "$resolution" --case "$resolution" --steps-csv "$D/analysis/steps.csv" \
+        --expect-ranks 4 --out "$W/results/${resolution}${OUT_TAG:-}_budget.md"
+    cp "$W/results/${resolution}${OUT_TAG:-}_budget.md" "$D/analysis/${resolution}_budget.md"
+done
+exit "$preflight_rc"

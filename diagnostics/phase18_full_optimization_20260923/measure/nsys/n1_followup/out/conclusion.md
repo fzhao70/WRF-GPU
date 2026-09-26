@@ -1,0 +1,7 @@
+**CONFIRMED:** The growing kernels take the new GPU write faults, with unchanged launch geometry and counts. Managed allocation/free calls rise at the same rank-specific onset. The limiter kernel stays essentially flat. ([faults](out/growing20.md), [launches](out/geometry_by_step.md), [allocations](out/allocator_api_steps.md), [limiter](out/fault_span_overlap.md))
+
+**LIKELY:** Repeated managed scratch allocation and first-write page mapping explain the slowdown. 99.87% of late growing-kernel faults lie in regions with no recorded HtoD or DtoH migration anywhere in the analyzed interval. ([evidence](out/whole_window_address_checks.md), [percentage](out/support_metrics.json))
+
+**CONFIRMED / OPEN:** Regions both recur and turn over, but no same-step host touch is bracketed by faulting kernel visits to those regions. Host/device ping-pong is unsupported as the main cause; allocation lifetimes, allocator-pool behavior, and the reason for the transition remain open. ([regions](out/address_steps.md), [host checks](out/host_gap_counts.md))
+
+**Next measurement:** Capture one short allocation-lifetime trace with returned pointer, size, timestamp, and caller for `cuMemAllocManaged`/`cuMemFree`, alongside the kernel/UVM timeline. Match fault addresses to allocation generations: freshly recreated allocations support first-touch mapping; faults on surviving allocations require a residency/permission explanation.

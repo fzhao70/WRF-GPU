@@ -1,0 +1,22 @@
+| Kernel | Early HtoD B/rank/step | Late HtoD B/rank/step | Early DtoH B/rank/step | Late DtoH B/rank/step |
+| --- | --- | --- | --- | --- |
+| module_diffusion_em_horizontal_diffusion_s_4100_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_7870_gpu | 38229.33 | 14336.00 | 0.00 | 0.00 |
+| module_diffusion_em_horizontal_diffusion_s_3996_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_7854_gpu | 49152.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_horizontal_diffusion_s_4081_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_12_21_5785_gpu | 169301.33 | 18432.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_7715_gpu | 0.00 | 63488.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_23_32_6098_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_13_31_5939_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_horizontal_diffusion_v_2_3601_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_horizontal_diffusion_u_2_3396_gpu | 0.00 | 83968.00 | 0.00 | 0.00 |
+| module_diffusion_em_horizontal_diffusion_w_2_3806_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_11_22_33_5681_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_12_21_5830_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_diffusion_em_cal_titau_23_32_6142_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_6768_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_6676_gpu | 0.00 | 0.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_6618_gpu | 0.00 | 3072.00 | 0.00 | 0.00 |
+| module_diffusion_em_calculate_n2_1673_gpu | 873813.33 | 1146880.00 | 0.00 | 0.00 |
+| module_advect_em_advect_scalar_pd_6657_gpu | 0.00 | 0.00 | 0.00 | 0.00 |

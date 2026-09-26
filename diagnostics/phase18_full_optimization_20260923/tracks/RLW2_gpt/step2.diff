@@ -1,0 +1,423 @@
+--- orig/phys/module_ra_rrtmg_lw.F	2026-09-23 16:49:49.000000000 -0600
++++ src/phys/module_ra_rrtmg_lw.F	2026-09-24 14:25:46.000000000 -0600
+@@ -3884,9 +3884,31 @@
+       !$acc declare create(r_atot, r_atrans, r_bbugas, r_bbutot, r_clrurad, r_clrdrad,  &
+       !$acc        r_uflux, r_dflux, r_urad, r_drad, r_uclfl, r_dclfl, r_secdiff, r_icldlyr)
+       integer(kind=im), save :: r_nslot = 0
++! PHASE 18 R-LW step 2: (ngptlw, lev, column) work arrays for rtrnmc_gpt (module rrtmg_lw_rad),
++! g-point fastest. Written and read only on the device; allocated once, grown on demand.
++      real(kind=rb), allocatable, save :: g_atrans(:,:,:), g_atot(:,:,:), g_bbugas(:,:,:), g_bbutot(:,:,:)
++      real(kind=rb), allocatable, save :: g_drad(:,:,:), g_clrdrad(:,:,:), g_urad(:,:,:), g_clrurad(:,:,:)
++      !$acc declare create(g_atrans, g_atot, g_bbugas, g_bbutot, g_drad, g_clrdrad, g_urad, g_clrurad)
++      integer(kind=im), save :: g_nslot = 0, g_nlayp = 0
+ 
+       contains
+ 
++      subroutine rtrnmc_gpt_alloc(nlayers, nslot)
++      integer(kind=im), intent(in) :: nlayers, nslot
++      if (g_nslot .ge. nslot .and. g_nlayp .eq. nlayers) return
++      if (g_nslot .gt. 0) deallocate(g_atrans, g_atot, g_bbugas, g_bbutot, g_drad, g_clrdrad, g_urad, g_clrurad)
++      allocate(g_atrans(ngptlw,nlayers,nslot))
++      allocate(g_atot(ngptlw,nlayers,nslot))
++      allocate(g_bbugas(ngptlw,nlayers,nslot))
++      allocate(g_bbutot(ngptlw,nlayers,nslot))
++      allocate(g_drad(ngptlw,0:nlayers,nslot))
++      allocate(g_clrdrad(ngptlw,0:nlayers,nslot))
++      allocate(g_urad(ngptlw,0:nlayers,nslot))
++      allocate(g_clrurad(ngptlw,0:nlayers,nslot))
++      g_nslot = nslot
++      g_nlayp = nlayers
++      end subroutine rtrnmc_gpt_alloc
++
+       subroutine rtrnmc_alloc_pool(nlayers, nslot)
+       integer(kind=im), intent(in) :: nlayers, nslot
+       if (r_nslot .ge. nslot) return
+@@ -12044,7 +12066,7 @@
+ ! *** Move the required call to rrtmg_lw_ini below and the following 
+ ! use association to the GCM initialization area ***
+ !      use rrtmg_lw_init, only: rrtmg_lw_ini
+-      use rrtmg_lw_rtrnmc, only: rtrnmc, rtrnmc_alloc_pool
++      use rrtmg_lw_rtrnmc, only: rtrnmc, rtrnmc_alloc_pool, rtrnmc_gpt_alloc
+       use rrtmg_lw_setcoef, only: setcoef
+       use rrtmg_lw_taumol, only: taumol
+ 
+@@ -12339,6 +12361,331 @@
+       rrtmg_lw_nslot = nslot
+ 
+       end subroutine rrtmg_lw_alloc_scratch
++
++!------------------------------------------------------------------
++! PHASE 18 R-LW step 2: rtrnmc over (column x g-point).
++! Replaces the one-thread-per-column rtrnmc launch (num_gangs(ncol) vector_length(1)) with four
++! launches, RTE+RRTMGP / RRTMG-fast style:
++!   K1 (col x band)  secant of the diffusivity angle      (rtrnmc's first loop)
++!   K2 (col x lay)   cloudy-layer flag                    (rtrnmc's icldlyr loop)
++!   K3 (col x gpt)   downward + upward transport, layer loop sequential. Each thread writes its
++!                    own per-level radiances into (ngptlw, 0:nlayers, ncol) work arrays; nothing
++!                    is shared, so there is no race and no reduction.
++!   K4 (col x lev)   the band -> g-point sum, SEQUENTIAL in exactly rtrnmc's order (per band:
++!                    0 + g1 + g2 + ...; then flux*wtdiff*delwave added band by band), then
++!                    fluxfac and net flux.
++!   K5 (col x lay)   heating rates.
++! The arithmetic of every value is rtrnmc's, statement for statement. Two rewrites are exact:
++!  * r_drad(lev-1) = r_drad(lev-1) + radld summed over the band's g-points becomes "store radld
++!    per g-point, sum in K4 in the same order".
++!  * the clear stream's `r_clrdrad(lev-1) = r_drad(lev-1)` (and the upward twin) when iclddn = 0:
++!    iclddn at a level depends only on r_icldlyr, which is the same for every g-point, so at such
++!    a level every g-point takes that branch, radclrd = radld for each of them, and the running
++!    clear sum equals the running total sum. Storing radclrd (= radld) per g-point and summing
++!    gives the same bits.
++! No atomics, no reduction clause, no trees (phase-17 §10.6). Assumes istart=1, iend=16, iout=0,
++! which rrtmg_lw hard-codes.
++      subroutine rtrnmc_gpt(ncol, nlayers)
++      use rrlw_con, only: fluxfac, heatfac
++      use rrlw_wvn, only: delwave, ngb, ngs
++      use rrlw_tbl, only: tblint, bpade, tau_tbl, exp_tbl, tfn_tbl
++      use rrtmg_lw_rtrnmc, only: wtdiff, rec_6, a0, a1, a2, r_secdiff, r_icldlyr, &
++                                 g_atrans, g_atot, g_bbugas, g_bbutot, &
++                                 g_drad, g_clrdrad, g_urad, g_clrurad
++      integer(kind=im), intent(in) :: ncol, nlayers
++
++      real(kind=rb) :: transcld, radld, radclrd, plfrac, blay, dplankup, dplankdn
++      real(kind=rb) :: odepth, odtot, odepth_rec, odtot_rec, gassrc
++      real(kind=rb) :: odcld_l, efclf_l
++      real(kind=rb) :: tblind, tfactot, bbd, bbdtot, tfacgas, transc, tausfac
++      real(kind=rb) :: rad0, reflect, radlu, radclru
++      real(kind=rb) :: urad, drad, clrurad, clrdrad, uflux, dflux, uclfl, dclfl
++      real(kind=rb) :: totu, totd, totuc, totdc
++      integer(kind=im) :: iplon, ibnd, iband, lay, lev, l, ig, igc, igc_lo
++      integer(kind=im) :: iclddn, ittot, itgas, itr
++
++! K1: secant of the diffusivity angle, per (column, band).
++!$acc parallel loop gang vector collapse(2)
++      do iplon = 1, ncol
++         do ibnd = 1, nbndlw
++            if (ibnd.eq.1 .or. ibnd.eq.4 .or. ibnd.ge.10) then
++              r_secdiff(ibnd,iplon) = 1.66_rb
++            else
++              r_secdiff(ibnd,iplon) = a0(ibnd) + a1(ibnd)*exp(a2(ibnd)*s_pwvcm(iplon))
++              if (r_secdiff(ibnd,iplon) .gt. 1.80_rb) r_secdiff(ibnd,iplon) = 1.80_rb
++              if (r_secdiff(ibnd,iplon) .lt. 1.50_rb) r_secdiff(ibnd,iplon) = 1.50_rb
++            endif
++         enddo
++      enddo
++
++! K2: cloudy-layer flag per (column, layer); also the clean-sky outputs the non-chem path zeroes.
++!$acc parallel loop gang vector collapse(2)
++      do iplon = 1, ncol
++         do lay = 1, nlayers
++            r_icldlyr(lay,iplon) = 0
++            do ig = 1, ngptlw
++               if (s_cldfmc(ig,lay,iplon) .eq. 1._rb) then
++                  r_icldlyr(lay,iplon) = 1
++               endif
++            enddo
++         enddo
++      enddo
++!$acc parallel loop gang vector collapse(2)
++      do iplon = 1, ncol
++         do lev = 0, nlayers
++            s_totuclnlfl((lev)+1,iplon) = 0.0
++            s_totdclnlfl((lev)+1,iplon) = 0.0
++         enddo
++      enddo
++
++! K3: transport, one thread per (column, g-point); g-point fastest so a warp's accesses to the
++! (ngptlw, lev, col) arrays are contiguous.
++!$acc parallel loop gang vector collapse(2) vector_length(128) &
++!$acc   private(iband, radld, radclrd, iclddn, lev, plfrac, blay, dplankup, dplankdn, odepth, &
++!$acc           odcld_l, efclf_l, odtot, odepth_rec, odtot_rec, gassrc, bbdtot, bbd, tblind, &
++!$acc           ittot, itgas, itr, tfactot, tfacgas, transc, tausfac, rad0, reflect, radlu, radclru)
++      do iplon = 1, ncol
++         do igc = 1, ngptlw
++         iband = ngb(igc)
++
++! Radiative transfer starts here.
++         radld = 0._rb
++         radclrd = 0._rb
++         iclddn = 0
++
++! Downward radiative transfer loop.  
++
++         do lev = nlayers, 1, -1
++               plfrac = s_fracs(lev,igc,iplon)
++               blay = s_planklay(lev,iband,iplon)
++               dplankup = s_planklev(lev,iband,iplon) - blay
++               dplankdn = s_planklev(lev-1,iband,iplon) - blay
++               odepth = r_secdiff(iband,iplon) * s_taut(lev,igc,iplon)
++               if (odepth .lt. 0.0_rb) odepth = 0.0_rb
++!  Cloudy layer
++               if (r_icldlyr(lev,iplon).eq.1) then
++                  iclddn = 1
++                  if (s_cldfmc(igc,lev,iplon) .eq. 1._rb) then
++                     odcld_l = r_secdiff(ngb(igc),iplon) * s_taucmc(igc,lev,iplon)
++                     efclf_l = (1._rb - exp(-odcld_l)) * s_cldfmc(igc,lev,iplon)
++                  else
++                     odcld_l = 0.0_rb ; efclf_l = 0.0_rb
++                  endif
++                  odtot = odepth + odcld_l
++                  if (odtot .lt. 0.06_rb) then
++                     g_atrans(igc,lev,iplon) = odepth - 0.5_rb*odepth*odepth
++                     odepth_rec = rec_6*odepth
++                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*g_atrans(igc,lev,iplon)
++
++                     g_atot(igc,lev,iplon) =  odtot - 0.5_rb*odtot*odtot
++                     odtot_rec = rec_6*odtot
++                     bbdtot =  plfrac * (blay+dplankdn*odtot_rec)
++                     bbd = plfrac*(blay+dplankdn*odepth_rec)
++                     radld = radld - radld * (g_atrans(igc,lev,iplon) + &
++                         efclf_l * (1. - g_atrans(igc,lev,iplon))) + &
++                         gassrc + s_cldfmc(igc,lev,iplon) * &
++                         (bbdtot * g_atot(igc,lev,iplon) - gassrc)
++                     g_drad(igc,lev-1,iplon) = radld
++                  
++                     g_bbugas(igc,lev,iplon) =  plfrac * (blay+dplankup*odepth_rec)
++                     g_bbutot(igc,lev,iplon) =  plfrac * (blay+dplankup*odtot_rec)
++
++                  elseif (odepth .le. 0.06_rb) then
++                     g_atrans(igc,lev,iplon) = odepth - 0.5_rb*odepth*odepth
++                     odepth_rec = rec_6*odepth
++                     gassrc = plfrac*(blay+dplankdn*odepth_rec)*g_atrans(igc,lev,iplon)
++
++                     if (s_cldfmc(igc,lev,iplon) .eq. 1._rb) then
++                        odcld_l = r_secdiff(ngb(igc),iplon) * s_taucmc(igc,lev,iplon)
++                        efclf_l = (1._rb - exp(-odcld_l)) * s_cldfmc(igc,lev,iplon)
++                     else
++                        odcld_l = 0.0_rb ; efclf_l = 0.0_rb
++                     endif
++                     odtot = odepth + odcld_l
++                     tblind = odtot/(bpade+odtot)
++                     ittot = tblint*tblind + 0.5_rb
++                     tfactot = tfn_tbl(ittot)
++                     bbdtot = plfrac * (blay + tfactot*dplankdn)
++                     bbd = plfrac*(blay+dplankdn*odepth_rec)
++                     g_atot(igc,lev,iplon) = 1. - exp_tbl(ittot)
++
++                     radld = radld - radld * (g_atrans(igc,lev,iplon) + &
++                         efclf_l * (1._rb - g_atrans(igc,lev,iplon))) + &
++                         gassrc + s_cldfmc(igc,lev,iplon) * &
++                         (bbdtot * g_atot(igc,lev,iplon) - gassrc)
++                     g_drad(igc,lev-1,iplon) = radld
++
++                     g_bbugas(igc,lev,iplon) = plfrac * (blay + dplankup*odepth_rec)
++                     g_bbutot(igc,lev,iplon) = plfrac * (blay + tfactot * dplankup)
++
++                  else
++
++                     tblind = odepth/(bpade+odepth)
++                     itgas = tblint*tblind+0.5_rb
++                     odepth = tau_tbl(itgas)
++                     g_atrans(igc,lev,iplon) = 1._rb - exp_tbl(itgas)
++                     tfacgas = tfn_tbl(itgas)
++                     gassrc = g_atrans(igc,lev,iplon) * plfrac * (blay + tfacgas*dplankdn)
++
++                     if (s_cldfmc(igc,lev,iplon) .eq. 1._rb) then
++                        odcld_l = r_secdiff(ngb(igc),iplon) * s_taucmc(igc,lev,iplon)
++                        efclf_l = (1._rb - exp(-odcld_l)) * s_cldfmc(igc,lev,iplon)
++                     else
++                        odcld_l = 0.0_rb ; efclf_l = 0.0_rb
++                     endif
++                     odtot = odepth + odcld_l
++                     tblind = odtot/(bpade+odtot)
++                     ittot = tblint*tblind + 0.5_rb
++                     tfactot = tfn_tbl(ittot)
++                     bbdtot = plfrac * (blay + tfactot*dplankdn)
++                     bbd = plfrac*(blay+tfacgas*dplankdn)
++                     g_atot(igc,lev,iplon) = 1._rb - exp_tbl(ittot)
++
++                  radld = radld - radld * (g_atrans(igc,lev,iplon) + &
++                    efclf_l * (1._rb - g_atrans(igc,lev,iplon))) + &
++                    gassrc + s_cldfmc(igc,lev,iplon) * &
++                    (bbdtot * g_atot(igc,lev,iplon) - gassrc)
++                  g_drad(igc,lev-1,iplon) = radld
++                  g_bbugas(igc,lev,iplon) = plfrac * (blay + tfacgas * dplankup)
++                  g_bbutot(igc,lev,iplon) = plfrac * (blay + tfactot * dplankup)
++                  endif
++!  Clear layer
++               else
++                  if (odepth .le. 0.06_rb) then
++                     g_atrans(igc,lev,iplon) = odepth-0.5_rb*odepth*odepth
++                     odepth = rec_6*odepth
++                     bbd = plfrac*(blay+dplankdn*odepth)
++                     g_bbugas(igc,lev,iplon) = plfrac*(blay+dplankup*odepth)
++                  else
++                     tblind = odepth/(bpade+odepth)
++                     itr = tblint*tblind+0.5_rb
++                     transc = exp_tbl(itr)
++                     g_atrans(igc,lev,iplon) = 1._rb-transc
++                     tausfac = tfn_tbl(itr)
++                     bbd = plfrac*(blay+tausfac*dplankdn)
++                     g_bbugas(igc,lev,iplon) = plfrac * (blay + tausfac * dplankup)
++                  endif   
++                  radld = radld + (bbd-radld)*g_atrans(igc,lev,iplon)
++                  g_drad(igc,lev-1,iplon) = radld
++               endif
++!  Clear sky stream: see the header note -- radclrd = radld while iclddn = 0.
++                  if (iclddn.eq.1) then
++                     radclrd = radclrd + (bbd-radclrd) * g_atrans(igc,lev,iplon) 
++                     g_clrdrad(igc,lev-1,iplon) = radclrd
++                  else
++                     radclrd = radld
++                     g_clrdrad(igc,lev-1,iplon) = radld
++                  endif
++            enddo
++
++! Spectral emissivity & reflectance
++         rad0 = s_fracs(1,igc,iplon) * s_plankbnd(iband,iplon)
++!  Add in specular reflection of surface downward radiance.
++         reflect = 1._rb - s_semiss(iband,iplon)
++         radlu = rad0 + reflect * radld
++         radclru = rad0 + reflect * radclrd
++
++! Upward radiative transfer loop.
++         g_urad(igc,0,iplon) = radlu
++         g_clrurad(igc,0,iplon) = radclru
++
++         do lev = 1, nlayers
++!  Cloudy layer
++            if (r_icldlyr(lev,iplon) .eq. 1) then
++               if (s_cldfmc(igc,lev,iplon) .eq. 1._rb) then
++                  odcld_l = r_secdiff(ngb(igc),iplon) * s_taucmc(igc,lev,iplon)
++                  efclf_l = (1._rb - exp(-odcld_l)) * s_cldfmc(igc,lev,iplon)
++               else
++                  odcld_l = 0.0_rb ; efclf_l = 0.0_rb
++               endif
++               gassrc = g_bbugas(igc,lev,iplon) * g_atrans(igc,lev,iplon)
++               radlu = radlu - radlu * (g_atrans(igc,lev,iplon) + &
++                   efclf_l * (1._rb - g_atrans(igc,lev,iplon))) + &
++                   gassrc + s_cldfmc(igc,lev,iplon) * &
++                   (g_bbutot(igc,lev,iplon) * g_atot(igc,lev,iplon) - gassrc)
++               g_urad(igc,lev,iplon) = radlu
++!  Clear layer
++            else
++               radlu = radlu + (g_bbugas(igc,lev,iplon)-radlu)*g_atrans(igc,lev,iplon)
++               g_urad(igc,lev,iplon) = radlu
++            endif
++!  Clear sky stream: radclru = radlu while iclddn = 0 (header note).
++               if (iclddn.eq.1) then
++                  radclru = radclru + (g_bbugas(igc,lev,iplon)-radclru)*g_atrans(igc,lev,iplon) 
++                  g_clrurad(igc,lev,iplon) = radclru
++               else
++                  radclru = radlu
++                  g_clrurad(igc,lev,iplon) = radlu
++               endif
++         enddo
++
++         enddo
++      enddo
++
++! K4: band -> g-point sum per (column, level), in rtrnmc's order. drad/clrdrad are never
++! written at the top level (nlayers) in rtrnmc, so their band sum there stays 0.
++!$acc parallel loop gang vector collapse(2) &
++!$acc   private(totu, totd, totuc, totdc, iband, igc_lo, igc, urad, drad, clrurad, clrdrad, &
++!$acc           uflux, dflux, uclfl, dclfl)
++      do iplon = 1, ncol
++         do lev = 0, nlayers
++            totu = 0.0_rb
++            totd = 0.0_rb
++            totuc = 0.0_rb
++            totdc = 0.0_rb
++            do iband = 1, nbndlw
++               if (iband .eq. 1) then
++                  igc_lo = 1
++               else
++                  igc_lo = ngs(iband-1)+1
++               endif
++               urad = 0.0_rb
++               drad = 0.0_rb
++               clrurad = 0.0_rb
++               clrdrad = 0.0_rb
++!$acc loop seq
++               do igc = igc_lo, ngs(iband)
++                  urad = urad + g_urad(igc,lev,iplon)
++                  clrurad = clrurad + g_clrurad(igc,lev,iplon)
++                  if (lev .lt. nlayers) then
++                     drad = drad + g_drad(igc,lev,iplon)
++                     clrdrad = clrdrad + g_clrdrad(igc,lev,iplon)
++                  endif
++               enddo
++               uflux = urad*wtdiff
++               dflux = drad*wtdiff
++               totu = totu + uflux * delwave(iband)
++               totd = totd + dflux * delwave(iband)
++               uclfl = clrurad*wtdiff
++               dclfl = clrdrad*wtdiff
++               totuc = totuc + uclfl * delwave(iband)
++               totdc = totdc + dclfl * delwave(iband)
++            enddo
++            s_totuflux((lev)+1,iplon) = totu * fluxfac
++            s_totdflux((lev)+1,iplon) = totd * fluxfac
++            s_fnet((lev)+1,iplon) = s_totuflux((lev)+1,iplon) - s_totdflux((lev)+1,iplon)
++            s_totuclfl((lev)+1,iplon) = totuc * fluxfac
++            s_totdclfl((lev)+1,iplon) = totdc * fluxfac
++            s_fnetc((lev)+1,iplon) = s_totuclfl((lev)+1,iplon) - s_totdclfl((lev)+1,iplon)
++         enddo
++      enddo
++
++! K5: heating rates at model layers; zero in the top layer.
++!$acc parallel loop gang vector collapse(2) private(l)
++      do iplon = 1, ncol
++         do lev = 1, nlayers
++            l = lev - 1
++            s_htr((l)+1,iplon)=heatfac*(s_fnet((l)+1,iplon)-s_fnet((lev)+1,iplon))/(s_pz((l)+1,iplon)-s_pz((lev)+1,iplon)) 
++            s_htrc((l)+1,iplon)=heatfac*(s_fnetc((l)+1,iplon)-s_fnetc((lev)+1,iplon))/(s_pz((l)+1,iplon)-s_pz((lev)+1,iplon)) 
++            if (lev .eq. nlayers) then
++               s_htr((nlayers)+1,iplon) = 0.0_rb
++               s_htrc((nlayers)+1,iplon) = 0.0_rb
++            endif
++         enddo
++      enddo
++
++      end subroutine rtrnmc_gpt
++!------------------------------------------------------------------
+ !------------------------------------------------------------------
+ 
+ !------------------------------------------------------------------
+@@ -12742,6 +13089,7 @@
+ ! made nbatch=50 die with CUDA_ERROR_LAUNCH_FAILED while nbatch=4 ran clean.
+       call rtrnmc_alloc_pool(nlay+1, ncol)
+       call cldprmc_alloc_pool(nlay+1, ncol)
++      call rtrnmc_gpt_alloc(nlay+1, ncol)   ! PHASE 18 R-LW step 2
+ 
+ ! Set iaer to select aerosol option
+ ! iaer = 0, no aerosols
+@@ -13009,6 +13357,7 @@
+ ! skipped by `cycle` above; the host aborts on ierr before any output is read, so kernel 2 is
+ ! skipped entirely in that case instead of carrying a per-column flag.
+       if (ierr .eq. 0) then
++#if (WRF_CHEM == 1)
+ !$acc parallel loop gang num_gangs(ncol) vector_length(1)
+       do iplon = 1, ncol
+ 
+@@ -13018,7 +13367,6 @@
+ ! to be used.  Clear sky calculation is done simultaneously.
+ ! For McICA, RTRNMC is called for clear and cloudy calculations.
+ 
+-#if (WRF_CHEM == 1)
+         ! Call the radiative transfer routine for "clean" sky first,
+         ! passing taug rather than taut so we have no aerosol influence.
+         ! We will keep totuclnlfl, totdclnlfl, fnetcln, and htrcln, 
+@@ -13035,12 +13383,6 @@
+                 s_totdclnlfl((k)+1,iplon) = 0.0
+             end do
+          end if
+-#else
+-         do k = 0, nlayers
+-            s_totuclnlfl((k)+1,iplon) = 0.0
+-            s_totdclnlfl((k)+1,iplon) = 0.0
+-         end do
+-#endif
+          call rtrnmc(nlayers, istart, iend, iout, s_pz(:,iplon), s_semiss(:,iplon), ncbands, &
+                      s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                      s_pwvcm(iplon), s_fracs(:,:,iplon), s_taut(:,:,iplon), &
+@@ -13048,6 +13390,10 @@
+                      s_totuclfl(:,iplon), s_totdclfl(:,iplon), s_fnetc(:,iplon), s_htrc(:,iplon), iplon )
+ 
+       enddo
++#else
++! PHASE 18 R-LW step 2: rtrnmc over (column x g-point) -- see rtrnmc_gpt.
++      call rtrnmc_gpt(ncol, nlayers)
++#endif
+       endif
+ !  ^^ end of DEVICE kernel 2 of 2 (rtrnmc).
+ 

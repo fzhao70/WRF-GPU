@@ -1,0 +1,46 @@
+#!/bin/bash
+#PBS -N p18_strict
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/logs/strict.pbs.log
+# Strict-arithmetic variant of a BUILT track: copies tracks/$SRC/tree to tracks/$DST/tree, recompiles
+# ONLY phys/module_ra_rrtmg_lw.f90 with the logged command plus -Mnofma -Kieee and -gpu=...,nofma,
+# replaces it in libwrflib.a and relinks wrf.exe with the logged link command.
+#     qsub -v SRC=RLW1_split,DST=RLW1_strict infra/strict_lw_build.pbs
+set -euo pipefail
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/infra/common.sh
+: "${SRC:?}" "${DST:?}"
+S="$P18/tracks/$SRC"; T="$P18/tracks/$DST"
+[[ -s $S/bin/build.ok ]] || { echo "no built $SRC"; exit 1; }
+[[ ! -e $T/tree ]] || { echo "$T/tree exists"; exit 1; }
+SLOG=$(awk -F= '/^LOG=/{print $2}' "$S/bin/build.ok")/compile.log
+mkdir -p "$T"/{bin,logs}; LOG="$T/logs/strict.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+date; echo "SRC=$SRC DST=$DST source log $SLOG"
+cp -a "$S/tree" "$T/tree"
+SB="$S/tree/WRFV4.8.0"; B="$T/tree/WRFV4.8.0"
+source "$MULTIRES/environment.sh"
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"
+CC=$(grep -E '^time mpif90 -o module_ra_rrtmg_lw.o -c ' "$SLOG"); [[ $(grep -c . <<< "$CC") == 1 ]]
+LK=$(grep -E '^time mpif90 -o wrf.exe ' "$SLOG" | tail -1); [[ -n $LK ]]
+CC=${CC//$SB/$B}; LK=${LK//$SB/$B}
+CC=${CC/-gpu=cuda12.9,cc80,lineinfo,mem:managed/-Mnofma -Kieee -gpu=cuda12.9,cc80,lineinfo,mem:managed,nofma}
+CC=${CC/ -w / }   # keep warnings visible
+grep -q -- '-Mnofma -Kieee -gpu=cuda12.9,cc80,lineinfo,mem:managed,nofma' <<< "$CC"
+! grep -q "$SB" <<< "$CC$LK"
+echo "$CC" > "$LOG/compile_cmd.txt"; echo "$LK" > "$LOG/link_cmd.txt"
+cd "$B/phys"; rm -f module_ra_rrtmg_lw.o
+eval "${CC#time }" > "$LOG/compile_lw.log" 2>&1
+[[ -s module_ra_rrtmg_lw.o ]]
+ar ru ../main/libwrflib.a module_ra_rrtmg_lw.o; ranlib ../main/libwrflib.a
+cd "$B/main"; rm -f wrf.exe
+eval "${LK#time }" > "$LOG/link.log" 2>&1
+[[ -s wrf.exe ]]
+cp -p wrf.exe "$T/bin/wrf.exe"; ( cd "$T/bin" && sha256sum wrf.exe > SHA256SUMS && cat SHA256SUMS )
+SHA=$(awk '{print $1}' "$T/bin/SHA256SUMS")
+printf 'TRACK=%s\nPBS_JOBID=%s\nSHA=%s\nBASELINE_SHA=%s\nLOG=%s\nSTRICT_OF=%s\n' "$DST" "$PBS_JOBID" "$SHA" "$BASELINE_SHA" "$LOG" "$SRC" > "$T/bin/build.ok"
+echo "STRICT BUILD OK: $T/bin/wrf.exe"; date

@@ -1,0 +1,1 @@
+G_GRAPH = tracks/HEAD_combined/tree (HEAD 88b8122d3) + dyn_em/module_small_step_em.F from make_advw_graph.py (advance_w CUDA Graph proof of concept, run-time switch WRF_GRAPH_ADVW=1; unset/0 = HEAD kernels). Diff: advw_graph.diff.

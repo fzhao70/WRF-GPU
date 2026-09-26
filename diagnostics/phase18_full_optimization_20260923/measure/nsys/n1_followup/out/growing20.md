@@ -1,0 +1,22 @@
+| Kernel | Early faults/rank/step | Late faults/rank/step | Early kernel ms/rank/step | Late kernel ms/rank/step | Time ratio |
+| --- | --- | --- | --- | --- | --- |
+| module_diffusion_em_horizontal_diffusion_s_4100_gpu | 0.00 | 4805.19 | 2.511 | 154.174 | 61.399 |
+| module_advect_em_advect_scalar_pd_7870_gpu | 4.92 | 7690.88 | 1.246 | 96.868 | 77.769 |
+| module_diffusion_em_horizontal_diffusion_s_3996_gpu | 0.00 | 5587.41 | 1.137 | 73.023 | 64.215 |
+| module_advect_em_advect_scalar_pd_7854_gpu | 3627.25 | 9349.28 | 40.337 | 111.342 | 2.760 |
+| module_diffusion_em_horizontal_diffusion_s_4081_gpu | 0.00 | 5801.44 | 2.603 | 71.389 | 27.421 |
+| module_diffusion_em_cal_titau_12_21_5785_gpu | 309.92 | 2480.91 | 18.245 | 51.083 | 2.800 |
+| module_advect_em_advect_scalar_pd_7715_gpu | 1.50 | 432.69 | 0.048 | 27.019 | 561.855 |
+| module_diffusion_em_cal_titau_23_32_6098_gpu | 496.33 | 1295.09 | 6.591 | 25.934 | 3.935 |
+| module_diffusion_em_cal_titau_13_31_5939_gpu | 141.83 | 1252.28 | 6.534 | 25.797 | 3.948 |
+| module_diffusion_em_horizontal_diffusion_v_2_3601_gpu | 0.00 | 862.62 | 0.370 | 18.952 | 51.202 |
+| module_diffusion_em_horizontal_diffusion_u_2_3396_gpu | 4.50 | 899.28 | 0.771 | 19.166 | 24.844 |
+| module_diffusion_em_horizontal_diffusion_w_2_3806_gpu | 0.00 | 605.22 | 0.363 | 17.878 | 49.254 |
+| module_diffusion_em_cal_titau_11_22_33_5681_gpu | 3.58 | 502.06 | 0.424 | 9.607 | 22.636 |
+| module_diffusion_em_cal_titau_12_21_5830_gpu | 0.00 | 612.81 | 0.325 | 8.894 | 27.343 |
+| module_diffusion_em_cal_titau_23_32_6142_gpu | 0.00 | 562.69 | 0.163 | 8.480 | 52.011 |
+| module_advect_em_advect_scalar_pd_6768_gpu | 0.00 | 11.44 | 0.858 | 3.239 | 3.773 |
+| module_advect_em_advect_scalar_pd_6676_gpu | 0.00 | 49.31 | 0.019 | 0.792 | 40.727 |
+| module_advect_em_advect_scalar_pd_6618_gpu | 0.00 | 17.88 | 0.019 | 0.648 | 34.852 |
+| module_diffusion_em_calculate_n2_1673_gpu | 38.00 | 48.81 | 0.780 | 1.119 | 1.434 |
+| module_advect_em_advect_scalar_pd_6657_gpu | 0.00 | 21.06 | 0.015 | 0.343 | 23.201 |

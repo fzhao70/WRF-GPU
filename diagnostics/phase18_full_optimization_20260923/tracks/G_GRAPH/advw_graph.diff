@@ -1,0 +1,260 @@
+12a13,23
+>    USE openacc, ONLY : acc_graph_t, accx_async_begin_capture, accx_async_end_capture, &
+>                        accx_graph_launch, accx_graph_delete
+> 
+> ! Phase 18 N3: CUDA Graph cache for advance_w (see advance_w).
+>    INTEGER, PARAMETER, PRIVATE :: advw_nkey = 80, advw_ncache = 8
+>    REAL, ALLOCATABLE, TARGET, SAVE, PRIVATE :: advw_rhs3(:,:,:)
+>    INTEGER(8), SAVE, PRIVATE :: advw_keys(advw_nkey, advw_ncache) = 0
+>    TYPE(acc_graph_t), SAVE, PRIVATE :: advw_graph(advw_ncache)
+>    LOGICAL, SAVE, PRIVATE :: advw_used(advw_ncache) = .false.
+>    INTEGER, SAVE, PRIVATE :: advw_mode = -1, advw_next = 1
+>    INTEGER(8), SAVE, PRIVATE :: advw_ncall = 0, advw_ncap = 0, advw_nrep = 0
+1260a1272,1508
+> ! Phase 18 N3 (CUDA Graphs proof of concept).  Same interface and results as before; the body is
+> ! advance_w_core.  WRF_GRAPH_ADVW=1 replays the core's queue-1 kernels as one CUDA Graph.
+> ! A graph bakes in every kernel argument (scalars, shapes, device addresses: HPC Compilers User's
+> ! Guide 6.6), so each distinct argument set is keyed on the addresses of all arrays, all scalars,
+> ! the tile dims and the config fields the core reads, and captured once; a changed key captures a
+> ! new graph (8-entry round-robin cache).  rhs3 is persistent module scratch for the same reason.
+> ! WRF_GRAPH_ADVW unset or 0: the core runs directly, exactly the HEAD kernels.
+>   IMPLICIT NONE ! religion first
+>       
+> ! stuff coming in
+>   TYPE(grid_config_rec_type), INTENT(IN   ) :: config_flags
+>   INTEGER,      INTENT(IN   )    :: ids,ide, jds,jde, kds,kde
+>   INTEGER,      INTENT(IN   )    :: ims,ime, jms,jme, kms,kme
+>   INTEGER,      INTENT(IN   )    :: its,ite, jts,jte, kts,kte
+>   LOGICAL,      INTENT(IN   )    :: top_lid
+>       REAL, DIMENSION( ims:ime , kms:kme , jms:jme ), &
+>             INTENT(INOUT) ::                          &
+>                                              t_2ave,  &
+>                                              w,       &
+>                                              ph
+>       REAL, DIMENSION(  ims:ime , kms:kme, jms:jme ), &
+>             INTENT(IN   ) ::                          &
+>                                              rw_tend, &
+>                                              ww,      &
+>                                              w_save,  &
+>                                              u,       &
+>                                              v,       &
+>                                              t_2,     &
+>                                              t_1,     &
+>                                              ph_1,    &
+>                                              phb,     &
+>                                              ph_tend, &
+>                                              alpha,   &
+>                                              gamma,   &
+>                                              a,       &
+>                                              c2a,     &
+>                                              cqw,     &
+>                                              alb,     &
+>                                              alt
+>       REAL, DIMENSION( ims:ime , jms:jme ), &
+>             INTENT(IN   )  ::               &
+>                                    mu1,     &
+>                                    mut,     &
+>                                    muave,   &
+>                                    muts,    &
+>                                    ht,      &
+>                                    msftx,   &
+>                                    msfty
+>       REAL, DIMENSION( kms:kme ),  INTENT(IN   )  :: fnp,     &
+>                                                      fnm,     &
+>                                                      rdnw,    &
+>                                                      rdn,     &
+>                                                      dnw
+>       REAL,   INTENT(IN   )  :: rdx,     &
+>                                 rdy,     &
+>                                 dts,     &
+>                                 cf1,     &
+>                                 cf2,     &
+>                                 cf3,     &
+>                                 t0,      &
+>                                 epssm
+>       REAL, DIMENSION( kms:kme ),INTENT(IN   ) :: c1h, c2h, c1f, c2f, &
+>                                                   c3h, c4h, c3f, c4f
+>       INTEGER(8) :: key(advw_nkey)
+>       INTEGER :: n, slot, istat
+>       CHARACTER(len=16) :: env
+>       IF ( advw_mode < 0 ) THEN
+>         advw_mode = 0
+>         CALL get_environment_variable('WRF_GRAPH_ADVW', env, status=istat)
+>         IF ( istat == 0 .and. env(1:1) == '1' ) advw_mode = 1
+>         WRITE(0,'(a,i2)') 'advance_w: WRF_GRAPH_ADVW mode =', advw_mode
+>       ENDIF
+>       IF ( allocated(advw_rhs3) ) THEN
+>         IF ( lbound(advw_rhs3,1) /= its .or. ubound(advw_rhs3,1) /= ite .or. &
+>              lbound(advw_rhs3,2) /= kts .or. ubound(advw_rhs3,2) /= kte .or. &
+>              lbound(advw_rhs3,3) /= jts .or. ubound(advw_rhs3,3) /= jte ) THEN
+>           !$acc wait(1)
+>           DO slot = 1, advw_ncache
+>             IF ( advw_used(slot) ) CALL accx_graph_delete(advw_graph(slot))
+>           ENDDO
+>           advw_used = .false.
+>           DEALLOCATE(advw_rhs3)
+>         ENDIF
+>       ENDIF
+>       IF ( .not. allocated(advw_rhs3) ) ALLOCATE(advw_rhs3(its:ite, kts:kte, jts:jte))
+>       IF ( advw_mode == 0 ) THEN
+>         CALL advance_w_core( w, &
+>              rw_tend, ww, w_save, u, v, mu1, &
+>              mut, muave, muts, c1h, c2h, c1f, &
+>              c2f, c3h, c4h, c3f, c4f, t_2ave, &
+>              t_2, t_1, ph, ph_1, phb, ph_tend, &
+>              ht, c2a, cqw, alt, alb, a, &
+>              alpha, gamma, rdx, rdy, dts, t0, &
+>              epssm, dnw, fnm, fnp, rdnw, rdn, &
+>              cf1, cf2, cf3, msftx, msfty, config_flags, &
+>              top_lid, ids, ide, jds, jde, kds, &
+>              kde, ims, ime, jms, jme, kms, &
+>              kme, its, ite, jts, jte, kts, &
+>              kte, advw_rhs3 )
+>         !$acc wait(1)
+>         RETURN
+>       ENDIF
+>       key = 0; n = 0
+>       n = n + 1; key(n) = loc(w)
+>       n = n + 1; key(n) = loc(rw_tend)
+>       n = n + 1; key(n) = loc(ww)
+>       n = n + 1; key(n) = loc(w_save)
+>       n = n + 1; key(n) = loc(u)
+>       n = n + 1; key(n) = loc(v)
+>       n = n + 1; key(n) = loc(mu1)
+>       n = n + 1; key(n) = loc(mut)
+>       n = n + 1; key(n) = loc(muave)
+>       n = n + 1; key(n) = loc(muts)
+>       n = n + 1; key(n) = loc(c1h)
+>       n = n + 1; key(n) = loc(c2h)
+>       n = n + 1; key(n) = loc(c1f)
+>       n = n + 1; key(n) = loc(c2f)
+>       n = n + 1; key(n) = loc(c3h)
+>       n = n + 1; key(n) = loc(c4h)
+>       n = n + 1; key(n) = loc(c3f)
+>       n = n + 1; key(n) = loc(c4f)
+>       n = n + 1; key(n) = loc(t_2ave)
+>       n = n + 1; key(n) = loc(t_2)
+>       n = n + 1; key(n) = loc(t_1)
+>       n = n + 1; key(n) = loc(ph)
+>       n = n + 1; key(n) = loc(ph_1)
+>       n = n + 1; key(n) = loc(phb)
+>       n = n + 1; key(n) = loc(ph_tend)
+>       n = n + 1; key(n) = loc(ht)
+>       n = n + 1; key(n) = loc(c2a)
+>       n = n + 1; key(n) = loc(cqw)
+>       n = n + 1; key(n) = loc(alt)
+>       n = n + 1; key(n) = loc(alb)
+>       n = n + 1; key(n) = loc(a)
+>       n = n + 1; key(n) = loc(alpha)
+>       n = n + 1; key(n) = loc(gamma)
+>       n = n + 1; key(n) = loc(dnw)
+>       n = n + 1; key(n) = loc(fnm)
+>       n = n + 1; key(n) = loc(fnp)
+>       n = n + 1; key(n) = loc(rdnw)
+>       n = n + 1; key(n) = loc(rdn)
+>       n = n + 1; key(n) = loc(msftx)
+>       n = n + 1; key(n) = loc(msfty)
+>       n = n + 1; key(n) = loc(advw_rhs3)
+>       n = n + 1; key(n) = transfer(rdx, 0)
+>       n = n + 1; key(n) = transfer(rdy, 0)
+>       n = n + 1; key(n) = transfer(dts, 0)
+>       n = n + 1; key(n) = transfer(t0, 0)
+>       n = n + 1; key(n) = transfer(epssm, 0)
+>       n = n + 1; key(n) = transfer(cf1, 0)
+>       n = n + 1; key(n) = transfer(cf2, 0)
+>       n = n + 1; key(n) = transfer(cf3, 0)
+>       n = n + 1; key(n) = merge(1, 0, top_lid)
+>       n = n + 1; key(n) = ids
+>       n = n + 1; key(n) = ide
+>       n = n + 1; key(n) = jds
+>       n = n + 1; key(n) = jde
+>       n = n + 1; key(n) = kds
+>       n = n + 1; key(n) = kde
+>       n = n + 1; key(n) = ims
+>       n = n + 1; key(n) = ime
+>       n = n + 1; key(n) = jms
+>       n = n + 1; key(n) = jme
+>       n = n + 1; key(n) = kms
+>       n = n + 1; key(n) = kme
+>       n = n + 1; key(n) = its
+>       n = n + 1; key(n) = ite
+>       n = n + 1; key(n) = jts
+>       n = n + 1; key(n) = jte
+>       n = n + 1; key(n) = kts
+>       n = n + 1; key(n) = kte
+>       n = n + 1; key(n) = merge(1, 0, config_flags%periodic_x)
+>       n = n + 1; key(n) = merge(1, 0, config_flags%specified)
+>       n = n + 1; key(n) = merge(1, 0, config_flags%nested)
+>       n = n + 1; key(n) = config_flags%phi_adv_z
+>       n = n + 1; key(n) = config_flags%damp_opt
+>       n = n + 1; key(n) = transfer(config_flags%dampcoef, 0)
+>       n = n + 1; key(n) = transfer(config_flags%zdamp, 0)
+>       advw_ncall = advw_ncall + 1
+>       DO slot = 1, advw_ncache
+>         IF ( advw_used(slot) ) THEN
+>           IF ( all(advw_keys(:,slot) == key) ) EXIT
+>         ENDIF
+>       ENDDO
+>       IF ( slot <= advw_ncache ) THEN
+>         CALL accx_graph_launch(advw_graph(slot), 1_8)
+>         advw_nrep = advw_nrep + 1
+>       ELSE
+>         slot = advw_next
+>         advw_next = mod(advw_next, advw_ncache) + 1
+>         IF ( advw_used(slot) ) THEN
+>           !$acc wait(1)
+>           CALL accx_graph_delete(advw_graph(slot))
+>         ENDIF
+>         CALL accx_async_begin_capture(1_8)
+>         CALL advance_w_core( w, &
+>              rw_tend, ww, w_save, u, v, mu1, &
+>              mut, muave, muts, c1h, c2h, c1f, &
+>              c2f, c3h, c4h, c3f, c4f, t_2ave, &
+>              t_2, t_1, ph, ph_1, phb, ph_tend, &
+>              ht, c2a, cqw, alt, alb, a, &
+>              alpha, gamma, rdx, rdy, dts, t0, &
+>              epssm, dnw, fnm, fnp, rdnw, rdn, &
+>              cf1, cf2, cf3, msftx, msfty, config_flags, &
+>              top_lid, ids, ide, jds, jde, kds, &
+>              kde, ims, ime, jms, jme, kms, &
+>              kme, its, ite, jts, jte, kts, &
+>              kte, advw_rhs3 )
+>         CALL accx_async_end_capture(1_8, advw_graph(slot))
+>         advw_keys(:,slot) = key
+>         advw_used(slot) = .true.
+>         CALL accx_graph_launch(advw_graph(slot), 1_8)
+>         advw_ncap = advw_ncap + 1
+>         IF ( advw_ncap <= 16 ) WRITE(0,'(a,i3,a,i2,a,i10)') 'advance_w: graph capture', int(advw_ncap), &
+>                                     ' into slot', slot, ' at call', advw_ncall
+>       ENDIF
+>       IF ( mod(advw_ncall, 2048_8) == 0 ) WRITE(0,'(a,3i10)') 'advance_w: calls/captures/replays', &
+>                                     advw_ncall, advw_ncap, advw_nrep
+> !$acc wait(1)
+> END SUBROUTINE advance_w
+> 
+> SUBROUTINE advance_w_core( w, rw_tend, ww, w_save, u, v,  &
+>                       mu1, mut, muave, muts,      &
+>                       c1h, c2h, c1f, c2f,         &
+>                       c3h, c4h, c3f, c4f,         &
+>                       t_2ave, t_2, t_1,           &
+>                       ph, ph_1, phb, ph_tend,     &
+>                       ht, c2a, cqw, alt, alb,     &
+>                       a, alpha, gamma,            &
+>                       rdx, rdy, dts, t0, epssm,   &
+>                       dnw, fnm, fnp, rdnw, rdn,   &
+>                       cf1, cf2, cf3, msftx, msfty,&
+>                       config_flags, top_lid,      &
+>                       ids,ide, jds,jde, kds,kde,  & ! domain dims
+>                       ims,ime, jms,jme, kms,kme,  & ! memory dims
+>                       its,ite, jts,jte, kts,kte, & ! tile   dims
+>                       rhs3 )                        ! persistent scratch (N3)
+1324c1572
+<       REAL, DIMENSION( its:ite, kts:kte, jts:jte ) :: rhs3
+---
+>       REAL, DIMENSION( its:ite, kts:kte, jts:jte ), INTENT(INOUT) :: rhs3   ! was automatic; persistent so a CUDA Graph can replay its address
+1562,1563c1810,1811
+< !$acc wait(1)
+< END SUBROUTINE advance_w
+---
+> ! (queue-1 wait moved to the advance_w wrapper)
+> END SUBROUTINE advance_w_core

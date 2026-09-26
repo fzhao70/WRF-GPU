@@ -1,0 +1,1 @@
+PROF_HEAD = tracks/HEAD_combined/tree (HEAD 88b8122d3) + the six NVTX profiling files of tracks/PROF_nvtx (configure.wrf, frame/Makefile, frame/module_wrf_prof.F, dyn_em/module_first_rk_step_part{1,2}.F, dyn_em/solve_em.F). For N2 on HEAD only; never an A/B timing arm.
