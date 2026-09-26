@@ -26,6 +26,12 @@ export WRF_GPU_ARCH=a100
 export WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_CHEM=0
 export WRF_HYDRO=0 WRF_KPP=0 WRF_PLUS_CORE=0
 export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_MAX_ACTIVE_LEVELS=1
+# NVHPC OpenACC pool threshold (% of device memory), read by wrf.exe at start.  Required at 1 km on
+# A100 40 GB: without it the per-call scratch of advect_scalar_pd/horizontal_diffusion_s leaves the
+# pool and the phase-18 HEAD ordinary step slows 2.9x.  80-100 measured equal and bit identical
+# (job 7602402); 100 by decision 2026-09-25.  The run scripts forward it with `mpiexec -x`.
+# See README.md, "GPU memory pool: NVCOMPILER_ACC_POOL_THRESHOLD".
+export NVCOMPILER_ACC_POOL_THRESHOLD=100
 export NOAHMP_PROFILE=0
 unset NOAHMP_PROFILE_CPP WRF_NOAHMP_PROFILE
 unset ACC_DEVICE_TYPE NVCOMPILER_ACC_DEVICE_TYPE

@@ -82,6 +82,15 @@
 
 
  max_dom                             = 1,
+ ! DECOMPOSITION (phase 18 N4, job 7582443: 5 km 250x250x60, 4xA100, 40 min A/B).
+ ! nproc_x * nproc_y must equal the number of GPU compute ranks (quilting I/O ranks excluded).
+ ! Measured at 4 GPUs, mean step vs 2x2: 4x1 +3.4% slower, 1x4 +6.8% slower. So:
+ !   1. use the most square split: 4 GPUs 2x2, 6 -> 3x2, 8 -> 4x2, 12 -> 4x3, 16 -> 4x4;
+ !   2. if the count has no two-way split (a prime such as 2, 3, 5 or 7), use
+ !      nproc_x = N, nproc_y = 1 (e.g. 7 GPUs: 7x1); splitting along x was the faster strip;
+ !   3. when two splits are equally square, put the larger factor in nproc_x.
+ ! Only 4 GPUs at 5 km was measured; re-measure for other counts (the A/B harness is 4-GPU only).
+ ! See real_case_multires_derecho_build/README.md, section "Choosing nproc_x and nproc_y".
  nproc_x                             = 1,
  nproc_y                             = 1,
 
