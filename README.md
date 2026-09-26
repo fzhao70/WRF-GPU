@@ -14,9 +14,13 @@ column-fastest layout. Against the phase-17 binary it takes the mean step **-40.
 faster than a 128-core Derecho CPU node** running pristine WRF 4.8.0. See
 `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`, section 12.
 
-**The production arms have not been rebuilt yet.** All nine `real_case_*_derecho_*a100/` arms
-still run the 2026-09-20 binary (`adf15847`), which predates phases 17 and 18; the numbers in
-this file come from phase-18 track builds of the same source.
+**Production arms (2026-09-26):** `real_case_multires_derecho_build/` was rebuilt from the branch
+(`wrf.exe` `c43dbbe4`, byte-identical output to the tested HEAD binary, A/B 7611192) and staged into
+8 of the 9 arms; the previous binary is kept in each arm's `bin/prev_adf15847/`.
+`real_case_1km_derecho_4a100` still runs `adf15847`, because its 7-day chain stopped at segment 5 of
+14 on that binary. N16 (`3eb5d612e`, a further -8.4% / -15.2% / -16.9% at 5 / 2.5 / 1 km) is
+committed but not yet in the production binary. The HEAD 7-day run at 5 km passed verification against the CPU reference
+(plan §12.8).
 
 Phases 14-16 were one continuous line of work on the **ordinary (non-radiation) step** of the
 250x250x60 real case on 4 x A100, and they are the reason the fork is now faster than a CPU node
@@ -73,6 +77,7 @@ A100 is **1.22x faster** on the mean step and 1.08x on the ordinary step.
 | **Phase 17 (S2):** cumulus guard, `cal_cldfra1`, four radiation-driver loops, the two McICA wrappers | ported | tracked, commit `8bc389b3b` |
 | **Phase 18:** RRTMG LW `rtrnmc` over (column x g-point) and optics over (column x layer); SW split, solver over (column x g-point), optics over (column x layer), column-fastest solver scratch in 1024-column chunks | ported | tracked in `phys/module_ra_rrtmg_lw.F`, `phys/module_ra_rrtmg_sw.F`, commits `d0bdcd426`, `3614a6a87`, `88b8122d3` |
 | **Phase 18 (N8):** YSU scratch pool stored slot-first (column-fastest) | ported | `phys/module_ysu_gpu_workspace.F` tracked; `bl_ysu.F90` half carried as `patches/ysu_pool_slot_first/`, commit `dd027afe6` |
+| **Phase 18 (N16):** Noah-MP input-map state fields and output map on the device, with six surface-driver host loops | ported | carrier stage `patches/noahmp_gpu_port/04_state_and_output_maps_on_device.patch`; `phys/module_surface_driver.F` tracked; commit `3eb5d612e` |
 
 Two directories are **git submodules**, so edits inside them are invisible to this repository
 and must be carried as patch files: `phys/noahmp` and `phys/physics_mmm`. This is why several of
@@ -108,6 +113,7 @@ one palindrome job; bit identical unless stated.
 | Phase 18 N8 — YSU pool slot-first | **-7.35% ordinary step**, -3.86% mean; YSU kernel 16.47 -> 5.49 ms | commit `dd027afe6` |
 | Phase 18 R-LW 1-3 + R-SW 4a-4d — RRTMG over g-points and layers | **radiation step -67.5%**, mean -36.7%; identical to the previous step under `-Mnofma -Kieee`, not under normal flags (the g-point sum order changes) | commits `d0bdcd426`, `3614a6a87`, `88b8122d3` |
 | Phase 18 HEAD — both together | **-40.45% mean step**; the two gains add | A/B 7600545, `tracks/HEAD_combined/RESULT_HEAD.md` |
+| Phase 18 N16 — Noah-MP state + output maps and six surface-driver loops on the device, together | **-8.43% mean step vs HEAD** at 5 km, -15.15% at 2.5 km, -16.90% at 1 km; bit identical | commit `3eb5d612e`, jobs 7610758/59/7610888 |
 
 **Radiation, measured separately.** The V100 rows are per radiation call on the Casper case; the
 A100 row is the incremental radiation cost on Derecho.

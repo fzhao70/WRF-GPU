@@ -1,7 +1,7 @@
 multi-resolution A100 build tree
-generated  : 2026-09-20T19:01:54Z
+generated  : 2026-09-26T20:42:14Z
 base tree  : /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/build/WRFV4.8.0   (commit 0f8242fcc)
-refreshed  : repository HEAD 5c32bf1b6cd53d2cf4ea5a15027759d8eaa52d99
+refreshed  : repository HEAD f7cca379ba85202ccba6ff8b354657d157756e09
 
 path                                                 sha256(base)     sha256(HEAD)    
 dyn_em/module_advect_em.F                            03327df5462d135c c76c4fdd81eeab5c
@@ -9,15 +9,20 @@ dyn_em/module_bc_em.F                                eb400ac610cba22a 08f25afdd4
 dyn_em/module_big_step_utilities_em.F                68cdbcf920b0e2b8 4ec92ab3087d6ff8
 dyn_em/module_diffusion_em.F                         a87d436ecce31d1c cde52791b2a8ef65
 dyn_em/module_em.F                                   72daf60e39faa24a 6f18c54745c7bf0d
+dyn_em/module_first_rk_step_part1.F                  9bd301692d439ebb f870e2a01acd2146
 dyn_em/module_ieva_em.F                              253dae0c98c020ff a957022c6fc1acb5
 dyn_em/module_small_step_em.F                        ee234c7aecc1e582 bd5fa548e3462e3c
 external/RSL_LITE/f_pack.F90                         0875008af9552667 435fc2813cbeb233
 phys/module_pbl_driver.F                             a4e15dbe0f3b39de 346ec69fe53bfdad
 phys/module_physics_addtendc.F                       51f0b8f84c2ea7c4 98cfef8a65f9c2bd
-phys/module_ra_rrtmg_lw.F                            b95fba0406425938 ad4674e325aeb228
-phys/module_ra_rrtmg_sw.F                            4281d3206047e840 95b3e93c0b4b7a02
+phys/module_ra_rrtmg_lw.F                            b95fba0406425938 7d65114aa17a4d13
+phys/module_ra_rrtmg_sw.F                            4281d3206047e840 8781c5e7eec83caa
+phys/module_radiation_driver.F                       abfcd5db97d97fe2 0213e79e8c47517c
 phys/module_surface_driver.F                         818fc23eb993c26e 87fcbe8e3f2e9071
+phys/module_ysu_gpu_workspace.F                      70c95fc96e52cb89 61da046362225b7e
 share/module_bc.F                                    6566a25f30b9581d 7b84e1fc6f2ece01
 
-refreshed 14 file(s)
-all tracked model sources byte-identical to HEAD 5c32bf1b6cd53d2cf4ea5a15027759d8eaa52d99
+refreshed 17 file(s)
+all tracked model sources byte-identical to HEAD f7cca379ba85202ccba6ff8b354657d157756e09
+
+phys/physics_mmm/bl_ysu.F90 (submodule, not tracked): 1c9e136281624df4 -> c9fad5fa4298288f from patches/ysu_pool_slot_first/bl_ysu.F90.after (phase 18 N8)
