@@ -1,0 +1,23 @@
+| Kernel | Preprocessed loop | Matching original loop |
+| --- | --- | --- |
+| module_diffusion_em_horizontal_diffusion_s_4100_gpu | module_diffusion_em.f90:4100-4122 | module_diffusion_em.F:4098-4120 |
+| module_advect_em_advect_scalar_pd_7870_gpu | module_advect_em.f90:7870-7886 | module_advect_em.F:7978-7994 |
+| module_diffusion_em_horizontal_diffusion_s_3996_gpu | module_diffusion_em.f90:3996-4003 | module_diffusion_em.F:3994-4001 |
+| module_advect_em_advect_scalar_pd_7854_gpu | module_advect_em.f90:7854-7868 | module_advect_em.F:7958-7976 |
+| module_diffusion_em_horizontal_diffusion_s_4081_gpu | module_diffusion_em.f90:4081-4098 | module_diffusion_em.F:4079-4096 |
+| module_diffusion_em_cal_titau_12_21_5785_gpu | module_diffusion_em.f90:5785-5796 | module_diffusion_em.F:5779-5790 |
+| module_advect_em_advect_scalar_pd_7715_gpu | module_advect_em.f90:7715-7723 | module_advect_em.F:7820-7828 |
+| module_diffusion_em_cal_titau_23_32_6098_gpu | module_diffusion_em.f90:6098-6109 | module_diffusion_em.F:6092-6103 |
+| module_diffusion_em_cal_titau_13_31_5939_gpu | module_diffusion_em.f90:5939-5950 | module_diffusion_em.F:5933-5944 |
+| module_diffusion_em_horizontal_diffusion_v_2_3601_gpu | module_diffusion_em.f90:3601-3623 | module_diffusion_em.F:3599-3621 |
+| module_diffusion_em_horizontal_diffusion_u_2_3396_gpu | module_diffusion_em.f90:3396-3420 | module_diffusion_em.F:3394-3418 |
+| module_diffusion_em_horizontal_diffusion_w_2_3806_gpu | module_diffusion_em.f90:3806-3828 | module_diffusion_em.F:3804-3826 |
+| module_diffusion_em_cal_titau_11_22_33_5681_gpu | module_diffusion_em.f90:5681-5690 | module_diffusion_em.F:5675-5684 |
+| module_diffusion_em_cal_titau_12_21_5830_gpu | module_diffusion_em.f90:5830-5839 | module_diffusion_em.F:5824-5833 |
+| module_diffusion_em_cal_titau_23_32_6142_gpu | module_diffusion_em.f90:6142-6151 | module_diffusion_em.F:6136-6145 |
+| module_advect_em_advect_scalar_pd_6768_gpu | module_advect_em.f90:6768-6842 | module_advect_em.F:6874-6948 |
+| module_advect_em_advect_scalar_pd_6676_gpu | module_advect_em.f90:6676-6692 | module_advect_em.F:6782-6798 |
+| module_advect_em_advect_scalar_pd_6618_gpu | module_advect_em.f90:6618-6634 | module_advect_em.F:6724-6740 |
+| module_diffusion_em_calculate_n2_1673_gpu | module_diffusion_em.f90:1673-1679 | module_diffusion_em.F:1672-1678 |
+| module_advect_em_advect_scalar_pd_6657_gpu | module_advect_em.f90:6657-6672 | module_advect_em.F:6763-6778 |
+| module_advect_em_advect_scalar_pd_7895_gpu | module_advect_em.f90:7895-7915 | module_advect_em.F:8003-8023 |

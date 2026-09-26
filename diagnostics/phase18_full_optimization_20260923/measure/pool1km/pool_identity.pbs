@@ -1,0 +1,61 @@
+#!/bin/bash
+#PBS -N p18_poolid
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/measure/pool1km/logs/pool_identity.pbs.log
+#
+# N1 fix test, zero code: the 1 km step jump coincides with the NVHPC pool allocator falling back to
+# real cuMemAllocManaged/cuMemFree (3-5 -> 96 per step) for the per-call automatic arrays of
+# advect_scalar_pd / horizontal_diffusion_s, whose fresh pages are then first-touched by GPU kernels
+# (measure/nsys/n1_followup/N1_FOLLOWUP.md).  Hypothesis: GPU memory use (29.8 of 40 GB at 1 km) is
+# above the pool threshold.  Arms: default vs NVCOMPILER_ACC_POOL_THRESHOLD=95.  Palindrome
+# base, thr95, thr95, base; S2 binary; 1 km cold start, 20 simulated minutes, production 7-day
+# namelist template (adaptive dt), 4 ranks, no quilting.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P18="$ROOT/diagnostics/phase18_full_optimization_20260923"; CASE="$ROOT/real_case_1km_derecho_4a100"
+EXE="$ROOT/diagnostics/phase17_surface_driver_port_20260920/bin_S2/wrf.exe"; SHA=d417be8d5f956d71e4efbc956f36c10c35e940cf7ed33dba1ccbed09336d7be4
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+[[ $(sha256sum "$EXE" | cut -d' ' -f1) == "$SHA" ]] || { echo 'binary hash' >&2; exit 1; }
+LOG="$P18/measure/pool1km/logs/id.${PBS_JOBID}"; mkdir -p "$LOG"; exec > >(tee "$LOG/job.log") 2>&1
+R="$P18/measure/pool1km/runs/${PBS_JOBID}"; mkdir -p "$R"
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE $(hostname)"; nvidia-smi --query-gpu=index,name --format=csv,noheader
+pass () {   # $1 label  $2 threshold ('' = default)
+  local d="$R/$1"; mkdir -p "$d"; cd "$d"
+  for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e 's/@SEG_HOURS@/0/' -e 's/^ run_minutes .*/ run_minutes                         = 20,/' -e 's/^ history_interval .*/ history_interval                    = 20, 20, 20, 20,/' -e 's/@RESTART@/.false./' \
+      -e 's/@SY@/2020/' -e 's/@SM@/07/' -e 's/@SD@/15/' -e 's/@SH@/00/' "$CASE/namelist.input.7day" > namelist.input
+  ! grep -q '@' namelist.input || { echo placeholder >&2; exit 1; }
+  grep -qE '^ run_minutes +=  *20,' namelist.input || { echo 'run_minutes override failed' >&2; exit 1; }
+  cp "$EXE" wrf.exe
+  nvidia-smi --query-gpu=timestamp,index,memory.used --format=csv,noheader -lms 1000 > gpu_mem.csv & local smi=$!
+  if [[ -n $2 ]]; then echo "NVCOMPILER_ACC_POOL_THRESHOLD=$2" > env.txt
+     NVCOMPILER_ACC_POOL_THRESHOLD=$2 mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+  else echo "default" > env.txt
+     mpiexec --bind-to core --map-by slot -n 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1; fi
+  echo "$1 rc=$?"; kill $smi 2>/dev/null; wait $smi 2>/dev/null
+}
+pass p1_base ""; pass p2_thr95 95
+python3 - "$R" <<'PY'
+import re,sys,os,statistics as S
+R=sys.argv[1]
+for d in sorted(os.listdir(R)):
+    f=os.path.join(R,d,'rsl.error.0000')
+    v=[float(m.group(1)) for l in open(f) for m in [re.search(r"Timing for main.*domain\s+1:\s+([\d.]+)",l)] if m]
+    w=v[3:]; md=S.median(w); o=[x for x in w if x<=2*md]
+    mem=[int(l.split(',')[2].split()[0]) for l in open(os.path.join(R,d,'gpu_mem.csv')) if l.count(',')>=2]
+    print(f"{d:10s} steps {len(v):4d}  steps2-4 {' '.join('%.2f'%x for x in v[1:4])}  steps5-12 mean {S.mean(v[4:12]):.3f}  ordinary(4:) mean {S.mean(o):.3f}  max GPU mem {max(mem)} MiB")
+PY
+
+echo "=== bit identity at the 20-minute history write ==="
+for f in $(cd "$R/p1_base" && ls wrfout_d01_* ); do
+  if cmp -s "$R/p1_base/$f" "$R/p2_thr95/$f"; then echo "  $f: BIT IDENTICAL ($(stat -c%s "$R/p1_base/$f") bytes)"; else echo "  $f: DIFFER"; fi
+done
+echo "JOB END $(date)"

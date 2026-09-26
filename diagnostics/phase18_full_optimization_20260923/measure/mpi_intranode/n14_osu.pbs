@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N n14_osu
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/measure/mpi_intranode/logs/n14_osu.pbs.log
+# N14: which path carries intra-node GPU-to-GPU MPI messages for WRF's halos, and how fast is it?
+# N2 on HEAD: MPI_Wait is ~89 ms per traced 5 km step (232 calls); phase 16's probe put the post-barrier
+# transfer at ~237 us per ~78 KB message (~0.33 GB/s).  OpenMPI 5.0.9 here is OFI (libfabric) + smcuda,
+# no UCX.  WRF's binder (gpu_bind_pbs.sh) gives each rank ONLY its own GPU in CUDA_VISIBLE_DEVICES,
+# which can prevent CUDA IPC between processes.  Device-to-device osu_latency / osu_bw between two
+# ranks on GPUs 0 and 1 under four configurations; pml selection printed once per configuration.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+D="$ROOT/diagnostics/phase18_full_optimization_20260923/measure/mpi_intranode"
+source "$ROOT/real_case_5km_derecho_4a100/environment.sh"
+OSU=/glade/u/apps/derecho/25.10/spack/opt/spack/osu-micro-benchmarks/7.5.1/openmpi/5.0.9/nvhpc/25.9/5equ/libexec/osu-micro-benchmarks/mpi/pt2pt
+L="$D/logs/run.${PBS_JOBID}"; mkdir -p "$L"; exec > >(tee "$L/job.log") 2>&1
+ldd "$OSU/osu_bw" | grep libmpi; ldd "$ROOT/diagnostics/phase18_full_optimization_20260923/tracks/HEAD_combined/bin/wrf.exe" | grep libmpi
+hostname; nvidia-smi topo -m
+# masked = WRF's current binding; rotated = own GPU first, peers still visible (device 0 is still own GPU)
+cat > "$L/bind.sh" <<'B'
+#!/bin/bash
+r=${OMPI_COMM_WORLD_LOCAL_RANK:?}
+if [[ $BINDMODE == masked ]]; then export CUDA_VISIBLE_DEVICES=$r
+else v=$r; for k in 1 2 3; do v="$v,$(( (r+k)%4 ))"; done; export CUDA_VISIBLE_DEVICES=$v; fi
+export ACC_DEVICE_NUM=0 NVCOMPILER_ACC_DEVICE_NUM=0
+[[ ${QUIET:-0} == 1 ]] || echo "rank $r BINDMODE=$BINDMODE CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES" >&2
+exec "$@"
+B
+chmod +x "$L/bind.sh"
+for bm in masked rotated; do
+  for mca in default ob1_smcuda; do
+    case $mca in default) M=() ;; ob1_smcuda) M=(--mca pml ob1 --mca btl smcuda,sm,self) ;; esac
+    tag="${bm}_${mca}"; echo; echo "===== $tag ====="
+    BINDMODE=$bm mpiexec -x BINDMODE "${M[@]}" --mca pml_base_verbose 10 --bind-to core --map-by slot -n 2 "$L/bind.sh" \
+        "$OSU/osu_latency" -d cuda -m 8:8 D D 2>&1 | grep -iE 'select|rank|error|abort' | sort -u | head -12
+    for b in osu_latency osu_bw; do
+      echo "--- $tag $b (D D) ---"
+      BINDMODE=$bm QUIET=1 mpiexec -x BINDMODE -x QUIET "${M[@]}" --bind-to core --map-by slot -n 2 "$L/bind.sh" \
+          "$OSU/$b" -d cuda -m 1024:4194304 -i 200 -x 20 D D 2>&1 | grep -vE '^#.*OSU' | tail -14
+    done
+  done
+done
+echo "JOB END $(date)"

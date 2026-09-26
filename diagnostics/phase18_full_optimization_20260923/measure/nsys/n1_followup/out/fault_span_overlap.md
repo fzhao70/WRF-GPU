@@ -1,0 +1,23 @@
+| Kernel | Steps 2–3 ms | Steps 5–12 ms | Early fault-span overlap ms | Late fault-span overlap ms |
+| --- | --- | --- | --- | --- |
+| module_diffusion_em_horizontal_diffusion_s_4100_gpu | 2.514 | 154.174 | 0.000 | 142.984 |
+| module_advect_em_advect_scalar_pd_7870_gpu | 1.239 | 96.868 | 0.065 | 86.733 |
+| module_diffusion_em_horizontal_diffusion_s_3996_gpu | 1.137 | 73.023 | 0.000 | 70.143 |
+| module_advect_em_advect_scalar_pd_7854_gpu | 1.505 | 111.342 | 0.118 | 99.378 |
+| module_diffusion_em_horizontal_diffusion_s_4081_gpu | 2.603 | 71.389 | 0.000 | 64.579 |
+| module_diffusion_em_cal_titau_12_21_5785_gpu | 1.063 | 51.083 | 0.672 | 44.140 |
+| module_advect_em_advect_scalar_pd_7715_gpu | 0.053 | 27.019 | 0.021 | 25.368 |
+| module_diffusion_em_cal_titau_23_32_6098_gpu | 0.213 | 25.934 | 0.000 | 23.802 |
+| module_diffusion_em_cal_titau_13_31_5939_gpu | 0.194 | 25.797 | 0.000 | 24.875 |
+| module_diffusion_em_horizontal_diffusion_v_2_3601_gpu | 0.366 | 18.952 | 0.000 | 15.924 |
+| module_diffusion_em_horizontal_diffusion_u_2_3396_gpu | 0.678 | 19.166 | 0.309 | 16.967 |
+| module_diffusion_em_horizontal_diffusion_w_2_3806_gpu | 0.357 | 17.878 | 0.000 | 15.810 |
+| module_diffusion_em_cal_titau_11_22_33_5681_gpu | 0.405 | 9.607 | 0.043 | 6.229 |
+| module_diffusion_em_cal_titau_12_21_5830_gpu | 0.324 | 8.894 | 0.000 | 7.480 |
+| module_diffusion_em_cal_titau_23_32_6142_gpu | 0.163 | 8.480 | 0.000 | 7.262 |
+| module_advect_em_advect_scalar_pd_6768_gpu | 0.857 | 3.239 | 0.000 | 2.227 |
+| module_advect_em_advect_scalar_pd_6676_gpu | 0.019 | 0.792 | 0.000 | 0.718 |
+| module_advect_em_advect_scalar_pd_6618_gpu | 0.017 | 0.648 | 0.000 | 0.610 |
+| module_diffusion_em_calculate_n2_1673_gpu | 1.168 | 1.119 | 1.157 | 1.035 |
+| module_advect_em_advect_scalar_pd_6657_gpu | 0.015 | 0.343 | 0.000 | 0.299 |
+| module_advect_em_advect_scalar_pd_7895_gpu | 0.879 | 0.886 | 0.000 | 0.000 |
