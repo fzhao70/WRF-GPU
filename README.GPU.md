@@ -16,16 +16,47 @@ several of them exist because the obvious check silently lies.
 For the upstream WRF model itself — registration, user support, citation and the public
 domain notice — see [README.md](README.md).
 
-Current branch: `phase17_real_multi_resolution`, opened 2026-09-20 off `phase16_async_overlap`
-at `a0ca77806`. Phases 14, 15 and 16 took the 4xA100 ordinary step from 0.46448 to 0.16269
-s/step (**-64.98%**), every stage bit identical to the one before it and every stage
-directives-only.
+Current branch: `phase18_full_optimization`, merged into `gpu-porting` 2026-09-26
+(`ea9763b15`). Phases 14-16 took the 4xA100 ordinary step from 0.46448 to 0.16269 s/step
+(**-64.98%**, directives only, bit identical); phase 17 (S2) and phase 18 (RRTMG over g-points
+and layers, YSU pool slot-first) then took the **mean step with radiation on -40.6%** at 5 km.
 
 **Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** It is the
 acceptance procedure for a port in this tree — four gates and one packet — and it replaced the
 seven-gate durable-packet chain on 2026-08-16.
 
-## 0. Current performance status (2026-09-19)
+## 0. Current performance status (2026-09-26, phase 18)
+
+Real case, specified BCs, **4 x A100 (Derecho)**, `radt=5` min, radiation on, adaptive dt (it
+sits at its cap: 40 s at 5 km for all 15,120 steps of the 7-day run). Palindrome A/Bs in one job
+against the phase-17 binary S2 (`d417be8d`); record
+`diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §10.3 and §12.
+
+| case | S2 mean | **HEAD mean** | change | HEAD ordinary | HEAD radiation step |
+|---|---:|---:|---:|---:|---:|
+| 5 km 250x250x60 (A/B 7600545) | 0.29569 | **0.17609** | **-40.45%** | 0.14219 | 0.41829 |
+| 2.5 km 500x500x60 (A/B 7602401) | 0.64771 | **0.38823** | **-40.06%** | 0.32386 | 1.39990 |
+| 1 km 1000x1000x60 (job 7602402) | 1.757 | **1.281** | **-27.1%** | 1.196 | 5.38 |
+
+HEAD = commit `88b8122d3`: radiation rewrite (`d0bdcd426`, `3614a6a87`, `88b8122d3`) + YSU N8
+(`dd027afe6`), binary `1dc82e79`. The 1 km row needs `NVCOMPILER_ACC_POOL_THRESHOLD` (section
+4e); without it HEAD's 1 km mean step is 3.549 s.
+
+**Against the CPU, 5 km, same case and window:** pristine WRF 4.8.0, ifort, 128 ranks, mean 0.2143
+s, ordinary 0.1541 s, radiation step 0.6444 s. 4 x A100 is **1.22x faster on the mean step** and
+1.08x on the ordinary step; before phase 18 the CPU node was 1.38x faster.
+
+**Where the remaining step goes (5 km, HEAD, nsys, per GPU):** kernels 89.7 ms per step, of which
+radiation 33%, dynamics 39%, Noah-MP 8% (the 5 km domain is all water), YSU 6%, halo pack 5%.
+The GPU is idle ~58% of an ordinary step; that idle time did not change in phase 18. Its largest
+parts are halo `MPI_Wait` (~95% of it is waiting for the partner, not transfer) and the surface
+driver's Noah-MP host maps. Radiation has at most -10.6% of the mean step left (RRTMGP.jl density).
+
+**The production arms are not rebuilt:** `real_case_*_derecho_*a100/bin/wrf.exe` is still
+`adf15847` (2026-09-20, pre-S2). Rebuild `real_case_multires_derecho_build/` and restage before
+quoting production runs as phase-18 numbers.
+
+### Phases 14-16: the ordinary step, radiation off (2026-09-19)
 
 250x250x60 specified-BC real case, **4 x A100 (Derecho)**, fixed dt=40 s, `radt=5` min.
 `s/step` is wall clock per model timestep; "ordinary" excludes the radiation steps.
@@ -51,13 +82,21 @@ exist at every GPU count, and changed nothing about how much halo data crosses t
 MPI idle is now the largest single bucket in the step (0.09540 s/rank/step against 0.07883 s of
 GPU kernel time), and with radiation off it decomposes 30.1% rank skew / 69.9% residual.
 
-**Radiation** is down -64.20% incrementally on A100 (3.5934 -> 1.2864 s) from the SW column
-port, the LW `routine seq` conversion and the A100 COLMAX retune. The 8-step cycle mean is
-1.909x. See `diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md`.
+**Radiation** was down -64.20% incrementally on A100 (3.5934 -> 1.2864 s) from the SW column
+port, the LW `routine seq` conversion and the A100 COLMAX retune (8-step cycle mean 1.909x;
+`diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md`). Phase 18 then cut the radiation
+extra per call a further -76.3% (1.1648 -> 0.2761 s at 5 km).
 
 ### Standing results that are closed — do not re-open them
 
-- **The LW column->lane mapping loses on both devices.** V100: best mapping variant -14.4% vs
+- **Phase 18, closed on measurement:** lagged host RRTMG (R-LAG: 60 host cores slow the GPU step
+  +28.3%, more than the 16-19% radiation still costs), `-Mstack_arrays` (`CUDA_ERROR_ILLEGAL_ADDRESS`
+  under `mem:managed`), `nproc_x = 1` or `nproc_y = 1` at 4 GPUs (+6.8% / +3.4% vs 2x2), CUDA
+  Graphs (`advance_w` graph bit identical but -0.13%, inside the noise; needs
+  `NVCOMPILER_ACC_USE_GRAPH=1`), MPI transport/binding tuning (intra-node GPU MPI is already
+  84 GB/s under the masked binding), and the Noah-MP output map on the device (phase 17 NM/NMC).
+- **The LW column->lane mapping loses on both devices.** (Phase 18's g-point decomposition is a
+  different design: it adds parallelism over g-points instead of moving columns to lanes.) V100: best mapping variant -14.4% vs
   -16.0% for `routine seq` alone. A100: **+3.81%**, reproducible. A transpose trades per-thread
   locality for cross-lane coalescing, and LW's `cldfmc(igc,lev)` already streams contiguously.
   SW's transport pools had no locality to lose, which is why the same move is SW's single
@@ -204,6 +243,7 @@ export WRFIO_NCD_LARGE_FILE_SUPPORT=1
 export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
 export WRF_GPU_ARCH=a100        # selects cc80 / -tp=zen3 in arch/configure.defaults
 export OMP_NUM_THREADS=1
+export NVCOMPILER_ACC_POOL_THRESHOLD=100   # required at 1 km, neutral elsewhere; see 4e
 ulimit -s unlimited
 ```
 
@@ -218,8 +258,9 @@ ulimit -s unlimited
 ```
 
 The full Derecho environment, including the `unset`s that stop a stray profiling variable from
-silently changing a timing run, is `real_case_5km_derecho_4a100/environment.sh`. Source that
-file rather than retyping it.
+silently changing a timing run, is `real_case_multires_derecho_build/environment.sh`; every arm's
+`environment.sh` is a **symlink** to it (edit the target; `sed -i` on a link replaces it with a
+copy). Source that file rather than retyping it.
 
 **GPU architecture and the CUDA pin.** Both targets must pin the CUDA version:
 `-gpu=cuda12.9,cc80,lineinfo,mem:managed` on A100, `-gpu=cuda12.9,cc70,lineinfo,mem:managed` on
@@ -346,8 +387,11 @@ emits cc80 without a GPU present) and `run_a100.pbs` (run, in `gpu`). Use them; 
 #PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4
 source <case>/environment.sh
 cd <rundir>
-mpiexec -n 5 <case>/gpu_bind_pbs.sh ./wrf.exe     # 4 compute (2x2) + 1 quilting rank
+mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -n 5 <case>/gpu_bind_pbs.sh ./wrf.exe   # 4 compute (2x2) + 1 quilting rank
 ```
+
+On Derecho add `#PBS -l job_priority=premium` (charge factor 1.5) to shorten queue waits; it cannot
+be changed with `qalter` once a job is queued.
 
 The quilting rank shares the first compute GPU — it still needs a CUDA context in this
 managed-memory build.
@@ -443,6 +487,24 @@ if a bigger case dies with error 719, raise this before suspecting the port.
 No previously ported scheme needed this: sfclayrev and the others pass scalars into
 their per-column routines and carry almost no automatic storage.
 
+### 4e. `NVCOMPILER_ACC_POOL_THRESHOLD` — required at 1 km
+
+Under `-gpu=mem:managed`, `advect_scalar_pd` and `horizontal_diffusion_s` allocate large automatic
+scratch arrays on every call. While the NVHPC runtime's memory pool serves them their pages are
+already on the GPU; at 1 km on A100 40 GB the run's footprint (~31 GB) is above the pool's default
+threshold, so from step 4 the pool returns them to `cuMemAllocManaged`/`cuMemFree` and every
+kernel first-touches fresh pages. On the phase-18 HEAD binary (job 7602402):
+
+| threshold | default | 80 | 90 | 95 | 100 | 200 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 km ordinary s/step | 3.462 | 1.196 | 1.195 | 1.196 | 1.197 | 3.462 |
+| peak GPU memory, GB of 40 | 31.3 | 31.4 | 31.4 | 31.5 | 32.7 | 31.3 |
+
+Output is byte-identical for every value, 200 is silently ignored, 2.5 km gains -0.82% and 5 km
+nothing. Production sets **100** in the shared `environment.sh` and forwards it with `mpiexec -x`.
+The variable is undocumented; the threshold is a share of device memory, so re-measure on any
+other GPU (`real_case_multires_derecho_build/README.md`, "GPU memory pool").
+
 ## 5. Correctness gates
 
 ```bash
@@ -475,7 +537,9 @@ Protocol that survives this cluster's variability:
 - **Never compare timings across jobs.** Node-to-node variation once manufactured a convincing
   +9.1% regression that did not exist. Run both binaries **A-B-B-A interleaved in ONE job on
   ONE node**, and read A1-vs-A2 / B1-vs-B2 first — that spread is the noise floor; only a gap
-  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`. Every phase-14/15/16 number in
+  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`; the phase-18 harness is
+  `diagnostics/phase18_full_optimization_20260923/measure/ab/ab_job.pbs` (palindrome, any number of
+  `bin:` / `nml:` / `env:` arms, whole-wrfout identity check). Every phase-14/15/16 number in
   section 0 was taken this way; phase 15 action 3's two clean passes both returned 0.17637, a
   repeat span of zero at five decimal places, against an effect of 0.0418.
 - **A race can pass a single comparison by luck.** Since phase 16 the comparison set also
@@ -511,8 +575,13 @@ RRTMG column port and the A100 move; section 0 is the current picture.
 
 ## 7. Where the detail lives
 
+**Start with phase 18:** `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`
+— the literature survey (§1-9), what was measured (§10-12), the idle-time attribution on the
+current binary (§12.5) and every lever measured away. It supersedes the ranking in the older
+records below.
+
 **If you are here to make the ordinary step faster**, the standing candidates and everything
-already measured away are in `diagnostics/phase16_async_overlap_20260919/` — `RESULTS.md` for
+already measured away before phase 18 are in `diagnostics/phase16_async_overlap_20260919/` — `RESULTS.md` for
 the state, `PLAN.md` for the design, `PROBE_RESULTS.md` for what MPI idle is actually made of,
 and `STAGE2B_RESULTS.md` / `stage3/NOTES.md` for the two things not to build speculatively.
 
