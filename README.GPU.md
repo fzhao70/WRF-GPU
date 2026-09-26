@@ -38,6 +38,11 @@ against the phase-17 binary S2 (`d417be8d`); record
 | 2.5 km 500x500x60 (A/B 7602401) | 0.64771 | **0.38823** | **-40.06%** | 0.32386 | 1.39990 |
 | 1 km 1000x1000x60 (job 7602402) | 1.757 | **1.281** | **-27.1%** | 1.196 | 5.38 |
 
+**N16** (commit `3eb5d612e`, after HEAD): both Noah-MP maps and six surface-driver loops on the
+device together, bit identical to HEAD; mean step 0.16182 s at 5 km (-8.43%), 0.32684 s at 2.5 km
+(-15.15%), 1.0635 s at 1 km (-16.90%); 4 x A100 is then 1.32x the CPU node at 5 km. Not yet in the
+production binary.
+
 HEAD = commit `88b8122d3`: radiation rewrite (`d0bdcd426`, `3614a6a87`, `88b8122d3`) + YSU N8
 (`dd027afe6`), binary `1dc82e79`. The 1 km row needs `NVCOMPILER_ACC_POOL_THRESHOLD` (section
 4e); without it HEAD's 1 km mean step is 3.549 s.
@@ -52,9 +57,10 @@ The GPU is idle ~58% of an ordinary step; that idle time did not change in phase
 parts are halo `MPI_Wait` (~95% of it is waiting for the partner, not transfer) and the surface
 driver's Noah-MP host maps. Radiation has at most -10.6% of the mean step left (RRTMGP.jl density).
 
-**The production arms are not rebuilt:** `real_case_*_derecho_*a100/bin/wrf.exe` is still
-`adf15847` (2026-09-20, pre-S2). Rebuild `real_case_multires_derecho_build/` and restage before
-quoting production runs as phase-18 numbers.
+**Production arms (2026-09-26):** rebuilt from the branch as `c43dbbe4` (output byte-identical to
+the HEAD track binary, A/B 7611192) and staged into 8 of the 9 arms; the old binary is in each arm's
+`bin/prev_adf15847/`. `real_case_1km_derecho_4a100` is held on `adf15847` because its 7-day chain is
+at segment 5 of 14 on it. HEAD's 5 km 7-day run passed verification against the CPU reference.
 
 ### Phases 14-16: the ordinary step, radiation off (2026-09-19)
 

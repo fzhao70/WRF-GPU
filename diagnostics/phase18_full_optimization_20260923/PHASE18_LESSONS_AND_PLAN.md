@@ -846,3 +846,110 @@ A/B 7604172 (5 km, 4xA100, palindrome, 40 min):
   step for ~20 separate keyed wrappers. **N3 closed: graphs work here and are bit identical, but
   the per-site saving is too small to pay for the code.** The G_GRAPH track stays as the record;
   nothing enters the repository.
+
+### 12.7 N15: who reads the Noah-MP output fields on the host (2026-09-26)
+
+Job 7609938 (`measure/nsys/n15_nm_faults.pbs`, `fault_lines.py`; output
+`measure/nsys/results/N15_fault_lines.txt`): 5 km, 20 min, 4 unquilted ranks, same node, CPU page
+faults per rank per ordinary step resolved to source lines (`addr2line` on `originalFaultPc`).
+Base = `PROF_HEAD` (`8ccc6294`); NM = `NM_PROF` (`6d3ceb41`, the phase-17 NM change: output map on
+the device, 3 directive lines).
+
+| | base | NM |
+| --- | ---: | ---: |
+| CPU faults / rank / step | 171.3 | 242.4 |
+| output map `NoahmpWRFmainMod.tmp.f90:750` | 41.8 | 0 |
+| `noahmpwrfmain` total | 79.5 | 136.2 |
+| `surface_driver` total | 23.5 | 37.5 |
+
+With the output map on the device its faults vanish, but the lines that gain are almost all
+**Noah-MP's own input map on the next call** (lines 523–658): `SMCWTDXY` +17.3, `IRNUMSI` +10.2,
+`ACC_DWATERXY` +7.8, `SNOW` +7.5, `SMOIS` +7.4, `IRFRACT` +7.3, `LFMASSXY` +7.0, `ALBSOILDIFXY` +4.2,
+`SMOISEQ` +4.0, `IVGTYP` +3.4, `QRAINXY`, `ISNOWXY`, `TSNOXY`, `ZSNSOXY`, `SNICEXY`, `SH2O`, `SMSTOT`,
+… The other readers are `surface_driver.f90:3608` (the post-call accumulation loop: `SFCEVP`,
+`SFCEXC`, `ACHFX`; +7.5) and `:4506` (the Q2 limiter; +2.0). `cal_deform_and_div` is unchanged.
+
+**Reading.** The ~90 WRF output fields are Noah-MP state making a round trip every step:
+`NoahmpIO -> WRF array` (output map) then `WRF array -> NoahmpIO` (input map), with no other
+per-step host reader except the two surface-driver loops (history writes read them hourly). That is
+why each half lost when moved alone: phase 12 A2 moved the input side (+1.570%) while the output side
+was on the host; phase 17 NM moved the output side (+0.902%) while the input side was on the host.
+By the corrected rule (memory `wrapper-copy-payoff-depends-on-last-writer`: device last writer
+**and** device next reader) the pair has to move together.
+
+**Next candidate, N16: both Noah-MP maps on the device together** — NM (output map) + the input map's
+state fields (lines 523–658, the A2 set) + the two `surface_driver` loops at 3608 and 4506.
+Directives only; expected bit identical (same assignments). In the base trace the two maps and the
+two loops hold ~90 of 171 CPU faults per rank per step (`noahmpwrfmain` 79.5 + line 3608 11.0), and N13 put ~30% of the surface driver's
+host samples on the output map alone, so the ceiling is a large share of the surface driver's
+47 ms (5 km) / 126 ms (2.5 km) of traced GPU idle. Not built yet.
+
+### 12.8 HEAD 7-day verification at 5 km: PASS (2026-09-26)
+
+Job 7609880 (`gpu7day_5km_head/run_head_5km_7day.pbs`): HEAD `1dc82e79`, 4xA100, one 168 h segment,
+cold start, `NVCOMPILER_ACC_POOL_THRESHOLD=100`; 15,120 steps, 43 wrfout files, **wall 2,869 s**
+(S2 7-day 4,506 s: **-36.3%**; pristine WRF 4.8.0 on 128 CPU ranks 3,482 s: **1.21x faster**). Mean
+step 0.18809 s, ordinary 0.14439 s over the whole week (includes history writes).
+
+`gpu7day_5km_head/verify_head_vs_ref480.py` -> `verify_head_vs_ref480.txt`: HEAD and S2 against the
+4.8.0 CPU reference, 168 hourly frames paired by time; gate RMSE(HEAD) <= 1.10 x RMSE(S2).
+
+| field | RMSE S2 vs ref | RMSE HEAD vs ref | HEAD/S2 | RMSE HEAD vs S2 |
+| --- | ---: | ---: | ---: | ---: |
+| T2 (K) | 0.08399 | 0.08438 | 1.005 | 0.08272 |
+| Q2 (kg/kg) | 2.805e-4 | 2.821e-4 | 1.006 | 2.754e-4 |
+| PSFC (Pa) | 1.746 | 1.760 | 1.008 | 1.716 |
+| GLW (W/m2) | 14.64 | 14.73 | 1.006 | 14.54 |
+| SWDOWN (W/m2) | 16.83 | 17.18 | 1.021 | 16.79 |
+| OLR (W/m2) | 2.794 | 2.804 | 1.004 | 2.775 |
+| CLDFRA / QCLOUD / RAINNC (info) | | | 1.010 / 1.018 / 1.064 | |
+
+**OVERALL PASS**, last day alone 1.000–1.011. HEAD's distance from the CPU run equals S2's distance
+from it, and HEAD vs S2 is the same size again: all three are members of one chaotic ensemble; the
+radiation rewrite adds no systematic error (domain-mean biases all within the noise, e.g. T2
++0.0008 K S2 vs +0.0005 K HEAD). HEAD is cleared for staging into the production arms.
+
+### 12.9 N16: both Noah-MP maps on the device together — -8.4% at 5 km, -15.2% at 2.5 km, bit identical
+
+Track `tracks/N16_noahmp_maps` (binary `00217eaf`, diff `N16.diff`, 4 files): HEAD + phase-12 A2
+(`diagnostics/noahmp_a2_state_map_20260914/A2_rejected.patch`, input-map state fields; applies
+cleanly) + phase-17 NM (`src/NM.patch`, output map) + phase-17 candidate A
+(`patches/phase17_candidates/src/A/phys/module_surface_driver.F`: the six surface-driver host loops,
+including the 3608 accumulation loop and the Q2 limiter). Directives only; each part had been
+bit identical on its own and each part alone had lost or been null (A2 +1.570%, NM +0.902%, A null).
+
+| A/B vs HEAD (palindrome, base S2) | HEAD | N16 | change | wrfout N16 vs HEAD |
+| --- | ---: | ---: | ---: | --- |
+| 5 km ordinary (7610758) | 0.14278 | 0.12747 | **-10.72%** | |
+| 5 km mean | 0.17671 | 0.16182 | **-8.43%** | **byte-identical** |
+| 2.5 km ordinary (7610759) | 0.32252 | 0.26438 | **-18.03%** | |
+| 2.5 km mean | 0.38521 | 0.32684 | **-15.15%** | **byte-identical** |
+
+The gain grows with columns per GPU, as the surface-driver idle did (47 -> 126 ms traced). At 5 km
+4xA100 is now 0.2143 / 0.16182 = **1.32x** the 128-core CPU node on the mean step (HEAD 1.22x).
+**1 km** (job 7610888, `measure/pool1km/n16_1km.pbs`, threshold 100 on both): ordinary 1.1961 ->
+0.9797 s (**-18.09%**), mean 1.2798 -> 1.0635 s (**-16.90%**), radiation step -3.99%; wrfout
+byte-identical to HEAD; peak GPU memory 32.7 -> 33.2 GB of 40. Against S2 at 1 km (1.757 s mean)
+N16 is -39.5%.
+
+This is the phase-17 last-writer/next-reader rule applied to a round trip: the map pair had to
+move together. **Committed as `3eb5d612e`**: the three Noah-MP files (submodule) as carrier stage
+`patches/noahmp_gpu_port/04_state_and_output_maps_on_device.patch` (applies on 03 with `--fuzz=0`;
+`SHA256SUMS.txt` updated), plus the tracked `phys/module_surface_driver.F`; the working-tree model
+source then matched `tracks/N16_noahmp_maps/tree` on every compiled file.
+
+### 12.10 HEAD staged into production (2026-09-26)
+
+`real_case_multires_derecho_build/`: the old tree and binary were moved aside
+(`build.adf15847/`, `bin.adf15847/`, `provenance/SOURCE_REFRESH.adf15847.txt`); `refresh_sources.sh`
+refreshed 17 tracked files to `f7cca379b`; `bl_ysu.F90` (submodule) was set to
+`patches/ysu_pool_slot_first/bl_ysu.F90.after` by hand and recorded in `SOURCE_REFRESH.txt`. All
+1,310 compiled source files then matched `tracks/HEAD_combined/tree` exactly, and
+`provenance/configure.wrf.a100_derecho` matched the phase-18 base `configure.wrf`. Clean build
+7610709: `wrf.exe` `c43dbbe4`. A/B 7611192 (5 km): wrfout **byte-identical** to the HEAD track binary,
+mean step 0.17547 vs 0.17511 s (inside the 0.00095 s floor).
+
+Staged into 8 arms (old binaries in `bin/prev_adf15847/`). **Held:** `real_case_1km_derecho_4a100`,
+whose 7-day chain has finished segments 0-4 of 14 on `adf15847` and would otherwise continue on a
+different binary mid-run. N16 (§12.9) is not in production; it needs its carrier commit, a 7-day
+check and another rebuild.

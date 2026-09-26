@@ -1,0 +1,19 @@
+--- a/NoahmpWRFmainMod.F90
++++ b/NoahmpWRFmainMod.F90
+@@ -780,6 +780,8 @@
+ #endif
+ 
+     !--------- Output variable mapping start ---------
++    !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++    !$acc& firstprivate(its, ite, jts, jte)
+     do J = jts, jte
+     do I = its, ite
+ 
+@@ -984,6 +986,7 @@
+ 
+     enddo ! I
+     enddo ! J
++    !$acc end parallel loop
+ 
+     !--------- Output variable mapping end ---------
+ 

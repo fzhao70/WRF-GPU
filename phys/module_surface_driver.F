@@ -2468,6 +2468,7 @@ CONTAINS
                shalwater_z0,water_depth,                           & 
                scm_force_flux,errmsg,errflg                        ) 
 #if ( EM_CORE==1)
+           !$acc parallel loop gang vector collapse(2)
            DO j = j_start(ij),j_end(ij)
            DO i = i_start(ij),i_end(ij)
              ch(i,j) = chs (i,j)
@@ -2856,6 +2857,7 @@ CONTAINS
 !Katata-added - fog (cloud) water deposition calculation
      IF ( grav_settling .EQ. 0 ) THEN
         !vdfg = 0.
+        !$acc parallel loop gang vector collapse(2)
         DO j=j_start(ij),j_end(ij)
         DO i=i_start(ij),i_end(ij)
            vdfg(i,j)=0.
@@ -3779,14 +3781,12 @@ CONTAINS
                ENDDO
             ENDIF
          ENDIF
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
               CHKLOWQ(I,J)= 1.0
                SFCEVP(I,J)= SFCEVP(I,J) + QFX(I,J)*DTBL
                SFCEXC(I,J)= CHS(I,J)
-               IF(PRESENT(ACHFX))ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
-               IF(PRESENT(ACLHF))ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
-               IF(PRESENT(ACGRDFLX))ACGRDFLX(I,J)=ACGRDFLX(I,J) + GRDFLX(I,J)*DT
 
                ! Check that SFCDIAGS can declare these as intent(out)
                T2(I,J)  = -1.E36
@@ -3794,6 +3794,33 @@ CONTAINS
                Q2(I,J)  = -1.E36
            ENDDO
            ENDDO
+
+           IF(PRESENT(ACHFX))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACHFX(I,J)=ACHFX(I,J) + HFX(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
+
+           IF(PRESENT(ACLHF))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACLHF(I,J)=ACLHF(I,J) + LH(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
+
+           IF(PRESENT(ACGRDFLX))THEN
+             !$acc parallel loop gang vector collapse(2)
+             DO j=j_start(ij),j_end(ij)
+             DO i=i_start(ij),i_end(ij)
+                ACGRDFLX(I,J)=ACGRDFLX(I,J) + GRDFLX(I,J)*DT
+             ENDDO
+             ENDDO
+           ENDIF
            
 !jref: sfc diagnostics
            DO j=j_start(ij),j_end(ij)
@@ -3889,6 +3916,7 @@ CONTAINS
 ! added RA population for WRF/Noah-CMAQ RS Consistency
 ! following Garland et al. (1977) and Nemitz et al., 2009
          IF ( PRESENT(RA) ) THEN
+         !$acc parallel loop gang vector collapse(2)
          DO j=j_start(ij),j_end(ij)
          DO i=i_start(ij),i_end(ij)
             RA(I,J) = WSPD(I,J)/UST(I,J)**2.0
@@ -4911,6 +4939,7 @@ CONTAINS
        !$OMP PARALLEL DO   &
        !$OMP PRIVATE ( ij, i, j, k )
        DO ij = 1 , num_tiles
+         !$acc parallel loop gang vector collapse(2)
          DO j=j_start(ij),j_end(ij)
          DO i=i_start(ij),i_end(ij)
             RAINBL(i,j) = 0.
@@ -4927,6 +4956,7 @@ CONTAINS
        !$OMP PARALLEL DO   &
        !$OMP PRIVATE ( ij, i, j, k )
        DO ij = 1 , num_tiles
+         !$acc parallel loop gang vector collapse(2)
          DO j=j_start(ij),j_end(ij)
          DO i=i_start(ij),i_end(ij)
             IF (XLAND(I,J).LT.1.5) THEN
