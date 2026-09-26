@@ -109,3 +109,36 @@ per-call implicit `copyin` of the host-side forcing arrays was not free, so movi
 the copy onto the device removed more than the host touch cost. That remains a
 hypothesis: this build carries no `-DNOAHMP_PROFILE`, so the input-map, output-map
 and driver components were not separated.
+
+## 04 - state and output maps on the device (phase 18 N16)
+
+`04_state_and_output_maps_on_device.patch`. Applies on top of 03 with `--fuzz=0 -p0` and touches the
+same three files. It is the union of two changes that each lost when made alone:
+
+* the phase-12 A2 change (`diagnostics/noahmp_a2_state_map_20260914/A2_rejected.patch`): the
+  input-map copies of the Noah-MP state fields (SMOIS, SH2O, TSLB, SNOW, the snow layers, the
+  ACC_* accumulators, ALBSOIL*, ...) move into the device forcing loop, with explicit `copyin`
+  sections for the soil (`1:NSOIL`), snow (`-2:0`), combined (`-2:NSOIL`) and radiation (`1:2`)
+  levels; measured alone +1.570% (job 5927524);
+* the phase-17 NM change: the output map (`NoahmpIO -> WRF`) in one
+  `!$acc parallel loop collapse(2) ... if(inputs_on_device)`; measured alone +0.902% (job 7552277).
+
+Why together: these ~90 fields are Noah-MP state making a round trip every step (output map, then
+the next call's input map), and a host copy pays only when the data's last writer AND next reader
+are both device code. UVM fault attribution showed it directly (phase 18 N15, job 7609938): moving
+the output map alone shifted the faults to the input map on the next call.
+
+Committed together with the phase-17 candidate A in the tracked `phys/module_surface_driver.F`
+(the six surface-driver host loops, including the post-call accumulation loop and the Q2 limiter).
+
+Gates (phase 18, 4xA100 Derecho, palindrome A/Bs against the HEAD binary; track
+`diagnostics/phase18_full_optimization_20260923/tracks/N16_noahmp_maps`, binary `00217eaf`):
+whole-wrfout **byte-identical** to HEAD at 5, 2.5 and 1 km; same-arm repeats identical.
+
+| case | mean step, HEAD | N16 | change |
+|---|---:|---:|---:|
+| 5 km 250x250x60 (job 7610758) | 0.17671 s | 0.16182 s | **-8.43%** |
+| 2.5 km 500x500x60 (job 7610759) | 0.38521 s | 0.32684 s | **-15.15%** |
+| 1 km 1000x1000x60 (job 7610888) | 1.2798 s | 1.0635 s | **-16.90%** |
+
+Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §12.7 and §12.9.

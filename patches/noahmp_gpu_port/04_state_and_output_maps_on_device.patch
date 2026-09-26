@@ -1,0 +1,443 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -436,7 +436,7 @@
+     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(OUT  ) ::  SNOWENERGY
+     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(OUT  ) ::  CANHSXY
+     ! local
+-    INTEGER :: I, J, forcing_kts
++    INTEGER :: I, J, K, forcing_kts
+     LOGICAL :: inputs_on_device
+ #ifdef NOAHMP_PROFILE
+     LOGICAL :: profile_noahmp
+@@ -543,12 +543,8 @@
+     ! Guarded mappings remain in the per-column loop below.
+     NoahmpIO%IVGTYP(its:ite,jts:jte)               = IVGTYP(its:ite,jts:jte)
+     NoahmpIO%ISLTYP(its:ite,jts:jte)               = ISLTYP(its:ite,jts:jte)
+-    NoahmpIO%VEGFRA(its:ite,jts:jte)               = VEGFRA(its:ite,jts:jte)
+-    NoahmpIO%GVFMAX(its:ite,jts:jte)               = VEGMAX(its:ite,jts:jte)
+-    NoahmpIO%TMN(its:ite,jts:jte)                  = TMN(its:ite,jts:jte)
+     NoahmpIO%XLAND(its:ite,jts:jte)                = XLAND(its:ite,jts:jte)
+     NoahmpIO%XICE(its:ite,jts:jte)                 = XICE(its:ite,jts:jte)
+-    NoahmpIO%CROPCAT(its:ite,jts:jte)              = CROPCAT(its:ite,jts:jte)
+     NoahmpIO%PLANTING(its:ite,jts:jte)             = PLANTING(its:ite,jts:jte)
+     NoahmpIO%HARVEST(its:ite,jts:jte)              = HARVEST(its:ite,jts:jte)
+     NoahmpIO%SEASON_GDD(its:ite,jts:jte)           = SEASON_GDD(its:ite,jts:jte)
+@@ -563,9 +559,15 @@
+     ! job 5924411: "implicit copyin(... p8w3d(:,:,:) ...)"), ~17 MB/rank/call. Name the exact
+     ! levels the kernel touches; KTS >= 1, so 1:forcing_kts+1 covers 1, KTS and KTS+1. Every other
+     ! forcing array was already narrowed to its level-1 slice by the compiler.
++    ! Name the soil, snow and radiation sections explicitly for the same reason.
+     !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
+     !$acc& copyin(P8W3D(its:ite, 1:forcing_kts+1, jts:jte)) &
+-    !$acc& firstprivate(its, ite, jts, jte, forcing_kts)
++    !$acc& copyin(SMOIS(its:ite,1:NSOIL,jts:jte), SH2O(its:ite,1:NSOIL,jts:jte)) &
++    !$acc& copyin(TSLB(its:ite,1:NSOIL,jts:jte), SMOISEQ(its:ite,1:NSOIL,jts:jte)) &
++    !$acc& copyin(TSNOXY(its:ite,-2:0,jts:jte), ZSNSOXY(its:ite,-2:NSOIL,jts:jte)) &
++    !$acc& copyin(SNICEXY(its:ite,-2:0,jts:jte), SNLIQXY(its:ite,-2:0,jts:jte)) &
++    !$acc& copyin(ALBSOILDIRXY(its:ite,1:2,jts:jte), ALBSOILDIFXY(its:ite,1:2,jts:jte)) &
++    !$acc& private(K) firstprivate(its, ite, jts, jte, forcing_kts, NSOIL)
+     do J = jts, jte
+       do I = its, ite
+         NoahmpIO%COSZEN(I,J)               = COSZIN(I,J)
+@@ -581,88 +583,106 @@
+         NoahmpIO%P8W(I,forcing_kts+1,J)    = P8W3D(I,forcing_kts+1,J)
+         NoahmpIO%RAINBL(I,J)               = PRECIP_IN(I,J)
+         NoahmpIO%SR(I,J)                   = SR(I,J)
++        NoahmpIO%VEGFRA(I,J)               = VEGFRA(I,J)
++        NoahmpIO%GVFMAX(I,J)               = VEGMAX(I,J)
++        NoahmpIO%TMN(I,J)                  = TMN(I,J)
++        NoahmpIO%CROPCAT(I,J)              = CROPCAT(I,J)
++        NoahmpIO%IRFRACT(I,J)              = IRFRACT(I,J)
++        NoahmpIO%SIFRACT(I,J)              = SIFRACT(I,J)
++        NoahmpIO%MIFRACT(I,J)              = MIFRACT(I,J)
++        NoahmpIO%FIFRACT(I,J)              = FIFRACT(I,J)
++        NoahmpIO%TD_FRACTION(I,J)          = TD_FRACTION(I,J)
++        NoahmpIO%TSK(I,J)                  = TSK(I,J)
++        NoahmpIO%HFX(I,J)                  = HFX(I,J)
++        NoahmpIO%QFX(I,J)                  = QFX(I,J)
++        NoahmpIO%LH(I,J)                   = LH(I,J)
++        NoahmpIO%GRDFLX(I,J)               = GRDFLX(I,J)
++        NoahmpIO%SMSTAV(I,J)               = SMSTAV(I,J)
++        NoahmpIO%SMSTOT(I,J)               = SMSTOT(I,J)
++        NoahmpIO%SFCRUNOFF(I,J)            = SFCRUNOFF(I,J)
++        NoahmpIO%UDRUNOFF(I,J)             = UDRUNOFF(I,J)
++        NoahmpIO%ALBEDO(I,J)               = ALBEDO(I,J)
++        NoahmpIO%SNOWC(I,J)                = SNOWC(I,J)
++        NoahmpIO%SNOW(I,J)                 = SNOW(I,J)
++        NoahmpIO%SNOWH(I,J)                = SNOWH(I,J)
++        NoahmpIO%CANWAT(I,J)               = CANWAT(I,J)
++        NoahmpIO%CANICEXY(I,J)             = CANICEXY(I,J)
++        NoahmpIO%CANLIQXY(I,J)             = CANLIQXY(I,J)
++        NoahmpIO%ACSNOM(I,J)               = ACSNOM(I,J)
++        NoahmpIO%ACSNOW(I,J)               = ACSNOW(I,J)
++        NoahmpIO%EMISS(I,J)                = EMISS(I,J)
++        NoahmpIO%QSFC(I,J)                 = QSFC(I,J)
++        NoahmpIO%Z0(I,J)                   = Z0(I,J)
++        NoahmpIO%ZNT(I,J)                  = ZNT(I,J)
++        NoahmpIO%IRNUMSI(I,J)              = IRNUMSI(I,J)
++        NoahmpIO%IRNUMMI(I,J)              = IRNUMMI(I,J)
++        NoahmpIO%IRNUMFI(I,J)              = IRNUMFI(I,J)
++        NoahmpIO%IRWATSI(I,J)              = IRWATSI(I,J)
++        NoahmpIO%IRWATMI(I,J)              = IRWATMI(I,J)
++        NoahmpIO%IRWATFI(I,J)              = IRWATFI(I,J)
++        NoahmpIO%IRELOSS(I,J)              = IRELOSS(I,J)
++        NoahmpIO%IRSIVOL(I,J)              = IRSIVOL(I,J)
++        NoahmpIO%IRMIVOL(I,J)              = IRMIVOL(I,J)
++        NoahmpIO%IRFIVOL(I,J)              = IRFIVOL(I,J)
++        NoahmpIO%IRRSPLH(I,J)              = IRRSPLH(I,J)
++        NoahmpIO%ISNOWXY(I,J)              = ISNOWXY(I,J)
++        NoahmpIO%TVXY(I,J)                 = TVXY(I,J)
++        NoahmpIO%TGXY(I,J)                 = TGXY(I,J)
++        NoahmpIO%EAHXY(I,J)                = EAHXY(I,J)
++        NoahmpIO%TAHXY(I,J)                = TAHXY(I,J)
++        NoahmpIO%CMXY(I,J)                 = CMXY(I,J)
++        NoahmpIO%CHXY(I,J)                 = CHXY(I,J)
++        NoahmpIO%FWETXY(I,J)               = FWETXY(I,J)
++        NoahmpIO%SNEQVOXY(I,J)             = SNEQVOXY(I,J)
++        NoahmpIO%ALBOLDXY(I,J)             = ALBOLDXY(I,J)
++        NoahmpIO%QSNOWXY(I,J)              = QSNOWXY(I,J)
++        NoahmpIO%QRAINXY(I,J)              = QRAINXY(I,J)
++        NoahmpIO%WSLAKEXY(I,J)             = WSLAKEXY(I,J)
++        NoahmpIO%ZWTXY(I,J)                = ZWTXY(I,J)
++        NoahmpIO%WAXY(I,J)                 = WAXY(I,J)
++        NoahmpIO%WTXY(I,J)                 = WTXY(I,J)
++        NoahmpIO%LFMASSXY(I,J)             = LFMASSXY(I,J)
++        NoahmpIO%RTMASSXY(I,J)             = RTMASSXY(I,J)
++        NoahmpIO%STMASSXY(I,J)             = STMASSXY(I,J)
++        NoahmpIO%WOODXY(I,J)               = WOODXY(I,J)
++        NoahmpIO%STBLCPXY(I,J)             = STBLCPXY(I,J)
++        NoahmpIO%FASTCPXY(I,J)             = FASTCPXY(I,J)
++        NoahmpIO%LAI(I,J)                  = XLAIXY(I,J)
++        NoahmpIO%XSAIXY(I,J)               = XSAIXY(I,J)
++        NoahmpIO%TAUSSXY(I,J)              = TAUSSXY(I,J)
++        NoahmpIO%SMCWTDXY(I,J)             = SMCWTDXY(I,J)
++        NoahmpIO%DEEPRECHXY(I,J)           = DEEPRECHXY(I,J)
++        NoahmpIO%RECHXY(I,J)               = RECHXY(I,J)
++        NoahmpIO%GRAINXY(I,J)              = GRAINXY(I,J)
++        NoahmpIO%GDDXY(I,J)                = GDDXY(I,J)
++        NoahmpIO%PGSXY(I,J)                = PGSXY(I,J)
++        NoahmpIO%QTDRAIN(I,J)              = QTDRAIN(I,J)
++        NoahmpIO%RS(I,J)                   = RS(I,J)
++        !$acc loop seq
++        do K = 1, NSOIL
++          NoahmpIO%SMOIS(I,K,J)            = SMOIS(I,K,J)
++          NoahmpIO%SH2O(I,K,J)             = SH2O(I,K,J)
++          NoahmpIO%TSLB(I,K,J)             = TSLB(I,K,J)
++          NoahmpIO%SMOISEQ(I,K,J)          = SMOISEQ(I,K,J)
++        end do
++        !$acc loop seq
++        do K = -2, 0
++          NoahmpIO%TSNOXY(I,K,J)           = TSNOXY(I,K,J)
++          NoahmpIO%SNICEXY(I,K,J)          = SNICEXY(I,K,J)
++          NoahmpIO%SNLIQXY(I,K,J)          = SNLIQXY(I,K,J)
++        end do
++        !$acc loop seq
++        do K = -2, NSOIL
++          NoahmpIO%ZSNSOXY(I,K,J)          = ZSNSOXY(I,K,J)
++        end do
++        !$acc loop seq
++        do K = 1, 2
++          NoahmpIO%ALBSOILDIRXY(I,K,J)     = ALBSOILDIRXY(I,K,J)
++          NoahmpIO%ALBSOILDIFXY(I,K,J)     = ALBSOILDIFXY(I,K,J)
++        end do
+       end do
+     end do
+     !$acc end parallel loop
+-    NoahmpIO%IRFRACT(its:ite,jts:jte)              = IRFRACT(its:ite,jts:jte)
+-    NoahmpIO%SIFRACT(its:ite,jts:jte)              = SIFRACT(its:ite,jts:jte)
+-    NoahmpIO%MIFRACT(its:ite,jts:jte)              = MIFRACT(its:ite,jts:jte)
+-    NoahmpIO%FIFRACT(its:ite,jts:jte)              = FIFRACT(its:ite,jts:jte)
+-    NoahmpIO%TD_FRACTION(its:ite,jts:jte)          = TD_FRACTION(its:ite,jts:jte)
+-    NoahmpIO%TSK(its:ite,jts:jte)                  = TSK(its:ite,jts:jte)
+-    NoahmpIO%HFX(its:ite,jts:jte)                  = HFX(its:ite,jts:jte)
+-    NoahmpIO%QFX(its:ite,jts:jte)                  = QFX(its:ite,jts:jte)
+-    NoahmpIO%LH(its:ite,jts:jte)                   = LH(its:ite,jts:jte)
+-    NoahmpIO%GRDFLX(its:ite,jts:jte)               = GRDFLX(its:ite,jts:jte)
+-    NoahmpIO%SMSTAV(its:ite,jts:jte)               = SMSTAV(its:ite,jts:jte)
+-    NoahmpIO%SMSTOT(its:ite,jts:jte)               = SMSTOT(its:ite,jts:jte)
+-    NoahmpIO%SFCRUNOFF(its:ite,jts:jte)            = SFCRUNOFF(its:ite,jts:jte)
+-    NoahmpIO%UDRUNOFF(its:ite,jts:jte)             = UDRUNOFF(its:ite,jts:jte)
+-    NoahmpIO%ALBEDO(its:ite,jts:jte)               = ALBEDO(its:ite,jts:jte)
+-    NoahmpIO%SNOWC(its:ite,jts:jte)                = SNOWC(its:ite,jts:jte)
+-    NoahmpIO%SMOIS(its:ite,:,jts:jte)              = SMOIS(its:ite,:,jts:jte)
+-    NoahmpIO%SH2O(its:ite,:,jts:jte)               = SH2O(its:ite,:,jts:jte)
+-    NoahmpIO%TSLB(its:ite,:,jts:jte)               = TSLB(its:ite,:,jts:jte)
+-    NoahmpIO%SNOW(its:ite,jts:jte)                 = SNOW(its:ite,jts:jte)
+-    NoahmpIO%SNOWH(its:ite,jts:jte)                = SNOWH(its:ite,jts:jte)
+-    NoahmpIO%CANWAT(its:ite,jts:jte)               = CANWAT(its:ite,jts:jte)
+-    NoahmpIO%CANICEXY(its:ite,jts:jte)             = CANICEXY(its:ite,jts:jte)
+-    NoahmpIO%CANLIQXY(its:ite,jts:jte)             = CANLIQXY(its:ite,jts:jte)
+-    NoahmpIO%ACSNOM(its:ite,jts:jte)               = ACSNOM(its:ite,jts:jte)
+-    NoahmpIO%ACSNOW(its:ite,jts:jte)               = ACSNOW(its:ite,jts:jte)
+-    NoahmpIO%EMISS(its:ite,jts:jte)                = EMISS(its:ite,jts:jte)
+-    NoahmpIO%QSFC(its:ite,jts:jte)                 = QSFC(its:ite,jts:jte)
+-    NoahmpIO%Z0(its:ite,jts:jte)                   = Z0(its:ite,jts:jte)
+-    NoahmpIO%ZNT(its:ite,jts:jte)                  = ZNT(its:ite,jts:jte)
+-    NoahmpIO%IRNUMSI(its:ite,jts:jte)              = IRNUMSI(its:ite,jts:jte)
+-    NoahmpIO%IRNUMMI(its:ite,jts:jte)              = IRNUMMI(its:ite,jts:jte)
+-    NoahmpIO%IRNUMFI(its:ite,jts:jte)              = IRNUMFI(its:ite,jts:jte)
+-    NoahmpIO%IRWATSI(its:ite,jts:jte)              = IRWATSI(its:ite,jts:jte)
+-    NoahmpIO%IRWATMI(its:ite,jts:jte)              = IRWATMI(its:ite,jts:jte)
+-    NoahmpIO%IRWATFI(its:ite,jts:jte)              = IRWATFI(its:ite,jts:jte)
+-    NoahmpIO%IRELOSS(its:ite,jts:jte)              = IRELOSS(its:ite,jts:jte)
+-    NoahmpIO%IRSIVOL(its:ite,jts:jte)              = IRSIVOL(its:ite,jts:jte)
+-    NoahmpIO%IRMIVOL(its:ite,jts:jte)              = IRMIVOL(its:ite,jts:jte)
+-    NoahmpIO%IRFIVOL(its:ite,jts:jte)              = IRFIVOL(its:ite,jts:jte)
+-    NoahmpIO%IRRSPLH(its:ite,jts:jte)              = IRRSPLH(its:ite,jts:jte)
+-    NoahmpIO%ISNOWXY(its:ite,jts:jte)              = ISNOWXY(its:ite,jts:jte)
+-    NoahmpIO%TVXY(its:ite,jts:jte)                 = TVXY(its:ite,jts:jte)
+-    NoahmpIO%TGXY(its:ite,jts:jte)                 = TGXY(its:ite,jts:jte)
+-    NoahmpIO%EAHXY(its:ite,jts:jte)                = EAHXY(its:ite,jts:jte)
+-    NoahmpIO%TAHXY(its:ite,jts:jte)                = TAHXY(its:ite,jts:jte)
+-    NoahmpIO%CMXY(its:ite,jts:jte)                 = CMXY(its:ite,jts:jte)
+-    NoahmpIO%CHXY(its:ite,jts:jte)                 = CHXY(its:ite,jts:jte)
+-    NoahmpIO%FWETXY(its:ite,jts:jte)               = FWETXY(its:ite,jts:jte)
+-    NoahmpIO%SNEQVOXY(its:ite,jts:jte)             = SNEQVOXY(its:ite,jts:jte)
+-    NoahmpIO%ALBOLDXY(its:ite,jts:jte)             = ALBOLDXY(its:ite,jts:jte)
+-    NoahmpIO%QSNOWXY(its:ite,jts:jte)              = QSNOWXY(its:ite,jts:jte)
+-    NoahmpIO%QRAINXY(its:ite,jts:jte)              = QRAINXY(its:ite,jts:jte)
+-    NoahmpIO%WSLAKEXY(its:ite,jts:jte)             = WSLAKEXY(its:ite,jts:jte)
+-    NoahmpIO%ZWTXY(its:ite,jts:jte)                = ZWTXY(its:ite,jts:jte)
+-    NoahmpIO%WAXY(its:ite,jts:jte)                 = WAXY(its:ite,jts:jte)
+-    NoahmpIO%WTXY(its:ite,jts:jte)                 = WTXY(its:ite,jts:jte)
+-    NoahmpIO%TSNOXY(its:ite,:,jts:jte)             = TSNOXY(its:ite,:,jts:jte)
+-    NoahmpIO%ZSNSOXY(its:ite,:,jts:jte)            = ZSNSOXY(its:ite,:,jts:jte)
+-    NoahmpIO%SNICEXY(its:ite,:,jts:jte)            = SNICEXY(its:ite,:,jts:jte)
+-    NoahmpIO%SNLIQXY(its:ite,:,jts:jte)            = SNLIQXY(its:ite,:,jts:jte)
+-    NoahmpIO%LFMASSXY(its:ite,jts:jte)             = LFMASSXY(its:ite,jts:jte)
+-    NoahmpIO%RTMASSXY(its:ite,jts:jte)             = RTMASSXY(its:ite,jts:jte)
+-    NoahmpIO%STMASSXY(its:ite,jts:jte)             = STMASSXY(its:ite,jts:jte)
+-    NoahmpIO%WOODXY(its:ite,jts:jte)               = WOODXY(its:ite,jts:jte)
+-    NoahmpIO%STBLCPXY(its:ite,jts:jte)             = STBLCPXY(its:ite,jts:jte)
+-    NoahmpIO%FASTCPXY(its:ite,jts:jte)             = FASTCPXY(its:ite,jts:jte)
+-    NoahmpIO%LAI(its:ite,jts:jte)                  = XLAIXY(its:ite,jts:jte)
+-    NoahmpIO%XSAIXY(its:ite,jts:jte)               = XSAIXY(its:ite,jts:jte)
+-    NoahmpIO%TAUSSXY(its:ite,jts:jte)              = TAUSSXY(its:ite,jts:jte)
+-    NoahmpIO%SMOISEQ(its:ite,:,jts:jte)            = SMOISEQ(its:ite,:,jts:jte)
+-    NoahmpIO%SMCWTDXY(its:ite,jts:jte)             = SMCWTDXY(its:ite,jts:jte)
+-    NoahmpIO%DEEPRECHXY(its:ite,jts:jte)           = DEEPRECHXY(its:ite,jts:jte)
+-    NoahmpIO%RECHXY(its:ite,jts:jte)               = RECHXY(its:ite,jts:jte)
+-    NoahmpIO%GRAINXY(its:ite,jts:jte)              = GRAINXY(its:ite,jts:jte)
+-    NoahmpIO%GDDXY(its:ite,jts:jte)                = GDDXY(its:ite,jts:jte)
+-    NoahmpIO%PGSXY(its:ite,jts:jte)                = PGSXY(its:ite,jts:jte)
+-    NoahmpIO%QTDRAIN(its:ite,jts:jte)              = QTDRAIN(its:ite,jts:jte)
+-    NoahmpIO%RS(its:ite,jts:jte)                   = RS(its:ite,jts:jte)
+     NoahmpIO%ACC_SSOILXY(its:ite,jts:jte)          = ACC_SSOILXY(its:ite,jts:jte)
+     NoahmpIO%ACC_QINSURXY(its:ite,jts:jte)         = ACC_QINSURXY(its:ite,jts:jte)
+     NoahmpIO%ACC_QSEVAXY(its:ite,jts:jte)          = ACC_QSEVAXY(its:ite,jts:jte)
+@@ -672,8 +692,6 @@
+     NoahmpIO%ACC_ECANXY(its:ite,jts:jte)           = ACC_ECANXY(its:ite,jts:jte)
+     NoahmpIO%ACC_ETRANXY(its:ite,jts:jte)          = ACC_ETRANXY(its:ite,jts:jte)
+     NoahmpIO%ACC_EDIRXY(its:ite,jts:jte)           = ACC_EDIRXY(its:ite,jts:jte)
+-    NoahmpIO%ALBSOILDIRXY(its:ite,:,jts:jte)       = ALBSOILDIRXY(its:ite,:,jts:jte)
+-    NoahmpIO%ALBSOILDIFXY(its:ite,:,jts:jte)       = ALBSOILDIFXY(its:ite,:,jts:jte)
+ 
+     do J = jts, jte
+     do I = its, ite
+@@ -780,6 +798,8 @@
+ #endif
+ 
+     !--------- Output variable mapping start ---------
++    !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++    !$acc& firstprivate(its, ite, jts, jte)
+     do J = jts, jte
+     do I = its, ite
+ 
+@@ -984,6 +1004,7 @@
+ 
+     enddo ! I
+     enddo ! J
++    !$acc end parallel loop
+ 
+     !--------- Output variable mapping end ---------
+ 
+--- phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -34,6 +34,8 @@
+       capable = NoahmpGpuCapable(NoahmpIO)
+     end if
+     if (.not. capable) then
++      ! Forcing/state copies on this host tile are fresh; materialize only
++      ! the surrounding device-owned rectangles before domain teardown.
+       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
+     end if
+@@ -41,6 +43,8 @@
+     if (capable) then
+       call NoahmpGpuRun(NoahmpIO, NoahmpDriverPrepareOcean, NoahmpDriverHostColumn, handled, device_inputs)
+       if (.not. handled) then
++        ! Rejected before HostMask: restore moved forcing/state for the host
++        ! loop while preserving the accumulator zeros from preparation.
+         call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+         call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
+         call NoahmpDriverHostLoop(NoahmpIO)
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -1818,7 +1818,7 @@
+     logical, optional, intent(in) :: inputs_on_device
+     type(noahmp_c4_parameter_payload_type) :: candidate
+     real(kind=kind_noahmp) :: geometry(7)
+-    integer :: pack_status, c, I, J
++    integer :: pack_status, c, I, J, its, ite, jts, jte, nsoil
+     logical :: replayed, device_inputs
+ 
+     device_inputs = .false.
+@@ -1831,12 +1831,23 @@
+     end if
+     if (.not. NoahmpGpuIOAllocated(NoahmpIO)) return
+     call NoahmpBuildColumnList(NoahmpIO)
++    ! Preserve device-mapped land values before HostMask writes ocean cells.
++    ! This precedes both normal and zero-land publication paths.
++    if (device_inputs .and. NoahmpIO%ITIMESTEP == 1) then
++      its = NoahmpIO%ITS
++      ite = NoahmpIO%ITE
++      jts = NoahmpIO%JTS
++      jte = NoahmpIO%JTE
++      nsoil = NoahmpIO%NSOIL
++      !$acc update self(NoahmpIO%smstav(its:ite,jts:jte), NoahmpIO%smstot(its:ite,jts:jte), &
++      !$acc& NoahmpIO%smois(its:ite,1:nsoil,jts:jte), NoahmpIO%tslb(its:ite,1:nsoil,jts:jte))
++    end if
+     call HostMask(NoahmpIO)
+     ! A zero-land tile may share residency with other tiles in this domain.
+     ! Keep its host preparation coherent without destroying the domain maps.
+     handled = .true.
+     if (ncol == 0) then
+-      call NoahmpGpuResidencyHostTile(NoahmpIO)
++      call NoahmpGpuResidencyHostTile(NoahmpIO, device_inputs)
+       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       return
+     end if
+@@ -1884,7 +1895,7 @@
+     call NoahmpGpuResidencyInit(NoahmpIO)
+     call NoahmpGpuUpdateParentScalars(NoahmpIO)
+     call NoahmpGpuUpdateChangedInputs(NoahmpIO, device_inputs)
+-    call NoahmpGpuUpdateWRFInputs(NoahmpIO)
++    call NoahmpGpuUpdateWRFInputs(NoahmpIO, device_inputs)
+     call NoahmpGpuResetTileAccumulators(NoahmpIO)
+     if (.not. config_valid) call NoahmpGpuUpdateColumnConfiguration(NoahmpIO)
+     if (.not. config_valid) call NoahmpGpuInitializeColumnConfig(NoahmpIO)
+@@ -1977,16 +1988,17 @@
+       io%ZSNSOXY(grid_i,-2:4,grid_j)
+   end subroutine NoahmpGpuRefreshDynamicConfig
+ 
+-  subroutine NoahmpGpuResidencyHostTile(NoahmpIO)
++  subroutine NoahmpGpuResidencyHostTile(NoahmpIO, inputs_on_device)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    logical, intent(in) :: inputs_on_device
+     integer :: d
+     d = NoahmpGpuDomain(NoahmpIO)
+     if (d == 0) return
+     if (.not. residency(d)%present) return
+     call NoahmpGpuResidencyInit(NoahmpIO) ! check existing allocation identity
+-    call NoahmpGpuUpdateWRFInputs(NoahmpIO)
++    call NoahmpGpuUpdateWRFInputs(NoahmpIO, inputs_on_device)
+     call NoahmpGpuResetTileAccumulators(NoahmpIO)
+-    ! HostMask/host preparation already supplied this zero-land tile's outputs.
++    ! The shared first-step pre-HostMask transfer also covers zero-land tiles.
+   end subroutine NoahmpGpuResidencyHostTile
+ 
+   subroutine NoahmpGpuResetTileAccumulators(NoahmpIO)
+@@ -2105,6 +2117,9 @@
+     jts = NoahmpIO%JTS
+     jte = NoahmpIO%JTE
+     ! Teardown owns the whole domain; preserve freshly host-mapped tile inputs.
++    ! RequiredOutputs already keeps output-only host storage current. Restore
++    ! moved forcing/state only; never replace host preparation's ACC_* zeros.
++    ! Post-HostMask callers publish its ocean writes before entering here.
+     if (inputs_on_device) then
+       call NoahmpGpuInputSectionToHost(NoahmpIO, ims, ime, jms, jme)
+     else
+@@ -2118,10 +2133,11 @@
+   subroutine NoahmpGpuInputSectionToHost(NoahmpIO, its, ite, jts, jte)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+     integer, intent(in) :: its, ite, jts, jte
+-    integer :: kts
++    integer :: kts, nsoil
+ 
+     if (its > ite .or. jts > jte) return
+     kts = NoahmpIO%KTS
++    nsoil = ubound(NoahmpIO%SMOIS,2)
+     !$acc update host(NoahmpIO%t_phy(its:ite,1,jts:jte), NoahmpIO%qv_curr(its:ite,1,jts:jte), &
+     !$acc& NoahmpIO%u_phy(its:ite,1,jts:jte), NoahmpIO%v_phy(its:ite,1,jts:jte), NoahmpIO%dz8w(its:ite,1,jts:jte))
+     !$acc update host(NoahmpIO%p8w(its:ite,1,jts:jte))
+@@ -2129,6 +2145,48 @@
+     !$acc update host(NoahmpIO%p8w(its:ite,kts+1,jts:jte))
+     !$acc update host(NoahmpIO%glw(its:ite,jts:jte), NoahmpIO%swdown(its:ite,jts:jte), &
+     !$acc& NoahmpIO%coszen(its:ite,jts:jte), NoahmpIO%rainbl(its:ite,jts:jte), NoahmpIO%sr(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%acsnom(its:ite,jts:jte), NoahmpIO%acsnow(its:ite,jts:jte), NoahmpIO%albedo(its:ite,jts:jte), &
++    !$acc& NoahmpIO%alboldxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%albsoildifxy(its:ite,1:2,jts:jte), NoahmpIO%albsoildirxy(its:ite,1:2,jts:jte), &
++    !$acc& NoahmpIO%canicexy(its:ite,jts:jte), NoahmpIO%canliqxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%canwat(its:ite,jts:jte), NoahmpIO%chxy(its:ite,jts:jte), NoahmpIO%cmxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%cropcat(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%deeprechxy(its:ite,jts:jte), NoahmpIO%eahxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%emiss(its:ite,jts:jte), NoahmpIO%fastcpxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%fifract(its:ite,jts:jte), NoahmpIO%fwetxy(its:ite,jts:jte), NoahmpIO%gddxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%grainxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%grdflx(its:ite,jts:jte), NoahmpIO%gvfmax(its:ite,jts:jte), NoahmpIO%hfx(its:ite,jts:jte), &
++    !$acc& NoahmpIO%ireloss(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%irfivol(its:ite,jts:jte), NoahmpIO%irfract(its:ite,jts:jte), &
++    !$acc& NoahmpIO%irmivol(its:ite,jts:jte), NoahmpIO%irnumfi(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%irnummi(its:ite,jts:jte), NoahmpIO%irnumsi(its:ite,jts:jte), &
++    !$acc& NoahmpIO%irrsplh(its:ite,jts:jte), NoahmpIO%irsivol(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%irwatfi(its:ite,jts:jte), NoahmpIO%irwatmi(its:ite,jts:jte), &
++    !$acc& NoahmpIO%irwatsi(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%isnowxy(its:ite,jts:jte), NoahmpIO%lai(its:ite,jts:jte), NoahmpIO%lfmassxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%lh(its:ite,jts:jte), NoahmpIO%mifract(its:ite,jts:jte), NoahmpIO%pgsxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%qfx(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%qrainxy(its:ite,jts:jte), NoahmpIO%qsfc(its:ite,jts:jte), NoahmpIO%qsnowxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%qtdrain(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%rechxy(its:ite,jts:jte), NoahmpIO%rs(its:ite,jts:jte), NoahmpIO%rtmassxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%sfcrunoff(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%sh2o(its:ite,1:nsoil,jts:jte), NoahmpIO%sifract(its:ite,jts:jte), &
++    !$acc& NoahmpIO%smcwtdxy(its:ite,jts:jte), NoahmpIO%smois(its:ite,1:nsoil,jts:jte))
++    !$acc update host(NoahmpIO%smoiseq(its:ite,1:nsoil,jts:jte), NoahmpIO%smstav(its:ite,jts:jte), &
++    !$acc& NoahmpIO%smstot(its:ite,jts:jte), NoahmpIO%sneqvoxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%snicexy(its:ite,-2:0,jts:jte), NoahmpIO%snliqxy(its:ite,-2:0,jts:jte), &
++    !$acc& NoahmpIO%snow(its:ite,jts:jte), NoahmpIO%snowc(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%snowh(its:ite,jts:jte), NoahmpIO%stblcpxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%stmassxy(its:ite,jts:jte), NoahmpIO%tahxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%taussxy(its:ite,jts:jte), NoahmpIO%td_fraction(its:ite,jts:jte), &
++    !$acc& NoahmpIO%tgxy(its:ite,jts:jte), NoahmpIO%tmn(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%tsk(its:ite,jts:jte), NoahmpIO%tslb(its:ite,1:nsoil,jts:jte), &
++    !$acc& NoahmpIO%tsnoxy(its:ite,-2:0,jts:jte), NoahmpIO%tvxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%udrunoff(its:ite,jts:jte), NoahmpIO%vegfra(its:ite,jts:jte), NoahmpIO%waxy(its:ite,jts:jte), &
++    !$acc& NoahmpIO%woodxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%wslakexy(its:ite,jts:jte), NoahmpIO%wtxy(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%xsaixy(its:ite,jts:jte), NoahmpIO%z0(its:ite,jts:jte), NoahmpIO%znt(its:ite,jts:jte))
++    !$acc update host(NoahmpIO%zsnsoxy(its:ite,-2:nsoil,jts:jte), NoahmpIO%zwtxy(its:ite,jts:jte))
+   end subroutine NoahmpGpuInputSectionToHost
+ 
+   subroutine NoahmpGpuUpdateChangedInputs(NoahmpIO, inputs_on_device)
+@@ -2148,10 +2206,28 @@
+     end if
+   end subroutine NoahmpGpuUpdateChangedInputs
+ 
+-  subroutine NoahmpGpuUpdateWRFInputs(NoahmpIO)
++  subroutine NoahmpGpuUpdateWRFInputs(NoahmpIO, inputs_on_device)
+     type(NoahmpIO_type), intent(in) :: NoahmpIO
+-    ! WRF writes these inputs before dispatch (NoahmpWRFmainMod, 544-705).
+-    ! They cannot be declared device-owned without changing that WRF boundary.
++    logical, intent(in) :: inputs_on_device
++    integer :: its, ite, jts, jte, nsoil
++
++    if (inputs_on_device) then
++      ! H: capability/configuration fields retain their host copies and refreshes.
++      !$acc update device(NoahmpIO%isltyp, NoahmpIO%ivgtyp, NoahmpIO%xice, NoahmpIO%xland, NoahmpIO%xlat)
++      ! O: The pre-HostMask transfer preserved land values in host storage.
++      ! Publish the tile once, including HostMask's unchanged ocean writes.
++      if (NoahmpIO%ITIMESTEP == 1) then
++        its = NoahmpIO%ITS
++        ite = NoahmpIO%ITE
++        jts = NoahmpIO%JTS
++        jte = NoahmpIO%JTE
++        nsoil = NoahmpIO%NSOIL
++        !$acc update device(NoahmpIO%smstav(its:ite,jts:jte), NoahmpIO%smstot(its:ite,jts:jte), &
++        !$acc& NoahmpIO%smois(its:ite,1:nsoil,jts:jte), NoahmpIO%tslb(its:ite,1:nsoil,jts:jte))
++      end if
++      return ! D: all other resident input copies are already current on device.
++    end if
++    ! The host-input route retains every original refresh.
+     ! Output-only IO and all ten device-reset accumulators stay resident.
+     !$acc update device(NoahmpIO%acsnom, NoahmpIO%acsnow, NoahmpIO%albedo, NoahmpIO%alboldxy)
+     !$acc update device(NoahmpIO%albsoildifxy, NoahmpIO%albsoildirxy, NoahmpIO%canicexy, NoahmpIO%canliqxy)
