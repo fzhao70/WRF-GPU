@@ -1,0 +1,6 @@
+N16 7-day 5 km verification (2026-09-26, job 7612402, node deg0035, binary 00217eaf = 3eb5d612e)
+* WRF exit 0, SUCCESS, 43 wrfout files, wall 2652 s (HEAD 2869 s: -7.6%; S2 4506 s; 128-core CPU node 3482 s: GPU 1.31x).
+* Byte identity: all 43 wrfout_d01_* files cmp-identical to gpu7day_5km_head/run (HEAD, 1dc82e79).
+* verify_n16_vs_ref480.py (arm label HEAD = N16): OVERALL PASS; the 13-field table is identical to
+  gpu7day_5km_head/verify_head_vs_ref480.txt (ratios 1.004-1.021 on the gated fields), as byte identity implies.
+Verdict: N16 PASS; cleared for production staging (handoff §8.1).

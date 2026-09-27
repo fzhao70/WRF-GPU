@@ -93,7 +93,7 @@ track trees, runs and traces (`.gitignore`).
 | N4 decomposition | 1x4 +6.8%, 4x1 +3.4% vs 2x2 | closed (rule written into namelists) | `measure/ab/RESULT_N4_decomposition.md` |
 | N16 Noah-MP maps together | -8.43% / -15.15% / -16.90% (5 / 2.5 / 1 km), bit identical | **committed**, not in production | §12.7, §12.9 |
 | N5 `-Mstack_arrays` | `CUDA_ERROR_ILLEGAL_ADDRESS` under `mem:managed` | closed | §10.1 |
-| R-LAG (host RRTMG, lagged) | host contention +28.3% on the GPU step > the 16–19% radiation left | stop recommended | §12.2 |
+| R-LAG (host RRTMG, lagged) | host contention +28.3% on the GPU step > the 16–19% radiation left | **stopped 2026-09-26** (owner decision) | §12.2 |
 | N3 CUDA Graphs | `advance_w` graph bit identical, -0.13% (noise); ceiling ~8% of a traced step, fragmented | closed | §12.6 |
 | N14 MPI transport | intra-node GPU MPI 84 GB/s, 13.4 us at 64 KB under the masked binding; ~95% of `MPI_Wait` is not transfer | closed (no MPI tuning) | §12.5 |
 | RLW1 LW kernel split alone | +1.84% | kept only as R-LW step 1 | §10.1 |
@@ -164,11 +164,11 @@ per step (9.5 ms traced); whether N16 changed them is unmeasured.
 
 ## 7. Open decisions (for the project owner)
 
-1. Merge `f7cca379b..e93b75127` into `gpu-porting`.
+1. ~~Merge `f7cca379b..e93b75127` into `gpu-porting`.~~ **Done 2026-09-26** (PR #14, `f580e8833`).
 2. `real_case_1km_derecho_4a100`: restart its chain from segment 0 on `c43dbbe4`, or let it finish on
    `adf15847` and stage afterwards.
-3. Stop R-LAG formally (it was decided on 2026-09-23 as a namelist option; the data now says it
-   loses, §12.2).
+3. ~~Stop R-LAG formally~~ **Done 2026-09-26:** R-LAG stopped (§12.2). `tracks/RLAG_host/` is kept
+   as a record, not a candidate.
 
 ## 8. Recommended next steps, in order
 

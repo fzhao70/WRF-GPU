@@ -18,6 +18,7 @@ MODULE module_big_step_utilities_em
        g3scheme, gflscheme,p_qv, param_first_scalar, p_qr, p_qc, DFI_FWD
    USE module_configure, ONLY : grid_config_rec_type
    USE module_wrf_error
+   USE module_bc, ONLY : ser_skip_exit_drain
 
 CONTAINS
 
@@ -351,7 +352,9 @@ SUBROUTINE calc_mu_uv_1 ( config_flags,                 &
          ENDDO
       END IF
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_mu_uv_1
 
 !-------------------------------------------------------------------------------
@@ -4893,7 +4896,9 @@ SUBROUTINE zero_tend ( tendency,                     &
       ENDDO
       ENDDO
 
+      IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
       !$acc wait(1)
+      END IF
       END SUBROUTINE zero_tend
 
 !-------------------------------------------------------------------------------

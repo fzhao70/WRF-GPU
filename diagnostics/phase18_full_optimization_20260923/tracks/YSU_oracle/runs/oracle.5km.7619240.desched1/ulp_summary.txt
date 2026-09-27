@@ -1,0 +1,20 @@
+calls per rank: {'0': 60, '1': 60, '2': 60, '3': 60}
+output       maxULP          n@0        n@1       n@2+ calls>1ULP  worst element
+rublten    835505357    219482412         28       1100        213  rank 2 call 23 (i,k,j)=(96,6,132) staged -5.96046457E-09 [B1CCCCCD] n8 0.00000000E+00 [00000000]
+rvblten      209716    219477105        192       6243        223  rank 0 call 18 (i,k,j)=(40,2,30) staged -1.51991841E-07 [B4233333] n8 -1.54972085E-07 [B4266667]
+rthblten     419431    219483522          0         18         18  rank 2 call 41 (i,k,j)=(51,3,248) staged -7.62939453E-06 [B7000000] n8 -8.01086480E-06 [B7066667]
+rqvblten      52429    219448848        142      34550        238  rank 1 call 20 (i,k,j)=(172,6,67) staged 4.05009359E-13 [2AE40000] n8 4.06430450E-13 [2AE4CCCD]
+rqcblten          0    219483540          0          0          0  -
+rqiblten          0    219483540          0          0          0  -
+exch_h            0    219483540          0          0          0  -
+exch_m            0    219483540          0          0          0  -
+hpbl              0      3720060          0          0          0  -
+wstar             0      3720060          0          0          0  -
+delta             2      3623313      96296        451         62  rank 0 call 2 (i,k,j)=(24,0,43) staged 7.62590885E+00 [40F40772] n8 7.62590790E+00 [40F40770]
+u10               0      3720060          0          0          0  -
+v10               0      3720060          0          0          0  -
+kpbl_lev          0      3720060          0          0          0  -
+entfac*           9    214835087     674463    3973990        240  rank 0 call 6 (i,k,j)=(3524,22,0) staged 5.04877563E+05 [48F685B2] n8 5.04877281E+05 [48F685A9]
+
+VERDICT: FAIL: rublten (max 835505357 ULP, >1 ULP in 213 of 240 rank-calls, 1100 elements); rvblten (max 209716 ULP, >1 ULP in 223 of 240 rank-calls, 6243 elements); rthblten (max 419431 ULP, >1 ULP in 18 of 240 rank-calls, 18 elements); rqvblten (max 52429 ULP, >1 ULP in 238 of 240 rank-calls, 34550 elements); delta (max 2 ULP, >1 ULP in 62 of 240 rank-calls, 451 elements)
+(kpbl_lev is an integer level difference; entfac* is an internal diagnostic, not gated)

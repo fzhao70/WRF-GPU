@@ -2073,6 +2073,8 @@
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n, ngbm    ! indices
+      integer(kind=im) :: iadv, seed_ierr              ! PHASE 18 RAD_density: device seed advance
+      real(kind=rb)    :: rnum_adv                     ! PHASE 18 RAD_density: discarded draw
 ! PHASE RRTMG SW step 4: per-thread state for the fused device walk.
       integer(kind=im) :: ks1, ks2, ks3, ks4, mt_index
       real(kind=rb)    :: rnum, rnum2, cdf_cur, cdf_prev
@@ -2138,7 +2140,11 @@
       overlap = icld
       Zo_inv(:) = 1._rb / decorr_len(:)
 
-! Ensure that cloud fractions are in bounds 
+! PHASE 18 RAD_density: clamp, seeds and iseed advance ON THE DEVICE, as in the LW generator
+! (5.5 ms/call of GPU idle before the walk kernel on the host version, nsys 7612797 N16 5 km).
+! The `stop` is raised on the host after the kernel if any column fails the pmid check.
+! Ensure that cloud fractions are in bounds
+!$acc parallel loop gang vector collapse(2) copyin(cld(1:ncol,1:nlay)) copyout(cldf)
       do ilev = 1, nlay
          do i = 1, ncol
             cldf(i,ilev) = cld(i,ilev)
@@ -2149,23 +2155,30 @@
       enddo
 
 ! ----- Create seed  --------
-   
+
 ! Advance randum number generator by changeseed values
-      if (irng.eq.0) then   
-! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.  
-! Must use pmid from bottom four layers. 
+      if (irng.eq.0) then
+! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.
+! Must use pmid from bottom four layers.
+         seed_ierr = 0
+!$acc parallel loop gang vector copyin(pmid(1:ncol,1:4)) copyout(seed1, seed2, seed3, seed4) &
+!$acc   private(iadv, rnum_adv) copy(seed_ierr) reduction(max:seed_ierr)
          do i=1,ncol
             if (pmid(i,1).lt.pmid(i,2)) then
-               stop 'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.'
+               seed_ierr = 1
             endif
             seed1(i) = (pmid(i,1) - int(pmid(i,1)))  * 1000000000_im
             seed2(i) = (pmid(i,2) - int(pmid(i,2)))  * 1000000000_im
             seed3(i) = (pmid(i,3) - int(pmid(i,3)))  * 1000000000_im
             seed4(i) = (pmid(i,4) - int(pmid(i,4)))  * 1000000000_im
-          enddo
-         do i=1,iseed
-            call kissvec(seed1, seed2, seed3, seed4, rand_num)
+!$acc loop seq
+            do iadv=1,iseed
+               call kissvec_s(seed1(i), seed2(i), seed3(i), seed4(i), rnum_adv)
+            enddo
          enddo
+         if (seed_ierr .ne. 0) then
+               stop 'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.'
+         endif
       elseif (irng.eq.1) then
          seed1(:) = 0_im
          seed2(:) = 0_im

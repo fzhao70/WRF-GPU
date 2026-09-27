@@ -1,0 +1,231 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -438,6 +438,7 @@
+     ! local
+     INTEGER :: I, J, K, forcing_kts
+     LOGICAL :: inputs_on_device
++    LOGICAL :: have_mp, soil_on, wet_on, alb3
+ #ifdef NOAHMP_PROFILE
+     LOGICAL :: profile_noahmp
+     REAL(KIND=8) :: profile_time(0:4)
+@@ -683,108 +684,121 @@
+       end do
+     end do
+     !$acc end parallel loop
+-    NoahmpIO%ACC_SSOILXY(its:ite,jts:jte)          = ACC_SSOILXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_QINSURXY(its:ite,jts:jte)         = ACC_QINSURXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_QSEVAXY(its:ite,jts:jte)          = ACC_QSEVAXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_ETRANIXY(its:ite,:,jts:jte)       = ACC_ETRANIXY(its:ite,:,jts:jte)
+-    NoahmpIO%ACC_DWATERXY(its:ite,jts:jte)         = ACC_DWATERXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_PRCPXY(its:ite,jts:jte)           = ACC_PRCPXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_ECANXY(its:ite,jts:jte)           = ACC_ECANXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_ETRANXY(its:ite,jts:jte)          = ACC_ETRANXY(its:ite,jts:jte)
+-    NoahmpIO%ACC_EDIRXY(its:ite,jts:jte)           = ACC_EDIRXY(its:ite,jts:jte)
+-
++    !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++    !$acc& private(K) firstprivate(its, ite, jts, jte)
+     do J = jts, jte
+-    do I = its, ite
++      do I = its, ite
++        NoahmpIO%ACC_SSOILXY(I,J)          = ACC_SSOILXY(I,J)
++        NoahmpIO%ACC_QINSURXY(I,J)         = ACC_QINSURXY(I,J)
++        NoahmpIO%ACC_QSEVAXY(I,J)          = ACC_QSEVAXY(I,J)
++        !$acc loop seq
++        do K = lbound(ACC_ETRANIXY,2), ubound(ACC_ETRANIXY,2)
++          NoahmpIO%ACC_ETRANIXY(I,K,J)     = ACC_ETRANIXY(I,K,J)
++        end do
++        NoahmpIO%ACC_DWATERXY(I,J)         = ACC_DWATERXY(I,J)
++        NoahmpIO%ACC_PRCPXY(I,J)           = ACC_PRCPXY(I,J)
++        NoahmpIO%ACC_ECANXY(I,J)           = ACC_ECANXY(I,J)
++        NoahmpIO%ACC_ETRANXY(I,J)          = ACC_ETRANXY(I,J)
++        NoahmpIO%ACC_EDIRXY(I,J)           = ACC_EDIRXY(I,J)
++      end do
++    end do
++    !$acc end parallel loop
++
++    have_mp = present(MP_RAINC) .and. present(MP_RAINNC) .and. &
++              present(MP_SHCV)  .and. present(MP_SNOW)   .and. &
++              present(MP_GRAUP) .and. present(MP_HAIL)
++    soil_on = NoahmpIO%IOPT_SOIL > 1
++    wet_on = NoahmpIO%IOPT_WETLAND > 0
++    alb3 = NoahmpIO%IOPT_ALB == 3
+ 
+-    if ( NoahmpIO%IOPT_SOIL > 1 ) then
+-       NoahmpIO%SOILCOMP(I,:,J)        = SOILCOMP(I,:,J)
+-       NoahmpIO%SOILCL1(I,J)           = SOILCL1(I,J)
+-       NoahmpIO%SOILCL2(I,J)           = SOILCL2(I,J)
+-       NoahmpIO%SOILCL3(I,J)           = SOILCL3(I,J)
+-       NoahmpIO%SOILCL4(I,J)           = SOILCL4(I,J)
++    if (soil_on) then
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++      !$acc& private(K) firstprivate(its, ite, jts, jte)
++      do J = jts, jte
++        do I = its, ite
++          !$acc loop seq
++          do K = lbound(SOILCOMP,2), ubound(SOILCOMP,2)
++            NoahmpIO%SOILCOMP(I,K,J)       = SOILCOMP(I,K,J)
++          end do
++          NoahmpIO%SOILCL1(I,J)           = SOILCL1(I,J)
++          NoahmpIO%SOILCL2(I,J)           = SOILCL2(I,J)
++          NoahmpIO%SOILCL3(I,J)           = SOILCL3(I,J)
++          NoahmpIO%SOILCL4(I,J)           = SOILCL4(I,J)
++        end do
++      end do
++      !$acc end parallel loop
+     endif
+-    if (present(MP_RAINC) .and. present(MP_RAINNC) .and. &
+-        present(MP_SHCV)  .and. present(MP_SNOW)   .and. &
+-        present(MP_GRAUP) .and. present(MP_HAIL) ) then
+-       NoahmpIO%MP_RAINC(I,J)          = MP_RAINC(I,J)
+-       NoahmpIO%MP_RAINNC(I,J)         = MP_RAINNC(I,J)
+-       NoahmpIO%MP_SHCV(I,J)           = MP_SHCV(I,J)
+-       NoahmpIO%MP_SNOW(I,J)           = MP_SNOW(I,J)
+-       NoahmpIO%MP_GRAUP(I,J)          = MP_GRAUP(I,J)
+-       NoahmpIO%MP_HAIL(I,J)           = MP_HAIL(I,J)
++    if (have_mp) then
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++      !$acc& firstprivate(its, ite, jts, jte)
++      do J = jts, jte
++        do I = its, ite
++          NoahmpIO%MP_RAINC(I,J)          = MP_RAINC(I,J)
++          NoahmpIO%MP_RAINNC(I,J)         = MP_RAINNC(I,J)
++          NoahmpIO%MP_SHCV(I,J)           = MP_SHCV(I,J)
++          NoahmpIO%MP_SNOW(I,J)           = MP_SNOW(I,J)
++          NoahmpIO%MP_GRAUP(I,J)          = MP_GRAUP(I,J)
++          NoahmpIO%MP_HAIL(I,J)           = MP_HAIL(I,J)
++        end do
++      end do
++      !$acc end parallel loop
+     endif
+-    ! NoahmpIO%BEXP_3D(I,:,J)          = BEXP_3D(I,:,J)
+-    ! NoahmpIO%SMCDRY_3D(I,:,J)        = SMCDRY_3D(I,:,J)
+-    ! NoahmpIO%SMCWLT_3D(I,:,J)        = SMCWLT_3D(I,:,J)
+-    ! NoahmpIO%SMCREF_3D(I,:,J)        = SMCREF_3D(I,:,J)
+-    ! NoahmpIO%SMCMAX_3D(I,:,J)        = SMCMAX_3D(I,:,J)
+-    ! NoahmpIO%DKSAT_3D(I,:,J)         = DKSAT_3D(I,:,J)
+-    ! NoahmpIO%DWSAT_3D(I,:,J)         = DWSAT_3D(I,:,J)
+-    ! NoahmpIO%PSISAT_3D(I,:,J)        = PSISAT_3D(I,:,J)
+-    ! NoahmpIO%QUARTZ_3D(I,:,J)        = QUARTZ_3D(I,:,J)
+-    ! NoahmpIO%REFDK_2D(I,J)           = REFDK_2D(I,J)
+-    ! NoahmpIO%REFKDT_2D(I,J)          = REFKDT_2D(I,J)
+-    ! NoahmpIO%IRR_FRAC_2D(I,J)        = IRR_FRAC_2D(I,J)
+-    ! NoahmpIO%IRR_HAR_2D(I,J)         = IRR_HAR_2D(I,J)
+-    ! NoahmpIO%IRR_LAI_2D(I,J)         = IRR_LAI_2D(I,J)
+-    ! NoahmpIO%IRR_MAD_2D(I,J)         = IRR_MAD_2D(I,J)
+-    ! NoahmpIO%FILOSS_2D(I,J)          = FILOSS_2D(I,J)
+-    ! NoahmpIO%SPRIR_RATE_2D(I,J)      = SPRIR_RATE_2D(I,J)
+-    ! NoahmpIO%MICIR_RATE_2D(I,J)      = MICIR_RATE_2D(I,J)
+-    ! NoahmpIO%FIRTFAC_2D(I,J)         = FIRTFAC_2D(I,J)
+-    ! NoahmpIO%IR_RAIN_2D(I,J)         = IR_RAIN_2D(I,J)
+-    ! NoahmpIO%BVIC_2D(I,J)            = BVIC_2D(I,J)
+-    ! NoahmpIO%AXAJ_2D(I,J)            = AXAJ_2D(I,J)
+-    ! NoahmpIO%BXAJ_2D(I,J)            = BXAJ_2D(I,J)
+-    ! NoahmpIO%XXAJ_2D(I,J)            = XXAJ_2D(I,J)
+-    ! NoahmpIO%BDVIC_2D(I,J)           = BDVIC_2D(I,J)
+-    ! NoahmpIO%GDVIC_2D(I,J)           = GDVIC_2D(I,J)
+-    ! NoahmpIO%BBVIC_2D(I,J)           = BBVIC_2D(I,J)
+-    ! NoahmpIO%KLAT_FAC(I,J)           = KLAT_FAC(I,J)
+-    ! NoahmpIO%TDSMC_FAC(I,J)          = TDSMC_FAC(I,J)
+-    ! NoahmpIO%TD_DC(I,J)              = TD_DC(I,J)
+-    ! NoahmpIO%TD_DCOEF(I,J)           = TD_DCOEF(I,J)
+-    ! NoahmpIO%TD_DDRAIN(I,J)          = TD_DDRAIN(I,J)
+-    ! NoahmpIO%TD_RADI(I,J)            = TD_RADI(I,J)
+-    ! NoahmpIO%TD_SPAC(I,J)            = TD_SPAC(I,J)
+-    
++
+     ! in/out WRF variables mapped to NoahmpIO variables
+-    if ( NoahmpIO%IOPT_WETLAND > 0 ) then
+-       NoahmpIO%FSATXY(I,J)            = FSATXY(I,J)
+-       NoahmpIO%WSURFXY(I,J)           = WSURFXY(I,J)
++    if (wet_on) then
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++      !$acc& firstprivate(its, ite, jts, jte)
++      do J = jts, jte
++        do I = its, ite
++          NoahmpIO%FSATXY(I,J)            = FSATXY(I,J)
++          NoahmpIO%WSURFXY(I,J)           = WSURFXY(I,J)
++        end do
++      end do
++      !$acc end parallel loop
+     endif
+-    if ( NoahmpIO%IOPT_ALB == 3 ) then
+-       NoahmpIO%SNRDSXY(I,:,J)         = SNRDSXY(I,:,J)
+-       NoahmpIO%SNFRXY(I,:,J)          = SNFRXY(I,:,J)
+-       NoahmpIO%BCPHIXY(I,:,J)         = BCPHIXY(I,:,J)
+-       NoahmpIO%BCPHOXY(I,:,J)         = BCPHOXY(I,:,J)
+-       NoahmpIO%OCPHIXY(I,:,J)         = OCPHIXY(I,:,J)
+-       NoahmpIO%OCPHOXY(I,:,J)         = OCPHOXY(I,:,J)
+-       NoahmpIO%DUST1XY(I,:,J)         = DUST1XY(I,:,J)
+-       NoahmpIO%DUST2XY(I,:,J)         = DUST2XY(I,:,J)
+-       NoahmpIO%DUST3XY(I,:,J)         = DUST3XY(I,:,J)
+-       NoahmpIO%DUST4XY(I,:,J)         = DUST4XY(I,:,J)
+-       NoahmpIO%DUST5XY(I,:,J)         = DUST5XY(I,:,J)
+-       NoahmpIO%MassConcBCPHIXY(I,:,J) = MassConcBCPHIXY(I,:,J)
+-       NoahmpIO%MassConcBCPHOXY(I,:,J) = MassConcBCPHOXY(I,:,J)
+-       NoahmpIO%MassConcOCPHIXY(I,:,J) = MassConcOCPHIXY(I,:,J)
+-       NoahmpIO%MassConcOCPHOXY(I,:,J) = MassConcOCPHOXY(I,:,J)
+-       NoahmpIO%MassConcDUST1XY(I,:,J) = MassConcDUST1XY(I,:,J)
+-       NoahmpIO%MassConcDUST2XY(I,:,J) = MassConcDUST2XY(I,:,J)
+-       NoahmpIO%MassConcDUST3XY(I,:,J) = MassConcDUST3XY(I,:,J)
+-       NoahmpIO%MassConcDUST4XY(I,:,J) = MassConcDUST4XY(I,:,J)
+-       NoahmpIO%MassConcDUST5XY(I,:,J) = MassConcDUST5XY(I,:,J)
++    if (alb3) then
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++      !$acc& private(K) firstprivate(its, ite, jts, jte)
++      do J = jts, jte
++        do I = its, ite
++          !$acc loop seq
++          do K = lbound(SNRDSXY,2), ubound(SNRDSXY,2)
++            NoahmpIO%SNRDSXY(I,K,J)         = SNRDSXY(I,K,J)
++            NoahmpIO%SNFRXY(I,K,J)          = SNFRXY(I,K,J)
++            NoahmpIO%BCPHIXY(I,K,J)         = BCPHIXY(I,K,J)
++            NoahmpIO%BCPHOXY(I,K,J)         = BCPHOXY(I,K,J)
++            NoahmpIO%OCPHIXY(I,K,J)         = OCPHIXY(I,K,J)
++            NoahmpIO%OCPHOXY(I,K,J)         = OCPHOXY(I,K,J)
++            NoahmpIO%DUST1XY(I,K,J)         = DUST1XY(I,K,J)
++            NoahmpIO%DUST2XY(I,K,J)         = DUST2XY(I,K,J)
++            NoahmpIO%DUST3XY(I,K,J)         = DUST3XY(I,K,J)
++            NoahmpIO%DUST4XY(I,K,J)         = DUST4XY(I,K,J)
++            NoahmpIO%DUST5XY(I,K,J)         = DUST5XY(I,K,J)
++            NoahmpIO%MassConcBCPHIXY(I,K,J) = MassConcBCPHIXY(I,K,J)
++            NoahmpIO%MassConcBCPHOXY(I,K,J) = MassConcBCPHOXY(I,K,J)
++            NoahmpIO%MassConcOCPHIXY(I,K,J) = MassConcOCPHIXY(I,K,J)
++            NoahmpIO%MassConcOCPHOXY(I,K,J) = MassConcOCPHOXY(I,K,J)
++            NoahmpIO%MassConcDUST1XY(I,K,J) = MassConcDUST1XY(I,K,J)
++            NoahmpIO%MassConcDUST2XY(I,K,J) = MassConcDUST2XY(I,K,J)
++            NoahmpIO%MassConcDUST3XY(I,K,J) = MassConcDUST3XY(I,K,J)
++            NoahmpIO%MassConcDUST4XY(I,K,J) = MassConcDUST4XY(I,K,J)
++            NoahmpIO%MassConcDUST5XY(I,K,J) = MassConcDUST5XY(I,K,J)
++          end do
++        end do
++      end do
++      !$acc end parallel loop
+     endif
+ #ifdef WRF_HYDRO
++    do J = jts, jte
++    do I = its, ite
+     NoahmpIO%sfcheadrt(I,J)            = sfcheadrt(I,J)
+     NoahmpIO%INFXSRT(I,J)              = INFXSRT(I,J)
+     NoahmpIO%soldrain(I,J)             = soldrain(I,J)
+     NoahmpIO%qtiledrain(I,J)           = qtiledrain(I,J)
+     NoahmpIO%ZWATBLE2D(I,J)            = ZWATBLE2D(I,J)              
+-#endif
+-
+     enddo ! I
+     enddo ! J
++#endif
+     !--------- Input variable mapping end ---------
+ 
+ #ifdef NOAHMP_PROFILE
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -1848,7 +1848,8 @@
+     handled = .true.
+     if (ncol == 0) then
+       call NoahmpGpuResidencyHostTile(NoahmpIO, device_inputs)
+-      call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
++      ! mem:managed: update-host is a whole-domain prefetch; device output map faults pages straight back; host readers stay coherent.
++      if (.not. device_inputs) call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       return
+     end if
+ 

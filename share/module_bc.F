@@ -34,6 +34,13 @@ MODULE module_bc
    INTEGER, PARAMETER            :: bdyzone_x = bdyzone
    INTEGER, PARAMETER            :: bdyzone_y = bdyzone
 
+!  SER (phase 18): .TRUE. only inside an explicit batch in a caller (solve_em small steps,
+!  rk_tendency / rk_scalar_tend / init_zero_tendency zero_tend blocks).  While it is set, the
+!  routine-exit async(1) drains of the fully ported queue-1 routines listed in the SER record are
+!  skipped; every batch ends with its own !$acc wait(1) and resets it.  Requires async queue 1 to
+!  share the synchronous queue's CUDA stream (module_wrf_top.F, wrf_init).
+   LOGICAL, SAVE                 :: ser_skip_exit_drain = .FALSE.
+
    INTERFACE stuff_bdy
      MODULE PROCEDURE stuff_bdy_new , stuff_bdy_old
    END INTERFACE
@@ -677,7 +684,9 @@ CONTAINS
 
        END IF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE set_physical_bc2d
 
 !-----------------------------------
@@ -1173,7 +1182,9 @@ CONTAINS
 
       END IF periodicity_y
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE set_physical_bc3d
 
    SUBROUTINE init_module_bc
@@ -2149,7 +2160,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE spec_bdyupdate
 !------------------------------------------------------------------------
    SUBROUTINE spec_bdy_final   ( field, mu, c1, c2, msf,               &
@@ -2442,7 +2455,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE zero_grad_bdy
 !------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@ MODULE module_bc_em
 
    USE module_bc, ONLY: set_physical_bc2d, set_physical_bc3d, spec_bdytend, &
                         spec_bdytend_perturb, relax_bdytend_tile, relax_bdytend, &
-                        spec_bdytend_perturb_chem
+                        spec_bdytend_perturb_chem, ser_skip_exit_drain
    USE module_configure, ONLY: grid_config_rec_type
    USE module_wrf_error
    USE module_model_constants, ONLY: R_d, R_v, T0
@@ -163,7 +163,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE spec_bdyupdate_ph
 
 !------------------------------------------------------------------------

@@ -1,0 +1,83 @@
+#!/bin/bash
+#PBS -N p18_comb_1km
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/measure/pool1km/logs/comb_1km.pbs.log
+#
+# COMB (CDD + HRD v2 on N16) vs N16 at 1 km, threshold 100 on both (2026-09-26).
+# Arms: n16 and comb.  Palindrome n16, comb, comb, n16; one node.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P18="$ROOT/diagnostics/phase18_full_optimization_20260923"; CASE="$ROOT/real_case_1km_derecho_4a100"
+S2="$ROOT/diagnostics/phase17_surface_driver_port_20260920/bin_S2/wrf.exe"; S2_SHA=d417be8d5f956d71e4efbc956f36c10c35e940cf7ed33dba1ccbed09336d7be4
+CB="$P18/tracks/COMB_cdd_hrd/bin/wrf.exe"; CB_SHA=$(awk '$2=="wrf.exe"{print $1}' "$P18/tracks/COMB_cdd_hrd/bin/SHA256SUMS")
+N16="$P18/tracks/N16_noahmp_maps/bin/wrf.exe"; N16_SHA=$(awk '$2=="wrf.exe"{print $1}' "$P18/tracks/N16_noahmp_maps/bin/SHA256SUMS")
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+[[ $(sha256sum "$S2" | cut -d' ' -f1) == "$S2_SHA" ]] || { echo 'S2 binary hash' >&2; exit 1; }
+[[ $(sha256sum "$CB" | cut -d' ' -f1) == "$CB_SHA" ]] || { echo 'COMB binary hash' >&2; exit 1; }
+[[ $(sha256sum "$N16" | cut -d' ' -f1) == "$N16_SHA" ]] || { echo 'N16 binary hash' >&2; exit 1; }
+LOG="$P18/measure/pool1km/logs/comb_1km.${PBS_JOBID}"; mkdir -p "$LOG"; exec > >(tee "$LOG/job.log") 2>&1
+R="$P18/measure/pool1km/runs/${PBS_JOBID}"; mkdir -p "$R"
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE $(hostname)"; nvidia-smi --query-gpu=index,name --format=csv,noheader
+declare -A EXE=([n16]=$N16 [comb]=$CB)
+declare -A THR=([n16]=100 [comb]=100)
+ORDER=(n16 comb)
+pass () {   # $1 label  $2 arm
+  local d="$R/$1" t=${THR[$2]} rc; mkdir -p "$d"; cd "$d"
+  for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  rm -f namelist.input wrf.exe
+  sed -e 's/@SEG_HOURS@/0/' -e 's/^ run_minutes .*/ run_minutes                         = 20,/' \
+      -e 's/^ history_interval .*/ history_interval                    = 20, 20, 20, 20,/' -e 's/@RESTART@/.false./' \
+      -e 's/@SY@/2020/' -e 's/@SM@/07/' -e 's/@SD@/15/' -e 's/@SH@/00/' "$CASE/namelist.input.7day" > namelist.input
+  ! grep -q '@' namelist.input || { echo placeholder >&2; exit 1; }
+  grep -qE '^ run_minutes +=  *20,' namelist.input || { echo 'run_minutes override failed' >&2; exit 1; }
+  grep -qE '^ history_interval +=  *20,' namelist.input || { echo 'history override failed' >&2; exit 1; }
+  cp "${EXE[$2]}" wrf.exe
+  nvidia-smi --query-gpu=timestamp,index,memory.used --format=csv,noheader -lms 1000 > gpu_mem.csv & local smi=$!
+  if [[ -n $t ]]; then echo "NVCOMPILER_ACC_POOL_THRESHOLD=$t" > env.txt
+     NVCOMPILER_ACC_POOL_THRESHOLD=$t mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+  else echo "default" > env.txt
+     mpiexec --bind-to core --map-by slot -n 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1; fi
+  rc=$?; kill $smi 2>/dev/null; wait $smi 2>/dev/null
+  echo "$1 $2 rc=$rc $(date +%T)"; echo "$1 $2" >> "$R/passes.txt"
+  [[ $rc -eq 0 ]] || tail -30 wrf.log
+}
+: > "$R/passes.txt"; n=0
+for a in "${ORDER[@]}"; do n=$((n+1)); pass "p$(printf %02d $n)_$a" "$a"; done
+for ((i=${#ORDER[@]}-1;i>=0;i--)); do n=$((n+1)); pass "p$(printf %02d $n)_${ORDER[$i]}" "${ORDER[$i]}"; done
+
+echo; echo "=== timings (steps 1-3 discarded; radiation = steps above 2x the median) ==="
+python3 - "$R" <<'PY'
+import re,sys,os,statistics as S,collections
+R=sys.argv[1]; arms=collections.OrderedDict()
+for line in open(os.path.join(R,'passes.txt')):
+    label,arm=line.split(); d=os.path.join(R,label)
+    v=[float(m.group(1)) for l in open(os.path.join(d,'rsl.error.0000')) for m in [re.search(r"Timing for main.*domain\s+1:\s+([\d.]+)",l)] if m]
+    w=v[3:]; md=S.median(w); o=[x for x in w if x<=2*md]; r=[x for x in w if x>2*md]
+    mem=[int(l.split(',')[2].split()[0]) for l in open(os.path.join(d,'gpu_mem.csv')) if l.count(',')>=2 and 'MiB' in l]
+    p=dict(n=len(v),s512=S.mean(v[4:12]),ord=S.mean(o),rad=S.mean(r) if r else float('nan'),nrad=len(r),all=S.mean(w),mem=max(mem))
+    arms.setdefault(arm,[]).append(p)
+    print(f"{label:12s} steps {p['n']:4d}  steps5-12 {p['s512']:.3f}  ordinary {p['ord']:.4f}  radiation {p['rad']:.3f} (n={p['nrad']})  mean {p['all']:.4f}  max GPU mem {p['mem']} MiB")
+print()
+for key in ('ord','rad','all'):
+    floor=max(max(q[key] for q in ps)-min(q[key] for q in ps) for ps in arms.values())
+    b=S.mean(q[key] for q in arms['n16'])
+    print(f"--- {key}: noise floor {floor:.4f} s; effect vs n16 ---")
+    for arm,ps in arms.items():
+        m=S.mean(q[key] for q in ps); e=m-b
+        print(f"  {arm:6s} {m:9.4f} {e:+9.4f} {100*e/b:+8.2f}%  {'REAL %.1fx floor'%(abs(e)/floor) if floor>0 and abs(e)>floor else ('-' if arm=='n16' else 'inside noise')}")
+PY
+
+echo; echo "=== bit identity (whole wrfout file, t=0 and t=20 min) ==="
+f=$(cd "$R/p01_n16" && ls wrfout_d01_* | head -1)
+idc () { if cmp -s "$R/$1/$f" "$R/$2/$f"; then echo "  $1 vs $2: BIT IDENTICAL"; else echo "  $1 vs $2: DIFFER"; fi; }
+echo " controls:"; for a in "${ORDER[@]}"; do ps=($(awk -v a=$a '$2==a{print $1}' "$R/passes.txt")); idc "${ps[0]}" "${ps[1]}"; done
+echo " COMB vs N16 (expected identical):"; idc p01_n16 p02_comb
+echo "JOB END $(date)"

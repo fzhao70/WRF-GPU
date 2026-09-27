@@ -1301,6 +1301,8 @@ CONTAINS
    REAL    :: DTMIN,DTBL
 !
    INTEGER :: i,J,K,NK,jj,ij
+   INTEGER :: noahmp_lcz_1, noahmp_lcz_2, noahmp_lcz_3, noahmp_lcz_4, noahmp_lcz_5, noahmp_lcz_6
+   INTEGER :: noahmp_lcz_7, noahmp_lcz_8, noahmp_lcz_9, noahmp_lcz_10, noahmp_lcz_11
 !  GPU PORT (2026-09-15): locals for the SST_UPDATE ALBSI pre-check kernel.  nbadalbsi is
 !  the reduction target that carries the abort decision back to the host; xice_eff is the
 !  side-effect-free recomputation of the lake-model xice zeroing.
@@ -1308,6 +1310,7 @@ CONTAINS
    REAL    :: xice_eff
    INTEGER :: gfdl_ntsflg
    LOGICAL :: radiation, myj, myjpbl, frpcpn, isisfc
+   LOGICAL :: no_irr, have_rainshv
 #ifdef NOAHMP_PROFILE
    LOGICAL :: profile_noahmp
    REAL(KIND=8) :: profile_noahmp_time(0:2)
@@ -1645,7 +1648,38 @@ CONTAINS
 
 ! RAINBL in mm (Accumulation between PBL calls)
 
-  IF ( PRESENT( rainncv ) .AND. PRESENT( rainbl ) ) THEN
+  no_irr = .true.
+#if (EM_CORE==1)
+  IF (PRESENT(sf_surf_irr_scheme)) no_irr = (sf_surf_irr_scheme /= DRIP .and. sf_surf_irr_scheme /= CHANNEL)
+#endif
+  have_rainshv = PRESENT(rainshv)
+  IF ( PRESENT( rainncv ) .AND. PRESENT( rainbl ) .AND. no_irr ) THEN
+    DO ij = 1 , num_tiles
+      !$acc parallel loop gang vector collapse(2)
+      DO j=j_start(ij),j_end(ij)
+      DO i=i_start(ij),i_end(ij)
+         RAINBL(i,j) = RAINBL(i,j) + RAINCV(i,j) + RAINNCV(i,j)
+      ENDDO
+      ENDDO
+      IF (have_rainshv) THEN
+        !$acc parallel loop gang vector collapse(2)
+        DO j=j_start(ij),j_end(ij)
+        DO i=i_start(ij),i_end(ij)
+           RAINBL(i,j) = RAINBL(i,j) + RAINSHV(i,j)
+        ENDDO
+        ENDDO
+      ENDIF
+      !$acc parallel loop gang vector collapse(2)
+      DO j=j_start(ij),j_end(ij)
+      DO i=i_start(ij),i_end(ij)
+         RAINBL(i,j) = MAX (RAINBL(i,j), 0.0)
+#if (EM_CORE==1)
+         IRRIGATION_CHANNEL(i,j) = 0.
+#endif
+      ENDDO
+      ENDDO
+    ENDDO
+  ELSE IF ( PRESENT( rainncv ) .AND. PRESENT( rainbl ) ) THEN
     !$OMP PARALLEL DO   &
     !$OMP PRIVATE ( ij, i, j, k )
     DO ij = 1 , num_tiles
@@ -2899,6 +2933,19 @@ CONTAINS
      !$OMP END PARALLEL DO
 
      IF (ISFFLX.EQ.0 ) GOTO 430
+     IF (sf_surface_physics == NOAHMPSCHEME) THEN
+       noahmp_lcz_1 = NoahmpIOdom(inest)%LCZ_1_TABLE
+       noahmp_lcz_2 = NoahmpIOdom(inest)%LCZ_2_TABLE
+       noahmp_lcz_3 = NoahmpIOdom(inest)%LCZ_3_TABLE
+       noahmp_lcz_4 = NoahmpIOdom(inest)%LCZ_4_TABLE
+       noahmp_lcz_5 = NoahmpIOdom(inest)%LCZ_5_TABLE
+       noahmp_lcz_6 = NoahmpIOdom(inest)%LCZ_6_TABLE
+       noahmp_lcz_7 = NoahmpIOdom(inest)%LCZ_7_TABLE
+       noahmp_lcz_8 = NoahmpIOdom(inest)%LCZ_8_TABLE
+       noahmp_lcz_9 = NoahmpIOdom(inest)%LCZ_9_TABLE
+       noahmp_lcz_10 = NoahmpIOdom(inest)%LCZ_10_TABLE
+       noahmp_lcz_11 = NoahmpIOdom(inest)%LCZ_11_TABLE
+     ENDIF
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij, i, j, k ) firstprivate(frpcpn)
      DO ij = 1 , num_tiles
@@ -3823,6 +3870,7 @@ CONTAINS
            ENDIF
            
 !jref: sfc diagnostics
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
 !             IF (IVGTYP(I,J) == ISWATER .OR. XICE(I,J) .GE. XICE_THRESHOLD) THEN
@@ -3837,24 +3885,28 @@ CONTAINS
                  ELSE
                    T2(I,J) = TSK(I,J) - HFX(I,J)/(PSFC(I,J)/(R_d * TSK(I,J))*CP*CHS2(I,J))
                  ENDIF
-                   TH2(I,J) = T2(I,J)*(1.E5/PSFC(I,J))**RCP
 !             ELSEIF (IVGTYP(I,J) == ISURBAN .OR. IVGTYP(I,J) == ISICE .OR. FVEGXY(I,J) == 0.0 ) THEN
-              ELSEIF (IVGTYP(I,J) == ISURBAN .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_1_TABLE              .or. &
-                      IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_2_TABLE .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_3_TABLE .or. &
-                      IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_4_TABLE .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_5_TABLE .or. &
-                      IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_6_TABLE .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_7_TABLE .or. &
-                      IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_8_TABLE .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_9_TABLE .or. &
-                      IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_10_TABLE .or. IVGTYP(I,J) == NoahmpIOdom(inest)%LCZ_11_TABLE .or. &
+              ELSEIF (IVGTYP(I,J) == ISURBAN .or. IVGTYP(I,J) == noahmp_lcz_1              .or. &
+                      IVGTYP(I,J) == noahmp_lcz_2 .or. IVGTYP(I,J) == noahmp_lcz_3 .or. &
+                      IVGTYP(I,J) == noahmp_lcz_4 .or. IVGTYP(I,J) == noahmp_lcz_5 .or. &
+                      IVGTYP(I,J) == noahmp_lcz_6 .or. IVGTYP(I,J) == noahmp_lcz_7 .or. &
+                      IVGTYP(I,J) == noahmp_lcz_8 .or. IVGTYP(I,J) == noahmp_lcz_9 .or. &
+                      IVGTYP(I,J) == noahmp_lcz_10 .or. IVGTYP(I,J) == noahmp_lcz_11 .or. &
                       (IVGTYP(I,J) == ISICE .AND. XICE(I,J) .LT. XICE_THRESHOLD)) THEN
 
                    Q2(I,J)  = Q2MBXY(I,J)
                    T2(I,J)  = T2MBXY(I,J)
-                   TH2(I,J) = T2(i,j)*(1.E5/PSFC(i,j))**RCP
               ELSE
                  T2(I,J)  = FVEGXY(I,J)*T2MVXY(I,J) + (1.-FVEGXY(I,J))*T2MBXY(I,J)
                  Q2(I,J)  = FVEGXY(I,J)*Q2MVXY(I,J) + (1.-FVEGXY(I,J))*Q2MBXY(I,J)
-                 TH2(I,J) = T2(i,j)*(1.E5/PSFC(i,j))**RCP
               ENDIF
+           ENDDO
+           ENDDO
+!  GPU PORT (HRD): TH2 stays on the host. Device powf differs from host powf in the last bit
+!  (85 points, 1 ULP); the formula is the same in all three branches above.
+           DO j=j_start(ij),j_end(ij)
+           DO i=i_start(ij),i_end(ij)
+              TH2(I,J) = T2(I,J)*(1.E5/PSFC(I,J))**RCP
            ENDDO
            ENDDO
            

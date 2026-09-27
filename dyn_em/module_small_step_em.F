@@ -10,6 +10,7 @@ MODULE module_small_step_em
 
    USE module_configure
    USE module_model_constants
+   USE module_bc, ONLY : ser_skip_exit_drain
 
 CONTAINS
 
@@ -309,7 +310,9 @@ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
       ENDDO
       ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE small_step_prep
 
 !-------------------------------------------------------------------------
@@ -460,7 +463,9 @@ SUBROUTINE small_step_finish( u_2, u_1, v_2, v_1, w_2, w_1,    &
   ENDDO
   ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE small_step_finish
 
 !-----------------------------------------------------------------------
@@ -599,7 +604,9 @@ SUBROUTINE calc_p_rho( al, p, ph,                    &
        ENDDO
        ENDDO
      END IF
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_p_rho
 !----------------------------------------------------------------------
 SUBROUTINE calc_coef_w( a,alpha,gamma,              &
@@ -689,7 +696,9 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
           gamma(i,kde,j) = c*alpha(i,kde,j)
         ENDDO
       ENDDO outer_j_loop
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_coef_w
 !----------------------------------------------------------------------
 SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
@@ -983,12 +992,12 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
   ENDDO
   ENDDO
   ENDDO
-  !$acc wait(1)
   ! The check for j_start_vp and j_end_vp makes sure that the edges in v
   ! are not updated.  Let's add a polar boundary condition check here for
   ! safety to ensure that v at the poles never gets to be non-zero in the
   ! small time steps.
   IF (config_flags%polar) THEN
+  !$acc wait(1)   ! SER: moved inside the IF; the host loops below are the only reader
      IF (jts == jds) THEN
         DO k = k_start, k_end
         DO i = i_start, i_end
@@ -1004,7 +1013,9 @@ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
         ENDDO
      END IF
   END IF
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE advance_uv
 !---------------------------------------------------------------------
 SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
@@ -1239,7 +1250,9 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
      ENDDO
      ENDDO
    ENDDO
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE advance_mu_t
           
 !------------------------------------------------------------
@@ -1733,7 +1746,9 @@ SUBROUTINE sumflux ( ru, rv, ww,                             &
   ENDIF
 
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE sumflux
 
 !---------------------------------------------------------------------

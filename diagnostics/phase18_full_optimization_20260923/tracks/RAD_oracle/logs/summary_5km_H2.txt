@@ -1,0 +1,7 @@
+(a) solver outputs (fp32 kind_rb): 1128 call-rank records; max ULP over all = 0; calls with max 0 / 1 / 2+ ULP = 1128 / 0 / 0
+(a) solver outputs (fp32 kind_rb): points compared 1537974118464; differing 0 (1 ULP 0, 2+ ULP 0); identical 1537974118464
+(a) solver outputs (fp32 kind_rb): worst record: rank 0 call 1 xtime 0.00 zfu ref 0.000000000E+00 new 0.000000000E+00
+(b) WRF-facing fp32 outputs: 1128 call-rank records; max ULP over all = 0; calls with max 0 / 1 / 2+ ULP = 1128 / 0 / 0
+(b) WRF-facing fp32 outputs: points compared 3091029072; differing 0 (1 ULP 0, 2+ ULP 0); identical 3091029072
+(b) WRF-facing fp32 outputs: worst record: rank 0 call 1 xtime 0.00 - ref 0.000000000E+00 new 0.000000000E+00
+VERDICT (b <= 1 ULP): PASS
