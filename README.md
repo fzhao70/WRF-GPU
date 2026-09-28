@@ -5,32 +5,33 @@ now measured on NVIDIA A100s (NCAR Derecho). The driving case since phase 13 is 
 specified lateral boundaries** at 5, 2.5 and 1 km. How to configure, build, run and verify it is in
 **[README.GPU.md](README.GPU.md)**. The upstream WRF readme is preserved at the bottom of this file.
 
-#### Current state (2026-09-27, phase 18b)  ####
+#### Current state (2026-09-28, phase 19)  ####
 
-4 x A100, radiation on (`radt=5`), adaptive dt, whole-step mean. N16 and current are from one
-palindrome A/B per case (jobs 7621399, 7621400, 7621401); S2 is from earlier jobs:
+4 x A100 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. Phase 18b and phase 19
+are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401:
 
-| case | phase-17 S2 | phase-18 N16 | **current** (phase 18b) | vs N16 | vs S2 (cross-job) | CPU (ifort, pristine) | 1 GPU node vs CPU |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 km, 250x250x60 | 0.29569 s | 0.16112 s | **0.11719 s** | **-27.3%** | -60% | 0.2143 s, 1 node | **1.83x faster** |
-| 2.5 km, 500x500x60 | 0.64771 s | 0.32711 s | **0.23642 s** | **-27.7%** | -63% | 0.43278 s, 2 nodes | **1.83x faster** |
-| 1 km, 1000x1000x60 | 1.757 s | 1.0643 s | **0.8026 s** | **-24.6%** | -54% | 0.39676 s, 8 nodes | 2.02x slower |
+| case | phase-18 N16 | phase 18b | **current** (phase 19) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | **0.08187 s** | **-30.1%** | 0.2143 s, 1 node | 1 GPU node **2.62x faster** |
+| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | **0.16424 s** | **-30.5%** | 0.43278 s, 2 nodes | 1 GPU node **2.64x faster** than 2 CPU nodes |
+| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | **0.6419 s** | **-19.9%** | 0.39676 s, 8 nodes | 1 GPU node 1.62x slower than 8 CPU nodes |
+| 1 km on **2 GPU nodes** (8 A100) | | | **0.32550 s** | | 0.39676 s, 8 nodes | **1.22x faster** than 8 CPU nodes |
 
 CPU column: Derecho CPU nodes (128 cores, 128 MPI ranks each), same case, same dt (40 / 20 / 8 s)
 and same window as the GPU A/B (40 / 40 / 20 simulated minutes from the start, first 3 steps
 dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-day runs
 (`/glade/derecho/scratch/srahimi/GPUTesting/{2.5km,1km}/em_real`, window taken from their
 `rsl.error.0000`). The 4.7.0 5 km run in the same place gives 0.21112 s over the same window, within
-1.5% of 4.8.0.
+1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (job 7629344; 4 A100 same script
+0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes).
 
-* At 5 km the 4 x A100 run is **1.83x faster than a 128-core Derecho CPU node** running pristine
-  WRF 4.8.0 (ifort, mean step 0.2143 s); over the full 7-day run it took 2,012 s against 3,482 s.
-* The current build is **bit identical to N16** at all three resolutions and over the 7-day 5 km
-  run, and N16 passed the 7-day verification against the CPU reference.
-* Production binaries are built from this branch in `real_case_multires_derecho_build/`; its
-  `provenance/SOURCE_REFRESH.txt` records the exact sources and binary. They are staged into 8 of the 9
-  arms. `real_case_1km_derecho_4a100` is held on its older binary because its 7-day chain was
-  started on it.
+* The phase-19 build is **byte identical to phase 18b** at all three resolutions and over the 7-day
+  5 km run (43/43 wrfout, job 7624864); phase 18b is byte identical to N16, which passed the 7-day
+  verification against the CPU reference. The 7-day 5 km run took 1,448 s (18b 2,012 s; CPU node 3,482 s).
+* Production `wrf.exe` `21d319b2` is built from this branch in `real_case_multires_derecho_build/`
+  (`provenance/SOURCE_REFRESH.txt` records the exact sources) and staged into all 7 arms:
+  5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100 and 1 km 8 A100 (2 nodes,
+  `real_case_1km_derecho_8a100`, `nproc 4x2`, `--map-by ppr:4:node`).
 * 1 km needs `NVCOMPILER_ACC_POOL_THRESHOLD=100` (set in the shared `environment.sh`); without it
   the per-call scratch of `advect_scalar_pd` / `horizontal_diffusion_s` falls out of the runtime
   pool and the step is ~2.9x slower. Values above 100 are silently ignored.
@@ -40,6 +41,20 @@ dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-d
 WRF — plus same-binary repeat identity and a 7-day PASS against the CPU reference. "Identical with
 FMA contraction off" plus a 7-day PASS is not enough: two such candidates (below) failed the
 per-call test by thousands of ULP.
+
+#### What phase 19 did  ####
+
+Every item byte identical; each A/B'd alone (5 km / 2.5 km mean step), then combined (COMB2).
+
+| step | change | 5 km / 2.5 km | status |
+| --- | --- | ---: | --- |
+| IPC | `acc_init` before `MPI_Init` (`main/module_wrf_top.F`). Open MPI enables its CUDA-IPC (NVLink) transport only if a CUDA context exists at `MPI_Init`; every halo had been staged through pageable host memory in 32 KB chunks | -21.1% / -20.1% | installed |
+| NMHOST | Noah-MP capability scan, 11 per-step tile copies and `ACC_*` zeroing on the device (they migrated 3.7 + 2.2 MB of managed pages per step); carrier stage 06 | -5.5% / -4.3% | installed |
+| YSU2 | phase-18 staged YSU plus a rounded `5*ust3`: the old 2-ULP `delta` was one FFMA contraction; oracle 0 ULP on all outputs; carrier `patches/ysu_staged_phase19/` | -3.4% / -7.4% | installed |
+| HALO | one fused pack/unpack kernel per exchange (RSL_LITE); MPI skipped for exchanges with no fields | -2.8% / -1.3% | installed |
+| RADCP | SW cloud optics per g-point | -0.3% / -0.2% | installed |
+
+Record: `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md` (plan: `PLAN.md` there).
 
 #### What phase 18 did  ####
 
@@ -71,8 +86,8 @@ cumulus guard, `cal_cldfra1`, four radiation-driver loops and the McICA wrappers
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–05); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
-| **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/` and `patches/ysu_pool_slot_first/` |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–06); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to
 this repository and are lost on a submodule init/update. Always apply and check the carriers in
@@ -80,11 +95,12 @@ this repository and are lost on a submodule init/update. Always apply and check 
 
 #### Open items  ####
 
-- **MPI idle is the largest block of the step** (35% of a traced 5 km ordinary step on N16), and
-  ~95% of it is waiting for the partner rank, not transfer (intra-node GPU MPI already runs at
-  84 GB/s). It shrinks only when per-rank host stalls and serialisation shrink.
-- **Multi-GPU scaling has not been re-measured since phase 16** (2->4 GPUs 1.376x then); the 1- and
-  2-GPU arms are unrun on the current binary. The 5 km domain keeps 4 A100s only about a third busy.
+- **The fixed per-step cost limits 4-GPU speed at 5 km.** Ordinary step 1/2/4 A100 0.1397 / 0.0906 /
+  0.0701 s (2->4 only 1.29x); about 42 ms per step does not shrink with GPU count (kernel launches,
+  syncs, tiny kernels). 2.5 km scales 1.74x from 2 to 4 A100; 1 km 1.98x from 4 to 8 across 2 nodes.
+  After the IPC fix `MPI_Wait` is ~6 ms of a 70 ms clean 5 km ordinary step; GPU busy is 73%.
+- **Radiation is the largest GPU cost** (~26% of the 5 km mean step): SW solver 59 ms and LW
+  ~60 ms per call. The lever is the SW total-sky solver under the 1-ULP oracle.
 - **No real-case domain with land has run.** All three real-case domains are open water, so Noah-MP
   land physics has not run on the GPU in the real case.
 - **The cloud excess against the older reference is the WRF version**, not the port: 4.7.0som ->
