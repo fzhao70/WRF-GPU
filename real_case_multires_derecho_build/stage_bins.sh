@@ -17,6 +17,9 @@ for res in 5km 2.5km 1km; do
     for n in 1 2 4; do
         dst="$ROOT/real_case_${res}_derecho_${n}a100/bin"
         [[ -d "$(dirname "$dst")" ]] || { echo "skip (no case): $dst"; continue; }
+        # An arm holding a mid-run binary (e.g. a 7-day chain started on it) carries HOLD_BINARY;
+        # build_a100.pbs calls this script, so the hold must live here, not in the caller.
+        [[ -e "$(dirname "$dst")/HOLD_BINARY" ]] && { echo "HELD (HOLD_BINARY): $dst"; continue; }
         mkdir -p "$dst"
         cp -pf "$SRC/bin/wrf.exe" "$SRC/bin/real.exe" "$SRC/bin/SHA256SUMS" "$SRC/bin/build.ok" "$dst/"
         ( cd "$dst" && sha256sum -c SHA256SUMS >/dev/null )

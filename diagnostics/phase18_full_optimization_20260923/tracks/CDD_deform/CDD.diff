@@ -1,0 +1,40 @@
+679c679
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+699c699
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+737c737
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+755c755
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+821c821
+<     !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+1009c1009
+<     !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+1159c1159
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+1183c1183
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+1225c1225
+<       !$acc wait(1)
+---
+> !$acc parallel loop gang vector collapse(2) async(1)
+1242d1241
+<       !$acc wait(1)
+1245a1245
+> !$acc parallel loop gang vector collapse(2) async(1)

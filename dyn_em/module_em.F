@@ -29,6 +29,7 @@ MODULE module_em
    USE module_domain, ONLY : domain, get_ijk_from_grid
 
    USE module_configure, ONLY: grid_config_rec_type, model_config_rec, model_to_grid_config_rec
+   USE module_bc, ONLY : ser_skip_exit_drain
 
 CONTAINS
 
@@ -367,6 +368,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 !
 !</DESCRIPTION>
 
+   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
    CALL zero_tend ( ru_tend,                      &
                     ids, ide, jds, jde, kds, kde, &
                     ims, ime, jms, jme, kms, kme, &
@@ -416,6 +418,8 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                     ids, ide, jds, jde, kds, kde, &
                     ims, ime, jms, jme, kms, kme, &
                     its, ite, jts, jte, kts, kte )
+   !$acc wait(1)
+   ser_skip_exit_drain = .FALSE.   ! SER batch end
 
    CALL zero_tend2d( mu_tend,                  &
                     ids, ide, jds, jde, 1, 1, &
@@ -1252,6 +1256,7 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
 
    scalar_loop : DO im = scs, sce
 
+     ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
      CALL zero_tend ( advect_tend(ims,kms,jms),     &
                       ids, ide, jds, jde, kds, kde, &
                       ims, ime, jms, jme, kms, kme, &
@@ -1266,6 +1271,8 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
                       ids, ide, jds, jde, kds, kde, &
                       ims, ime, jms, jme, kms, kme, &
                       its, ite, jts, jte, kts, kte )
+     !$acc wait(1)
+     ser_skip_exit_drain = .FALSE.   ! SER batch end
 
      CALL nl_get_time_step ( 1, time_step )
 
@@ -2022,6 +2029,7 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
 !</DESCRIPTION>
 
 
+   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
    CALL zero_tend ( ru_tendf,                        &
                     ids, ide, jds, jde, kds, kde,    &
                     ims, ime, jms, jme, kms, kme,    &
@@ -2051,12 +2059,15 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
                     ids, ide, jds, jde, kds, kde,    &
                     ims, ime, jms, jme, kms, kme,    &
                     its, ite, jts, jte, kts, kte     )
+   !$acc wait(1)
+   ser_skip_exit_drain = .FALSE.   ! SER batch end
 
    CALL zero_tend2d( mu_tendf,                        &
                     ids, ide, jds, jde, kds, kds,    &
                     ims, ime, jms, jme, kms, kms,    &
                     its, ite, jts, jte, kts, kts     )
 
+   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
 !   DO im=PARAM_FIRST_SCALAR,n_moist
    DO im=1,n_moist                      ! make sure first one is zero too
       CALL zero_tend ( moist_tendf(ims,kms,jms,im),  &
@@ -2088,6 +2099,8 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
                        ims, ime, jms, jme, kms, kme, &
                        its, ite, jts, jte, kts, kte  )
    ENDDO
+   !$acc wait(1)
+   ser_skip_exit_drain = .FALSE.   ! SER batch end
 
 END SUBROUTINE init_zero_tendency
 

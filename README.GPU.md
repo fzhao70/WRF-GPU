@@ -16,51 +16,50 @@ several of them exist because the obvious check silently lies.
 For the upstream WRF model itself — registration, user support, citation and the public
 domain notice — see [README.md](README.md).
 
-Current branch: `phase18_full_optimization`, merged into `gpu-porting` 2026-09-26
-(`ea9763b15`). Phases 14-16 took the 4xA100 ordinary step from 0.46448 to 0.16269 s/step
-(**-64.98%**, directives only, bit identical); phase 17 (S2) and phase 18 (RRTMG over g-points
-and layers, YSU pool slot-first) then took the **mean step with radiation on -40.6%** at 5 km.
+Current branch: `phase18_full_optimization`. Phases 14-16 took the 4xA100 ordinary step from 0.46448
+to 0.16269 s/step (**-64.98%**, directives only, bit identical); phase 17 (S2) and phase 18 then
+took the **mean step with radiation on from 0.29569 to 0.11719 s at 5 km**.
 
-**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** It is the
-acceptance procedure for a port in this tree — four gates and one packet — and it replaced the
-seven-gate durable-packet chain on 2026-08-16.
+**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`**, and apply
+the acceptance rule of 2026-09-27: at most **1 ULP at first order** (same inputs, one call, every
+output the call returns to WRF, measured with a double-call oracle), same-binary repeat identity,
+and a 7-day PASS against the CPU reference.
 
-## 0. Current performance status (2026-09-26, phase 18)
+## 0. Current performance status (2026-09-27, phase 18b)
 
-Real case, specified BCs, **4 x A100 (Derecho)**, `radt=5` min, radiation on, adaptive dt (it
-sits at its cap: 40 s at 5 km for all 15,120 steps of the 7-day run). Palindrome A/Bs in one job
-against the phase-17 binary S2 (`d417be8d`); record
-`diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §10.3 and §12.
+Real case, specified BCs, **4 x A100 (Derecho)**, `radt=5` min, radiation on, adaptive dt (40 s cap
+at 5 km). Palindrome A/Bs in one job; record
+`diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §12-13.
 
-| case | S2 mean | **HEAD mean** | change | HEAD ordinary | HEAD radiation step |
+| case | S2 (phase 17) | N16 | **current** | current vs N16 | radiation step, current |
 |---|---:|---:|---:|---:|---:|
-| 5 km 250x250x60 (A/B 7600545) | 0.29569 | **0.17609** | **-40.45%** | 0.14219 | 0.41829 |
-| 2.5 km 500x500x60 (A/B 7602401) | 0.64771 | **0.38823** | **-40.06%** | 0.32386 | 1.39990 |
-| 1 km 1000x1000x60 (job 7602402) | 1.757 | **1.281** | **-27.1%** | 1.196 | 5.38 |
+| 5 km 250x250x60 (A/B 7621399) | 0.29569 | 0.16112 | **0.11719** | **-27.3%** | 0.27699 |
+| 2.5 km 500x500x60 (A/B 7621400) | 0.64771 | 0.32711 | **0.23642** | **-27.7%** | 0.88473 |
+| 1 km 1000x1000x60 (job 7621401) | 1.757 | 1.0643 | **0.8026** | **-24.6%** | |
 
-**N16** (commit `3eb5d612e`, after HEAD): both Noah-MP maps and six surface-driver loops on the
-device together, bit identical to HEAD; mean step 0.16182 s at 5 km (-8.43%), 0.32684 s at 2.5 km
-(-15.15%), 1.0635 s at 1 km (-16.90%); 4 x A100 is then 1.32x the CPU node at 5 km. Not yet in the
-production binary.
+The S2 column comes from earlier jobs (7600545, 7602401, 7602402), so S2-to-current is indicative.
+The current build is **bit identical to N16** at all three resolutions and over the 7-day 5 km run;
+N16 passed the 7-day verification against the CPU reference (ratios 1.004-1.021).
 
-HEAD = commit `88b8122d3`: radiation rewrite (`d0bdcd426`, `3614a6a87`, `88b8122d3`) + YSU N8
-(`dd027afe6`), binary `1dc82e79`. The 1 km row needs `NVCOMPILER_ACC_POOL_THRESHOLD` (section
-4e); without it HEAD's 1 km mean step is 3.549 s.
+What is in it, beyond N16: HRD (Noah-MP zero-land tiles no longer prefetch every input to the host
+each step; accumulator/option loops and surface diagnostics on the device), CDD (ten
+`cal_deform_and_div` edge loops on the device), SER (OpenACC sync queue merged into queue 1, then
+batched routine-exit drains), RAD13 (LW descriptor-free wrappers, McICA setup and ozone on the
+device) and H2 (the 0-ULP clear-sky part of a fused SW solver). The 1 km row needs
+`NVCOMPILER_ACC_POOL_THRESHOLD` (section 4e).
 
-**Against the CPU, 5 km, same case and window:** pristine WRF 4.8.0, ifort, 128 ranks, mean 0.2143
-s, ordinary 0.1541 s, radiation step 0.6444 s. 4 x A100 is **1.22x faster on the mean step** and
-1.08x on the ordinary step; before phase 18 the CPU node was 1.38x faster.
+**Against the CPU, 5 km, same case and window:** pristine WRF 4.8.0, ifort, 128 ranks, mean 0.2143 s.
+4 x A100 is **1.83x faster on the mean step** (it was 1.22x at phase-18 HEAD, and the CPU node was
+1.38x faster before phase 18).
 
-**Where the remaining step goes (5 km, HEAD, nsys, per GPU):** kernels 89.7 ms per step, of which
-radiation 33%, dynamics 39%, Noah-MP 8% (the 5 km domain is all water), YSU 6%, halo pack 5%.
-The GPU is idle ~58% of an ordinary step; that idle time did not change in phase 18. Its largest
-parts are halo `MPI_Wait` (~95% of it is waiting for the partner, not transfer) and the surface
-driver's Noah-MP host maps. Radiation has at most -10.6% of the mean step left (RRTMGP.jl density).
+**Rejected under the 1-ULP rule** (tracks kept for a retry): the fused cloudy-sky SW solver (up to
+4,068 ULP in `RTHRATENSW`) and the staged YSU kernel (`delta` 2 ULP; tendencies far more). Both
+were bit identical with FMA contraction off and passed 7-day runs, which is why the rule requires
+a per-call oracle.
 
-**Production arms (2026-09-26):** rebuilt from the branch as `c43dbbe4` (output byte-identical to
-the HEAD track binary, A/B 7611192) and staged into 8 of the 9 arms; the old binary is in each arm's
-`bin/prev_adf15847/`. `real_case_1km_derecho_4a100` is held on `adf15847` because its 7-day chain is
-at segment 5 of 14 on it. HEAD's 5 km 7-day run passed verification against the CPU reference.
+**Production:** `real_case_multires_derecho_build/` is rebuilt from this branch and staged into 8 of
+the 9 arms (see its `provenance/SOURCE_REFRESH.txt`); `real_case_1km_derecho_4a100` stays on an
+older binary because its 7-day chain was started on it.
 
 ### Phases 14-16: the ordinary step, radiation off (2026-09-19)
 
@@ -114,7 +113,11 @@ extra per call a further -76.3% (1.1648 -> 0.2761 s at 5 km).
 - **Phase 16 stage 2b (dropping the routine-exit drains) RACES.** NVHPC does **not** serialise
   the OpenACC async queue against the synchronous one. Two runs of the same stage-2b binary
   differed in 57 variables with radiation on. Zero cross-stream overlap in a trace proves
-  nothing — only removing the synchronisation tests it. A correct 2b is worth ~2.4%.
+  nothing — only removing the synchronisation tests it. **Fixed in phase 18b (SER):**
+  `acc_set_cuda_stream(1, acc_get_cuda_stream(acc_async_sync))` in `wrf_init` puts both queues on
+  one stream (a unit test went from 27,964 of 81,920 stale reads to 0), after which the drains are
+  skipped only inside explicit batches that end in `!$acc wait(1)`. Measured gain 0.1-1.0%, not the
+  ~2.4% the phase-16 price suggested.
 - **Phase 16 stage 1 (overlap exchange with interior compute) is +1.5% SLOWER** as built. It is
   correct and bit identical; it just targeted the 6th largest exchange (1.4%) for a 1.5% cost.
 

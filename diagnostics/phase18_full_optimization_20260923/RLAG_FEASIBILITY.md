@@ -1,5 +1,9 @@
 # R-LAG feasibility from the CPU controls (2026-09-23)
 
+> **R-LAG STOPPED 2026-09-26** (project owner). The fit below passed with the GPUs idle; with them
+> busy, host contention costs +28.3% on the GPU step, more than the 16–19% of radiation left on the
+> critical path. See `PHASE18_LESSONS_AND_PLAN.md` §12.2.
+
 RRTMG cost per radiation call = median radiation step - median ordinary step (radiation every 8th
 step at dt = 40 s), 5 km, 128 CPU ranks, same namelist, 60 h (5400 steps) each:
 

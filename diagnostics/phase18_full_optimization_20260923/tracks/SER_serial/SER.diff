@@ -1,0 +1,375 @@
+--- N16_noahmp_maps/tree/WRFV4.8.0/main/module_wrf_top.F	2026-08-24 19:54:43.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/main/module_wrf_top.F	2026-09-26 20:31:10.000000000 -0600
+@@ -144,6 +144,9 @@
+ #ifdef _ACCEL
+      use accel_lib
+ #endif
++#ifdef WRF_OPENACC
++     use openacc, only : acc_set_cuda_stream, acc_get_cuda_stream, acc_async_sync
++#endif
+      LOGICAL, OPTIONAL, INTENT(IN) :: no_init1
+      INTEGER i, myproc, nproc, hostid, loccomm, ierr, buddcounter, mydevice, save_comm
+      INTEGER, ALLOCATABLE :: hostids(:), budds(:)
+@@ -222,6 +225,16 @@
+    CALL check_nml_consistency
+    CALL set_physics_rconfigs
+ 
++#ifdef WRF_OPENACC
++   ! SER (phase 18): run async queue 1 on the CUDA stream of the synchronous queue.  NVHPC gives
++   ! the two queues different streams and does NOT order them against each other (phase 16
++   ! stage 2b race; reproduced in diagnostics/.../tracks/SER_serial/unit/stream_merge2.F90).
++   ! With one stream every synchronous construct, update and data operation is ordered after
++   ! queued async(1) work by CUDA itself; async(1) launches stay non-blocking.
++!$acc wait
++   CALL acc_set_cuda_stream( 1, acc_get_cuda_stream( acc_async_sync ) )
++#endif
++
+ #ifdef _ACCEL
+    buddcounter = 1
+    mydevice = 0
+--- N16_noahmp_maps/tree/WRFV4.8.0/share/module_bc.F	2026-09-20 13:01:54.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/share/module_bc.F	2026-09-26 20:36:31.000000000 -0600
+@@ -34,6 +34,13 @@
+    INTEGER, PARAMETER            :: bdyzone_x = bdyzone
+    INTEGER, PARAMETER            :: bdyzone_y = bdyzone
+ 
++!  SER (phase 18): .TRUE. only inside an explicit batch in a caller (solve_em small steps,
++!  rk_tendency / rk_scalar_tend / init_zero_tendency zero_tend blocks).  While it is set, the
++!  routine-exit async(1) drains of the fully ported queue-1 routines listed in the SER record are
++!  skipped; every batch ends with its own !$acc wait(1) and resets it.  Requires async queue 1 to
++!  share the synchronous queue's CUDA stream (module_wrf_top.F, wrf_init).
++   LOGICAL, SAVE                 :: ser_skip_exit_drain = .FALSE.
++
+    INTERFACE stuff_bdy
+      MODULE PROCEDURE stuff_bdy_new , stuff_bdy_old
+    END INTERFACE
+@@ -677,7 +684,9 @@
+ 
+        END IF
+ 
++   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+    !$acc wait(1)
++   END IF
+    END SUBROUTINE set_physical_bc2d
+ 
+ !-----------------------------------
+@@ -1173,7 +1182,9 @@
+ 
+       END IF periodicity_y
+ 
++   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+    !$acc wait(1)
++   END IF
+    END SUBROUTINE set_physical_bc3d
+ 
+    SUBROUTINE init_module_bc
+@@ -2149,7 +2160,9 @@
+       ENDIF
+     ENDIF
+ 
++   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+    !$acc wait(1)
++   END IF
+    END SUBROUTINE spec_bdyupdate
+ !------------------------------------------------------------------------
+    SUBROUTINE spec_bdy_final   ( field, mu, c1, c2, msf,               &
+@@ -2442,7 +2455,9 @@
+       ENDIF
+     ENDIF
+ 
++   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+    !$acc wait(1)
++   END IF
+    END SUBROUTINE zero_grad_bdy
+ !------------------------------------------------------------------------
+ 
+--- N16_noahmp_maps/tree/WRFV4.8.0/dyn_em/module_bc_em.F	2026-09-20 13:01:54.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/dyn_em/module_bc_em.F	2026-09-26 20:36:31.000000000 -0600
+@@ -5,7 +5,7 @@
+ 
+    USE module_bc, ONLY: set_physical_bc2d, set_physical_bc3d, spec_bdytend, &
+                         spec_bdytend_perturb, relax_bdytend_tile, relax_bdytend, &
+-                        spec_bdytend_perturb_chem
++                        spec_bdytend_perturb_chem, ser_skip_exit_drain
+    USE module_configure, ONLY: grid_config_rec_type
+    USE module_wrf_error
+    USE module_model_constants, ONLY: R_d, R_v, T0
+@@ -163,7 +163,9 @@
+       ENDIF
+     ENDIF
+ 
++   IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+    !$acc wait(1)
++   END IF
+    END SUBROUTINE spec_bdyupdate_ph
+ 
+ !------------------------------------------------------------------------
+--- N16_noahmp_maps/tree/WRFV4.8.0/dyn_em/module_small_step_em.F	2026-09-20 13:01:54.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/dyn_em/module_small_step_em.F	2026-09-26 20:36:31.000000000 -0600
+@@ -10,6 +10,7 @@
+ 
+    USE module_configure
+    USE module_model_constants
++   USE module_bc, ONLY : ser_skip_exit_drain
+ 
+ CONTAINS
+ 
+@@ -309,7 +310,9 @@
+       ENDDO
+       ENDDO
+ 
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE small_step_prep
+ 
+ !-------------------------------------------------------------------------
+@@ -460,7 +463,9 @@
+   ENDDO
+   ENDDO
+ 
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE small_step_finish
+ 
+ !-----------------------------------------------------------------------
+@@ -599,7 +604,9 @@
+        ENDDO
+        ENDDO
+      END IF
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE calc_p_rho
+ !----------------------------------------------------------------------
+ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
+@@ -689,7 +696,9 @@
+           gamma(i,kde,j) = c*alpha(i,kde,j)
+         ENDDO
+       ENDDO outer_j_loop
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE calc_coef_w
+ !----------------------------------------------------------------------
+ SUBROUTINE advance_uv ( u, ru_tend, v, rv_tend,        &
+@@ -983,12 +992,12 @@
+   ENDDO
+   ENDDO
+   ENDDO
+-  !$acc wait(1)
+   ! The check for j_start_vp and j_end_vp makes sure that the edges in v
+   ! are not updated.  Let's add a polar boundary condition check here for
+   ! safety to ensure that v at the poles never gets to be non-zero in the
+   ! small time steps.
+   IF (config_flags%polar) THEN
++  !$acc wait(1)   ! SER: moved inside the IF; the host loops below are the only reader
+      IF (jts == jds) THEN
+         DO k = k_start, k_end
+         DO i = i_start, i_end
+@@ -1004,7 +1013,9 @@
+         ENDDO
+      END IF
+   END IF
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE advance_uv
+ !---------------------------------------------------------------------
+ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
+@@ -1239,7 +1250,9 @@
+      ENDDO
+      ENDDO
+    ENDDO
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE advance_mu_t
+           
+ !------------------------------------------------------------
+@@ -1733,7 +1746,9 @@
+   ENDIF
+ 
+ 
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE sumflux
+ 
+ !---------------------------------------------------------------------
+--- N16_noahmp_maps/tree/WRFV4.8.0/dyn_em/module_big_step_utilities_em.F	2026-09-20 13:01:54.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/dyn_em/module_big_step_utilities_em.F	2026-09-26 20:36:31.000000000 -0600
+@@ -18,6 +18,7 @@
+        g3scheme, gflscheme,p_qv, param_first_scalar, p_qr, p_qc, DFI_FWD
+    USE module_configure, ONLY : grid_config_rec_type
+    USE module_wrf_error
++   USE module_bc, ONLY : ser_skip_exit_drain
+ 
+ CONTAINS
+ 
+@@ -351,7 +352,9 @@
+          ENDDO
+       END IF
+ 
++IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+ !$acc wait(1)
++END IF
+ END SUBROUTINE calc_mu_uv_1
+ 
+ !-------------------------------------------------------------------------------
+@@ -4893,7 +4896,9 @@
+       ENDDO
+       ENDDO
+ 
++      IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
+       !$acc wait(1)
++      END IF
+       END SUBROUTINE zero_tend
+ 
+ !-------------------------------------------------------------------------------
+--- N16_noahmp_maps/tree/WRFV4.8.0/dyn_em/module_em.F	2026-09-20 13:01:54.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/dyn_em/module_em.F	2026-09-26 20:36:31.000000000 -0600
+@@ -29,6 +29,7 @@
+    USE module_domain, ONLY : domain, get_ijk_from_grid
+ 
+    USE module_configure, ONLY: grid_config_rec_type, model_config_rec, model_to_grid_config_rec
++   USE module_bc, ONLY : ser_skip_exit_drain
+ 
+ CONTAINS
+ 
+@@ -367,6 +368,7 @@
+ !
+ !</DESCRIPTION>
+ 
++   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
+    CALL zero_tend ( ru_tend,                      &
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+@@ -416,6 +418,8 @@
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+                     its, ite, jts, jte, kts, kte )
++   !$acc wait(1)
++   ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+    CALL zero_tend2d( mu_tend,                  &
+                     ids, ide, jds, jde, 1, 1, &
+@@ -1252,6 +1256,7 @@
+ 
+    scalar_loop : DO im = scs, sce
+ 
++     ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
+      CALL zero_tend ( advect_tend(ims,kms,jms),     &
+                       ids, ide, jds, jde, kds, kde, &
+                       ims, ime, jms, jme, kms, kme, &
+@@ -1266,6 +1271,8 @@
+                       ids, ide, jds, jde, kds, kde, &
+                       ims, ime, jms, jme, kms, kme, &
+                       its, ite, jts, jte, kts, kte )
++     !$acc wait(1)
++     ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+      CALL nl_get_time_step ( 1, time_step )
+ 
+@@ -2022,6 +2029,7 @@
+ !</DESCRIPTION>
+ 
+ 
++   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
+    CALL zero_tend ( ru_tendf,                        &
+                     ids, ide, jds, jde, kds, kde,    &
+                     ims, ime, jms, jme, kms, kme,    &
+@@ -2051,12 +2059,15 @@
+                     ids, ide, jds, jde, kds, kde,    &
+                     ims, ime, jms, jme, kms, kme,    &
+                     its, ite, jts, jte, kts, kte     )
++   !$acc wait(1)
++   ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+    CALL zero_tend2d( mu_tendf,                        &
+                     ids, ide, jds, jde, kds, kds,    &
+                     ims, ime, jms, jme, kms, kms,    &
+                     its, ite, jts, jte, kts, kts     )
+ 
++   ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
+ !   DO im=PARAM_FIRST_SCALAR,n_moist
+    DO im=1,n_moist                      ! make sure first one is zero too
+       CALL zero_tend ( moist_tendf(ims,kms,jms,im),  &
+@@ -2088,6 +2099,8 @@
+                        ims, ime, jms, jme, kms, kme, &
+                        its, ite, jts, jte, kts, kte  )
+    ENDDO
++   !$acc wait(1)
++   ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+ END SUBROUTINE init_zero_tendency
+ 
+--- N16_noahmp_maps/tree/WRFV4.8.0/dyn_em/solve_em.F	2026-08-24 19:54:19.000000000 -0600
++++ SER_serial/tree/WRFV4.8.0/dyn_em/solve_em.F	2026-09-26 20:36:31.000000000 -0600
+@@ -726,6 +726,7 @@
+ #  include "PERIOD_BDY_EM_A.inc"
+ #endif
+ 
++     ser_skip_exit_drain = .TRUE.    ! SER batch: queue-1 exit drains skipped until the wait at its end
+ BENCH_START(set_phys_bc_tim)
+      !$OMP PARALLEL DO   &
+      !$OMP PRIVATE ( ij, ii, jj, kk )
+@@ -765,6 +766,7 @@
+                               k_start, k_end                )
+ 
+        IF (config_flags%polar) THEN 
++       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
+ 
+ !-------------------------------------------------------
+ ! lat-lon grid pole-point (v) specification (extrapolate v, rv to the pole)
+@@ -792,6 +794,8 @@
+      END DO
+      !$OMP END PARALLEL DO
+ BENCH_END(set_phys_bc_tim)
++     !$acc wait(1)
++     ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+      rk_step_is_one : IF (rk_step == 1) THEN ! only need to initialize diffusion tendencies
+ 
+@@ -1084,6 +1088,7 @@
+ !</pre>
+ !</DESCRIPTION>
+ 
++     ser_skip_exit_drain = .TRUE.    ! SER batch: queue-1 exit drains skipped until the wait at its end
+ BENCH_START(small_step_prep_tim)
+      !$OMP PARALLEL DO   &
+      !$OMP PRIVATE ( ij )
+@@ -1315,6 +1320,7 @@
+ !-----------------------------------------------------------
+ 
+        IF (config_flags%polar) THEN
++       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
+ 
+          CALL pxft ( grid=grid                                              &
+                ,lineno=__LINE__                                             &
+@@ -1427,6 +1433,7 @@
+ !-----------------------------------------------------------
+ 
+        IF ( (config_flags%polar) ) THEN
++       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
+ 
+          CALL pxft ( grid=grid                                               &
+                 ,lineno=__LINE__                                             &
+@@ -1537,6 +1544,7 @@
+ !-----------------------------------------------------------
+ 
+        IF ( (config_flags%polar) .AND. (config_flags%non_hydrostatic) ) THEN
++       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
+ 
+          CALL pxft ( grid=grid                                               &
+                 ,lineno=__LINE__                                             &
+@@ -1814,6 +1822,8 @@
+ 
+      END DO
+      !$OMP END PARALLEL DO
++     !$acc wait(1)
++     ser_skip_exit_drain = .FALSE.   ! SER batch end
+ 
+ !-----------------------------------------------------------
+ !  polar filter for full dynamics variables and time-averaged mass fluxes 

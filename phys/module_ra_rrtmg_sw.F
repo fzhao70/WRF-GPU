@@ -2073,6 +2073,8 @@
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n, ngbm    ! indices
+      integer(kind=im) :: iadv, seed_ierr              ! PHASE 18 RAD_density: device seed advance
+      real(kind=rb)    :: rnum_adv                     ! PHASE 18 RAD_density: discarded draw
 ! PHASE RRTMG SW step 4: per-thread state for the fused device walk.
       integer(kind=im) :: ks1, ks2, ks3, ks4, mt_index
       real(kind=rb)    :: rnum, rnum2, cdf_cur, cdf_prev
@@ -2138,7 +2140,11 @@
       overlap = icld
       Zo_inv(:) = 1._rb / decorr_len(:)
 
-! Ensure that cloud fractions are in bounds 
+! PHASE 18 RAD_density: clamp, seeds and iseed advance ON THE DEVICE, as in the LW generator
+! (5.5 ms/call of GPU idle before the walk kernel on the host version, nsys 7612797 N16 5 km).
+! The `stop` is raised on the host after the kernel if any column fails the pmid check.
+! Ensure that cloud fractions are in bounds
+!$acc parallel loop gang vector collapse(2) copyin(cld(1:ncol,1:nlay)) copyout(cldf)
       do ilev = 1, nlay
          do i = 1, ncol
             cldf(i,ilev) = cld(i,ilev)
@@ -2149,23 +2155,30 @@
       enddo
 
 ! ----- Create seed  --------
-   
+
 ! Advance randum number generator by changeseed values
-      if (irng.eq.0) then   
-! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.  
-! Must use pmid from bottom four layers. 
+      if (irng.eq.0) then
+! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.
+! Must use pmid from bottom four layers.
+         seed_ierr = 0
+!$acc parallel loop gang vector copyin(pmid(1:ncol,1:4)) copyout(seed1, seed2, seed3, seed4) &
+!$acc   private(iadv, rnum_adv) copy(seed_ierr) reduction(max:seed_ierr)
          do i=1,ncol
             if (pmid(i,1).lt.pmid(i,2)) then
-               stop 'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.'
+               seed_ierr = 1
             endif
             seed1(i) = (pmid(i,1) - int(pmid(i,1)))  * 1000000000_im
             seed2(i) = (pmid(i,2) - int(pmid(i,2)))  * 1000000000_im
             seed3(i) = (pmid(i,3) - int(pmid(i,3)))  * 1000000000_im
             seed4(i) = (pmid(i,4) - int(pmid(i,4)))  * 1000000000_im
-          enddo
-         do i=1,iseed
-            call kissvec(seed1, seed2, seed3, seed4, rand_num)
+!$acc loop seq
+            do iadv=1,iseed
+               call kissvec_s(seed1(i), seed2(i), seed3(i), seed4(i), rnum_adv)
+            enddo
          enddo
+         if (seed_ierr .ne. 0) then
+               stop 'MCICA_SUBCOL: KISSVEC SEED GENERATOR REQUIRES PMID FROM BOTTOM FOUR LAYERS.'
+         endif
       elseif (irng.eq.1) then
          seed1(:) = 0_im
          seed2(:) = 0_im
@@ -9732,36 +9745,27 @@
       real(kind=rb) :: tblind, ze1
       real(kind=rb) :: zclear, zcloud
       real(kind=rb) :: zdbtmc, zdbtmo, zf, zwf, tauorig, repclc
+! PHASE 18 RAD_density: per-layer values held in registers instead of sg_ pool arrays
+      logical :: lcld
+      real(kind=rb) :: tauc, omcc, gcc, tauo, omco, gco
+      real(kind=rb) :: refc, refdc, trac, tradc, refo, refdo, trao, trado
+      real(kind=rb) :: dbtc_nodel, dbt_nodel, dbtc, dbt
+      real(kind=rb) :: tdbtc_nodel, tdbt_nodel, tdbtc, tdbt
       repclc = 1.e-12_rb
+
+! PHASE 18 RAD_density: ONE top-down layer loop. spcvmc_sw's four layer loops and its two
+! reftra_sw calls, fused; each statement below is the original statement for that layer with
+! sg_X(islot,jk) replaced by a register where nothing downstream reads the pool copy.
+! MEASURED (nsys 7612797, N16, 5 km rank 0): this kernel (K_g) is 79.2 ms per radiation call,
+! 37% of all radiation GPU time; its 39 per-(column, g-point) level arrays are ~9.5 KB of scratch
+! per thread. Kept in the pool: what vrtqdr_sw_f reads (ref/refd/tra/trad/dbt/tdbt, rup/rupd,
+! clear and total) and what K_r reads (zfu/zfd/zcu/zcd, ztdbt_nodel/ztdbtc_nodel).
 
 ! Apply adjustment for correct Earth/Sun distance and zenith angle to incoming solar flux
             sp_zincflx(iw,icol) = adjflux(jb) * sp_zsflxzen(iw,icol) * prmu0
-!             zincflux = zincflux + adjflux(jb) * zsflxzen(iw) * prmu0           ! inactive
 
-! Compute layer reflectances and transmittances for direct and diffuse sources, 
-! first clear then cloudy
-
-! zrefc(jk)  direct albedo for clear
-! zrefo(jk)  direct albedo for cloud
-! zrefdc(jk) diffuse albedo for clear
-! zrefdo(jk) diffuse albedo for cloud
-! ztrac(jk)  direct transmittance for clear
-! ztrao(jk)  direct transmittance for cloudy
-! ztradc(jk) diffuse transmittance for clear
-! ztrado(jk) diffuse transmittance for cloudy
-!  
-! zref(jk)   direct reflectance
-! zrefd(jk)  diffuse reflectance
-! ztra(jk)   direct transmittance
-! ztrad(jk)  diffuse transmittance
-!
-! zdbtc(jk)  clear direct beam transmittance
-! zdbto(jk)  cloudy direct beam transmittance
-! zdbt(jk)   layer mean direct beam transmittance
-! ztdbt(jk)  total direct beam transmittance at levels
-
-! Clear-sky    
-!   TOA direct beam    
+! Clear-sky
+!   TOA direct beam
             sg_ztdbtc(islot,1)=1.0_rb
             sg_ztdbtc_nodel(islot,1)=1.0_rb
 !   Surface values
@@ -9772,9 +9776,9 @@
             sg_zrefdc(islot,klev+1)=palbd(ibm)
             sg_zrupc(islot,klev+1) =palbp(ibm)
             sg_zrupdc(islot,klev+1)=palbd(ibm)
-           
-! Total sky    
-!   TOA direct beam    
+
+! Total sky
+!   TOA direct beam
             sg_ztdbt(islot,1)=1.0_rb
             sg_ztdbt_nodel(islot,1)=1.0_rb
 !   Surface values
@@ -9785,70 +9789,40 @@
             sg_zrefd(islot,klev+1)=palbd(ibm)
             sg_zrup(islot,klev+1) =palbp(ibm)
             sg_zrupd(islot,klev+1)=palbd(ibm)
-    
-! Top of layer loop
+
+! running level products (the level-1 values stored above)
+            tdbtc_nodel = 1.0_rb
+            tdbt_nodel = 1.0_rb
+            tdbtc = 1.0_rb
+            tdbt = 1.0_rb
+
             do jk=1,klev
-
-! Note: two-stream calculations proceed from top to bottom; 
-!   RRTMG_SW quantities are given bottom to top and are reversed here
-
                ikl=klev+1-jk
 
-! Set logical flag to do REFTRA calculation
-!   Do REFTRA for all clear layers
-               sg_lrtchkclr(islot,jk)=.true.
+! (original loop 1) flags, clear-sky optics incl. aerosols, pre-delta-scaling direct beam
+               lcld = (pcldfmc(ikl,iw) > repclc)
+               tauc = sp_ztaur(ikl,iw,icol) + sp_ztaug(ikl,iw,icol) + ptaua(ikl,ibm)
+               omcc = sp_ztaur(ikl,iw,icol) * 1.0_rb + ptaua(ikl,ibm) * pomga(ikl,ibm)
+               gcc = pasya(ikl,ibm) * pomga(ikl,ibm) * ptaua(ikl,ibm) / omcc
+               omcc = omcc / tauc
 
-!   Do REFTRA only for cloudy layers in profile, since already done for clear layers
-               sg_lrtchkcld(islot,jk)=.false.
-               sg_lrtchkcld(islot,jk)=(pcldfmc(ikl,iw) > repclc)
-
-! Clear-sky optical parameters - this section inactive     
-!   Original
-!               ztauc(jk) = ztaur(ikl,iw) + ztaug(ikl,iw)
-!               zomcc(jk) = ztaur(ikl,iw) / ztauc(jk)
-!               zgcc(jk) = 0.0001_rb
-!   Total sky optical parameters        
-!               ztauo(jk) = ztaur(ikl,iw) + ztaug(ikl,iw) + ptaucmc(ikl,iw)
-!               zomco(jk) = ptaucmc(ikl,iw) * pomgcmc(ikl,iw) + ztaur(ikl,iw)
-!               zgco (jk) = (ptaucmc(ikl,iw) * pomgcmc(ikl,iw) * pasycmc(ikl,iw) + &
-!                           ztaur(ikl,iw) * 0.0001_rb) / zomco(jk)
-!               zomco(jk) = zomco(jk) / ztauo(jk)
-
-! Clear-sky optical parameters including aerosols
-               sg_ztauc(islot,jk) = sp_ztaur(ikl,iw,icol) + sp_ztaug(ikl,iw,icol) + ptaua(ikl,ibm)
-               sg_zomcc(islot,jk) = sp_ztaur(ikl,iw,icol) * 1.0_rb + ptaua(ikl,ibm) * pomga(ikl,ibm)
-               sg_zgcc(islot,jk) = pasya(ikl,ibm) * pomga(ikl,ibm) * ptaua(ikl,ibm) / sg_zomcc(islot,jk)
-               sg_zomcc(islot,jk) = sg_zomcc(islot,jk) / sg_ztauc(islot,jk)
-
-! Pre-delta-scaling clear and cloudy direct beam transmittance (must use 'orig', unscaled cloud OD)       
-!   \/\/\/ This block of code is only needed for direct beam calculation
-!     
                zclear = 1.0_rb - pcldfmc(ikl,iw)
                zcloud = pcldfmc(ikl,iw)
 
-! Clear
-!                zdbtmc = exp(-ztauc(jk) / prmu0)
-
-! Use exponential lookup table for transmittance, or expansion of 
-! exponential for low tau
-               ze1 = sg_ztauc(islot,jk) / prmu0
+               ze1 = tauc / prmu0
                if (ze1 .le. od_lo) then
                   zdbtmc = 1._rb - ze1 + 0.5_rb * ze1 * ze1
-               else 
+               else
                   tblind = ze1 / (bpade + ze1)
                   itind = tblint * tblind + 0.5_rb
                   zdbtmc = exp_tbl(itind)
                endif
 
-               sg_zdbtc_nodel(islot,jk) = zdbtmc
-               sg_ztdbtc_nodel(islot,jk+1) = sg_zdbtc_nodel(islot,jk) * sg_ztdbtc_nodel(islot,jk)
+               dbtc_nodel = zdbtmc
+               tdbtc_nodel = dbtc_nodel * tdbtc_nodel
+               sg_ztdbtc_nodel(islot,jk+1) = tdbtc_nodel
 
-! Clear + Cloud
-               tauorig = sg_ztauc(islot,jk) + ptaormc(ikl,iw)
-!                zdbtmo = exp(-tauorig / prmu0)
-
-! Use exponential lookup table for transmittance, or expansion of 
-! exponential for low tau
+               tauorig = tauc + ptaormc(ikl,iw)
                ze1 = tauorig / prmu0
                if (ze1 .le. od_lo) then
                   zdbtmo = 1._rb - ze1 + 0.5_rb * ze1 * ze1
@@ -9858,22 +9832,31 @@
                   zdbtmo = exp_tbl(itind)
                endif
 
-               sg_zdbt_nodel(islot,jk) = zclear*zdbtmc + zcloud*zdbtmo
-               sg_ztdbt_nodel(islot,jk+1) = sg_zdbt_nodel(islot,jk) * sg_ztdbt_nodel(islot,jk)
-!   /\/\/\ Above code only needed for direct beam calculation
+               dbt_nodel = zclear*zdbtmc + zcloud*zdbtmo
+               tdbt_nodel = dbt_nodel * tdbt_nodel
+               sg_ztdbt_nodel(islot,jk+1) = tdbt_nodel
+
+! (original loop 2) delta scaling - clear
+               zf = gcc * gcc
+               zwf = omcc * zf
+               tauc = (1.0_rb - zwf) * tauc
+               omcc = (omcc - zwf) / (1.0_rb - zwf)
+               gcc = (gcc - zf) / (1.0_rb - zf)
+
+! (H2) clear-sky reftra for this layer (rad3), stored as N16's clear reftra_sw call does
+               call reftra_sw_lay(.true., gcc, prmu0, tauc, omcc, refc, refdc, trac, tradc)
+               sg_zrefc(islot,jk) = refc
+               sg_zrefdc(islot,jk) = refdc
+               sg_ztrac(islot,jk) = trac
+               sg_ztradc(islot,jk) = tradc
+! (H2) what N16's loop 3 and loop 4 read back from the pool
+               sg_ztauc(islot,jk) = tauc
+               sg_zomcc(islot,jk) = omcc
+               sg_zgcc(islot,jk) = gcc
+               sg_lrtchkcld(islot,jk) = lcld
             enddo
 
-! to vectorize the following loop
-            do jk=1, klev
-! Delta scaling - clear   
-               zf = sg_zgcc(islot,jk) * sg_zgcc(islot,jk)
-               zwf = sg_zomcc(islot,jk) * zf
-               sg_ztauc(islot,jk) = (1.0_rb - zwf) * sg_ztauc(islot,jk)
-               sg_zomcc(islot,jk) = (sg_zomcc(islot,jk) - zwf) / (1.0_rb - zwf)
-               sg_zgcc(islot,jk) = (sg_zgcc(islot,jk) - zf) / (1.0_rb - zf)
-            enddo
-
-
+! (H2) N16 code from here to vrtqdr, verbatim
 ! Total sky optical parameters (cloud properties already delta-scaled)
 !   Use this code if cloud properties are derived in rrtmg_sw_cldprop       
                if (icpr .ge. 1) then
@@ -9909,11 +9892,6 @@
                endif 
 
 ! End of layer loop
-
-! Clear sky reflectivities
-            call reftra_sw (klev, ldsp, islot, &
-                            sg_lrtchkclr, sg_zgcc, prmu0, sg_ztauc, sg_zomcc, &
-                            sg_zrefc, sg_zrefdc, sg_ztrac, sg_ztradc)
 
 ! Total sky reflectivities      
             call reftra_sw (klev, ldsp, islot, &
@@ -9971,24 +9949,272 @@
             enddo           
                  
 ! Vertical quadrature for clear-sky fluxes
+            call vrtqdr_sw_f(klev, ldsp, islot, &
+                             sg_zrefc, sg_zrefdc, sg_ztrac, sg_ztradc, &
+                             sg_zdbtc, sg_zrupc, sg_zrupdc, sg_ztdbtc, &
+                             sg_zcd, sg_zcu)
 
-            call vrtqdr_sw(klev, iw, ldsp, islot, &
-                           sg_zrefc, sg_zrefdc, sg_ztrac, sg_ztradc, &
-                           sg_zdbtc, sg_zrdndc, sg_zrupc, sg_zrupdc, sg_ztdbtc, &
-                           sg_zcd, sg_zcu, sg_ztdn)
-      
 ! Vertical quadrature for cloudy fluxes
-
-            call vrtqdr_sw(klev, iw, ldsp, islot, &
-                           sg_zref, sg_zrefd, sg_ztra, sg_ztrad, &
-                           sg_zdbt, sg_zrdnd, sg_zrup, sg_zrupd, sg_ztdbt, &
-                           sg_zfd, sg_zfu, sg_ztdn)
-
-! Upwelling and downwelling fluxes at levels
-!   Two-stream calculations go from top to bottom; 
-!   layer indexing is reversed to go bottom to top for output arrays
+            call vrtqdr_sw_f(klev, ldsp, islot, &
+                             sg_zref, sg_zrefd, sg_ztra, sg_ztrad, &
+                             sg_zdbt, sg_zrup, sg_zrupd, sg_ztdbt, &
+                             sg_zfd, sg_zfu)
 
       end subroutine spcvmc_sw_gpt
+
+! ---------------------------------------------------------------------------
+! PHASE 18 RAD_density: reftra_sw for ONE layer (its `do jk` body, verbatim, with the pool
+! element pX(islot,jk) as a scalar argument). kmodts = 2 exactly as reftra_sw.
+      subroutine reftra_sw_lay(lrtchk, zg_in, prmuz, zto1_in, zw_in, pref, prefd, ptra, ptrad)
+!$acc routine seq
+      logical, intent(in) :: lrtchk
+      real(kind=rb), intent(in) :: zg_in, prmuz, zto1_in, zw_in
+      real(kind=rb), intent(out) :: pref, prefd, ptra, ptrad
+      integer(kind=im) :: kmodts, itind
+      real(kind=rb) :: tblind
+      real(kind=rb) :: za, za1, za2
+      real(kind=rb) :: zbeta, zdend, zdenr, zdent
+      real(kind=rb) :: ze1, ze2, zem1, zem2, zemm, zep1, zep2
+      real(kind=rb) :: zg, zg3, zgamma1, zgamma2, zgamma3, zgamma4, zgt
+      real(kind=rb) :: zr1, zr2, zr3, zr4, zr5
+      real(kind=rb) :: zrk, zrk2, zrkg, zrm1, zrp, zrp1, zrpp
+      real(kind=rb) :: zsr3, zt1, zt2, zt3, zt4, zt5, zto1
+      real(kind=rb) :: zw, zwcrit, zwo
+      real(kind=rb) :: denom
+      real(kind=rb), parameter :: eps = 1.e-08_rb
+
+      zsr3=sqrt(3._rb)
+      zwcrit=0.9999995_rb
+      kmodts=2
+
+         if (.not.lrtchk) then
+            pref =0._rb
+            ptra =1._rb
+            prefd=0._rb
+            ptrad=1._rb
+         else
+            zto1=zto1_in
+            zw  =zw_in
+            zg  =zg_in
+
+! General two-stream expressions
+            zg3= 3._rb * zg
+            if (kmodts == 1) then
+               zgamma1= (7._rb - zw * (4._rb + zg3)) * 0.25_rb
+               zgamma2=-(1._rb - zw * (4._rb - zg3)) * 0.25_rb
+               zgamma3= (2._rb - zg3 * prmuz ) * 0.25_rb
+            else if (kmodts == 2) then
+               zgamma1= (8._rb - zw * (5._rb + zg3)) * 0.25_rb
+               zgamma2=  3._rb *(zw * (1._rb - zg )) * 0.25_rb
+               zgamma3= (2._rb - zg3 * prmuz ) * 0.25_rb
+            else if (kmodts == 3) then
+               zgamma1= zsr3 * (2._rb - zw * (1._rb + zg)) * 0.5_rb
+               zgamma2= zsr3 * zw * (1._rb - zg ) * 0.5_rb
+               zgamma3= (1._rb - zsr3 * zg * prmuz ) * 0.5_rb
+            end if
+            zgamma4= 1._rb - zgamma3
+
+! Recompute original s.s.a. to test for conservative solution
+            zwo = 0._rb
+            denom = 1._rb
+            if (zg .ne. 1._rb) denom = (1._rb - (1._rb - zw) * (zg / (1._rb - zg))**2)
+            if (zw .gt. 0._rb .and. denom .ne. 0._rb) zwo = zw / denom
+
+            if (zwo >= zwcrit) then
+! Conservative scattering
+
+               za  = zgamma1 * prmuz
+               za1 = za - zgamma3
+               zgt = zgamma1 * zto1
+
+! Homogeneous reflectance and transmittance,
+! collimated beam
+
+               ze1 = min ( zto1 / prmuz , 500._rb)
+               if (ze1 .le. od_lo) then
+                  ze2 = 1._rb - ze1 + 0.5_rb * ze1 * ze1
+               else
+                  tblind = ze1 / (bpade + ze1)
+                  itind = tblint * tblind + 0.5_rb
+                  ze2 = exp_tbl(itind)
+               endif
+
+               pref = (zgt - za1 * (1._rb - ze2)) / (1._rb + zgt)
+               ptra = 1._rb - pref
+
+! isotropic incidence
+
+               prefd = zgt / (1._rb + zgt)
+               ptrad = 1._rb - prefd
+
+! This is applied for consistency between total (delta-scaled) and direct (unscaled)
+! calculations at very low optical depths (tau < 1.e-4) when the exponential lookup
+! table returns a transmittance of 1.0.
+               if (ze2 .eq. 1.0_rb) then
+                  pref = 0.0_rb
+                  ptra = 1.0_rb
+                  prefd = 0.0_rb
+                  ptrad = 1.0_rb
+               endif
+
+            else
+! Non-conservative scattering
+
+               za1 = zgamma1 * zgamma4 + zgamma2 * zgamma3
+               za2 = zgamma1 * zgamma3 + zgamma2 * zgamma4
+               zrk = sqrt ( zgamma1**2 - zgamma2**2)
+               zrp = zrk * prmuz
+               zrp1 = 1._rb + zrp
+               zrm1 = 1._rb - zrp
+               zrk2 = 2._rb * zrk
+               zrpp = 1._rb - zrp*zrp
+               zrkg = zrk + zgamma1
+               zr1  = zrm1 * (za2 + zrk * zgamma3)
+               zr2  = zrp1 * (za2 - zrk * zgamma3)
+               zr3  = zrk2 * (zgamma3 - za2 * prmuz )
+               zr4  = zrpp * zrkg
+               zr5  = zrpp * (zrk - zgamma1)
+               zt1  = zrp1 * (za1 + zrk * zgamma4)
+               zt2  = zrm1 * (za1 - zrk * zgamma4)
+               zt3  = zrk2 * (zgamma4 + za1 * prmuz )
+               zt4  = zr4
+               zt5  = zr5
+
+! mji - reformulated code to avoid potential floating point exceptions
+               zbeta = (zgamma1 - zrk) / zrkg
+
+! Homogeneous reflectance and transmittance
+
+               ze1 = min ( zrk * zto1, 500._rb)
+               ze2 = min ( zto1 / prmuz , 500._rb)
+
+               if (ze1 .le. od_lo) then
+                  zem1 = 1._rb - ze1 + 0.5_rb * ze1 * ze1
+                  zep1 = 1._rb / zem1
+               else
+                  tblind = ze1 / (bpade + ze1)
+                  itind = tblint * tblind + 0.5_rb
+                  zem1 = exp_tbl(itind)
+                  zep1 = 1._rb / zem1
+               endif
+
+               if (ze2 .le. od_lo) then
+                  zem2 = 1._rb - ze2 + 0.5_rb * ze2 * ze2
+                  zep2 = 1._rb / zem2
+               else
+                  tblind = ze2 / (bpade + ze2)
+                  itind = tblint * tblind + 0.5_rb
+                  zem2 = exp_tbl(itind)
+                  zep2 = 1._rb / zem2
+               endif
+
+! collimated beam
+               zdenr = zr4*zep1 + zr5*zem1
+               zdent = zt4*zep1 + zt5*zem1
+               if (zdenr .ge. -eps .and. zdenr .le. eps) then
+                  pref = eps
+                  ptra = zem2
+               else
+                  pref = zw * (zr1*zep1 - zr2*zem1 - zr3*zem2) / zdenr
+                  ptra = zem2 - zem2 * zw * (zt1*zep1 - zt2*zem1 - zt3*zep2) / zdent
+               endif
+
+! diffuse beam
+               zemm = zem1*zem1
+               zdend = 1._rb / ( (1._rb - zbeta*zemm ) * zrkg)
+               prefd =  zgamma2 * (1._rb - zemm) * zdend
+               ptrad =  zrk2*zem1*zdend
+
+            endif
+
+         endif
+
+      end subroutine reftra_sw_lay
+
+! ---------------------------------------------------------------------------
+! PHASE 18 RAD_density: vrtqdr_sw with the top-to-bottom pass and the flux loop fused, so the
+! level values ztdn(jk) / prdnd(jk) live in registers (tdn / rdnd). The bottom-to-top pass is
+! verbatim. Every statement is vrtqdr_sw's, for the same level, with the same operand order.
+      subroutine vrtqdr_sw_f(klev, ldsp, islot, &
+                             pref, prefd, ptra, ptrad, &
+                             pdbt, prup, prupd, ptdbt, &
+                             pfd, pfu)
+!$acc routine seq
+      integer(kind=im), intent (in) :: klev
+      integer(kind=im), intent (in) :: ldsp, islot
+      real(kind=rb), intent(in) :: pref(ldsp,klev+1)
+      real(kind=rb), intent(in) :: prefd(ldsp,klev+1)
+      real(kind=rb), intent(in) :: ptra(ldsp,klev+1)
+      real(kind=rb), intent(in) :: ptrad(ldsp,klev+1)
+      real(kind=rb), intent(in) :: pdbt(ldsp,klev+1)
+      real(kind=rb), intent(in) :: ptdbt(ldsp,klev+1)
+      real(kind=rb), intent(inout) :: prup(ldsp,klev+1)
+      real(kind=rb), intent(inout) :: prupd(ldsp,klev+1)
+      real(kind=rb), intent(inout) :: pfd(ldsp,klev+1)
+      real(kind=rb), intent(inout) :: pfu(ldsp,klev+1)
+      integer(kind=im) :: ikp, ikx, jk
+      real(kind=rb) :: zreflect, tdn, rdnd, tdn_n, rdnd_n
+
+! Link lowest layer with surface
+      zreflect = 1._rb / (1._rb - prefd(islot,klev+1) * prefd(islot,klev))
+      prup(islot,klev) = pref(islot,klev) + (ptrad(islot,klev) * &
+                 ((ptra(islot,klev) - pdbt(islot,klev)) * prefd(islot,klev+1) + &
+                   pdbt(islot,klev) * pref(islot,klev+1))) * zreflect
+      prupd(islot,klev) = prefd(islot,klev) + ptrad(islot,klev) * ptrad(islot,klev) * &
+                    prefd(islot,klev+1) * zreflect
+
+! Pass from bottom to top
+      do jk = 1,klev-1
+         ikp = klev+1-jk
+         ikx = ikp-1
+         zreflect = 1._rb / (1._rb -prupd(islot,ikp) * prefd(islot,ikx))
+         prup(islot,ikx) = pref(islot,ikx) + (ptrad(islot,ikx) * &
+                   ((ptra(islot,ikx) - pdbt(islot,ikx)) * prupd(islot,ikp) + &
+                     pdbt(islot,ikx) * prup(islot,ikp))) * zreflect
+         prupd(islot,ikx) = prefd(islot,ikx) + ptrad(islot,ikx) * ptrad(islot,ikx) * &
+                      prupd(islot,ikp) * zreflect
+      enddo
+
+! Upper boundary conditions (level 1)
+      tdn = 1._rb
+      rdnd = 0._rb
+! Up and down-welling fluxes at level 1
+      zreflect = 1._rb / (1._rb - rdnd * prupd(islot,1))
+      pfu(islot,1) = (ptdbt(islot,1) * prup(islot,1) + &
+                   (tdn - ptdbt(islot,1)) * prupd(islot,1)) * zreflect
+      pfd(islot,1) = ptdbt(islot,1) + (tdn - ptdbt(islot,1)+ &
+                   ptdbt(islot,1) * prup(islot,1) * rdnd) * zreflect
+! level 2
+      tdn = ptra(islot,1)
+      rdnd = prefd(islot,1)
+
+! Pass from top to bottom, fluxes at level jk, then level jk+1
+      do jk = 2,klev
+         zreflect = 1._rb / (1._rb - rdnd * prupd(islot,jk))
+         pfu(islot,jk) = (ptdbt(islot,jk) * prup(islot,jk) + &
+                      (tdn - ptdbt(islot,jk)) * prupd(islot,jk)) * zreflect
+         pfd(islot,jk) = ptdbt(islot,jk) + (tdn - ptdbt(islot,jk)+ &
+                      ptdbt(islot,jk) * prup(islot,jk) * rdnd) * zreflect
+
+         zreflect = 1._rb / (1._rb - prefd(islot,jk) * rdnd)
+         tdn_n = ptdbt(islot,jk) * ptra(islot,jk) + &
+                    (ptrad(islot,jk) * ((tdn - ptdbt(islot,jk)) + &
+                     ptdbt(islot,jk) * pref(islot,jk) * rdnd)) * zreflect
+         rdnd_n = prefd(islot,jk) + ptrad(islot,jk) * ptrad(islot,jk) * &
+                      rdnd * zreflect
+         tdn = tdn_n
+         rdnd = rdnd_n
+      enddo
+
+! Up and down-welling fluxes at level klev+1
+      jk = klev+1
+      zreflect = 1._rb / (1._rb - rdnd * prupd(islot,jk))
+      pfu(islot,jk) = (ptdbt(islot,jk) * prup(islot,jk) + &
+                   (tdn - ptdbt(islot,jk)) * prupd(islot,jk)) * zreflect
+      pfd(islot,jk) = ptdbt(islot,jk) + (tdn - ptdbt(islot,jk)+ &
+                   ptdbt(islot,jk) * prup(islot,jk) * rdnd) * zreflect
+
+      end subroutine vrtqdr_sw_f
 
       subroutine spcvmc_sw &
             (nlayers, istart, iend, icpr, iout, &
@@ -10873,6 +11099,20 @@
 ! Public subroutines
 !------------------------------------------------------------------
 
+! PHASE 18 RAD_density: device-side call wrapper for K_g. Passing the sr_ pool sections straight
+! from the compute construct cost 11 host-built descriptor round trips per 1,024-column chunk
+! (176 synchronous DtoH copies per call, nsys 7612797); here they are formed in device code.
+! The call statement is K_g's, verbatim.
+      subroutine rsw_kg_col(nlayers, iw_g, ibm_g, cossza_g, icol_g, islot_g, ld_g)
+!$acc routine seq
+      integer(kind=im), intent(in) :: nlayers, iw_g, ibm_g, icol_g, islot_g, ld_g
+      real(kind=rb), intent(in) :: cossza_g
+               call spcvmc_sw_gpt(nlayers, 1, iw_g, ibm_g+15, ibm_g, sr_albdif(:,icol_g), sr_albdir(:,icol_g), &
+                    sr_zcldfmc(:,:,icol_g), sr_ztaucmc(:,:,icol_g), sr_zasycmc(:,:,icol_g), sr_zomgcmc(:,:,icol_g), &
+                    sr_ztaormc(:,:,icol_g), sr_ztaua(:,:,icol_g), sr_zasya(:,:,icol_g), sr_zomga(:,:,icol_g), &
+                    cossza_g, sr_adjflux(:,icol_g), icol_g, islot_g, ld_g)
+      end subroutine rsw_kg_col
+
       subroutine rrtmg_sw &
             (ncol    ,nlay    ,icld    , &
              play    ,plev    ,tlay    ,tlev    ,tsfc   , &
@@ -11652,10 +11892,7 @@
                enddo
                cossza_g = coszen(icol_g)
                if (cossza_g .le. zepzen) cossza_g = zepzen
-               call spcvmc_sw_gpt(nlayers, 1, iw_g, ibm_g+15, ibm_g, sr_albdif(:,icol_g), sr_albdir(:,icol_g), &
-                    sr_zcldfmc(:,:,icol_g), sr_ztaucmc(:,:,icol_g), sr_zasycmc(:,:,icol_g), sr_zomgcmc(:,:,icol_g), &
-                    sr_ztaormc(:,:,icol_g), sr_ztaua(:,:,icol_g), sr_zasya(:,:,icol_g), sr_zomga(:,:,icol_g), &
-                    cossza_g, sr_adjflux(:,icol_g), icol_g, islot_g, ld_g)
+               call rsw_kg_col(nlayers, iw_g, ibm_g, cossza_g, icol_g, islot_g, ld_g)   ! PHASE 18 RAD_density
             enddo
          enddo
 !$acc parallel loop gang vector collapse(2) &

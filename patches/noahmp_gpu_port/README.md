@@ -142,3 +142,35 @@ whole-wrfout **byte-identical** to HEAD at 5, 2.5 and 1 km; same-arm repeats ide
 | 1 km 1000x1000x60 (job 7610888) | 1.2798 s | 1.0635 s | **-16.90%** |
 
 Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §12.7 and §12.9.
+
+## 05 - host readers on the device (phase 18b, HRD)
+
+`05_host_readers_on_device.patch`. Applies on top of 04 with `--fuzz=0 -p0`; touches
+`NoahmpWRFmainMod.F90` and `NoahmpGpuDriverMod.F90`:
+
+* `NoahmpGpuRun`, zero-land tile (`ncol == 0`): `NoahmpGpuInputsToHost` is skipped when the inputs are
+  device-resident. Under `-gpu=mem:managed` its ~50 `update host` directives are whole-domain
+  prefetches whose pages the device map kernels fault straight back; host readers stay coherent.
+  On the all-water real-case domains every tile takes this path every step.
+* the input map's nine `ACC_*` accumulator copies and the per-column option loop (soil composition,
+  MP_* precipitation, wetland, SNICAR fields) run as `if(inputs_on_device)` device loops, one kernel
+  per option branch, optional arguments tested on the host.
+* the 11 static-field copies before `NoahmpDriverInputMapInit` stay on the host:
+  `NoahmpGpuCapable` reads XLAND/XICE/IVGTYP there.
+
+Committed together with the tracked `phys/module_surface_driver.F` changes (the sfc-diagnostics
+Q2/T2 loop and the no-irrigation RAINBL loop on the device; TH2 stays on a host loop because
+device powf differs by 1 ULP).
+
+Gates (4xA100 Derecho, palindrome A/Bs against N16 `00217eaf`; track
+`diagnostics/phase18_full_optimization_20260923/tracks/HRD_readers`, v2 binary `22fb141a`):
+whole-wrfout byte-identical to N16 at 5 and 2.5 km; with CDD (track `COMB_cdd_hrd`, `58cb4b49`)
+byte-identical at 5, 2.5 and 1 km and over the 7-day 5 km run (43/43 files, job 7614661).
+
+| case | N16 | HRD v2 | CDD + HRD |
+|---|---:|---:|---:|
+| 5 km (jobs 7614398 / 7614512) | 0.16210 s | 0.13731 s (-15.3%) | 0.13111 s (-19.4%) |
+| 2.5 km (7614399 / 7614513) | 0.32777 s | 0.26503 s (-19.1%) | 0.26023 s (-20.8%) |
+| 1 km (7614514) | 1.0651 s | - | 0.8313 s (-21.9%) |
+
+Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §13.

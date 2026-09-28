@@ -1,0 +1,38 @@
+#!/bin/bash
+#PBS -N n15_fin3_faults
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/measure/nsys/logs/n15_fin3_faults.pbs.log
+# N15: who reads the Noah-MP output fields on the host?  With the output map on the host (PROF_HEAD)
+# the map loop itself takes the faults (N13: NoahmpWRFmainMod.tmp.f90:750).  With it on the device
+# (NM_PROF = PROF_HEAD + phase-17 NM) the faults move to the next host readers.  Same node, 5 km,
+# 20 simulated minutes, 4 unquilted ranks (jump staging), CPU+GPU UVM fault tracing on every rank;
+# N15-N16 (2026-09-26): same harness, second pass = PROF_N16 (N16 + NVTX): where do the faults go once
+# both Noah-MP maps are on the device?  Labels kept as base/nm so fault_lines.py is unchanged.
+# fault_lines.py ranks faults per ordinary step by host source line and prints what NM adds.
+set -euo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W="$ROOT/diagnostics/phase18_full_optimization_20260923/measure/nsys"
+T="$ROOT/diagnostics/phase18_full_optimization_20260923/tracks"
+JOB_KIND=n15_fin3_faults
+BIN_DIR="$T/PROF_N16/bin"
+source "$W/profile_common.sh"
+job_init
+J0=$J
+for pass in base:PROF_N16 nm:PROF_FINAL3; do
+    label=${pass%%:*}; BIN_DIR="$T/${pass#*:}/bin"; J="$J0/$label"; mkdir -p "$J"
+    stage_case 5km jump 20 4
+    binary_preflight
+    [[ ${DRYRUN:-0} == 1 ]] && { echo "DRYRUN_STOP $label"; continue; }
+    run_environment
+    echo "PASS $label BIN_DIR=$BIN_DIR"
+    "${MPI_CMD[@]}" > wrf.log 2>&1
+    check_run
+    export_ranks
+done
+[[ ${DRYRUN:-0} == 1 ]] && exit 0
+python3 "$W/fault_lines.py" base="$J0/base/5km" nm="$J0/nm/5km" | tee "$J0/fault_lines.txt"

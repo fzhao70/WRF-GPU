@@ -676,7 +676,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_start .EQ. jds+1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor12(i,k,jds) = defor12(i,k,jds+1)
@@ -696,7 +696,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_end .EQ. jde-1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor12(i,k,jde) = defor12(i,k,jde-1)
@@ -734,7 +734,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_start .EQ. jds+1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor12(i,k,jds) = defor12(i,k,jds+1)
@@ -752,7 +752,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_end .EQ. jde-1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor12(i,k,jde) = defor12(i,k,jde-1)
@@ -818,7 +818,7 @@
     END DO
 
     j = j_start-1
-    !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
     DO k = kts, kte
     DO i = i_start, MIN( ite, ide-1 )
       hat(i,k,j) = w(i,k,j) / msfty(i,j)
@@ -1006,7 +1006,7 @@
     END DO
 
     j = j_start-1
-    !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
     DO k = kts, kte
     DO i = i_start, MIN( ite, ide-1 )
       hat(i,k,j) = w(i,k,j) / msftx(i,j)
@@ -1156,7 +1156,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_start .EQ. jds+1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor13(i,k,jds) = defor13(i,k,jds+1)
@@ -1180,7 +1180,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_end .EQ. jde-1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor13(i,k,jde) = defor13(i,k,jde-1)
@@ -1222,7 +1222,7 @@
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_start .EQ. jds+1) THEN
-      !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor13(i,k,jds) = defor13(i,k,jds+1)
@@ -1239,10 +1239,10 @@
         defor23(ide,k,j) = defor23(ide-1,k,j)
       END DO
       END DO
-      !$acc wait(1)
     END IF
 
     IF ( .NOT. config_flags%periodic_y .AND. j_end .EQ. jde-1) THEN
+!$acc parallel loop gang vector collapse(2) async(1)
       DO k = kts, kte
       DO i = its, ite
         defor13(i,k,jde) = defor13(i,k,jde-1)

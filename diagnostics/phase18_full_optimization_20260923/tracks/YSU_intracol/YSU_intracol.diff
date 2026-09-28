@@ -1,0 +1,1474 @@
+--- a/phys/module_ysu_gpu_workspace.F
++++ b/phys/module_ysu_gpu_workspace.F
+@@ -47,7 +47,18 @@
+    PRIVATE
+ 
+    PUBLIC :: ysu_ws_alloc, ysu_ws_free, ysu_ws_nslot, ysu_ws_levels, ysu_ws_bytes, &
+-             ysu_ws_zero_slot
++             ysu_ws_zero_slot, ysu_ws_alloc_staged
++!  Y-track (phase 18): arrays of the staged GPU path bl_ysu_gpu_staged (see below).
++   PUBLIC :: ws_dtodsd, ws_h_au, ws_h_al, ws_h_ad, ws_h_f, ws_h_r, ws_h_dsdz, ws_h_aul,        &
++             ws_q_au, ws_q_al, ws_q_ad, ws_q_adv, ws_q_f, ws_q_r, ws_q_dsdz, ws_q_aul,        &
++             ws_qc_f, ws_qc_aul, ws_qi_f, ws_qi_aul,                                          &
++             ws_m_au, ws_m_al, ws_m_ad, ws_m_ad1, ws_m_f1, ws_m_f2, ws_m_r1, ws_m_r2,         &
++             ws_m_dsdzu, ws_m_dsdzv, ws_m_aulu, ws_m_aulv,                                    &
++             ws_s_kpbl, ws_s_pblflg, ws_s_sfcflg, ws_s_cloudflg,                              &
++             ws_s_hpbl, ws_s_delta, ws_s_zl1, ws_s_ust3, ws_s_wstar3, ws_s_wstar3_2,          &
++             ws_s_zol1, ws_s_phih, ws_s_phim, ws_s_we, ws_s_hgamt, ws_s_hgamu, ws_s_hgamv,    &
++             ws_s_hfxpbl, ws_s_qfxpbl, ws_s_ufxpbl, ws_s_vfxpbl, ws_s_prpbl,                  &
++             ws_s_sflux, ws_s_wspd1, ws_s_rhox, ws_s_uoxl, ws_s_voxl
+    PUBLIC :: ws_thx, ws_thvx, ws_thlix, ws_del, ws_dza, ws_dzq, ws_xkzom, ws_xkzoh, ws_za,   &
+              ws_xkzh, ws_xkzm, ws_xkzq, ws_f1, ws_f2, ws_r1, ws_r2, ws_ad, ws_au, ws_cu,     &
+              ws_al, ws_zfac, ws_rhox2, ws_hgamt2, ws_ad1, ws_adv,                            &
+@@ -62,6 +73,9 @@
+    integer, save :: ysu_ws_nslot  = 0      ! concurrent column slots
+    integer, save :: ysu_ws_nlev   = 0      ! N  = kte-kts+1
+    integer, save :: ysu_ws_nlevm  = 0      ! Nm = kme-kms+1
++!  Which array set is allocated: 0 none, 1 = bl_ysu_col set (ysu_ws_alloc), 2 = staged set
++!  (ysu_ws_alloc_staged).  The 29 arrays shared by both sets are listed in ysu_ws_alloc_mode.
++   integer, save :: ysu_ws_mode   = 0
+ 
+ !  The 55 level vectors of bl_ysu_col, dimension (N, nslot).
+    real(kind=kind_phys), allocatable, save ::                                                &
+@@ -92,6 +106,39 @@
+    real(kind=kind_phys), allocatable, save :: ws_zq(:,:), ws_zq_1d(:,:), ws_aul(:,:)
+ !$acc declare create(ws_zq, ws_zq_1d, ws_aul)
+ 
++!  Y-track staged path.  Level arrays (nslot, N): one set per tridiagonal system so the
++!  heat, vapour, cloud water, cloud ice, u and v solves can run concurrently, plus the
++!  per-level values that cross a kernel boundary (dtodsd and the pbl-branch dsdz terms).
++   real(kind=kind_phys), allocatable, save ::                                                &
++      ws_dtodsd(:,:),                                                                        &
++      ws_h_au(:,:), ws_h_al(:,:), ws_h_ad(:,:), ws_h_f(:,:), ws_h_r(:,:), ws_h_dsdz(:,:),    &
++      ws_h_aul(:,:),                                                                         &
++      ws_q_au(:,:), ws_q_al(:,:), ws_q_ad(:,:), ws_q_adv(:,:), ws_q_f(:,:), ws_q_r(:,:),     &
++      ws_q_dsdz(:,:), ws_q_aul(:,:),                                                         &
++      ws_qc_f(:,:), ws_qc_aul(:,:), ws_qi_f(:,:), ws_qi_aul(:,:),                            &
++      ws_m_au(:,:), ws_m_al(:,:), ws_m_ad(:,:), ws_m_ad1(:,:), ws_m_f1(:,:), ws_m_f2(:,:),   &
++      ws_m_r1(:,:), ws_m_r2(:,:), ws_m_dsdzu(:,:), ws_m_dsdzv(:,:), ws_m_aulu(:,:),          &
++      ws_m_aulv(:,:)
++!$acc declare create(ws_dtodsd, ws_h_au, ws_h_al, ws_h_ad, ws_h_f, ws_h_r, ws_h_dsdz,        &
++!$acc                ws_h_aul, ws_q_au, ws_q_al, ws_q_ad, ws_q_adv, ws_q_f, ws_q_r,          &
++!$acc                ws_q_dsdz, ws_q_aul, ws_qc_f, ws_qc_aul, ws_qi_f, ws_qi_aul,            &
++!$acc                ws_m_au, ws_m_al, ws_m_ad, ws_m_ad1, ws_m_f1, ws_m_f2, ws_m_r1,         &
++!$acc                ws_m_r2, ws_m_dsdzu, ws_m_dsdzv, ws_m_aulu, ws_m_aulv)
++!  Per-column scalars (nslot) produced by the column pbl-height stage and read by later stages.
++   integer, allocatable, save :: ws_s_kpbl(:)
++   logical, allocatable, save :: ws_s_pblflg(:), ws_s_sfcflg(:), ws_s_cloudflg(:)
++   real(kind=kind_phys), allocatable, save ::                                                &
++      ws_s_hpbl(:), ws_s_delta(:), ws_s_zl1(:), ws_s_ust3(:), ws_s_wstar3(:),                &
++      ws_s_wstar3_2(:), ws_s_zol1(:), ws_s_phih(:), ws_s_phim(:), ws_s_we(:), ws_s_hgamt(:), &
++      ws_s_hgamu(:), ws_s_hgamv(:), ws_s_hfxpbl(:), ws_s_qfxpbl(:), ws_s_ufxpbl(:),          &
++      ws_s_vfxpbl(:), ws_s_prpbl(:), ws_s_sflux(:), ws_s_wspd1(:), ws_s_rhox(:),             &
++      ws_s_uoxl(:), ws_s_voxl(:)
++!$acc declare create(ws_s_kpbl, ws_s_pblflg, ws_s_sfcflg, ws_s_cloudflg, ws_s_hpbl,          &
++!$acc                ws_s_delta, ws_s_zl1, ws_s_ust3, ws_s_wstar3, ws_s_wstar3_2, ws_s_zol1, &
++!$acc                ws_s_phih, ws_s_phim, ws_s_we, ws_s_hgamt, ws_s_hgamu, ws_s_hgamv,      &
++!$acc                ws_s_hfxpbl, ws_s_qfxpbl, ws_s_ufxpbl, ws_s_vfxpbl, ws_s_prpbl,         &
++!$acc                ws_s_sflux, ws_s_wspd1, ws_s_rhox, ws_s_uoxl, ws_s_voxl)
++
+ CONTAINS
+ 
+ !-------------------------------------------------------------------------------------------------
+@@ -103,63 +150,119 @@
+ !-------------------------------------------------------------------------------------------------
+    subroutine ysu_ws_alloc(nlev, nlevm, nslot)
+       integer, intent(in) :: nlev, nlevm, nslot
++      call ysu_ws_alloc_mode(nlev, nlevm, nslot, 1)
++   end subroutine ysu_ws_alloc
++
++!  Y-track: the staged GPU path needs the 29 shared arrays plus its own set, not the 29
++!  arrays only bl_ysu_col uses.  Net pool size is 61 level arrays instead of 58.
++   subroutine ysu_ws_alloc_staged(nlev, nlevm, nslot)
++      integer, intent(in) :: nlev, nlevm, nslot
++      call ysu_ws_alloc_mode(nlev, nlevm, nslot, 2)
++   end subroutine ysu_ws_alloc_staged
++
++   subroutine ysu_ws_alloc_mode(nlev, nlevm, nslot, mode)
++      integer, intent(in) :: nlev, nlevm, nslot, mode
+ 
+       if (nlev <= 0 .or. nlevm <= 0 .or. nslot <= 0) return
+       if (nlevm < nlev + 1) return          ! zq must cover the kte+1 interface
+ 
+-      if (allocated(ws_thx)) then
+-         if (ysu_ws_nlev == nlev .and. ysu_ws_nlevm == nlevm .and. &
++      if (ysu_ws_mode /= 0) then
++         if (ysu_ws_mode == mode .and. ysu_ws_nlev == nlev .and. ysu_ws_nlevm == nlevm .and. &
+              ysu_ws_nslot >= nslot) return
+          call ysu_ws_free()
+       endif
+ 
++!     Shared by both sets.
+       allocate(ws_thx(nslot,nlev),      ws_thvx(nslot,nlev),     ws_thlix(nslot,nlev))
+       allocate(ws_del(nslot,nlev),      ws_dza(nslot,nlev),      ws_dzq(nslot,nlev))
+       allocate(ws_xkzom(nslot,nlev),    ws_xkzoh(nslot,nlev),    ws_za(nslot,nlev))
+       allocate(ws_xkzh(nslot,nlev),     ws_xkzm(nslot,nlev),     ws_xkzq(nslot,nlev))
+-      allocate(ws_f1(nslot,nlev),       ws_f2(nslot,nlev),       ws_r1(nslot,nlev))
+-      allocate(ws_r2(nslot,nlev),       ws_ad(nslot,nlev),       ws_au(nslot,nlev))
+-      allocate(ws_cu(nslot,nlev),       ws_al(nslot,nlev),       ws_zfac(nslot,nlev))
+-      allocate(ws_rhox2(nslot,nlev),    ws_hgamt2(nslot,nlev),   ws_ad1(nslot,nlev))
+-      allocate(ws_adv(nslot,nlev),      ws_wscalek(nslot,nlev),  ws_wscalek2(nslot,nlev))
++      allocate(ws_zfac(nslot,nlev))
++      allocate(ws_rhox2(nslot,nlev),    ws_hgamt2(nslot,nlev))
++      allocate(ws_wscalek(nslot,nlev),  ws_wscalek2(nslot,nlev))
+       allocate(ws_xkzml(nslot,nlev),    ws_xkzhl(nslot,nlev),    ws_zfacent(nslot,nlev))
+       allocate(ws_entfac(nslot,nlev),   ws_qcxl(nslot,nlev),     ws_qixl(nslot,nlev))
+       allocate(ws_fric(nslot,nlev),     ws_tke_ysu(nslot,nlev),  ws_el_ysu(nslot,nlev))
+       allocate(ws_shear_ysu(nslot,nlev),ws_buoy_ysu(nslot,nlev))
+-      allocate(ws_a_u2d(nslot,nlev),    ws_a_v2d(nslot,nlev),    ws_a_t2d(nslot,nlev))
+-      allocate(ws_a_q2d(nslot,nlev),    ws_a_e2d(nslot,nlev))
+-      allocate(ws_b_u2d(nslot,nlev),    ws_b_v2d(nslot,nlev),    ws_b_t2d(nslot,nlev))
+-      allocate(ws_b_q2d(nslot,nlev),    ws_b_e2d(nslot,nlev))
+-      allocate(ws_sfk2d(nslot,nlev),    ws_vlk2d(nslot,nlev),    ws_dlu2d(nslot,nlev))
+-      allocate(ws_dlg2d(nslot,nlev))
+-      allocate(ws_thvx_1d(nslot,nlev),  ws_tke_1d(nslot,nlev),   ws_dzq_1d(nslot,nlev))
+       allocate(ws_zq(nslot,nlevm))
+-      allocate(ws_zq_1d(nslot,nlev+1))
+-      allocate(ws_aul(nslot,nlev))
++
++      if (mode == 1) then
++         allocate(ws_f1(nslot,nlev),       ws_f2(nslot,nlev),       ws_r1(nslot,nlev))
++         allocate(ws_r2(nslot,nlev),       ws_ad(nslot,nlev),       ws_au(nslot,nlev))
++         allocate(ws_cu(nslot,nlev),       ws_al(nslot,nlev))
++         allocate(ws_ad1(nslot,nlev),      ws_adv(nslot,nlev))
++         allocate(ws_a_u2d(nslot,nlev),    ws_a_v2d(nslot,nlev),    ws_a_t2d(nslot,nlev))
++         allocate(ws_a_q2d(nslot,nlev),    ws_a_e2d(nslot,nlev))
++         allocate(ws_b_u2d(nslot,nlev),    ws_b_v2d(nslot,nlev),    ws_b_t2d(nslot,nlev))
++         allocate(ws_b_q2d(nslot,nlev),    ws_b_e2d(nslot,nlev))
++         allocate(ws_sfk2d(nslot,nlev),    ws_vlk2d(nslot,nlev),    ws_dlu2d(nslot,nlev))
++         allocate(ws_dlg2d(nslot,nlev))
++         allocate(ws_thvx_1d(nslot,nlev),  ws_tke_1d(nslot,nlev),   ws_dzq_1d(nslot,nlev))
++         allocate(ws_zq_1d(nslot,nlev+1))
++         allocate(ws_aul(nslot,nlev))
++      else
++         allocate(ws_dtodsd(nslot,nlev))
++         allocate(ws_h_au(nslot,nlev), ws_h_al(nslot,nlev), ws_h_ad(nslot,nlev))
++         allocate(ws_h_f(nslot,nlev),  ws_h_r(nslot,nlev),  ws_h_dsdz(nslot,nlev))
++         allocate(ws_h_aul(nslot,nlev))
++         allocate(ws_q_au(nslot,nlev), ws_q_al(nslot,nlev), ws_q_ad(nslot,nlev))
++         allocate(ws_q_adv(nslot,nlev), ws_q_f(nslot,nlev), ws_q_r(nslot,nlev))
++         allocate(ws_q_dsdz(nslot,nlev), ws_q_aul(nslot,nlev))
++         allocate(ws_qc_f(nslot,nlev), ws_qc_aul(nslot,nlev))
++         allocate(ws_qi_f(nslot,nlev), ws_qi_aul(nslot,nlev))
++         allocate(ws_m_au(nslot,nlev), ws_m_al(nslot,nlev), ws_m_ad(nslot,nlev))
++         allocate(ws_m_ad1(nslot,nlev), ws_m_f1(nslot,nlev), ws_m_f2(nslot,nlev))
++         allocate(ws_m_r1(nslot,nlev), ws_m_r2(nslot,nlev))
++         allocate(ws_m_dsdzu(nslot,nlev), ws_m_dsdzv(nslot,nlev))
++         allocate(ws_m_aulu(nslot,nlev), ws_m_aulv(nslot,nlev))
++         allocate(ws_s_kpbl(nslot), ws_s_pblflg(nslot), ws_s_sfcflg(nslot), ws_s_cloudflg(nslot))
++         allocate(ws_s_hpbl(nslot), ws_s_delta(nslot), ws_s_zl1(nslot), ws_s_ust3(nslot))
++         allocate(ws_s_wstar3(nslot), ws_s_wstar3_2(nslot), ws_s_zol1(nslot), ws_s_phih(nslot))
++         allocate(ws_s_phim(nslot), ws_s_we(nslot), ws_s_hgamt(nslot), ws_s_hgamu(nslot))
++         allocate(ws_s_hgamv(nslot), ws_s_hfxpbl(nslot), ws_s_qfxpbl(nslot), ws_s_ufxpbl(nslot))
++         allocate(ws_s_vfxpbl(nslot), ws_s_prpbl(nslot), ws_s_sflux(nslot), ws_s_wspd1(nslot))
++         allocate(ws_s_rhox(nslot), ws_s_uoxl(nslot), ws_s_voxl(nslot))
++      endif
+ 
+       ysu_ws_nlev  = nlev
+       ysu_ws_nlevm = nlevm
+       ysu_ws_nslot = nslot
++      ysu_ws_mode  = mode
+ 
+-   end subroutine ysu_ws_alloc
++   end subroutine ysu_ws_alloc_mode
+ 
+ !-------------------------------------------------------------------------------------------------
+    subroutine ysu_ws_free()
+-      if (.not. allocated(ws_thx)) return
++      if (ysu_ws_mode == 0) return
+       deallocate(ws_thx, ws_thvx, ws_thlix, ws_del, ws_dza, ws_dzq, ws_xkzom, ws_xkzoh, ws_za)
+-      deallocate(ws_xkzh, ws_xkzm, ws_xkzq, ws_f1, ws_f2, ws_r1, ws_r2, ws_ad, ws_au, ws_cu,  &
+-                 ws_al, ws_zfac, ws_rhox2, ws_hgamt2, ws_ad1, ws_adv)
++      deallocate(ws_xkzh, ws_xkzm, ws_xkzq, ws_zfac, ws_rhox2, ws_hgamt2)
+       deallocate(ws_wscalek, ws_wscalek2, ws_xkzml, ws_xkzhl, ws_zfacent, ws_entfac,          &
+                  ws_qcxl, ws_qixl)
+       deallocate(ws_fric, ws_tke_ysu, ws_el_ysu, ws_shear_ysu, ws_buoy_ysu)
+-      deallocate(ws_a_u2d, ws_a_v2d, ws_a_t2d, ws_a_q2d, ws_a_e2d)
+-      deallocate(ws_b_u2d, ws_b_v2d, ws_b_t2d, ws_b_q2d, ws_b_e2d)
+-      deallocate(ws_sfk2d, ws_vlk2d, ws_dlu2d, ws_dlg2d)
+-      deallocate(ws_thvx_1d, ws_tke_1d, ws_dzq_1d)
+-      deallocate(ws_zq, ws_zq_1d, ws_aul)
++      deallocate(ws_zq)
++      if (ysu_ws_mode == 1) then
++         deallocate(ws_f1, ws_f2, ws_r1, ws_r2, ws_ad, ws_au, ws_cu, ws_al, ws_ad1, ws_adv)
++         deallocate(ws_a_u2d, ws_a_v2d, ws_a_t2d, ws_a_q2d, ws_a_e2d)
++         deallocate(ws_b_u2d, ws_b_v2d, ws_b_t2d, ws_b_q2d, ws_b_e2d)
++         deallocate(ws_sfk2d, ws_vlk2d, ws_dlu2d, ws_dlg2d)
++         deallocate(ws_thvx_1d, ws_tke_1d, ws_dzq_1d)
++         deallocate(ws_zq_1d, ws_aul)
++      else
++         deallocate(ws_dtodsd, ws_h_au, ws_h_al, ws_h_ad, ws_h_f, ws_h_r, ws_h_dsdz, ws_h_aul)
++         deallocate(ws_q_au, ws_q_al, ws_q_ad, ws_q_adv, ws_q_f, ws_q_r, ws_q_dsdz, ws_q_aul)
++         deallocate(ws_qc_f, ws_qc_aul, ws_qi_f, ws_qi_aul)
++         deallocate(ws_m_au, ws_m_al, ws_m_ad, ws_m_ad1, ws_m_f1, ws_m_f2, ws_m_r1, ws_m_r2)
++         deallocate(ws_m_dsdzu, ws_m_dsdzv, ws_m_aulu, ws_m_aulv)
++         deallocate(ws_s_kpbl, ws_s_pblflg, ws_s_sfcflg, ws_s_cloudflg)
++         deallocate(ws_s_hpbl, ws_s_delta, ws_s_zl1, ws_s_ust3, ws_s_wstar3, ws_s_wstar3_2)
++         deallocate(ws_s_zol1, ws_s_phih, ws_s_phim, ws_s_we, ws_s_hgamt, ws_s_hgamu)
++         deallocate(ws_s_hgamv, ws_s_hfxpbl, ws_s_qfxpbl, ws_s_ufxpbl, ws_s_vfxpbl, ws_s_prpbl)
++         deallocate(ws_s_sflux, ws_s_wspd1, ws_s_rhox, ws_s_uoxl, ws_s_voxl)
++      endif
+       ysu_ws_nlev  = 0
+       ysu_ws_nlevm = 0
+       ysu_ws_nslot = 0
++      ysu_ws_mode  = 0
+    end subroutine ysu_ws_free
+ 
+ !-------------------------------------------------------------------------------------------------
+@@ -214,9 +317,13 @@
+       r = int(storage_size(1.0_kind_phys)/8, kind=8)
+       if (ysu_ws_nslot == 0) then
+          nbytes = 0_8
+-      else
++      else if (ysu_ws_mode == 1) then
+          nbytes = r * int(ysu_ws_nslot,8) *                                          &
+                   ( 56_8*int(ysu_ws_nlev,8) + int(ysu_ws_nlevm,8) + int(ysu_ws_nlev+1,8) )
++      else
++!        mode 2: 28 shared + 32 staged level arrays, zq, and 27 per-column scalars.
++         nbytes = r * int(ysu_ws_nslot,8) *                                          &
++                  ( 60_8*int(ysu_ws_nlev,8) + int(ysu_ws_nlevm,8) + 27_8 )
+       endif
+    end function ysu_ws_bytes
+ 
+--- a/phys/module_bl_ysu.F
++++ b/phys/module_bl_ysu.F
+@@ -3,7 +3,7 @@
+  module module_bl_ysu
+  use ccpp_kind_types,only: kind_phys
+  use bl_ysu
+- use module_ysu_gpu_workspace, only: ysu_ws_alloc, ysu_ws_zero_slot
++ use module_ysu_gpu_workspace, only: ysu_ws_alloc, ysu_ws_zero_slot, ysu_ws_alloc_staged
+ 
+ 
+  implicit none
+@@ -322,6 +322,7 @@
+    real(kind=kind_phys), dimension(kts:kte,max(1,nmix)) :: qmix_col,rqmixblten_col
+    real(kind=kind_phys) :: ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col
+    integer :: nlev,nlevm,ncol,islot
++   real(kind=kind_phys) :: bep_zero,bep_one
+    logical :: has_dusfc,has_dvsfc,has_dtsfc,has_dqsfc,has_uox,has_vox
+    logical :: has_ctopo,has_ctopo2,has_a_u,has_a_v,has_a_t,has_a_q,has_a_e
+    logical :: has_b_u,has_b_v,has_b_t,has_b_q,has_b_e,has_sfk,has_vlk,has_dlu,has_dlg,has_frcurb
+@@ -366,108 +367,23 @@
+       nlev = kte-kts+1
+       nlevm = kme-kms+1
+       ncol = (ite-its+1)*(jte-jts+1)
+-      call ysu_ws_alloc(nlev, nlevm, ncol)
++      ! Y-track (phase 18): bl_ysu_col spread over (column x level) and (column x system)
++      ! in seven kernels; see bl_ysu_gpu_staged.  bep_zero/bep_one carry the non-BEP values
++      ! of the a_*/b_* (0) and sfk/vlk (1) coefficients as runtime values, as the pool arrays
++      ! of bl_ysu_col did.
++      call ysu_ws_alloc_staged(nlev, nlevm, ncol)
+ 
+       errmsg = 'bl_ysu_run OK'
+       errflg = 0
++      bep_zero = 0.
++      bep_one = 1.
+ 
+-      !$acc parallel loop gang vector collapse(2) &
+-      !$acc& private(islot,k,n,u3d_col,v3d_col,t3d_col,qv3d_col,qc3d_col,qi3d_col, &
+-      !$acc&         p3d_col,p3di_col,pi3d_col,dz8w_col,rthraten_col, &
+-      !$acc&         qmix_col,rqmixblten_col,rublten_col,rvblten_col,rthblten_col, &
+-      !$acc&         rqvblten_col,rqcblten_col,rqiblten_col,exch_h_col,exch_m_col, &
+-      !$acc&         bep_zero_col,ctopo_col,ctopo2_col,dusfc_col,dvsfc_col,dtsfc_col,dqsfc_col)
+-      do j = jts,jte
+-      do i = its,ite
+-         islot = (j-jts)*(ite-its+1) + (i-its) + 1
+-         ! P1b: zero reused scratch unconditionally before this column.
+-         call ysu_ws_zero_slot(islot, nlev, nlevm)
+-         do n = 1, nmix
+-            do k = kts, kte
+-               qmix_col(k,n) = qmix(i,k,j,n)
+-            end do
+-         end do
+-
+-         !$acc loop seq
+-         do k = kts, kte+1
+-            p3di_col(k) = p3di(i,k,j)
+-         end do
+-
+-         !$acc loop seq
+-         do k = kts, kte
+-            u3d_col(k) = u3d(i,k,j)
+-            v3d_col(k) = v3d(i,k,j)
+-            t3d_col(k) = t3d(i,k,j)
+-            qv3d_col(k) = qv3d(i,k,j)
+-            qc3d_col(k) = qc3d(i,k,j)
+-            qi3d_col(k) = qi3d(i,k,j)
+-            p3d_col(k) = p3d(i,k,j)
+-            pi3d_col(k) = pi3d(i,k,j)
+-            dz8w_col(k) = dz8w(i,k,j)
+-            rthraten_col(k) = rthraten(i,k,j)
+-            bep_zero_col(k) = 0.
+-            ! qctnp/qitnp are intent(inout) and unwritten when their flags are false.
+-            rqcblten_col(k) = 0.
+-            rqiblten_col(k) = 0.
+-         end do
+-
+-         ctopo_col = 0.
+-         if(has_ctopo) ctopo_col = ctopo(i,j)
+-         ctopo2_col = 0.
+-         if(has_ctopo2) ctopo2_col = ctopo2(i,j)
+-
+-         call bl_ysu_col(ux=u3d_col,vx=v3d_col,tx=t3d_col,                  &
+-              qvx=qv3d_col,qcx=qc3d_col,qix=qi3d_col,                    &
+-              f_qc=flag_qc,f_qi=flag_qi,nmix=nmix,qmix=qmix_col,         &
+-              p2d=p3d_col,p2di=p3di_col,pi2d=pi3d_col,                  &
+-              utnp=rublten_col,vtnp=rvblten_col,ttnp=rthblten_col,       &
+-              qvtnp=rqvblten_col,qctnp=rqcblten_col,qitnp=rqiblten_col,  &
+-              qmixtnp=rqmixblten_col,cp=cp,g=g,rovcp=rovcp,rd=rd,rovg=rovg, &
+-              xlv=xlv,rv=rv,ep1=ep1,ep2=ep2,karman=karman,              &
+-              dz8w2d=dz8w_col,psfcpa=psfc(i,j),znt=znt(i,j),ust=ust(i,j), &
+-              hpbl=hpbl(i,j),dusfc=dusfc_col,dvsfc=dvsfc_col,            &
+-              dtsfc=dtsfc_col,dqsfc=dqsfc_col,psim=psim(i,j),psih=psih(i,j), &
+-              xland=xland(i,j),hfx=hfx(i,j),qfx=qfx(i,j),                &
+-              wspd=wspd(i,j),br=br(i,j),dt=dt,kpbl1d=kpbl2d(i,j),       &
+-              exch_hx=exch_h_col,exch_mx=exch_m_col,                    &
+-              wstar=wstar(i,j),delta=delta(i,j),u10=u10(i,j),v10=v10(i,j), &
+-              uox=uoce(i,j),vox=voce(i,j),rthraten=rthraten_col,         &
+-              ysu_topdown_pblmix=l_topdown_pblmix,ctopo=ctopo_col,ctopo2=ctopo2_col, &
+-              a_u=bep_zero_col,a_v=bep_zero_col,a_t=bep_zero_col,        &
+-              a_q=bep_zero_col,a_e=bep_zero_col,b_u=bep_zero_col,        &
+-              b_v=bep_zero_col,b_t=bep_zero_col,b_q=bep_zero_col,b_e=bep_zero_col, &
+-              sfk=bep_zero_col,vlk=bep_zero_col,dlu=bep_zero_col,dlg=bep_zero_col, &
+-              frcurb=0._kind_phys,flag_bep=flag_bep,kte=kte,kme=kme,     &
+-              has_dusfc=has_dusfc,has_dvsfc=has_dvsfc,has_dtsfc=has_dtsfc,has_dqsfc=has_dqsfc, &
+-              has_uox=has_uox,has_vox=has_vox,has_ctopo=has_ctopo,has_ctopo2=has_ctopo2, &
+-              has_a_u=has_a_u,has_a_v=has_a_v,has_a_t=has_a_t,has_a_q=has_a_q,has_a_e=has_a_e, &
+-              has_b_u=has_b_u,has_b_v=has_b_v,has_b_t=has_b_t,has_b_q=has_b_q,has_b_e=has_b_e, &
+-              has_sfk=has_sfk,has_vlk=has_vlk,has_dlu=has_dlu,has_dlg=has_dlg,has_frcurb=has_frcurb, &
+-              islot=islot)
+-
+-         do n = 1, nmix
+-            do k = kts, kte
+-               rqmixblten(i,k,j,n) = rqmixblten_col(k,n)
+-            end do
+-         end do
+-
+-         !$acc loop seq
+-         do k = kts, kte
+-            rublten(i,k,j) = rublten_col(k)
+-            rvblten(i,k,j) = rvblten_col(k)
+-#if (NEED_B4B_DURING_CCPP_TESTING == 1)
+-            rthblten(i,k,j) = rthblten_col(k)/pi3d_col(k)
+-#elif (NEED_B4B_DURING_CCPP_TESTING != 1)
+-            rthblten(i,k,j) = rthblten_col(k)
+-#endif
+-            rqvblten(i,k,j) = rqvblten_col(k)
+-            rqcblten(i,k,j) = rqcblten_col(k)
+-            rqiblten(i,k,j) = rqiblten_col(k)
+-            exch_h(i,k,j) = exch_h_col(k)
+-            exch_m(i,k,j) = exch_m_col(k)
+-         end do
+-      end do
+-      end do
++      call bl_ysu_gpu_staged(u3d,v3d,t3d,qv3d,qc3d,qi3d,p3d,p3di,pi3d,dz8w,rthraten,       &
++              rublten,rvblten,rthblten,rqvblten,rqcblten,rqiblten,exch_h,exch_m,            &
++              psfc,znt,ust,hpbl,psim,psih,xland,hfx,qfx,wspd,br,kpbl2d,wstar,delta,         &
++              u10,v10,uoce,voce,ctopo,ctopo2,has_ctopo,has_ctopo2,flag_qc,flag_qi,          &
++              cp,g,rovcp,rd,rovg,xlv,rv,ep1,ep2,karman,dt,l_topdown_pblmix,                &
++              bep_zero,bep_one,ims,ime,jms,jme,kme,its,ite,jts,jte,kte)
+ 
+       return
+    endif
+--- a/phys/physics_mmm/bl_ysu.F90
++++ b/phys/physics_mmm/bl_ysu.F90
+@@ -8,6 +8,7 @@
+  private
+  public:: bl_ysu_run,     &
+           bl_ysu_col,     &
++          bl_ysu_gpu_staged, &
+           bl_ysu_init,    &
+           bl_ysu_finalize
+ 
+@@ -2191,5 +2192,1090 @@
+    end subroutine get_pblh_ws
+ 
+ !=================================================================================================================
++! Y-track (phase 18): the GPU path of bl_ysu_col spread over (column x level) and
++! (column x tridiagonal system).  Seven kernels on queue 1 and one wait:
++!   Y-A (col x lev)  level-local inputs: qcxl,qixl,thx,thlix,thvx,rhox2,del,zq,za,dzq,dza
++!   Y-B (col)        pbl height, entrainment and surface scalars (bl_ysu_col 655-1117)
++!   Y-C (col x lev)  entfac and diffusivities, the heat/vapour/momentum matrix rows, TKE
++!   Y-D (col)        hybrid pblh (get_pblh_ws), vconv, momentum surface row, u10/v10
++!   Y-E (col x lev)  row assembly: f(k)+dtodsd*dsdz, ad = 1-al(k-1)-au(k), bep terms, rhs
++!   Y-F (col x sys)  the six tridiagonal solves (heat, qv, qc, qi, u, v), each unchanged
++!   Y-G (col x lev)  tendencies and output scatter
++! Every assignment is copied from bl_ysu_col (see gen_staged.py in the Y-track folder).  A
++! statement of an original k loop runs in the thread owning that k; a matrix loop that wrote
++! row k+1 at iteration k keeps doing so, and its f(k)+dtodsd*dsdz term (the only term that
++! reads another iteration's store) is applied in Y-E from the stored dtodsd and dsdz.
++! GPU path only: flag_bep=.false. (bepswitch=0, a_*=b_*=0, sfk=vlk=1, all kept as the runtime
++! values bep_zero/bep_one, never literals), nmix=0, has_uox=has_vox, kts=kms=1, kme=kte+1.
++! Caller: ysu_ws_alloc_staged(kte, kme, ncol) first.  Pool slots as in bl_ysu_col.
++   subroutine bl_ysu_gpu_staged(u3d,v3d,t3d,qv3d,qc3d,qi3d,p3d,p3di,pi3d,dz8w,rthraten,       &
++                  rublten,rvblten,rthblten,rqvblten,rqcblten,rqiblten,exch_h,exch_m,         &
++                  psfc_2d,znt_2d,ust_2d,hpbl_2d,psim_2d,psih_2d,xland_2d,hfx_2d,qfx_2d,       &
++                  wspd_2d,br_2d,kpbl_2d,wstar_2d,delta_2d,u10_2d,v10_2d,uoce_2d,voce_2d,      &
++                  ctopo_2d,ctopo2_2d,has_ctopo,has_ctopo2,f_qc,f_qi,                          &
++                  cp,g,rovcp,rd,rovg,xlv,rv,ep1,ep2,karman,dt,ysu_topdown_pblmix,            &
++                  bep_zero,bep_one,ims,ime,jms,jme,kme,its,ite,jts,jte,kte)
++!-------------------------------------------------------------------------------
++   implicit none
++!-------------------------------------------------------------------------------
++   real(kind=kind_phys),parameter    ::  xkzminm = 0.1,xkzminh = 0.01
++   real(kind=kind_phys),parameter    ::  xkzmin = 0.01,xkzmax = 1000.,rimin = -100.
++   real(kind=kind_phys),parameter    ::  rlam = 30.,prmin = 0.25,prmax = 4.
++   real(kind=kind_phys),parameter    ::  brcr_ub = 0.0,brcr_sb = 0.25,cori = 1.e-4
++   real(kind=kind_phys),parameter    ::  afac = 6.8,bfac = 6.8,pfac = 2.0,pfac_q = 2.0
++   real(kind=kind_phys),parameter    ::  phifac = 8.,sfcfrac = 0.1
++   real(kind=kind_phys),parameter    ::  d1 = 0.02, d2 = 0.05, d3 = 0.001
++   real(kind=kind_phys),parameter    ::  h1 = 0.33333335, h2 = 0.6666667
++   real(kind=kind_phys),parameter    ::  zfmin = 1.e-8,aphi5 = 5.,aphi16 = 16.
++   real(kind=kind_phys),parameter    ::  tmin=1.e-2
++   real(kind=kind_phys),parameter    ::  gamcrt = 3.,gamcrq = 2.e-3
++   real(kind=kind_phys),parameter    ::  xka = 2.4e-5
++   integer,parameter ::  imvdif = 1
++   real(kind=kind_phys),parameter    ::  rcl = 1.0
++   integer,parameter ::  kts=1, kms=1
++!
++   integer, intent(in) :: ims,ime,jms,jme,kme,its,ite,jts,jte,kte
++   real(kind=kind_phys), dimension(ims:ime,kms:kme,jms:jme), intent(in) ::                   &
++      u3d,v3d,t3d,qv3d,qc3d,qi3d,p3d,p3di,pi3d,dz8w,rthraten
++   real(kind=kind_phys), dimension(ims:ime,kms:kme,jms:jme), intent(inout) ::                &
++      rublten,rvblten,rthblten,rqvblten,rqcblten,rqiblten,exch_h,exch_m
++   real(kind=kind_phys), dimension(ims:ime,jms:jme), intent(in) ::                           &
++      psfc_2d,znt_2d,ust_2d,psim_2d,psih_2d,xland_2d,hfx_2d,qfx_2d,wspd_2d,br_2d,             &
++      uoce_2d,voce_2d
++   real(kind=kind_phys), dimension(ims:ime,jms:jme), intent(inout) ::                        &
++      hpbl_2d,wstar_2d,delta_2d,u10_2d,v10_2d
++   integer, dimension(ims:ime,jms:jme), intent(inout) :: kpbl_2d
++   real(kind=kind_phys), dimension(ims:ime,jms:jme), optional, intent(in) :: ctopo_2d,ctopo2_2d
++   logical, intent(in) :: has_ctopo,has_ctopo2,f_qc,f_qi,ysu_topdown_pblmix
++   real(kind=kind_phys), intent(in) :: cp,g,rovcp,rd,rovg,xlv,rv,ep1,ep2,karman,dt
++   real(kind=kind_phys), intent(in) :: bep_zero,bep_one
++!
++! local vars (names and types of bl_ysu_col)
++   integer :: i,j,k,kk,ns,ni,islot,isys
++   integer :: klpbl,kpbl,kpblold
++   logical :: pblflg,sfcflg,stable,cloudflg,definebrup
++   real(kind=kind_phys) :: psfcpa,znt,ust,psim,psih,xland,hfx,qfx,wspd,br,u10,v10,uox,vox
++   real(kind=kind_phys) :: hpbl,wstar,delta,ctopo,ctopo2
++   real(kind=kind_phys) :: zq_km1,zq_k,zq_kp1
++   real(kind=kind_phys) :: hol,rhox,govrth,zl1,thermal,wscale,hgamt,hgamq,brdn,brup,         &
++                           phim,phih,prpbl,wspd1,thermalli,uoxl,voxl,brcr,sflux,zol1,brcr_sbro
++   real(kind=kind_phys) :: dt2,rdt,spdk2,fm,fh,hol1,gamfac,vpert,prnum,prnum0
++   real(kind=kind_phys) :: ss,ri,qmean,tmean,alph,chi,zk,rl2,dk,sri
++   real(kind=kind_phys) :: brint,dtodsd,dtodsu,rdz,dsdzt,dsdzq,dsdz2,rlamdz
++   real(kind=kind_phys) :: utend,vtend,ttend,qtend
++   real(kind=kind_phys) :: dtstep,govrthv
++   real(kind=kind_phys) :: cont, conq, conw, conwrc
++   real(kind=kind_phys) :: ust3,wstar3,wstar3_2,hgamu,hgamv,wm2,we,bfxpbl,hfxpbl,qfxpbl,      &
++                           ufxpbl,vfxpbl,dthvx
++   real(kind=kind_phys) :: prnumfac,bfx0,hfx0,qfx0,delb,dux,dvx,                              &
++               dsdzu,dsdzv,wm3,dthx,dqx,wspd10,ross,tem1,dsig,tvcon,conpr,                    &
++               prfac,prfac2,phim8z,radsum,tmp1,templ,rvls,temps,ent_eff,                      &
++               rcldb,bruptmp,radflux,vconvlim,vconvnew,fluxc,vconvc,vconv
++   real(kind=kind_phys) :: pblh_ysu,vconvfx,bepswitch,frc_urb1d
++!
++!-------------------------------------------------------------------------------
++!
++   ns = size(ws_thx,1)
++   ni = ite-its+1
++!
++!==== Y-A: level-local inputs (bl_ysu_col 665-693, 756-774) =====================================
++   !$acc parallel loop gang vector collapse(3) async(1) &
++   !$acc& private(islot,kk,tvcon,zq_k,zq_km1,zq_kp1)
++   do j = jts,jte
++   do k = kts,kte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++      if(f_qc) then
++           ws_qcxl(islot,k)  = qc3d(i,k,j)
++      else
++           ws_qcxl(islot,k) = 0.
++      endif
++      if(f_qi) then
++           ws_qixl(islot,k)  = qi3d(i,k,j)
++      else
++           ws_qixl(islot,k) = 0.
++      endif
++       ws_thx(islot,k) = t3d(i,k,j)/pi3d(i,k,j)
++       ws_thlix(islot,k) = (t3d(i,k,j)-xlv*ws_qcxl(islot,k)/cp-2.834E6*ws_qixl(islot,k)/cp)/pi3d(i,k,j)
++       tvcon = (1.+ep1*qv3d(i,k,j))
++       ws_thvx(islot,k) = ws_thx(islot,k)*tvcon
++!     zq by the original recurrence zq(1) = 0., zq(k+1) = dz8w2d(k)+zq(k), in the same order
++       zq_km1 = 0.
++       zq_k = 0.
++       do kk = kts,k-1
++          zq_km1 = zq_k
++          zq_k = dz8w(i,kk,j)+zq_k
++       enddo
++       zq_kp1 = dz8w(i,k,j)+zq_k
++       if(k.eq.kts) ws_zq(islot,1) = 0.
++       ws_zq(islot,k+1) = zq_kp1
++       tvcon = (1.+ep1*qv3d(i,k,j))
++       ws_rhox2(islot,k) = p3d(i,k,j)/(rd*t3d(i,k,j)*tvcon)
++       ws_za(islot,k) = 0.5*(zq_k+zq_kp1)
++       ws_dzq(islot,k) = zq_kp1-zq_k
++       ws_del(islot,k) = p3di(i,k,j)-p3di(i,k+1,j)
++!     dza(k) = za(k)-za(k-1); za(k-1) = 0.5*(zq(k-1)+zq(k)) is an exact halving of the same sum
++       if(k.eq.kts) then
++         ws_dza(islot,1) = ws_za(islot,1)
++       else
++         ws_dza(islot,k) = ws_za(islot,k)-0.5*(zq_km1+zq_k)
++       endif
++   enddo
++   enddo
++   enddo
++!
++!==== Y-B: column scalars (bl_ysu_col 655-661, 695-705, 787, 794-806, 826-1117) ================
++   !$acc parallel loop gang vector collapse(2) async(1) &
++   !$acc& private(bfx0,bfxpbl,br,brcr,brcr_sbro,brdn,brint,brup,bruptmp,cloudflg, &
++   !$acc&         conpr,conq,cont,conw,conwrc,definebrup,delb,delta,dqx,dt2, &
++   !$acc&         dthvx,dthx,dtstep,dux,dvx,ent_eff,fh,fm,gamfac,govrth, &
++   !$acc&         hfx,hfx0,hfxpbl,hgamq,hgamt,hgamu,hgamv,hol1,hpbl,islot, &
++   !$acc&         k,kk,klpbl,kpbl,kpblold,pblflg,phih,phim,prpbl,psfcpa, &
++   !$acc&         psih,psim,qfx,qfx0,qfxpbl,radflux,radsum,rcldb,rdt,rhox, &
++   !$acc&         ross,rvls,sfcflg,sflux,spdk2,stable,templ,temps,thermal,thermalli, &
++   !$acc&         tmp1,tvcon,u10,ufxpbl,uox,uoxl,ust,ust3,v10,vfxpbl, &
++   !$acc&         vox,voxl,vpert,we,wm2,wm3,wscale,wspd,wspd1,wspd10, &
++   !$acc&         wstar,wstar3,wstar3_2,xland,zl1,znt,zol1)
++   do j = jts,jte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++         psfcpa = psfc_2d(i,j)
++         znt    = znt_2d(i,j)
++         ust    = ust_2d(i,j)
++         psim   = psim_2d(i,j)
++         psih   = psih_2d(i,j)
++         xland  = xland_2d(i,j)
++         hfx    = hfx_2d(i,j)
++         qfx    = qfx_2d(i,j)
++         wspd   = wspd_2d(i,j)
++         br     = br_2d(i,j)
++         u10    = u10_2d(i,j)
++         v10    = v10_2d(i,j)
++         uox    = uoce_2d(i,j)
++         vox    = voce_2d(i,j)
++   klpbl = kte
++!
++   cont=cp/g
++   conq=xlv/g
++   conw=1./g
++   conwrc = conw*sqrt(rcl)
++   conpr = bfac*karman*sfcfrac
++         uoxl = uox
++         voxl = vox
++     tvcon = (1.+ep1*qv3d(i,1,j))
++     rhox = psfcpa/(rd*t3d(i,1,j)*tvcon)
++     govrth = g/ws_thx(islot,1)
++     wspd1 = sqrt( (u3d(i,1,j)-uoxl)*(u3d(i,1,j)-uoxl) + (v3d(i,1,j)-voxl)*(v3d(i,1,j)-voxl) )+1.e-9
++   dtstep = dt
++   dt2 = 2.*dtstep
++   rdt = 1./dt2
++!
++     bfxpbl = 0.0
++     hfxpbl = 0.0
++     qfxpbl = 0.0
++     ufxpbl = 0.0
++     vfxpbl = 0.0
++     hgamu  = 0.0
++     hgamv  = 0.0
++     delta  = 0.0
++     wstar3_2 =  0.0
++     hgamt  = 0.
++     hgamq  = 0.
++     wscale = 0.
++     we     = 0.
++     kpbl   = 1
++     hpbl   = ws_zq(islot,1)
++     zl1    = ws_za(islot,1)
++     thermal= ws_thvx(islot,1)
++     thermalli = ws_thlix(islot,1)
++     pblflg = .true.
++     sfcflg = .true.
++     sflux = hfx/rhox/cp + qfx/rhox*ep1*ws_thx(islot,1)
++     if(br.gt.0.0) sfcflg = .false.
++!
++!     compute the first guess of pbl height
++!
++     stable = .false.
++     brup = br
++     brcr = brcr_ub
++!
++   do k = 2,klpbl
++       if(.not.stable)then
++         brdn = brup
++         spdk2   = max(u3d(i,k,j)**2+v3d(i,k,j)**2,1.)
++         brup = (ws_thvx(islot,k)-thermal)*(g*ws_za(islot,k)/ws_thvx(islot,1))/spdk2
++         kpbl = k
++         stable = brup.gt.brcr
++       endif
++   enddo
++!
++     k = kpbl
++     if(brdn.ge.brcr)then
++       brint = 0.
++     elseif(brup.le.brcr)then
++       brint = 1.
++     else
++       brint = (brcr-brdn)/(brup-brdn)
++     endif
++     hpbl = ws_za(islot,k-1)+brint*(ws_za(islot,k)-ws_za(islot,k-1))
++     if(hpbl.lt.ws_zq(islot,2)) kpbl = 1
++     if(kpbl.le.1) pblflg = .false.
++!
++     fm = psim
++     fh = psih
++     zol1 = max(br*fm*fm/fh,rimin)
++     if(sfcflg)then
++       zol1 = min(zol1,-zfmin)
++     else
++       zol1 = max(zol1,zfmin)
++     endif
++     hol1 = zol1*hpbl/zl1*sfcfrac
++     if(sfcflg)then
++       phim = (1.-aphi16*hol1)**(-1./4.)
++       phih = (1.-aphi16*hol1)**(-1./2.)
++       bfx0 = max(sflux,0.)
++       hfx0 = max(hfx/rhox/cp,0.)
++       qfx0 = max(ep1*ws_thx(islot,1)*qfx/rhox,0.)
++       wstar3 = (govrth*bfx0*hpbl)
++       wstar = (wstar3)**h1
++     else
++       phim = (1.+aphi5*hol1)
++       phih = phim
++       wstar  = 0.
++       wstar3 = 0.
++     endif
++     ust3   = ust**3.
++     wscale = (ust3+phifac*karman*wstar3*0.5)**h1
++     wscale = min(wscale,ust*aphi16)
++     wscale = max(wscale,ust/aphi5)
++!
++!     compute the surface variables for pbl height estimation
++!     under unstable conditions
++!
++     if(sfcflg.and.sflux.gt.0.0)then
++       gamfac   = bfac/rhox/wscale
++       hgamt = min(gamfac*hfx/cp,gamcrt)
++       hgamq = min(gamfac*qfx,gamcrq)
++       vpert = (hgamt+ep1*ws_thx(islot,1)*hgamq)/bfac*afac
++       thermal = thermal+max(vpert,0.)*min(ws_za(islot,1)/(sfcfrac*hpbl),1.0)
++       thermalli= thermalli+max(vpert,0.)*min(ws_za(islot,1)/(sfcfrac*hpbl),1.0)
++       hgamt = max(hgamt,0.0)
++       hgamq = max(hgamq,0.0)
++       brint    = -15.9*ust*ust/wspd*wstar3/(wscale**4.)
++       hgamu = brint*u3d(i,1,j)
++       hgamv = brint*v3d(i,1,j)
++     else
++       pblflg = .false.
++     endif
++!
++!     enhance the pbl height by considering the thermal
++!
++     if(pblflg)then
++       kpbl = 1
++       hpbl = ws_zq(islot,1)
++     endif
++!
++     if(pblflg)then
++       stable = .false.
++       brup = br
++       brcr = brcr_ub
++     endif
++!
++   do k = 2,klpbl
++       if(.not.stable.and.pblflg)then
++         brdn = brup
++         spdk2   = max(u3d(i,k,j)**2+v3d(i,k,j)**2,1.)
++         brup = (ws_thvx(islot,k)-thermal)*(g*ws_za(islot,k)/ws_thvx(islot,1))/spdk2
++         kpbl = k
++         stable = brup.gt.brcr
++       endif
++   enddo
++!
++!     enhance pbl by theta-li
++!
++   if (ysu_topdown_pblmix)then
++        kpblold = kpbl
++        definebrup=.false.
++        do k = kpblold, kte-1
++           spdk2   = max(u3d(i,k,j)**2+v3d(i,k,j)**2,1.)
++           bruptmp = (ws_thlix(islot,k)-thermalli)*(g*ws_za(islot,k)/ws_thlix(islot,1))/spdk2
++           stable = bruptmp.ge.brcr
++           if (definebrup) then
++           kpbl = k
++           brup = bruptmp
++           definebrup=.false.
++           endif
++           if (.not.stable) then !overwrite brup brdn values
++           brdn=bruptmp
++           definebrup=.true.
++           pblflg=.true.
++           endif
++        enddo
++   endif
++
++     if(pblflg) then
++       k = kpbl
++       if(brdn.ge.brcr)then
++         brint = 0.
++       elseif(brup.le.brcr)then
++         brint = 1.
++       else
++         brint = (brcr-brdn)/(brup-brdn)
++       endif
++       hpbl = ws_za(islot,k-1)+brint*(ws_za(islot,k)-ws_za(islot,k-1))
++       if(hpbl.lt.ws_zq(islot,2)) kpbl = 1
++       if(kpbl.le.1) pblflg = .false.
++     endif
++!
++!     stable boundary layer
++!
++     if((.not.sfcflg).and.hpbl.lt.ws_zq(islot,2)) then
++       brup = br
++       stable = .false.
++     else
++       stable = .true.
++     endif
++!
++     if((.not.stable).and.((xland-1.5).ge.0))then
++       wspd10 = u10*u10 + v10*v10
++       wspd10 = sqrt(wspd10)
++       ross = wspd10 / (cori*znt)
++       brcr_sbro = min(0.16*(1.e-7*ross)**(-0.18),.3)
++     endif
++!
++     if(.not.stable)then
++       if((xland-1.5).ge.0)then
++         brcr = brcr_sbro
++       else
++         brcr = brcr_sb
++       endif
++     endif
++!
++   do k = 2,klpbl
++       if(.not.stable)then
++         brdn = brup
++         spdk2   = max(u3d(i,k,j)**2+v3d(i,k,j)**2,1.)
++         brup = (ws_thvx(islot,k)-thermal)*(g*ws_za(islot,k)/ws_thvx(islot,1))/spdk2
++         kpbl = k
++         stable = brup.gt.brcr
++       endif
++   enddo
++!
++     if((.not.sfcflg).and.hpbl.lt.ws_zq(islot,2)) then
++       k = kpbl
++       if(brdn.ge.brcr)then
++         brint = 0.
++       elseif(brup.le.brcr)then
++         brint = 1.
++       else
++         brint = (brcr-brdn)/(brup-brdn)
++       endif
++       hpbl = ws_za(islot,k-1)+brint*(ws_za(islot,k)-ws_za(islot,k-1))
++       if(hpbl.lt.ws_zq(islot,2)) kpbl = 1
++       if(kpbl.le.1) pblflg = .false.
++     endif
++!
++!     estimate the entrainment parameters
++!
++     cloudflg=.false. 
++     if(pblflg) then
++       k = kpbl - 1
++       wm3       = wstar3 + 5. * ust3
++       wm2    = wm3**h2
++       bfxpbl = -0.15*ws_thvx(islot,1)/g*wm3/hpbl
++       dthvx  = max(ws_thvx(islot,k+1)-ws_thvx(islot,k),tmin)
++       we = max(bfxpbl/dthvx,-sqrt(wm2))
++       if((ws_qcxl(islot,k)+ws_qixl(islot,k)).gt.0.01e-3.and.ysu_topdown_pblmix)then
++           if ( kpbl .ge. 2) then
++                cloudflg=.true. 
++                templ=ws_thlix(islot,k)*(p3di(i,k+1,j)/100000)**rovcp
++                !rvls is ws at full level
++                rvls=100.*6.112*EXP(17.67*(templ-273.16)/(templ-29.65))*(ep2/p3di(i,k+1,j))
++                temps=templ + ((qv3d(i,k,j)+ws_qcxl(islot,k))-rvls)/(cp/xlv  + &
++                ep2*xlv*rvls/(rd*templ**2))
++                rvls=100.*6.112*EXP(17.67*(temps-273.15)/(temps-29.65))*(ep2/p3di(i,k+1,j))
++                rcldb=max((qv3d(i,k,j)+ws_qcxl(islot,k))-rvls,0.)
++                !entrainment efficiency
++                dthvx  = (ws_thlix(islot,k+2)+ws_thx(islot,k+2)*ep1*(qv3d(i,k+2,j)+ws_qcxl(islot,k+2))) &
++                          - (ws_thlix(islot,k) + ws_thx(islot,k)  *ep1*(qv3d(i,k,j)  +ws_qcxl(islot,k)))
++                dthvx  = max(dthvx,0.1)
++                tmp1      = xlv/cp * rcldb/(pi3d(i,k,j)*dthvx)
++                ent_eff   = min(0.2 * 8. * tmp1, 0.4)
++
++                radsum=0.
++                do kk = 1,kpbl-1
++                   radflux=rthraten(i,kk,j)*pi3d(i,kk,j) !converts theta/s to temp/s
++                   radflux=radflux*cp/g*(p3di(i,kk,j)-p3di(i,kk+1,j)) ! converts temp/s to W/m^2
++                   if (radflux < 0.0 ) radsum=abs(radflux)+radsum
++                enddo
++                radsum=max(radsum,0.0)
++
++                !recompute entrainment from sfc thermals
++                bfx0 = max(max(sflux,0.0)-radsum/ws_rhox2(islot,k)/cp,0.)
++                bfx0 = max(sflux,0.0)
++                wm3 = (govrth*bfx0*hpbl)+5. * ust3
++                wm2    = wm3**h2
++                bfxpbl = -0.15*ws_thvx(islot,1)/g*wm3/hpbl
++                dthvx  = max(ws_thvx(islot,k+1)-ws_thvx(islot,k),tmin)
++                we = max(bfxpbl/dthvx,-sqrt(wm2))
++
++                !entrainment from PBL top thermals
++                bfx0 = max(radsum/ws_rhox2(islot,k)/cp-max(sflux,0.0),0.)
++                bfx0 = max(radsum/ws_rhox2(islot,k)/cp,0.)
++                wm3       = (g/ws_thvx(islot,k)*bfx0*hpbl) ! this is wstar3
++                wm2    = wm2+wm3**h2
++                bfxpbl = - ent_eff * bfx0
++                dthvx  = max(ws_thvx(islot,k+1)-ws_thvx(islot,k),0.1)
++                we = we + max(bfxpbl/dthvx,-sqrt(wm3**h2))
++
++                !wstar3_2
++                bfx0 = max(radsum/ws_rhox2(islot,k)/cp,0.)
++                wstar3_2 =  (g/ws_thvx(islot,k)*bfx0*hpbl)
++                !recompute hgamt 
++                wscale = (ust3+phifac*karman*(wstar3+wstar3_2)*0.5)**h1
++                wscale = min(wscale,ust*aphi16)
++                wscale = max(wscale,ust/aphi5)
++                gamfac   = bfac/rhox/wscale
++                hgamt = min(gamfac*hfx/cp,gamcrt)
++                hgamq = min(gamfac*qfx,gamcrq)
++                gamfac   = bfac/ws_rhox2(islot,k)/wscale
++                ws_hgamt2(islot,k) = min(gamfac*radsum/cp,gamcrt)
++                hgamt = max(hgamt,0.0) + max(ws_hgamt2(islot,k),0.0)
++                brint    = -15.9*ust*ust/wspd*(wstar3+wstar3_2)/(wscale**4.)
++                hgamu = brint*u3d(i,1,j)
++                hgamv = brint*v3d(i,1,j)
++           endif
++       endif
++       prpbl = 1.0
++       dthx  = max(ws_thx(islot,k+1)-ws_thx(islot,k),tmin)
++       dqx   = min(qv3d(i,k+1,j)-qv3d(i,k,j),0.0)
++       hfxpbl = we*dthx
++       qfxpbl = we*dqx
++!
++       dux = u3d(i,k+1,j)-u3d(i,k,j)
++       dvx = v3d(i,k+1,j)-v3d(i,k,j)
++       if(dux.gt.tmin) then
++         ufxpbl = max(prpbl*we*dux,-ust*ust)
++       elseif(dux.lt.-tmin) then
++         ufxpbl = min(prpbl*we*dux,ust*ust)
++       else
++         ufxpbl = 0.0
++       endif
++       if(dvx.gt.tmin) then
++         vfxpbl = max(prpbl*we*dvx,-ust*ust)
++       elseif(dvx.lt.-tmin) then
++         vfxpbl = min(prpbl*we*dvx,ust*ust)
++       else
++         vfxpbl = 0.0
++       endif
++       delb  = govrth*d3*hpbl
++       delta = min(d1*hpbl + d2*wm2/delb,100.)
++     endif
++         ws_s_kpbl(islot)     = kpbl
++         ws_s_pblflg(islot)   = pblflg
++         ws_s_sfcflg(islot)   = sfcflg
++         ws_s_cloudflg(islot) = cloudflg
++         ws_s_hpbl(islot)     = hpbl
++         ws_s_delta(islot)    = delta
++         ws_s_zl1(islot)      = zl1
++         ws_s_ust3(islot)     = ust3
++         ws_s_wstar3(islot)   = wstar3
++         ws_s_wstar3_2(islot) = wstar3_2
++         ws_s_zol1(islot)     = zol1
++         ws_s_phih(islot)     = phih
++         ws_s_phim(islot)     = phim
++         ws_s_we(islot)       = we
++         ws_s_hgamt(islot)    = hgamt
++         ws_s_hgamu(islot)    = hgamu
++         ws_s_hgamv(islot)    = hgamv
++         ws_s_hfxpbl(islot)   = hfxpbl
++         ws_s_qfxpbl(islot)   = qfxpbl
++         ws_s_ufxpbl(islot)   = ufxpbl
++         ws_s_vfxpbl(islot)   = vfxpbl
++         ws_s_prpbl(islot)    = prpbl
++         ws_s_sflux(islot)    = sflux
++         ws_s_wspd1(islot)    = wspd1
++         ws_s_rhox(islot)     = rhox
++         ws_s_uoxl(islot)     = uoxl
++         ws_s_voxl(islot)     = voxl
++         hpbl_2d(i,j)  = hpbl
++         wstar_2d(i,j) = wstar
++         delta_2d(i,j) = delta
++         kpbl_2d(i,j)  = kpbl
++   enddo
++   enddo
++!
++!==== Y-C: entfac, diffusivities, matrix rows, TKE (col x lev) ====================================
++   !$acc parallel loop gang vector collapse(3) async(1) &
++   !$acc& private(alph,bepswitch,chi,cloudflg,conpr,conq,cont,conw,conwrc,delta, &
++   !$acc&         dk,dsdz2,dsdzq,dsdzt,dsdzu,dsdzv,dsig,dt2,dtodsd,dtodsu, &
++   !$acc&         dtstep,govrthv,hfx,hfxpbl,hgamt,hgamu,hgamv,hpbl,islot,klpbl, &
++   !$acc&         kpbl,pblflg,phih,phim,phim8z,prfac,prfac2,prnum,prnum0,prnumfac, &
++   !$acc&         prpbl,qfx,qfxpbl,qmean,rdz,ri,rl2,rlamdz,sfcflg,sri, &
++   !$acc&         ss,tem1,tmean,ufxpbl,ust,ust3,vfxpbl,we,wstar3,wstar3_2, &
++   !$acc&         zk,zl1,zol1)
++   do j = jts,jte
++   do k = kts,kte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++         ust    = ust_2d(i,j)
++         hfx    = hfx_2d(i,j)
++         qfx    = qfx_2d(i,j)
++         kpbl     = ws_s_kpbl(islot)
++         pblflg   = ws_s_pblflg(islot)
++         sfcflg   = ws_s_sfcflg(islot)
++         cloudflg = ws_s_cloudflg(islot)
++         hpbl     = ws_s_hpbl(islot)
++         delta    = ws_s_delta(islot)
++         zl1      = ws_s_zl1(islot)
++         ust3     = ws_s_ust3(islot)
++         wstar3   = ws_s_wstar3(islot)
++         wstar3_2 = ws_s_wstar3_2(islot)
++         zol1     = ws_s_zol1(islot)
++         phih     = ws_s_phih(islot)
++         phim     = ws_s_phim(islot)
++         we       = ws_s_we(islot)
++         hgamt    = ws_s_hgamt(islot)
++         hgamu    = ws_s_hgamu(islot)
++         hgamv    = ws_s_hgamv(islot)
++         hfxpbl   = ws_s_hfxpbl(islot)
++         qfxpbl   = ws_s_qfxpbl(islot)
++         ufxpbl   = ws_s_ufxpbl(islot)
++         vfxpbl   = ws_s_vfxpbl(islot)
++         prpbl    = ws_s_prpbl(islot)
++   klpbl = kte
++!
++   cont=cp/g
++   conq=xlv/g
++   conw=1./g
++   conwrc = conw*sqrt(rcl)
++   conpr = bfac*karman*sfcfrac
++   dtstep = dt
++   dt2 = 2.*dtstep
++   bepswitch = bep_zero
++!-----initialize local exchange coefficents (bl_ysu_col 777-785, 808-819)
++       ws_xkzh(islot,k)    = 0.
++       ws_xkzhl(islot,k)   = 0.
++       ws_xkzm(islot,k)    = 0.
++       ws_xkzml(islot,k)   = 0.
++       ws_xkzq(islot,k)    = 0.
++       ws_wscalek(islot,k) = 0.0
++       ws_wscalek2(islot,k) = 0.0
++       ws_zfac(islot,k) = 0.0
++       if(k.le.klpbl-1) then
++       ws_xkzom(islot,k) = xkzminm
++       ws_xkzoh(islot,k) = xkzminh
++       endif
++!-----entfac (1119-1125); k <= klpbl = kte
++       if(pblflg.and.k.ge.kpbl)then
++         ws_entfac(islot,k) = ((ws_zq(islot,k+1)-hpbl)/delta)**2.
++       else
++         ws_entfac(islot,k) = 1.e30
++       endif
++!-----diffusion coefficients below pbl (1129-1167)
++       if(k.lt.kpbl) then
++         ws_zfac(islot,k) = min(max((1.-(ws_zq(islot,k+1)-zl1)/(hpbl-zl1)),zfmin),1.)
++         ws_zfacent(islot,k) = (1.-ws_zfac(islot,k))**3.
++         ws_wscalek(islot,k) = (ust3+phifac*karman*wstar3*(1.-ws_zfac(islot,k)))**h1
++         ws_wscalek2(islot,k) = (phifac*karman*wstar3_2*(ws_zfac(islot,k)))**h1
++         if(sfcflg) then
++           prfac = conpr
++           prfac2 = 15.9*(wstar3+wstar3_2)/ust3/(1.+4.*karman*(wstar3+wstar3_2)/ust3)
++           prnumfac = -3.*(max(ws_zq(islot,k+1)-sfcfrac*hpbl,0.))**2./hpbl**2.
++         else
++           prfac = 0.
++           prfac2 = 0.
++           prnumfac = 0.
++           phim8z = 1.+aphi5*zol1*ws_zq(islot,k+1)/zl1
++           ws_wscalek(islot,k) = ust/phim8z
++           ws_wscalek(islot,k) = max(ws_wscalek(islot,k),0.001)
++         endif
++         prnum0 = (phih/phim+prfac)
++         prnum0 = max(min(prnum0,prmax),prmin)
++           ws_xkzm(islot,k) = ws_wscalek(islot,k) *karman*    ws_zq(islot,k+1)      *    ws_zfac(islot,k)**pfac+ &
++                       ws_wscalek2(islot,k)*karman*(hpbl-ws_zq(islot,k+1))*(1-ws_zfac(islot,k))**pfac
++         !Do not include xkzm at kpbl-1 since it changes entrainment
++         if (k.eq.kpbl-1.and.cloudflg.and.we.lt.0.0) then
++           ws_xkzm(islot,k) = 0.0
++         endif
++         prnum =  1. + (prnum0-1.)*exp(prnumfac)
++         ws_xkzq(islot,k) = ws_xkzm(islot,k)/prnum*ws_zfac(islot,k)**(pfac_q-pfac)
++         prnum0 = prnum0/(1.+prfac2*karman*sfcfrac)
++         prnum =  1. + (prnum0-1.)*exp(prnumfac)
++         ws_xkzh(islot,k) = ws_xkzm(islot,k)/prnum
++         ws_xkzm(islot,k) = ws_xkzm(islot,k)+ws_xkzom(islot,k)
++         ws_xkzh(islot,k) = ws_xkzh(islot,k)+ws_xkzoh(islot,k)
++         ws_xkzq(islot,k) = ws_xkzq(islot,k)+ws_xkzoh(islot,k)
++         ws_xkzm(islot,k) = min(ws_xkzm(islot,k),xkzmax)
++         ws_xkzh(islot,k) = min(ws_xkzh(islot,k),xkzmax)
++         ws_xkzq(islot,k) = min(ws_xkzq(islot,k),xkzmax)
++       endif
++!-----diffusion coefficients over pbl (1171-1215)
++   if(k.le.kte-1) then
++       if(k.ge.kpbl) then
++         ss = ((u3d(i,k+1,j)-u3d(i,k,j))*(u3d(i,k+1,j)-u3d(i,k,j))                         &
++              +(v3d(i,k+1,j)-v3d(i,k,j))*(v3d(i,k+1,j)-v3d(i,k,j)))                        &
++              /(ws_dza(islot,k+1)*ws_dza(islot,k+1))+1.e-9
++         govrthv = g/(0.5*(ws_thvx(islot,k+1)+ws_thvx(islot,k)))
++         ri = govrthv*(ws_thvx(islot,k+1)-ws_thvx(islot,k))/(ss*ws_dza(islot,k+1))
++         if(imvdif.eq.1)then
++           if((ws_qcxl(islot,k)+ws_qixl(islot,k)).gt.0.01e-3.and. &
++              (ws_qcxl(islot,k+1)+ws_qixl(islot,k+1)).gt.0.01e-3)then
++!      in cloud
++             qmean = 0.5*(qv3d(i,k,j)+qv3d(i,k+1,j))
++             tmean = 0.5*(t3d(i,k,j)+t3d(i,k+1,j))
++             alph  = xlv*qmean/rd/tmean
++             chi   = xlv*xlv*qmean/cp/rv/tmean/tmean
++             ri    = (1.+alph)*(ri-g*g/ss/tmean/cp*((chi-alph)/(1.+chi)))
++           endif
++         endif
++         zk = karman*ws_zq(islot,k+1)
++         rlamdz = min(max(0.1*ws_dza(islot,k+1),rlam),300.)
++         rlamdz = min(ws_dza(islot,k+1),rlamdz)
++         rl2 = (zk*rlamdz/(rlamdz+zk))**2
++         dk = rl2*sqrt(ss)
++         if(ri.lt.0.)then
++! unstable regime
++           ri = max(ri, rimin)
++           sri = sqrt(-ri)
++           ws_xkzm(islot,k) = dk*(1+8.*(-ri)/(1+1.746*sri))
++           ws_xkzh(islot,k) = dk*(1+8.*(-ri)/(1+1.286*sri))
++         else
++! stable regime
++           ws_xkzh(islot,k) = dk/(1+5.*ri)**2
++           prnum = 1.0+2.1*ri
++           prnum = min(prnum,prmax)
++           ws_xkzm(islot,k) = ws_xkzh(islot,k)*prnum
++         endif
++!
++         ws_xkzm(islot,k) = ws_xkzm(islot,k)+ws_xkzom(islot,k)
++         ws_xkzh(islot,k) = ws_xkzh(islot,k)+ws_xkzoh(islot,k)
++         ws_xkzm(islot,k) = min(ws_xkzm(islot,k),xkzmax)
++         ws_xkzh(islot,k) = min(ws_xkzh(islot,k),xkzmax)
++         ws_xkzml(islot,k) = ws_xkzm(islot,k)
++         ws_xkzhl(islot,k) = ws_xkzh(islot,k)
++       endif
++   endif
++!-----heat matrix row k (1219-1255); f(k)+dtodsd*dsdzt and ad(k) are assembled in Y-E
++     if(k.eq.kts) ws_h_f(islot,1) = ws_thx(islot,1)-300.+(1.0-bepswitch)*hfx/cont/ws_del(islot,1)*dt2
++     if(k.eq.kte) then
++       ws_h_au(islot,k) = 0.
++       ws_h_al(islot,k) = 0.
++     endif
++   if(k.le.kte-1) then
++       dtodsd = bep_one*dt2/ws_del(islot,k)
++       dtodsu = bep_one*dt2/ws_del(islot,k+1)
++       dsig   = p3d(i,k,j)-p3d(i,k+1,j)
++       rdz    = 1./ws_dza(islot,k+1)
++       tem1   = dsig*ws_xkzh(islot,k)*rdz
++       if(pblflg.and.k.lt.kpbl) then
++         dsdzt = tem1*(-hgamt/hpbl-hfxpbl*ws_zfacent(islot,k)/ws_xkzh(islot,k))
++         ws_h_dsdz(islot,k) = dsdzt
++         ws_h_f(islot,k+1) = ws_thx(islot,k+1)-300.-dtodsu*dsdzt
++       elseif(pblflg.and.k.ge.kpbl.and.ws_entfac(islot,k).lt.4.6) then
++         ws_xkzh(islot,k) = -we*ws_dza(islot,kpbl)*exp(-ws_entfac(islot,k))
++         ws_xkzh(islot,k) = sqrt(ws_xkzh(islot,k)*ws_xkzhl(islot,k))
++         ws_xkzh(islot,k) = max(ws_xkzh(islot,k),ws_xkzoh(islot,k))
++         ws_xkzh(islot,k) = min(ws_xkzh(islot,k),xkzmax)
++         ws_h_f(islot,k+1) = ws_thx(islot,k+1)-300.
++       else
++         ws_h_f(islot,k+1) = ws_thx(islot,k+1)-300.
++       endif
++       tem1   = dsig*ws_xkzh(islot,k)*rdz
++       dsdz2     = tem1*rdz
++       ws_h_au(islot,k)   = -dtodsd*dsdz2/bep_one
++       ws_h_al(islot,k)   = -dtodsu*dsdz2/bep_one
++       ws_dtodsd(islot,k) = dtodsd
++   endif
++!-----vapour: k-coefficient above the pbl (1290-1292), matrix row k (1295-1332)
++   if(k.le.kte-1) then
++         if(k .ge. kpbl) ws_xkzq(islot,k) = ws_xkzh(islot,k)
++   endif
++      if(k.eq.kts) ws_q_f(islot,1) = qv3d(i,1,j)+(1.0-bepswitch)*qfx*g/ws_del(islot,1)*dt2
++      if(k.eq.kte) then
++         ws_q_au(islot,k) = 0.
++         ws_q_al(islot,k) = 0.
++      endif
++   if(k.le.kte-1) then
++         dtodsd = bep_one*dt2/ws_del(islot,k)
++         dtodsu = bep_one*dt2/ws_del(islot,k+1)
++         dsig   = p3d(i,k,j)-p3d(i,k+1,j)
++         rdz    = 1./ws_dza(islot,k+1)
++         tem1   = dsig*ws_xkzq(islot,k)*rdz
++         if(pblflg.and.k.lt.kpbl) then
++            dsdzq = tem1*(-qfxpbl*ws_zfacent(islot,k)/ws_xkzq(islot,k))
++            ws_q_dsdz(islot,k) = dsdzq
++            ws_q_f(islot,k+1) = qv3d(i,k+1,j)-dtodsu*dsdzq
++         elseif(pblflg.and.k.ge.kpbl.and.ws_entfac(islot,k).lt.4.6) then
++            ws_xkzq(islot,k) = -we*ws_dza(islot,kpbl)*exp(-ws_entfac(islot,k))
++            ws_xkzq(islot,k) = sqrt(ws_xkzq(islot,k)*ws_xkzhl(islot,k))
++            ws_xkzq(islot,k) = max(ws_xkzq(islot,k),ws_xkzoh(islot,k))
++            ws_xkzq(islot,k) = min(ws_xkzq(islot,k),xkzmax)
++            ws_q_f(islot,k+1) = qv3d(i,k+1,j)
++         else
++            ws_q_f(islot,k+1) = qv3d(i,k+1,j)
++         endif
++         tem1      = dsig*ws_xkzq(islot,k)*rdz
++         dsdz2     = tem1*rdz
++         ws_q_au(islot,k)   = -dtodsd*dsdz2/bep_one
++         ws_q_al(islot,k)   = -dtodsu*dsdz2/bep_one
++   endif
++!-----TKE for the hybrid pblh (1409-1432); tke(kte) keeps the pool-zero value
++   if(k.le.kte-1) then
++        ws_shear_ysu(islot,k)=ws_xkzm(islot,k)*((-hgamu/hpbl+(u3d(i,k+1,j)-u3d(i,k,j))/ws_dza(islot,k+1))*(u3d(i,k+1,j)-u3d(i,k,j))/ws_dza(islot,k+1) &
++        + (-hgamv/hpbl+(v3d(i,k+1,j)-v3d(i,k,j))/ws_dza(islot,k+1))*(v3d(i,k+1,j)-v3d(i,k,j))/ws_dza(islot,k+1))
++         ws_buoy_ysu(islot,k)=ws_xkzh(islot,k)*g*(1.0/ws_thx(islot,k))*(-hgamt/hpbl+(ws_thx(islot,k+1)-ws_thx(islot, &
++         & k))/ws_dza(islot,k+1))
++
++       zk = karman*ws_zq(islot,k+1)
++ !over pbl
++       if (k.ge.kpbl) then
++        rlamdz = min(max(0.1*ws_dza(islot,k+1),rlam),300.)
++        rlamdz = min(ws_dza(islot,k+1),rlamdz)
++       else
++ !in pbl
++        rlamdz = 150.0
++       endif
++       ws_el_ysu(islot,k) = zk*rlamdz/(rlamdz+zk)
++       ws_tke_ysu(islot,k)=16.6*ws_el_ysu(islot,k)*(ws_shear_ysu(islot,k)-ws_buoy_ysu(islot,k))
++ !q2 when q3 positive
++       if(ws_tke_ysu(islot,k).le.0) then
++        ws_tke_ysu(islot,k)=0.0
++       else
++        ws_tke_ysu(islot,k)=(ws_tke_ysu(islot,k))**0.66
++       endif
++   else
++      ws_tke_ysu(islot,k) = 0.
++   endif
++!-----momentum matrix row k (1476-1507); rows 1 of ad/f1/f2 are set in Y-D
++     if(k.eq.kte) then
++       ws_m_au(islot,k) = 0.
++       ws_m_al(islot,k) = 0.
++     endif
++   if(k.le.kte-1) then
++       dtodsd = bep_one*dt2/ws_del(islot,k)
++       dtodsu = bep_one*dt2/ws_del(islot,k+1)
++       dsig   = p3d(i,k,j)-p3d(i,k+1,j)
++       rdz    = 1./ws_dza(islot,k+1)
++       tem1   = dsig*ws_xkzm(islot,k)*rdz
++       if(pblflg.and.k.lt.kpbl)then
++         dsdzu     = tem1*(-hgamu/hpbl-ufxpbl*ws_zfacent(islot,k)/ws_xkzm(islot,k))
++         dsdzv     = tem1*(-hgamv/hpbl-vfxpbl*ws_zfacent(islot,k)/ws_xkzm(islot,k))
++         ws_m_dsdzu(islot,k) = dsdzu
++         ws_m_dsdzv(islot,k) = dsdzv
++         ws_m_f1(islot,k+1) = u3d(i,k+1,j)-dtodsu*dsdzu
++         ws_m_f2(islot,k+1) = v3d(i,k+1,j)-dtodsu*dsdzv
++       elseif(pblflg.and.k.ge.kpbl.and.ws_entfac(islot,k).lt.4.6) then
++         ws_xkzm(islot,k) = prpbl*ws_xkzh(islot,k)
++         ws_xkzm(islot,k) = sqrt(ws_xkzm(islot,k)*ws_xkzml(islot,k))
++         ws_xkzm(islot,k) = max(ws_xkzm(islot,k),ws_xkzom(islot,k))
++         ws_xkzm(islot,k) = min(ws_xkzm(islot,k),xkzmax)
++         ws_m_f1(islot,k+1) = u3d(i,k+1,j)
++         ws_m_f2(islot,k+1) = v3d(i,k+1,j)
++       else
++         ws_m_f1(islot,k+1) = u3d(i,k+1,j)
++         ws_m_f2(islot,k+1) = v3d(i,k+1,j)
++       endif
++       tem1   = dsig*ws_xkzm(islot,k)*rdz
++       dsdz2     = tem1*rdz
++       ws_m_au(islot,k)   = -dtodsd*dsdz2/bep_one
++       ws_m_al(islot,k)   = -dtodsu*dsdz2/bep_one
++   endif
++   enddo
++   enddo
++   enddo
++!
++!==== Y-D: hybrid pblh, vconv, momentum surface row, u10/v10 (1437-1474, 1547-1550) =============
++   !$acc parallel loop gang vector collapse(2) async(1) &
++   !$acc& private(bepswitch,ctopo,ctopo2,dt2,dtstep,fluxc,frc_urb1d,islot,pblh_ysu,rhox, &
++   !$acc&         sflux,u10,uoxl,ust,v10,vconv,vconvc,vconvfx,vconvlim,vconvnew, &
++   !$acc&         voxl,wspd,wspd1,xland)
++   do j = jts,jte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++         ust    = ust_2d(i,j)
++         wspd   = wspd_2d(i,j)
++         xland  = xland_2d(i,j)
++         u10    = u10_2d(i,j)
++         v10    = v10_2d(i,j)
++         ctopo = 0.
++         if(has_ctopo) ctopo = ctopo_2d(i,j)
++         ctopo2 = 0.
++         if(has_ctopo2) ctopo2 = ctopo2_2d(i,j)
++         sflux  = ws_s_sflux(islot)
++         wspd1  = ws_s_wspd1(islot)
++         rhox   = ws_s_rhox(islot)
++         uoxl   = ws_s_uoxl(islot)
++         voxl   = ws_s_voxl(islot)
++   dtstep = dt
++   dt2 = 2.*dtstep
++   bepswitch = bep_zero
++   frc_urb1d = bep_zero
++      call get_pblh_ws(size(ws_thvx,1),kts,kte,pblh_ysu,ws_thvx,ws_tke_ysu,ws_zq,ws_dzq,xland,islot)
++!--- end of paj tke
++! compute vconv
++!      Use Beljaars over land
++        if (xland.lt.1.5) then
++        fluxc = max(sflux,0.0)
++        vconvc=1.
++        VCONV = vconvc*(g/ws_thvx(islot,1)*pblh_ysu*fluxc)**.33
++        else
++! for water there is no topo effect so vconv not needed
++        VCONV = 0.
++        endif
++        vconvfx = vconv
++!raquel
++!ctopo stability correction
++      ws_fric(islot,1)=ust**2/wspd1*rhox*g/ws_del(islot,1)*dt2         &
++        *(wspd1/wspd)**2
++      if(has_ctopo) then
++        vconvnew=0.9*vconvfx+1.5*(max((pblh_ysu-500)/1000.0,0.0))
++        vconvlim = min(vconvnew,1.0)
++        ws_m_ad(islot,1) = 1.+ws_fric(islot,1)*vconvlim+ctopo*ws_fric(islot,1)*(1-vconvlim)
++        ws_m_ad(islot,1) = ws_m_ad(islot,1) - bepswitch*frc_urb1d* &
++                     (ws_fric(islot,1)*vconvlim+ctopo*ws_fric(islot,1)*(1-vconvlim))
++!       ad(1) = 1.+(1.-bepswitch*frc_urb1d)* &
++!                    (fric(1)*vconvlim+ctopo*fric(1)*(1-vconvlim))
++      else
++        ws_m_ad(islot,1) = 1.+ws_fric(islot,1)
++      endif
++     ws_m_f1(islot,1) = u3d(i,1,j)+uoxl*ust**2*rhox*g/ws_del(islot,1)*dt2/wspd1*(wspd1/wspd)**2
++     ws_m_f2(islot,1) = v3d(i,1,j)+voxl*ust**2*rhox*g/ws_del(islot,1)*dt2/wspd1*(wspd1/wspd)**2
++     if(has_ctopo.and.has_ctopo2) then ! mchen for NMM
++       u10 = ctopo2*u10+(1-ctopo2)*u3d(i,1,j)
++       v10 = ctopo2*v10+(1-ctopo2)*v3d(i,1,j)
++     endif !mchen
++         u10_2d(i,j) = u10
++         v10_2d(i,j) = v10
++   enddo
++   enddo
++!
++!==== Y-E: row assembly (col x lev) ===============================================================
++   !$acc parallel loop gang vector collapse(3) async(1) &
++   !$acc& private(dt2,dtstep,islot,kpbl,pblflg)
++   do j = jts,jte
++   do k = kts,kte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++      kpbl   = ws_s_kpbl(islot)
++      pblflg = ws_s_pblflg(islot)
++   dtstep = dt
++   dt2 = 2.*dtstep
++!     heat: ad(1)=1., ad(k)=1.-al(k-1); iteration k: f(k)=f(k)+dtodsd*dsdzt, ad(k)=ad(k)-au(k)
++      if(k.eq.kts) then
++        ws_h_ad(islot,k) = 1.
++      else
++        ws_h_ad(islot,k) = 1.-ws_h_al(islot,k-1)
++      endif
++      if(k.le.kte-1) then
++        if(pblflg.and.k.lt.kpbl) ws_h_f(islot,k) = ws_h_f(islot,k)+ws_dtodsd(islot,k)*ws_h_dsdz(islot,k)
++        ws_h_ad(islot,k) = ws_h_ad(islot,k)-ws_h_au(islot,k)
++      endif
++      ws_h_ad(islot,k) = ws_h_ad(islot,k) - bep_zero*dt2
++      ws_h_f(islot,k) = ws_h_f(islot,k) + bep_zero*dt2
++      ws_h_r(islot,k) = ws_h_f(islot,k)
++!     vapour (1307-1344)
++      if(k.eq.kts) then
++        ws_q_ad(islot,k) = 1.
++      else
++        ws_q_ad(islot,k) = 1.-ws_q_al(islot,k-1)
++      endif
++      if(k.le.kte-1) then
++        if(pblflg.and.k.lt.kpbl) ws_q_f(islot,k) = ws_q_f(islot,k)+ws_dtodsd(islot,k)*ws_q_dsdz(islot,k)
++        ws_q_ad(islot,k) = ws_q_ad(islot,k)-ws_q_au(islot,k)
++      endif
++      ws_q_adv(islot,k) = ws_q_ad(islot,k) - bep_zero*dt2
++      ws_q_f(islot,k)  = ws_q_f(islot,k) + bep_zero*dt2
++      ws_q_r(islot,k) = ws_q_f(islot,k)
++!     momentum (1476-1527); ad(1), f1(1), f2(1) come from Y-D
++      if(k.gt.kts) then
++        ws_m_ad(islot,k) = 1.-ws_m_al(islot,k-1)
++      endif
++      if(k.le.kte-1) then
++        if(pblflg.and.k.lt.kpbl) then
++          ws_m_f1(islot,k) = ws_m_f1(islot,k)+ws_dtodsd(islot,k)*ws_m_dsdzu(islot,k)
++          ws_m_f2(islot,k) = ws_m_f2(islot,k)+ws_dtodsd(islot,k)*ws_m_dsdzv(islot,k)
++        endif
++        ws_m_ad(islot,k) = ws_m_ad(islot,k)-ws_m_au(islot,k)
++      endif
++       ws_m_ad1(islot,k) = ws_m_ad(islot,k)
++       ws_m_ad(islot,k) = ws_m_ad(islot,k) - bep_zero*dt2
++       ws_m_ad1(islot,k) = ws_m_ad1(islot,k) - bep_zero*dt2
++       ws_m_f1(islot,k) = ws_m_f1(islot,k) + bep_zero*dt2
++       ws_m_f2(islot,k) = ws_m_f2(islot,k) + bep_zero*dt2
++       ws_m_r1(islot,k) = ws_m_f1(islot,k)
++       ws_m_r2(islot,k) = ws_m_f2(islot,k)
++   enddo
++   enddo
++   enddo
++!
++!==== Y-F: the six tridiagonal solves (col x system) ==============================================
++   !$acc parallel loop gang vector collapse(3) async(1) &
++   !$acc& private(islot)
++   do isys = 1,6
++   do j = jts,jte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++      if(isys.eq.1) then
++        call tridin_ysu_col_ws2(ns,ws_h_al,ws_h_ad,ws_h_au,ws_h_r,ws_h_f,ws_h_aul,kts,kte,islot)
++      elseif(isys.eq.2) then
++        call tridin_ysu_col_ws2(ns,ws_q_al,ws_q_adv,ws_q_au,ws_q_r,ws_q_f,ws_q_aul,kts,kte,islot)
++      elseif(isys.eq.3) then
++        if(f_qc) call tridin_ysu_col_ws2(ns,ws_q_al,ws_q_ad,ws_q_au,ws_qcxl,ws_qc_f,ws_qc_aul,  &
++                                         kts,kte,islot)
++      elseif(isys.eq.4) then
++        if(f_qi) call tridin_ysu_col_ws2(ns,ws_q_al,ws_q_ad,ws_q_au,ws_qixl,ws_qi_f,ws_qi_aul,  &
++                                         kts,kte,islot)
++      elseif(isys.eq.5) then
++        call tridin_ysu_col_ws2(ns,ws_m_al,ws_m_ad,ws_m_au,ws_m_r1,ws_m_f1,ws_m_aulu,kts,kte,islot)
++      else
++        call tridi2n_v_col_ws(ns,ws_m_al,ws_m_ad,ws_m_ad1,ws_m_au,ws_m_r2,ws_m_f2,ws_m_aulv,      &
++                              kts,kte,islot)
++      endif
++   enddo
++   enddo
++   enddo
++!
++!==== Y-G: tendencies and output (1275-1285, 1347-1378, 1536-1543, caller scatter) ===============
++   !$acc parallel loop gang vector collapse(3) async(1) &
++   !$acc& private(dt2,dtstep,islot,qtend,rdt,ttend,utend,vtend)
++   do j = jts,jte
++   do k = kts,kte
++   do i = its,ite
++      islot = (j-jts)*ni + (i-its) + 1
++   dtstep = dt
++   dt2 = 2.*dtstep
++   rdt = 1./dt2
++       ttend = (ws_h_f(islot,k)-ws_thx(islot,k)+300.)*rdt*pi3d(i,k,j)
++       rthblten(i,k,j) = ttend/pi3d(i,k,j)
++         qtend = (ws_q_f(islot,k)-qv3d(i,k,j))*rdt
++         rqvblten(i,k,j) = qtend
++      if(f_qc) then
++            qtend = (ws_qc_f(islot,k)-ws_qcxl(islot,k))*rdt
++            rqcblten(i,k,j) = qtend
++      else
++            rqcblten(i,k,j) = 0.
++      endif
++      if(f_qi) then
++            qtend = (ws_qi_f(islot,k)-ws_qixl(islot,k))*rdt
++            rqiblten(i,k,j) = qtend
++      else
++            rqiblten(i,k,j) = 0.
++      endif
++       utend = (ws_m_f1(islot,k)-u3d(i,k,j))*rdt
++       vtend = (ws_m_f2(islot,k)-v3d(i,k,j))*rdt
++       rublten(i,k,j) = utend
++       rvblten(i,k,j) = vtend
++      if(k.eq.kts) then
++        exch_h(i,k,j) = 0.
++        exch_m(i,k,j) = 0.
++      else
++        exch_h(i,k,j) = ws_xkzh(islot,k-1)
++        exch_m(i,k,j) = ws_xkzm(islot,k-1)
++      endif
++   enddo
++   enddo
++   enddo
++   !$acc wait(1)
++!
++   end subroutine bl_ysu_gpu_staged
++
++! Y-track twin of tridin_ysu_col_ws with the elimination coefficients in a caller array (one
++! per concurrently solved system).  Arithmetic unchanged; must be kept in sync with it.
++   subroutine tridin_ysu_col_ws2(ns,cl,cm,cu,r2,f2,aul,kts,kte,islot)
++!-------------------------------------------------------------------------------
++   implicit none
++   integer, intent(in) :: ns
++   integer, intent(in) :: islot
++   integer, intent(in )      ::     kts,kte
++   real(kind=kind_phys), dimension( ns, kts+1:kte+1 )                   , &
++         intent(in   )  ::                                                 cl
++   real(kind=kind_phys), dimension( ns, kts:kte )                       , &
++         intent(in   )  ::                                                 cm, &
++                                                                           cu
++   real(kind=kind_phys), dimension( ns, kts:kte )                    , &
++         intent(in   )  ::                                                 r2
++   real(kind=kind_phys), dimension( ns, kts:kte )                    , &
++         intent(inout)  ::                                                 f2, &
++                                                                          aul
++   real(kind=kind_phys) :: fk
++   integer :: k,n
++   !$acc routine seq
++!-------------------------------------------------------------------------------
++   n = kte
++!
++     do k = kts,kte
++       aul(islot,k) = 0.
++     enddo
++!
++       fk = 1./cm(islot,1)
++       aul(islot,1) = fk*cu(islot,1)
++       f2(islot,1) = fk*r2(islot,1)
++!
++     do k = kts+1,n-1
++         fk = 1./(cm(islot,k)-cl(islot,k)*aul(islot,k-1))
++         aul(islot,k) = fk*cu(islot,k)
++         f2(islot,k) = fk*(r2(islot,k)-cl(islot,k)*f2(islot,k-1))
++     enddo
++!
++       fk = 1./(cm(islot,n)-cl(islot,n)*aul(islot,n-1))
++       f2(islot,n) = fk*(r2(islot,n)-cl(islot,n)*f2(islot,n-1))
++!
++     do k = n-1,kts,-1
++         f2(islot,k) = f2(islot,k)-aul(islot,k)*f2(islot,k+1)
++     enddo
++!
++   end subroutine tridin_ysu_col_ws2
++
++! Y-track: the v half of tridi2n_col_ws.  The u half is tridin_ysu_col_ws2 (identical to the
++! f1 path of tridi2n_col_ws); this routine recomputes the same au(k) = fk*cu(k) recurrence into
++! its own array, then solves f2 exactly as tridi2n_col_ws does.  Keep in sync with it.
++   subroutine tridi2n_v_col_ws(ns,cl,cm,cm1,cu,r2,f2,au,kts,kte,islot)
++!-------------------------------------------------------------------------------
++   implicit none
++   integer, intent(in) :: ns
++   integer, intent(in )      ::     kts,kte,islot
++   real(kind=kind_phys), dimension( ns, kts+1:kte+1 )                   , &
++         intent(in   )  ::                                                 cl
++   real(kind=kind_phys), dimension( ns, kts:kte )                       , &
++         intent(in   )  ::                                                 cm, &
++                                                                          cm1, &
++                                                                           cu, &
++                                                                           r2
++   real(kind=kind_phys), dimension( ns, kts:kte )                       , &
++         intent(inout)  ::                                                 au, &
++                                                                           f2
++   real(kind=kind_phys) :: fk
++   integer :: k,n
++   !$acc routine seq
++!-------------------------------------------------------------------------------
++   n = kte
++!
++     fk = 1./cm(islot,1)
++     au(islot,1) = fk*cu(islot,1)
++!
++       fk = 1./cm1(islot,1)
++       f2(islot,1) = fk*r2(islot,1)
++
++   do k = kts+1,n-1
++       fk = 1./(cm(islot,k)-cl(islot,k)*au(islot,k-1))
++       au(islot,k) = fk*cu(islot,k)
++   enddo
++!
++     do k = kts+1,n-1
++         fk = 1./(cm1(islot,k)-cl(islot,k)*au(islot,k-1))
++         f2(islot,k) = fk*(r2(islot,k)-cl(islot,k)*f2(islot,k-1))
++     enddo
++!
++       fk = 1./(cm1(islot,n)-cl(islot,n)*au(islot,n-1))
++       f2(islot,n) = fk*(r2(islot,n)-cl(islot,n)*f2(islot,n-1))
++!
++     do k = n-1,kts,-1
++         f2(islot,k) = f2(islot,k)-au(islot,k)*f2(islot,k+1)
++     enddo
++!
++   end subroutine tridi2n_v_col_ws
++
++!=================================================================================================================
+  end module bl_ysu
+ !=================================================================================================================

@@ -5244,6 +5244,8 @@ SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
    integer kupper(its:ite,jts:jte)     ! Level indices for interpolation
    integer oz_bad
    integer kount               ! Counter
+   integer kcnt                ! PHASE 18 RAD_density: matches in one kk sweep
+   logical found               ! PHASE 18 RAD_density: replaces goto 35
    integer ncol, pver
 
    real    dpu                 ! upper level pressure difference
@@ -5253,23 +5255,25 @@ SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
    pver = kte - kts + 1
 
    oz_bad=0
-!$acc parallel loop gang vector private(i,k,kk,kkstart,kout,kount,dpu,dpl) reduction(max:oz_bad)
+! PHASE 18 RAD_density: gang = row j, vector = column i (was one thread per row, ONE block,
+! 10.1 ms per radiation call at 5 km, nsys 7612797). kkstart / kount are the same integers via
+! min / + reductions over the row; `found` replaces `goto 35`. Per-column arithmetic unchanged.
+!$acc parallel loop gang private(k,kk,kkstart,kout,kount,kcnt,found) reduction(max:oz_bad)
    do j=jts,jte
 !
 ! Initialize index array
 !
-!  do i=1, ncol
-!$acc loop seq
+!$acc loop vector
    do i=its, ite
       kupper(i,j) = 1
    end do
 !
 ! Reverse the pressure array, and pin is in Pa, the same as model pmid
 !
+!$acc loop vector collapse(2)
       do k = kts,kte
-         kk = kte - k + kts
       do i = its,ite
-         pmid(i,kk,j) = p(i,k,j)
+         pmid(i,kte - k + kts,j) = p(i,k,j)
       enddo
       enddo
 
@@ -5277,45 +5281,46 @@ SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
    do k=1,pver
 
       kout = pver - k + 1
-!     kout = k
 !
 ! Top level we need to start looking is the top level for the previous k
 ! for all longitude points
 !
       kkstart = levsiz
-!     do i=1,ncol
-!$acc loop seq
+!$acc loop vector reduction(min:kkstart)
       do i=its,ite
          kkstart = min0(kkstart,kupper(i,j))
       end do
       kount = 0
+      found = .false.
 !
 ! Store level indices for interpolation
 !
 !$acc loop seq
       do kk=kkstart,levsiz-1
-!        do i=1,ncol
-!$acc loop seq
+         if (.not. found) then
+         kcnt = 0
+!$acc loop vector reduction(+:kcnt)
          do i=its,ite
             if (pin(kk).lt.pmid(i,k,j) .and. pmid(i,k,j).le.pin(kk+1)) then
                kupper(i,j) = kk
-               kount = kount + 1
+               kcnt = kcnt + 1
             end if
          end do
+         kount = kount + kcnt
 !
 ! If all indices for this level have been found, do the interpolation and
 ! go to the next level
 !
          if (kount.eq.ncol) then
-!           do i=1,ncol
-!$acc loop seq
+!$acc loop vector private(dpu,dpl)
             do i=its,ite
                dpu = pmid(i,k,j) - pin(kupper(i,j))
                dpl = pin(kupper(i,j)+1) - pmid(i,k,j)
                o3vmr(i,kout,j) = (ozmixt(i,kupper(i,j),j)*dpl + &
                              ozmixt(i,kupper(i,j)+1,j)*dpu)/(dpl + dpu)
             end do
-            goto 35
+            found = .true.
+         end if
          end if
       end do
 !
@@ -5323,8 +5328,8 @@ SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
 ! must extrapolate from the bottom or top ozone data level for at least some
 ! of the longitude points.
 !
-!     do i=1,ncol
-!$acc loop seq
+      if (.not. found) then
+!$acc loop vector private(dpu,dpl)
       do i=its,ite
          if (pmid(i,k,j) .lt. pin(1)) then
             o3vmr(i,kout,j) = ozmixt(i,1,j)*pmid(i,k,j)/pin(1)
@@ -5342,7 +5347,7 @@ SUBROUTINE ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3vmr, &
 !        call endrun ('OZN_P_INT: Bad ozone data: non-monotonicity suspected')
          oz_bad=1
       end if
-35    continue
+      end if
 
    end do
    end do

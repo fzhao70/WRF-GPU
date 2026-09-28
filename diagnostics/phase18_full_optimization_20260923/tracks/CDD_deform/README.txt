@@ -1,0 +1,1 @@
+CDD_deform = tracks/N16_noahmp_maps/tree (N16 3eb5d612e) + dyn_em/module_diffusion_em.F: the ten host boundary/edge loops of cal_deform_and_div that followed an !$acc wait(1) now run as async(1) device loops (CDD.diff). Also removes an N16 host/device ordering race: the jde defor13/23 copy ran on the host without a wait on ranks with j_end==jde-1 but i_end/=ide-1.

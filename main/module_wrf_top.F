@@ -144,6 +144,9 @@ CONTAINS
 #ifdef _ACCEL
      use accel_lib
 #endif
+#ifdef WRF_OPENACC
+     use openacc, only : acc_set_cuda_stream, acc_get_cuda_stream, acc_async_sync
+#endif
      LOGICAL, OPTIONAL, INTENT(IN) :: no_init1
      INTEGER i, myproc, nproc, hostid, loccomm, ierr, buddcounter, mydevice, save_comm
      INTEGER, ALLOCATABLE :: hostids(:), budds(:)
@@ -221,6 +224,16 @@ CONTAINS
    CALL set_derived_rconfigs
    CALL check_nml_consistency
    CALL set_physics_rconfigs
+
+#ifdef WRF_OPENACC
+   ! SER (phase 18): run async queue 1 on the CUDA stream of the synchronous queue.  NVHPC gives
+   ! the two queues different streams and does NOT order them against each other (phase 16
+   ! stage 2b race; reproduced in diagnostics/.../tracks/SER_serial/unit/stream_merge2.F90).
+   ! With one stream every synchronous construct, update and data operation is ordered after
+   ! queued async(1) work by CUDA itself; async(1) launches stay non-blocking.
+!$acc wait
+   CALL acc_set_cuda_stream( 1, acc_get_cuda_stream( acc_async_sync ) )
+#endif
 
 #ifdef _ACCEL
    buddcounter = 1

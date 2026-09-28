@@ -2642,6 +2642,8 @@ contains
 
 ! Indices
       integer(kind=im) :: ilev, isubcol, i, n         ! indices
+      integer(kind=im) :: iadv, seed_ierr             ! PHASE 18 RAD_density: device seed advance
+      real(kind=rb)    :: rnum_adv                    ! PHASE 18 RAD_density: discarded draw
       integer(kind=im) :: ks1, ks2, ks3, ks4
       real(kind=rb)    :: rnum, rnum2, cdf_cur, cdf_prev
 !
@@ -2709,7 +2711,15 @@ contains
       overlap = icld
       Zo_inv(:) = 1._rb / decorr_len(:)
 
-! Ensure that cloud fractions are in bounds 
+! PHASE 18 RAD_density: the cloud-fraction clamp, the KISS seeds and the iseed advance run ON THE
+! DEVICE. On the host they read `cld` and `pmid`, both last written by device kernels, and wrote
+! `cldf`/`seed*`, which the walk kernel below reads on the device: a managed-page round trip per
+! chunk with no CUDA API call in it -- 25.2 ms/call of GPU idle before the walk kernel (nsys
+! 7612797, N16, 5 km rank 0). Same statements per element; the advance is kissvec's body per
+! column (kissvec_s, character-for-character the same update); rand_num was never read after it.
+! Error path: ierr = 2 if ANY column fails the pmid check (was: the first one), then return.
+! Ensure that cloud fractions are in bounds
+!$acc parallel loop gang vector collapse(2) copyin(cld(1:ncol,1:nlay)) copyout(cldf)
       do ilev = 1, nlay
          do i = 1, ncol
             cldf(i,ilev) = cld(i,ilev)
@@ -2720,25 +2730,32 @@ contains
       enddo
 
 ! ----- Create seed  --------
-   
+
 ! Advance randum number generator by changeseed values
-      if (irng.eq.0) then   
-! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.  
-! Must use pmid from bottom four layers. 
+      if (irng.eq.0) then
+! For kissvec, create a seed that depends on the state of the columns. Maybe not the best way, but it works.
+! Must use pmid from bottom four layers.
+         seed_ierr = 0
+!$acc parallel loop gang vector copyin(pmid(1:ncol,1:4)) copyout(seed1, seed2, seed3, seed4) &
+!$acc   private(iadv, rnum_adv) copy(seed_ierr) reduction(max:seed_ierr)
          do i=1,ncol
             if (pmid(i,1).lt.pmid(i,2)) then
 !              PHASE RRTMG: was `stop`. Not executable on the device; the host raises it.
-               ierr = 2
-               return
-            endif 
+               seed_ierr = 2
+            endif
             seed1(i) = (pmid(i,1) - int(pmid(i,1)))  * 1000000000_im
             seed2(i) = (pmid(i,2) - int(pmid(i,2)))  * 1000000000_im
             seed3(i) = (pmid(i,3) - int(pmid(i,3)))  * 1000000000_im
             seed4(i) = (pmid(i,4) - int(pmid(i,4)))  * 1000000000_im
-          enddo
-         do i=1,iseed
-            call kissvec(seed1, seed2, seed3, seed4, rand_num)
+!$acc loop seq
+            do iadv=1,iseed
+               call kissvec_s(seed1(i), seed2(i), seed3(i), seed4(i), rnum_adv)
+            enddo
          enddo
+         if (seed_ierr .ne. 0) then
+            ierr = seed_ierr
+            return
+         endif
       elseif (irng.eq.1) then
          seed1(:) = 0_im
          seed2(:) = 0_im
@@ -12710,6 +12727,80 @@ contains
       enddo
 
       end subroutine rtrnmc_gpt
+
+!------------------------------------------------------------------
+! PHASE 18 RAD_density: device-side call wrappers for the three per-chunk LW kernels that call
+! stage routines with SECTIONS of the module pools.
+! MEASURED (nsys 7612797, N16, 5 km, rank 0, steady radiation calls): an actual argument such as
+! s_pavel(:,iplon) written directly inside the compute construct makes the runtime create, upload,
+! download and delete one host-built section descriptor per argument around every launch --
+! 18 (inatm) + 56 (cldprmc+setcoef) + 45 (taumol) per chunk, 16 chunks per call: 1,904
+! synchronous 128/176-byte DtoH copies per radiation call, ~47 ms/call of GPU idle (traced).
+! The kernels that index the pools directly (rtrnmc_gpt, the copy kernels) have none.
+! These wrappers take scalars (plus rrtmg_lw's own dummy arrays, passed whole as before) and form
+! the SAME sections in device code. The call statements are copied verbatim; arithmetic unchanged.
+!------------------------------------------------------------------
+      subroutine rlw_inatm_col(iplon, nlay, icld, iaer, &
+              play, plev, tlay, tlev, tsfc, h2ovmr, &
+              o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, cfc11vmr, cfc12vmr, &
+              cfc22vmr, ccl4vmr, emis, inflglw, iceflglw, liqflglw, &
+              cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
+              nlayers)
+!$acc routine seq
+      integer(kind=im), intent(in) :: iplon, nlay, icld, iaer
+      real(kind=rb), intent(in) :: play(:,:), plev(:,:), tlay(:,:), tlev(:,:), tsfc(:), h2ovmr(:,:)
+      real(kind=rb), intent(in) :: o3vmr(:,:), co2vmr(:,:), ch4vmr(:,:), n2ovmr(:,:), o2vmr(:,:)
+      real(kind=rb), intent(in) :: cfc11vmr(:,:), cfc12vmr(:,:), cfc22vmr(:,:), ccl4vmr(:,:), emis(:,:)
+      integer(kind=im), intent(in) :: inflglw, iceflglw, liqflglw
+      real(kind=rb), intent(in) :: cldfmcl(:,:,:), taucmcl(:,:,:), ciwpmcl(:,:,:), clwpmcl(:,:,:), cswpmcl(:,:,:)
+      real(kind=rb), intent(in) :: reicmcl(:,:), relqmcl(:,:), resnmcl(:,:), tauaer(:,:,:)
+      integer(kind=im), intent(out) :: nlayers
+         call inatm (iplon, nlay, icld, iaer, &
+              play, plev, tlay, tlev, tsfc, h2ovmr, &
+              o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, cfc11vmr, cfc12vmr, &
+              cfc22vmr, ccl4vmr, emis, inflglw, iceflglw, liqflglw, &
+              cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
+              nlayers, s_pavel(:,iplon), s_pz(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), s_coldry(:,iplon), &
+              s_wkl(:,:,iplon), s_wbrodl(:,iplon), s_wx(:,:,iplon), s_pwvcm(iplon), s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), &
+              s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+               s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), s_taua(:,:,iplon))
+      end subroutine rlw_inatm_col
+
+      subroutine rlw_ka_col(nlayers, lay3, istart, iplon, cldprmc_ierr)
+!$acc routine seq
+      integer(kind=im), intent(in) :: nlayers, lay3, istart, iplon
+      integer(kind=im), intent(out) :: cldprmc_ierr
+      integer(kind=im) :: ncbands_d, laytrop_d
+         call cldprmc(nlayers, lay3, lay3, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
+                      s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands_d, &
+                       s_taucmc(:,:,iplon), &
+                      cldprmc_ierr, iplon)
+         call setcoef(nlayers, lay3, lay3, istart, s_pavel(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), &
+                      s_coldry(:,iplon), s_wkl(:,:,iplon), s_wbrodl(:,iplon), &
+                      laytrop_d, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                      s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                      s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                      s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+                      s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
+                      s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
+                      s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
+                      s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon))
+      end subroutine rlw_ka_col
+
+      subroutine rlw_kc_col(nlayers, lay3, iplon)
+!$acc routine seq
+      integer(kind=im), intent(in) :: nlayers, lay3, iplon
+         call taumol(nlayers, lay3, lay3, s_pavel(:,iplon), s_wx(:,:,iplon), s_coldry(:,iplon), &
+                     s_laytrop(iplon), s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
+                     s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
+                     s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
+                     s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
+                     s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
+                     s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
+                     s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
+                     s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon), &
+                     s_fracs(:,:,iplon), s_taug(:,:,iplon))
+      end subroutine rlw_kc_col
 !------------------------------------------------------------------
 !------------------------------------------------------------------
 
@@ -13196,25 +13287,21 @@ contains
 
 !$acc parallel loop gang vector
       do iplon = 1, ncol
-         call inatm (iplon, nlay, icld, iaer, &
+         call rlw_inatm_col(iplon, nlay, icld, iaer, &
               play, plev, tlay, tlev, tsfc, h2ovmr, &
               o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, cfc11vmr, cfc12vmr, &
               cfc22vmr, ccl4vmr, emis, inflglw, iceflglw, liqflglw, &
               cldfmcl, taucmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, tauaer, &
-              nlayers, s_pavel(:,iplon), s_pz(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), s_coldry(:,iplon), &
-              s_wkl(:,:,iplon), s_wbrodl(:,iplon), s_wx(:,:,iplon), s_pwvcm(iplon), s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), &
-              s_cldfmc(:,:,iplon), s_taucmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
-               s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), s_taua(:,:,iplon))
+              nlayers)   ! PHASE 18 RAD_density: sections formed on the device (rlw_inatm_col)
 
       enddo
 !  ^^ end of the HOST profile-preparation loop.
 
-! *** PHASE RRTMG BUGFIX: the pool arrays are `!$acc declare create`, so host and device hold
-! SEPARATE copies. inatm runs on the HOST and fills the host copy; without this push the kernel
-! reads an unwritten device copy.
-!$acc update device(s_pavel, s_tavel, s_pz, s_tz, s_coldry, s_wbrodl, s_wkl, s_wx, s_semiss,  &
-!$acc        s_taua, s_cldfmc, s_taucmc, s_ciwpmc, s_clwpmc, s_cswpmc, s_reicmc, s_relqmc,  &
-!$acc        s_resnmc, s_tbound, s_pwvcm, s_inflag, s_iceflag, s_liqflag)
+! PHASE 18 RAD_density: the `!$acc update device(s_pavel, ... s_liqflag)` that stood here is
+! DELETED. It dated from when inatm ran on the HOST; inatm has run on the DEVICE since 2026-08-04
+! (see the step-15 note below, which already called it stale). Under -gpu=mem:managed it was a
+! self-copy that the runtime turned into 23 cuMemPrefetchAsync per chunk: 368 per radiation call,
+! 11.8 ms/call of UPDATE construct on the critical path (nsys 7612797, N16, 5 km rank 0).
 
 ! PHASE RRTMG LW step 15 -- THE AEROSOL AND CLOUD TRANSFERS, HOISTED OUT OF inatm.
 !
@@ -13316,24 +13403,11 @@ contains
 ! Error path: cldprmc's first-failing-element order is gone; ierr becomes the max code over the
 ! column's layers. Any nonzero code still aborts on the host before an output is read.
 !$acc parallel loop gang vector collapse(2) vector_length(128) &
-!$acc   private(ncbands_d, laytrop_d, cldprmc_ierr) reduction(max:ierr)
+!$acc   private(cldprmc_ierr) reduction(max:ierr)
       do iplon = 1, ncol
          do lay3 = 1, nlayers
-         call cldprmc(nlayers, lay3, lay3, s_inflag(iplon), s_iceflag(iplon), s_liqflag(iplon), s_cldfmc(:,:,iplon), s_ciwpmc(:,:,iplon), &
-                      s_clwpmc(:,:,iplon), s_cswpmc(:,:,iplon), s_reicmc(:,iplon), s_relqmc(:,iplon), s_resnmc(:,iplon), ncbands_d, &
-                       s_taucmc(:,:,iplon), &
-                      cldprmc_ierr, iplon)
+         call rlw_ka_col(nlayers, lay3, istart, iplon, cldprmc_ierr)   ! PHASE 18 RAD_density
          ierr = max(ierr, cldprmc_ierr)
-         call setcoef(nlayers, lay3, lay3, istart, s_pavel(:,iplon), s_tavel(:,iplon), s_tz(:,iplon), s_tbound(iplon), s_semiss(:,iplon), &
-                      s_coldry(:,iplon), s_wkl(:,:,iplon), s_wbrodl(:,iplon), &
-                      laytrop_d, s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
-                      s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
-                      s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
-                      s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
-                      s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
-                      s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
-                      s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
-                      s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon))
          enddo
       enddo
 !  ^^ end of DEVICE kernel KA (cldprmc + setcoef).
@@ -13352,16 +13426,7 @@ contains
 !$acc parallel loop gang vector collapse(2) vector_length(128) private(ig)
       do iplon = 1, ncol
          do lay3 = 1, nlayers
-         call taumol(nlayers, lay3, lay3, s_pavel(:,iplon), s_wx(:,:,iplon), s_coldry(:,iplon), &
-                     s_laytrop(iplon), s_jp(:,iplon), s_jt(:,iplon), s_jt1(:,iplon), s_planklay(:,:,iplon), s_planklev(:,:,iplon), s_plankbnd(:,iplon), &
-                     s_colh2o(:,iplon), s_colco2(:,iplon), s_colo3(:,iplon), s_coln2o(:,iplon), s_colco(:,iplon), s_colch4(:,iplon), s_colo2(:,iplon), &
-                     s_colbrd(:,iplon), s_fac00(:,iplon), s_fac01(:,iplon), s_fac10(:,iplon), s_fac11(:,iplon), &
-                     s_rat_h2oco2(:,iplon), s_rat_h2oco2_1(:,iplon), s_rat_h2oo3(:,iplon), s_rat_h2oo3_1(:,iplon), &
-                     s_rat_h2on2o(:,iplon), s_rat_h2on2o_1(:,iplon), s_rat_h2och4(:,iplon), s_rat_h2och4_1(:,iplon), &
-                     s_rat_n2oco2(:,iplon), s_rat_n2oco2_1(:,iplon), s_rat_o3co2(:,iplon), s_rat_o3co2_1(:,iplon), &
-                     s_selffac(:,iplon), s_selffrac(:,iplon), s_indself(:,iplon), s_forfac(:,iplon), s_forfrac(:,iplon), s_indfor(:,iplon), &
-                     s_minorfrac(:,iplon), s_scaleminor(:,iplon), s_scaleminorn2(:,iplon), s_indminor(:,iplon), &
-                     s_fracs(:,:,iplon), s_taug(:,:,iplon))
+         call rlw_kc_col(nlayers, lay3, iplon)   ! PHASE 18 RAD_density
 
 ! Combine gaseous and aerosol optical depths, if aerosol active
          if (iaer .eq. 0) then

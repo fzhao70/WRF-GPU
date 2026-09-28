@@ -434,9 +434,10 @@ changes physics; R-LW removes less and can stay bit identical.
 
 ## 7. Decisions for you
 
-1. **Decided 2026-09-23: R-LAG is built as a namelist option** (`ra_lag_opt`, default 0 = current
+1. ~~**Decided 2026-09-23: R-LAG is built as a namelist option** (`ra_lag_opt`, default 0 = current
    bit-identical behaviour; §5.1). Whether production arms use `1` is decided after its 7-day
-   CPU-reference verification.
+   CPU-reference verification.~~ **STOPPED 2026-09-26 by the project owner** on the §12.2
+   measurement (net loss at 5 km). `ra_lag_opt` was never implemented; nothing is in the repository.
 2. **(a) MPAS-style separate radiation ranks or (b) in-rank host threads.** Both use all 60 free
    cores (§5.1). My recommendation is (b): it keeps WRF's decomposition and I/O unchanged and reuses
    the WRF tile loop that RRTMG already supports on the host.
@@ -667,7 +668,7 @@ Break-even needs contention below +23.8%. Fewer host cores do not rescue it: the
 1.089 s × 60/N (48 cores 1.36 s, 32 cores 2.04 s) against a window of 8 × 0.142–0.182 =
 1.14–1.46 s, so only 48–60 cores fit. The contention job ran a whole 60-rank CPU WRF, not RRTMG
 alone; an RRTMG-only host load could contend less, but it would have to fall below +10% for R-LAG
-to beat HEAD by even 10%. **Recommendation: stop R-LAG (§7.1).** 2.5 km does not change it (job 7602401): radiation left on
+to beat HEAD by even 10%. **Decision (2026-09-26, project owner): R-LAG stopped (§7.1).** 2.5 km does not change it (job 7602401): radiation left on
 the critical path is 0.38823 − 0.32386 = 0.0644 s, **16.6%** of the HEAD mean step, smaller than at
 5 km; break-even contention is +19.9% against +28.3% measured at 5 km (not measured at 2.5 km). The `RLAG_host` build stays as it is; nothing was added to the
 repository for it.
@@ -701,7 +702,7 @@ launch + sync + other 11% (`measure/nsys/results/5km_budget.md`).
 | 4 | radiation to RRTMGP.jl density (§12.1) | ≤ 10.6% | open |
 | 5 | Noah-MP on the all-water domain: 7.3 ms/step of kernels, plus the surface driver's host output map (N13) | ≤ 4% kernels; host map closed in phase 17 (NM/NMC) | domain-specific; host map needs its host readers moved first |
 | 6 | Y-track, YSU intra-column (§11) | ≤ 3.1% (5.5 of 176 ms) | plan only |
-| — | R-LAG | net loss at 5 km; ceiling 16.6% at 2.5 km, below the measured contention (§12.2) | stop (your decision, §7.1) |
+| — | R-LAG | net loss at 5 km; ceiling 16.6% at 2.5 km, below the measured contention (§12.2) | **stopped 2026-09-26** (§7.1) |
 
 ### 12.5 N2 on HEAD: the idle time did not move, and the surface driver is its largest block
 
@@ -953,3 +954,111 @@ Staged into 8 arms (old binaries in `bin/prev_adf15847/`). **Held:** `real_case_
 whose 7-day chain has finished segments 0-4 of 14 on `adf15847` and would otherwise continue on a
 different binary mid-run. N16 (§12.9) is not in production; it needs its carrier commit, a 7-day
 check and another rebuild.
+
+## 13. Phase 18b: five tracks on N16, the 1-ULP rule, and what was installed (2026-09-26/27)
+
+All numbers: 4xA100 Derecho, palindrome A/B in one job against N16 (`00217eaf`), mean step unless
+stated, 40 simulated min (20 at 1 km). Tracks are under `tracks/`; every figure below was re-read
+from its job log.
+
+### 13.1 N16 7-day and re-profile
+* 7-day 5 km (job 7612402): 43/43 wrfout **byte-identical** to HEAD's 7-day run; verify PASS with
+  HEAD's ratios; wall 2,652 s (CPU node 3,482 s). Record `gpu7day_5km_n16/VERIFY_RESULT.txt`.
+* Re-profile (`measure/nsys/results/N16_REPROFILE.md`; N2 7612797, faults 7612419): host idle
+  58.8 -> 39.5 ms (5 km) and 125 -> 55 ms (2.5 km) per traced ordinary step; MPI idle became the
+  largest block; CPU faults 171 -> 126 per rank per step. The first N2 attempt (7612418, node
+  deg0057) failed inside nsys ("All event sources failed", no reports) and passed unchanged on resubmit.
+
+### 13.2 The tracks
+
+| track | change | 5 km | 2.5 km | 1 km | output vs N16 |
+| --- | --- | ---: | ---: | ---: | --- |
+| CDD_deform | 10 host edge/boundary loops of `cal_deform_and_div` after `!$acc wait(1)` -> `async(1)` device loops | -3.5% (7613421) | -1.7% (7613422) | | byte-identical |
+| HRD_readers v2 | Noah-MP zero-land tile skips `NoahmpGpuInputsToHost`; input-map ACC_* and option loops on device; sfc-diagnostics Q2/T2 and RAINBL loops on device | -15.3% (7614398) | -19.1% (7614399) | | byte-identical |
+| COMB = CDD + HRD v2 | | **-19.4%** (7614512) | **-20.8%** (7614513) | **-21.9%** (7614514) | byte-identical; 7-day 43/43 identical (7614661) |
+| SER_serial | stage M (sync queue merged into queue 1) + batched routine-exit drains | -0.12% / -1.00% (7613660/61) | -0.51% (7613662) | | byte-identical, repeat identical in 3 jobs |
+| RAD_density rad3 | LW descriptor wrappers + McICA prologue on device (step 1), fused SW solver (step 2), ozone gang/vector (step 3) | -6.5% (7614396) | -5.1% (7614397) | | identical at 40 min, differs from 07-16_00 on; 7-day PASS (7614400) |
+| YSU_intracol | `bl_ysu_col` as 7 staged kernels (column x level) | -2.6% (7613652) | -4.7% (7613653) | -4.3% (7613663) | differs at 40 min; strict-flag identical (7614531); 7-day PASS (7614502) |
+| ALL = all five | | -29.2% (7618389) | -31.7% (7618390) | -28.3% (7618402) | 7-day PASS (7618392), wall 1,966 s |
+
+Findings that matter beyond the numbers:
+* **HRD's lever was a round trip, not a kernel.** On the all-water domains every tile has zero land
+  columns, and that path called `NoahmpGpuInputsToHost` every step: ~50 `update host` clauses over
+  the whole memory domain. Under `mem:managed` they are prefetches, and the device map kernels then
+  fault the same pages back (14–20 GPU fault groups per launch). N16's explicit DtoH count (8,968)
+  and runtime prefetches (5,282 -> 5,288) had not changed.
+* **CDD fixed a real N16 ordering race.** The `jde` copy of `defor13/defor23` ran on the host with its
+  only `!$acc wait(1)` inside the `i_end == ide-1` block, so ranks with `j_end == jde-1` but not
+  `i_end == ide-1` read rows a queued kernel may still have been writing. The output did not change.
+* **HRD v1 put TH2 on the device** and differed from N16 in TH2 only (device `powf`): exactly 1 ULP at
+  85 of 124,002 points (5 km) and 356 of 498,002 (2.5 km). v2 computes TH2 in a host loop; the gain is
+  inside noise.
+* **SER** (agent report, timings re-read): the old stage 2b raced because OpenACC's synchronous queue
+  (`cudaStreamPerThread`) and queue 1 are different streams; unit test 27,964 of 81,920 stale reads
+  without the merge, 0 with `acc_set_cuda_stream(1, acc_get_cuda_stream(acc_async_sync))`. The merge
+  alone costs +0.2–0.5%, and it also closes a latent N16 hazard (the async halo unpack followed by
+  synchronous constructs). N11 is not a separate lever: 2,018 of the 3,316 syncs per step are
+  OpenMPI's own, and the 23 small readbacks cost 0.17% of the traced step.
+
+### 13.3 Acceptance rule (project owner, 2026-09-27) and the first-order measurements
+Rule: a change may differ from its predecessor by **at most 1 ULP at first order** (same inputs, one
+call, every WRF-facing output), plus same-binary repeat identity and a 7-day ref480 PASS.
+"Identical under `-Mnofma -Kieee` + 7-day PASS" is **not** evidence of <= 1 ULP; the rule needs a
+double-call oracle.
+
+| candidate | oracle | result | verdict |
+| --- | --- | --- | --- |
+| TH2 on device (HRD v1) | wrfout TH2 (only differing field; inputs T2/PSFC identical) | max 1 ULP | pass (not taken: noise-level gain) |
+| RAD step 2, fused SW solver | `tracks/RAD_oracle`, both solvers every call, 5 km 25 h (7618986), 2.5 km 40 min (7618987) | RTHRATENSW up to **4,068 ULP** (52 points in 4 of 1,128 call-rank records), SWCF 192, SWUPT 44, swvisdif 8; first at 23:49 UTC day 1; solver zfu up to 480 ULP (SW g-points 75–97) | **FAIL** |
+| YSU staged | `tracks/YSU_oracle` v3, both paths every call, 5 km (7619240) and 2.5 km (7619241), 40 min | `delta` **2 ULP** on call 2 (451 elements); rublten/rvblten/rthblten/rqvblten 5e4–8e8 ULP ((f-x)*rdt cancellation amplifies the solved-state difference); the other 9 outputs 0 ULP | **FAIL** |
+| RAD step 1 (+ `copy(seed_ierr)`) | 25 h run byte-identical to N16's 7-day through 07-16_01 (7614593) | 0 ULP | pass |
+| RAD13 = step 1 + `copy(seed_ierr)` + ozone | `tracks/RAD13_oz`: N16 and RAD13 ozone interpolation every call, 5 km 25 h (7619764), 2.5 km 40 min (7619765); A/B 7619260/61: -5.7% / -5.2%, byte-identical | o3 0 ULP in all 1,128 + 32 call-rank records; 25 h run frame-identical to N16 through 07-16_01 | **pass** |
+| H2 = rad3 with N16's total-sky SW optics, `reftra_sw` call and combine loop restored (clear-sky fused loop and `vrtqdr_sw_f` kept) | `RAD_oracle` with H2 as the new path, 5 km 25 h (7619438) | 0 ULP on 1.54e12 solver and 3.09e9 WRF-facing points; A/B 7619512 -7.02% (5 km), 7620063 -6.78% (2.5 km), byte-identical | pass; 7-day 7620064 43/43 byte-identical to N16; **installed** (owner decision 2026-09-27) |
+
+### 13.4 Installed, rejected, deferred
+* Note: the first RAD13 25 h check reported DIFFER at 07-16_00 only because a 25 h run's last wrfout holds 2 frames and N16's 7-day file holds 4; a whole-file `cmp` cannot match. Frame-by-frame the two frames are identical (re-checked, every time-dependent variable).
+* **Installed in the working tree (2026-09-27):** CDD (`dyn_em/module_diffusion_em.F`), HRD
+  (`phys/module_surface_driver.F` + carrier `patches/noahmp_gpu_port/05_host_readers_on_device.patch`,
+  `SHA256SUMS.txt` updated, `sha256sum -c` OK) and SER (`main/module_wrf_top.F`,
+  `dyn_em/{module_big_step_utilities_em,module_small_step_em,module_em,module_bc_em,solve_em}.F`,
+  `share/module_bc.F`) and RAD13 (`phys/module_ra_rrtmg_{lw,sw}.F`, `phys/module_radiation_driver.F`).
+  Verified as track `FINAL2` (sources = the working tree, 0 mismatches; `916f8423`): A/B vs N16
+  5 km 0.16141 -> **0.11991 s (-25.7%)** (7620039), 2.5 km 0.32780 -> **0.24230 s (-26.1%)** (7620040),
+  1 km 1.0626 -> **0.8103 s (-23.7%)** (7620041); byte-identical to N16 in all three; 7-day 5 km
+  (7620042) 43/43 wrfout byte-identical to N16, wall 2,032 s (CPU node 3,482 s: 1.71x).
+* **Rejected under the 1-ULP rule, kept as tracks for a later retry:**
+  * YSU staged (`tracks/YSU_intracol`, `f56722d5`; 2.6/4.7/4.3% at 5/2.5/1 km). The old kernel runs
+    at 254 registers, 7.0% occupancy; the staged path cuts the YSU kernel 5.14 -> 1.10 ms (5 km).
+    A retry must make `delta` (`bl_ysu_col` line 1116, fed by 1027–1028) round exactly as the N8
+    kernel does under normal flags.
+  * RAD step 2 (`tracks/RAD_density` `bin_rad2`/`bin_rad3`; radiation step -19.6% at 5 km with
+    step 1). fp32 intermediates move an `exp_tbl` index or flip `zwo >= zwcrit` / `ze2 == 1`,
+    so a 1-ULP intermediate becomes hundreds to thousands of ULP. A retry must keep those
+    expressions evaluated exactly as in `spcvmc_sw_gpt`.
+* **Deferred:** TH2 on the device (passes, no measurable gain).
+
+### 13.5 What is left (ranked from the N16 profile; re-profile of ALL pending, jobs 7618907/08)
+MPI idle (35% of the traced 5 km step, ~95% partner wait), the SW solver K_g (67 ms per radiation
+call, 38% of it; RAD agent trace), the Noah-MP map kernels on the all-water domain (12.7 ms/step on
+N16, fault-driven before HRD), the remaining routine-exit drain groups (diffusion, advection, moist),
+the unresolved-PC host faults (30.7 per rank per step on N16). Not performance but open: a domain
+with land, and the dependence on `NVCOMPILER_ACC_POOL_THRESHOLD` at 1 km.
+
+### 13.6 H2 installed: the phase-18b production build (FINAL3)
+The owner approved H2 on 2026-09-27. H2 changes only `phys/module_ra_rrtmg_sw.F` relative to RAD13:
+the clear-sky part of the fused SW solver and `vrtqdr_sw_f` are kept (both 0 ULP in the oracle),
+and the total-sky optics, the total-sky `reftra_sw` call and the combine/direct-beam loop are N16's
+verbatim. Track `FINAL3` = FINAL2 + that file (`75d1f935`); its sources are the working tree.
+
+| case (job) | N16 | FINAL2 | **FINAL3** | FINAL3 vs N16 | radiation step N16 -> FINAL3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 km (7621399) | 0.16112 | 0.12017 | **0.11719** | **-27.3%** | 0.40527 -> 0.27699 |
+| 2.5 km (7621400) | 0.32711 | 0.24203 | **0.23642** | **-27.7%** | 1.31065 -> 0.88473 |
+| 1 km (7621401) | 1.0643 | - | **0.8026** | **-24.6%** | |
+
+wrfout byte-identical to N16 in all three jobs; same-arm repeats identical. 5 km: the CPU node's
+0.2143 s mean step is **1.83x** FINAL3's. Against the phase-17 S2 (cross-job, indicative): 5 km
+0.29569 -> 0.11719 s (-60%), 2.5 km 0.64771 -> 0.23642 s (-63%).
+
+7-day 5 km (job 7621402): 43/43 wrfout byte-identical to N16's 7-day run; wall 2,012 s (CPU node
+3,482 s: 1.73x). FINAL3 is the phase-18b production build.

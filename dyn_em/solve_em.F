@@ -726,6 +726,7 @@ BENCH_END(step_prep_tim)
 #  include "PERIOD_BDY_EM_A.inc"
 #endif
 
+     ser_skip_exit_drain = .TRUE.    ! SER batch: queue-1 exit drains skipped until the wait at its end
 BENCH_START(set_phys_bc_tim)
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij, ii, jj, kk )
@@ -765,6 +766,7 @@ BENCH_START(set_phys_bc_tim)
                               k_start, k_end                )
 
        IF (config_flags%polar) THEN 
+       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
 
 !-------------------------------------------------------
 ! lat-lon grid pole-point (v) specification (extrapolate v, rv to the pole)
@@ -792,6 +794,8 @@ BENCH_START(set_phys_bc_tim)
      END DO
      !$OMP END PARALLEL DO
 BENCH_END(set_phys_bc_tim)
+     !$acc wait(1)
+     ser_skip_exit_drain = .FALSE.   ! SER batch end
 
      rk_step_is_one : IF (rk_step == 1) THEN ! only need to initialize diffusion tendencies
 
@@ -1084,6 +1088,7 @@ BENCH_END(relax_bdy_dry_tim)
 !</pre>
 !</DESCRIPTION>
 
+     ser_skip_exit_drain = .TRUE.    ! SER batch: queue-1 exit drains skipped until the wait at its end
 BENCH_START(small_step_prep_tim)
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij )
@@ -1315,6 +1320,7 @@ BENCH_END(advance_uv_tim)
 !-----------------------------------------------------------
 
        IF (config_flags%polar) THEN
+       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
 
          CALL pxft ( grid=grid                                              &
                ,lineno=__LINE__                                             &
@@ -1427,6 +1433,7 @@ BENCH_END(advance_mu_t_tim)
 !-----------------------------------------------------------
 
        IF ( (config_flags%polar) ) THEN
+       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
 
          CALL pxft ( grid=grid                                               &
                 ,lineno=__LINE__                                             &
@@ -1537,6 +1544,7 @@ BENCH_END(advance_w_tim)
 !-----------------------------------------------------------
 
        IF ( (config_flags%polar) .AND. (config_flags%non_hydrostatic) ) THEN
+       !$acc wait(1)   ! SER: host polar code below; nothing may be in flight
 
          CALL pxft ( grid=grid                                               &
                 ,lineno=__LINE__                                             &
@@ -1814,6 +1822,8 @@ BENCH_END(small_step_finish_tim)
 
      END DO
      !$OMP END PARALLEL DO
+     !$acc wait(1)
+     ser_skip_exit_drain = .FALSE.   ! SER batch end
 
 !-----------------------------------------------------------
 !  polar filter for full dynamics variables and time-averaged mass fluxes 

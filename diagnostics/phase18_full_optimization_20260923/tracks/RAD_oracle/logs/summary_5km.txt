@@ -1,0 +1,14 @@
+(a) solver outputs (fp32 kind_rb): 1128 call-rank records; max ULP over all = 480; calls with max 0 / 1 / 2+ ULP = 1114 / 0 / 14
+(a) solver outputs (fp32 kind_rb): points compared 420280343616; differing 805 (1 ULP 200, 2+ ULP 605); identical 420280342811
+(a) solver outputs (fp32 kind_rb): worst record: rank 1 call 275 xtime 1461.33 zfu ref 2.522955835E-01 new 2.522812784E-01
+   (a) zfd            records-with-diff 13  diff 290  ulp1 123  ulp2+ 167  maxulp 31
+   (a) zfu            records-with-diff 14  diff 515  ulp1 77  ulp2+ 438  maxulp 480
+(b) WRF-facing fp32 outputs: 1128 call-rank records; max ULP over all = 4068; calls with max 0 / 1 / 2+ ULP = 1124 / 0 / 4
+(b) WRF-facing fp32 outputs: points compared 3091029072; differing 58 (1 ULP 0, 2+ ULP 58); identical 3091029014
+(b) WRF-facing fp32 outputs: worst record: rank 1 call 275 xtime 1461.33 RTHRATENSW ref 2.026720722E-05 new 2.027460687E-05
+   (b) RTHRATENSW   records-with-diff 4  diff points 52  maxulp 4068
+   (b) SWCF         records-with-diff 1  diff points 1  maxulp 192
+   (b) SWUPT        records-with-diff 1  diff points 1  maxulp 44
+   (b) swvisdif     records-with-diff 3  diff points 4  maxulp 8
+(b) first call with any difference: call 269 xtime_min 1429.33 rank 1
+VERDICT (b <= 1 ULP): FAIL
