@@ -1,28 +1,34 @@
 multi-resolution A100 build tree
-generated  : 2026-09-26T20:42:14Z
+generated  : 2026-09-28T00:25:35Z
 base tree  : /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/build/WRFV4.8.0   (commit 0f8242fcc)
-refreshed  : repository HEAD f7cca379ba85202ccba6ff8b354657d157756e09
+refreshed  : repository HEAD 5b5acd1d0de9cb70fa7f06fb6e1f1d300f253247
 
 path                                                 sha256(base)     sha256(HEAD)    
 dyn_em/module_advect_em.F                            03327df5462d135c c76c4fdd81eeab5c
-dyn_em/module_bc_em.F                                eb400ac610cba22a 08f25afdd4ae9970
-dyn_em/module_big_step_utilities_em.F                68cdbcf920b0e2b8 4ec92ab3087d6ff8
-dyn_em/module_diffusion_em.F                         a87d436ecce31d1c cde52791b2a8ef65
-dyn_em/module_em.F                                   72daf60e39faa24a 6f18c54745c7bf0d
+dyn_em/module_bc_em.F                                eb400ac610cba22a e47c1581b11c38f6
+dyn_em/module_big_step_utilities_em.F                68cdbcf920b0e2b8 053bba3619327389
+dyn_em/module_diffusion_em.F                         a87d436ecce31d1c a611f0143fbab158
+dyn_em/module_em.F                                   72daf60e39faa24a 692bf4b3fc2e628e
 dyn_em/module_first_rk_step_part1.F                  9bd301692d439ebb f870e2a01acd2146
 dyn_em/module_ieva_em.F                              253dae0c98c020ff a957022c6fc1acb5
-dyn_em/module_small_step_em.F                        ee234c7aecc1e582 bd5fa548e3462e3c
+dyn_em/module_small_step_em.F                        ee234c7aecc1e582 8dad1b8c9ed82b05
+dyn_em/solve_em.F                                    40ce21b4330a4b4a 6da1d6bd22264b4d
 external/RSL_LITE/f_pack.F90                         0875008af9552667 435fc2813cbeb233
+main/module_wrf_top.F                                3a6645ae7e4c64b8 e419f00dea3196f9
 phys/module_pbl_driver.F                             a4e15dbe0f3b39de 346ec69fe53bfdad
 phys/module_physics_addtendc.F                       51f0b8f84c2ea7c4 98cfef8a65f9c2bd
-phys/module_ra_rrtmg_lw.F                            b95fba0406425938 7d65114aa17a4d13
-phys/module_ra_rrtmg_sw.F                            4281d3206047e840 8781c5e7eec83caa
-phys/module_radiation_driver.F                       abfcd5db97d97fe2 0213e79e8c47517c
-phys/module_surface_driver.F                         818fc23eb993c26e 87fcbe8e3f2e9071
+phys/module_ra_rrtmg_lw.F                            b95fba0406425938 b87bf2756b4fad6d
+phys/module_ra_rrtmg_sw.F                            4281d3206047e840 2508363c15cd6225
+phys/module_radiation_driver.F                       abfcd5db97d97fe2 a82f9cf61bfcc733
+phys/module_surface_driver.F                         818fc23eb993c26e 70e08e805bd4fd5d
 phys/module_ysu_gpu_workspace.F                      70c95fc96e52cb89 61da046362225b7e
-share/module_bc.F                                    6566a25f30b9581d 7b84e1fc6f2ece01
+share/module_bc.F                                    6566a25f30b9581d 342b36e416320013
 
-refreshed 17 file(s)
-all tracked model sources byte-identical to HEAD f7cca379ba85202ccba6ff8b354657d157756e09
+refreshed 19 file(s)
+all tracked model sources byte-identical to HEAD 5b5acd1d0de9cb70fa7f06fb6e1f1d300f253247
 
+phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90 (submodule, not tracked): 77036ecbfceb0b1f -> e313b3e3c539592e from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
+phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 (submodule, not tracked): 8a48240eeb2b0dd6 -> f487788123e622e0 from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
+phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90 (submodule, not tracked): 85b5eb0cc76abf4d -> b0c7d50907f5f2e3 from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
 phys/physics_mmm/bl_ysu.F90 (submodule, not tracked): 1c9e136281624df4 -> c9fad5fa4298288f from patches/ysu_pool_slot_first/bl_ysu.F90.after (phase 18 N8)
+sources differing from FINAL3 (verified 75d1f935): 0 of 2020

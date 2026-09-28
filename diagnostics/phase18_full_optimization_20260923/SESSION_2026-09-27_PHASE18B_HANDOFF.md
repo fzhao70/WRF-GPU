@@ -11,9 +11,11 @@ the phase-18 traps, §5, and harness notes, §6). The measured record is `PHASE1
   2.5 km 0.32711 -> **0.23642 s (-27.7%)**, 1 km 1.0643 -> **0.8026 s (-24.6%)**; wrfout
   byte-identical to N16 in all three and over the 7-day 5 km run (43/43, job 7621402, wall 2,012 s;
   CPU node 3,482 s). 5 km mean step is 1.83x the 128-core CPU node.
-* Production: `real_case_multires_derecho_build/` rebuilt from the branch (see
-  `provenance/SOURCE_REFRESH.txt` for the binary hash and the four hand-set submodule files);
-  previous trees kept as `build.c43dbbe4/`, `bin.c43dbbe4/`. `real_case_1km_derecho_4a100` stays
+* Production: `real_case_multires_derecho_build/` rebuilt from `5b5acd1d0` (all 2,020 sources equal
+  FINAL3; the four submodule files set by hand, recorded in `provenance/SOURCE_REFRESH.txt`), clean
+  build 7622033, `wrf.exe` **`d548df21`**; A/B 7622034: wrfout byte-identical to FINAL3, 0.11750 vs
+  0.11728 s. Staged into 8 arms (each keeps `bin/prev_c43dbbe4/` and `bin/prev_adf15847/`); previous
+  trees kept as `build.c43dbbe4/`, `bin.c43dbbe4/`. `real_case_1km_derecho_4a100` stays
   held on `adf15847` (its 7-day chain is at segment 5 of 14 on it) — decision still open.
 * Submodule carriers: `patches/noahmp_gpu_port/` stages 01–05 (`sha256sum -c
   patches/noahmp_gpu_port/SHA256SUMS.txt` must pass); YSU unchanged
@@ -35,14 +37,19 @@ both had it and both failed. Report ULPs, never `maxabs`.
 ## 4. Traps found in 18b
 1. A 25 h run's last wrfout holds 2 frames and a 7-day run's holds 4: whole-file `cmp` across run
    lengths always says DIFFER. Compare frame by frame (`tracks/RAD_density/frame_cmp.py`).
-2. nsys `All event sources failed` hit twice (nodes deg0057, deg0051) with an unchanged harness;
-   resubmitting passed once. Treat as a transient tool failure; check `wrf.log` for it before
-   debugging the harness.
+2. nsys `All event sources failed`: see trap 7.
 3. `qstat -u` can omit a just-submitted job; a watcher that loops on `qstat -u` exits early. Loop on
    `qstat -x <id>` state `F`.
 4. The permission classifier blocks overwriting live source files without explicit owner approval
    in the conversation.
 5. `measure/ab/ab_job.pbs` checks identity only against S2; `cmp` candidate vs N16 yourself.
+6. **`build_a100.pbs` ends by calling `stage_bins.sh`, which copied into all 9 arms, including the
+   held 1 km arm** (build 7622033 overwrote its `adf15847`; restored from `bin.adf15847/` before any
+   run). `stage_bins.sh` now skips an arm that has a `HOLD_BINARY` file;
+   `real_case_1km_derecho_4a100/HOLD_BINARY` is set. Also found: every other arm's
+   `bin/prev_adf15847/` actually held `c43dbbe4` since 2026-09-26; now corrected.
+7. nsys N2 fails with "All event sources failed" whenever it runs at the same time as another nsys
+   job (4 of 4 concurrent runs failed, 2 of 2 solo runs passed). Run profiling jobs one at a time.
 
 ## 5. Next steps (ranked from the N16/ALL fault traces; the FINAL3 re-profile is jobs 7621649/50)
 See `PHASE18_LESSONS_AND_PLAN.md` §13.5 and the FINAL3 budget in `measure/nsys/results/`.

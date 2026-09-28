@@ -1,0 +1,81 @@
+== base: 24 ordinary steps/rank, CPU faults 126.4 per rank per step
+        30.9/rank/step  ??                                            ??:0
+         8.9/rank/step  module_diffusion_em_cal_deform_and_div_       dyn_em/module_diffusion_em.f90:824
+         8.5/rank/step  noahmpwrfmainmod_noahmpwrfmain_               phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:523
+         7.9/rank/step  noahmpwrfmainmod_noahmpwrfmain_               phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:669
+         7.8/rank/step  noahmpwrfmainmod_noahmpwrfmain_               phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:665
+         7.0/rank/step  module_surface_driver_surface_driver_         phys/module_surface_driver.f90:?
+         6.8/rank/step  module_diffusion_em_cal_deform_and_div_       dyn_em/module_diffusion_em.f90:1012
+         4.0/rank/step  module_surface_driver_surface_driver_         phys/module_surface_driver.f90:1551
+         4.0/rank/step  module_surface_driver_surface_driver_         phys/module_surface_driver.f90:3658
+         4.0/rank/step  module_diffusion_em_cal_deform_and_div_       dyn_em/module_diffusion_em.f90:1249
+         3.0/rank/step  solve_em_                                     dyn_em/solve_em.f90:1082
+         3.0/rank/step  module_dm_wrf_dm_tile_val_int_                frame/module_dm.f90:6492
+         2.7/rank/step  module_diffusion_em_cal_deform_and_div_       dyn_em/module_diffusion_em.f90:1229
+         2.5/rank/step  module_big_step_utilities_em_phy_prep_part2_  dyn_em/module_big_step_utilities_em.f90:5214
+         2.1/rank/step  module_diffusion_em_cal_deform_and_div_       dyn_em/module_diffusion_em.f90:1248
+== nm: 26 ordinary steps/rank, CPU faults 78.5 per rank per step
+        32.1/rank/step  ??                                            ??:0
+        10.1/rank/step  noahmpwrfmainmod_noahmpwrfmain_               phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:524
+         5.0/rank/step  module_surface_driver_surface_driver_         phys/module_surface_driver.f90:3730
+         3.0/rank/step  solve_em_                                     dyn_em/solve_em.f90:1086
+         2.8/rank/step  module_dm_wrf_dm_tile_val_int_                frame/module_dm.f90:6492
+         2.5/rank/step  module_big_step_utilities_em_phy_prep_part2_  dyn_em/module_big_step_utilities_em.f90:5219
+         1.8/rank/step  module_dm_wrf_dm_maxtile_real_                frame/module_dm.f90:6415
+         1.7/rank/step  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:77
+         1.7/rank/step  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:73
+         1.5/rank/step  noahmpgpucapabilitymod_noahmpgpucapable_      phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.tmp.f90:48
+         1.3/rank/step  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:75
+         1.3/rank/step  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:78
+         1.2/rank/step  module_big_step_utilities_em_phy_prep_        dyn_em/module_big_step_utilities_em.f90:4932
+         1.0/rank/step  solve_em_                                     dyn_em/solve_em.f90:4502
+         1.0/rank/step  module_bc_em_lbc_fcx_gcx_                     share/../dyn_em/module_bc_em.f90:1344
+
+== lines that grow from base to nm (faults per rank per step) ==
+       +10.1  (    0.0 ->    10.1)  noahmpwrfmainmod_noahmpwrfmain_               phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:524
+        +5.0  (    0.0 ->     5.0)  module_surface_driver_surface_driver_         phys/module_surface_driver.f90:3730
+        +3.0  (    0.0 ->     3.0)  solve_em_                                     dyn_em/solve_em.f90:1086
+        +2.5  (    0.0 ->     2.5)  module_big_step_utilities_em_phy_prep_part2_  dyn_em/module_big_step_utilities_em.f90:5219
+        +1.7  (    0.0 ->     1.7)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:77
+        +1.7  (    0.0 ->     1.7)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:73
+        +1.3  (    0.0 ->     1.3)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:78
+        +1.3  (    0.0 ->     1.3)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:75
+        +1.2  (   30.9 ->    32.1)  ??                                            ??:0
+        +1.2  (    0.0 ->     1.2)  module_big_step_utilities_em_phy_prep_        dyn_em/module_big_step_utilities_em.f90:4932
+        +1.0  (    0.0 ->     1.0)  solve_em_                                     dyn_em/solve_em.f90:4502
+        +1.0  (    0.0 ->     1.0)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:76
+        +1.0  (    0.0 ->     1.0)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:72
+        +1.0  (    0.0 ->     1.0)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:71
+        +1.0  (    0.0 ->     1.0)  module_bc_em_lbc_fcx_gcx_                     share/../dyn_em/module_bc_em.f90:1344
+        +0.7  (    0.0 ->     0.7)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:79
+        +0.7  (    0.0 ->     0.7)  noahmpdrivermainmod_noahmpdriverprepare_      phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:74
+        +0.7  (    0.0 ->     0.7)  module_big_step_utilities_em_w_damp_          dyn_em/module_big_step_utilities_em.f90:2750
+        +0.5  (    0.0 ->     0.5)  noahmpgpudrivermod_noahmpbuildcolumnlist_     phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.tmp.f90:1760
+        +0.3  (    0.2 ->     0.5)  noahmpgpudrivermod_noahmpbuildcolumnlist_     phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.tmp.f90:1759
+        +0.2  (    1.2 ->     1.5)  noahmpgpucapabilitymod_noahmpgpucapable_      phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.tmp.f90:48
+        +0.1  (    0.0 ->     0.1)  module_ra_rrtmg_sw_rrtmg_swrad_               phys/module_ra_rrtmg_sw.f90:13216
+        +0.1  (    0.0 ->     0.1)  module_ra_rrtmg_sw_rrtmg_swrad_               phys/module_ra_rrtmg_sw.f90:13207
+        +0.1  (    0.0 ->     0.1)  module_ra_rrtmg_sw_rrtmg_swrad_               phys/module_ra_rrtmg_sw.f90:13206
+        +0.1  (    0.0 ->     0.1)  module_ra_rrtmg_sw_rrtmg_swrad_               phys/module_ra_rrtmg_sw.f90:13194
+
+== functions, base -> nm ==
+        26.8 ->       1.0  module_diffusion_em_cal_deform_and_div_
+        23.0 ->       5.0  module_surface_driver_surface_driver_
+        27.9 ->      10.2  noahmpwrfmainmod_noahmpwrfmain_
+         0.0 ->      10.5  noahmpdrivermainmod_noahmpdriverprepare_
+        30.9 ->      32.1  ??
+         0.2 ->       1.0  noahmpgpudrivermod_noahmpbuildcolumnlist_
+         0.0 ->       0.5  module_ra_rrtmg_sw_rrtmg_swrad_
+         1.2 ->       1.5  noahmpgpucapabilitymod_noahmpgpucapable_
+         0.0 ->       0.2  rrtmg_sw_rad_rrtmg_sw_
+         0.0 ->       0.1  module_radiation_driver_calc_coszen_
+         3.0 ->       2.8  module_dm_wrf_dm_tile_val_int_
+         0.0 ->       0.1  mcica_subcol_gen_lw_generate_stochastic_clouds_
+         0.0 ->       0.1  module_radiation_driver_radiation_driver_
+         0.8 ->       0.7  module_big_step_utilities_em_w_damp_
+         1.3 ->       1.2  module_big_step_utilities_em_phy_prep_
+         0.0 ->       0.1  mcica_subcol_gen_sw_generate_stochastic_clouds_sw_
+         1.0 ->       1.0  module_dm_wrf_dm_mintile_double_
+         2.5 ->       2.5  module_big_step_utilities_em_phy_prep_part2_
+         1.8 ->       1.8  module_dm_wrf_dm_maxtile_real_
+         1.0 ->       1.0  module_first_rk_step_part1_first_rk_step_part1_

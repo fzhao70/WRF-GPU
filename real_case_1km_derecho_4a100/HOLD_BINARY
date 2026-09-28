@@ -1,0 +1,2 @@
+Held on wrf.exe adf15847 (2026-09-27): the 7-day chain finished segments 0-4 of 14 on it.
+stage_bins.sh skips this arm while this file exists. Remove it only when the chain is restarted or finished.
