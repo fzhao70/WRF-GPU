@@ -145,7 +145,8 @@ CONTAINS
      use accel_lib
 #endif
 #ifdef WRF_OPENACC
-     use openacc, only : acc_set_cuda_stream, acc_get_cuda_stream, acc_async_sync
+     use openacc, only : acc_set_cuda_stream, acc_get_cuda_stream, acc_async_sync, &
+                         acc_init, acc_device_nvidia
 #endif
      LOGICAL, OPTIONAL, INTENT(IN) :: no_init1
      INTEGER i, myproc, nproc, hostid, loccomm, ierr, buddcounter, mydevice, save_comm
@@ -177,6 +178,13 @@ CONTAINS
 
    program_name = "WRF " // TRIM(release_version) // " MODEL"
 
+#ifdef WRF_OPENACC
+   ! Phase 19: create the CUDA context BEFORE MPI_Init.  Open MPI enables its CUDA-IPC transport
+   ! (btl smcuda, NVLink peer copies) only if a context exists at MPI_Init; otherwise GPU halos
+   ! are staged through host memory in 32 KB chunks (-21% mean step at 5 km when fixed).
+   ! gpu_bind_pbs.sh leaves each rank one visible GPU, so this is the device used below.
+   CALL acc_init( acc_device_nvidia )
+#endif
    ! Initialize WRF modules:  
    ! Phase 1 returns after MPI_INIT() (if it is called)
    CALL init_modules(1)

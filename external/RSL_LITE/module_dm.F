@@ -2751,6 +2751,9 @@ END
                     minus_send_start, minus_recv_start
       COMMON /rcii/ iter, plus_send_start, plus_recv_start, &
                           minus_send_start, minus_recv_start
+#ifdef WRF_OPENACC
+      CALL RSL_LITE_FLUSH_DEFERRED()
+#endif
       iter = 0
       minus_send_start = ps
       minus_recv_start = ps-1
@@ -2778,6 +2781,9 @@ END
       COMMON /rcii/ iter, plus_send_start, plus_recv_start, &
                           minus_send_start, minus_recv_start
 
+#ifdef WRF_OPENACC
+      CALL RSL_LITE_FLUSH_DEFERRED()
+#endif
       de = de_in
       ntx = nest_pes_x(id)
       nty = nest_pes_y(id)
@@ -2977,6 +2983,13 @@ END
       !  write(0,*)sendbeg_m, sendw_m, sendbeg_p, sendw_p, recvbeg_m, recvw_m, recvbeg_p, recvw_p
       !endif
       rsl_comm_iter = went
+#ifdef WRF_OPENACC
+      IF ( went ) THEN
+        CALL RSL_LITE_SET_DEFER(1)
+      ELSE
+        CALL RSL_LITE_SET_DEFER(0)
+      END IF
+#endif
    END FUNCTION rsl_comm_iter
 
    INTEGER FUNCTION wrf_dm_monitor_rank()

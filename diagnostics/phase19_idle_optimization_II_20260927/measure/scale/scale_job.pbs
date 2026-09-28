@@ -1,0 +1,454 @@
+#!/bin/bash
+#PBS -N p19_scale
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/measure/scale/logs/scale.pbs.log
+# One resolution, one binary, one node, two passes per GPU count in palindrome order.
+# DRYRUN=1 PBS_JOBID=dry_5km RES=5km bash scale_job.pbs
+# Existing job directories are never reused, removed, or replaced.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+D="$ROOT/diagnostics/phase19_idle_optimization_II_20260927/measure/scale"
+RES="${RES:-}"
+MINUTES="${MINUTES:-40}"
+GPU_COUNTS="${GPU_COUNTS-4 2 1}"
+# (Not NGPUS: PBS exports NGPUS=4 for ngpus=4 jobs, which silently overrode the default.)
+DRYRUN="${DRYRUN:-0}"
+BIN_DIR="${BIN_DIR:-$ROOT/real_case_5km_derecho_4a100/bin}"
+EXPECT_SHA="${EXPECT_SHA:-d548df2119fdc1a14dea6823fe591a8bb3c11428efe4402814e796c7c74d412d}"
+
+fail () { echo "ERROR: $*" >&2; exit 1; }
+[[ $RES == 5km || $RES == 2.5km ]] || fail 'RES is required: 5km or 2.5km.'
+[[ -n ${PBS_JOBID:-} ]] || fail 'Submit with qsub, or set PBS_JOBID for DRYRUN=1.'
+[[ $PBS_JOBID != */* && $PBS_JOBID != . && $PBS_JOBID != .. && $PBS_JOBID != *[[:space:]]* ]] \
+    || fail 'PBS_JOBID must be a single directory name without whitespace.'
+[[ $DRYRUN == 0 || $DRYRUN == 1 ]] || fail 'DRYRUN must be 0 or 1.'
+[[ $MINUTES =~ ^[1-9][0-9]*$ ]] || fail 'MINUTES must be a positive integer.'
+[[ $EXPECT_SHA =~ ^[[:xdigit:]]{64}$ ]] || fail 'EXPECT_SHA must be a SHA-256 digest.'
+EXPECT_SHA=${EXPECT_SHA,,}
+[[ $BIN_DIR == /* && -d $BIN_DIR ]] || fail "BIN_DIR must be an existing absolute directory: $BIN_DIR"
+BIN_DIR=${BIN_DIR%/}
+
+read -r -a GPUS <<< "${GPU_COUNTS//$'\n'/ }"
+[[ ${#GPUS[@]} -gt 0 ]] || fail 'GPU_COUNTS must contain distinct counts from 1, 2, 4.'
+declare -A SEEN
+FIRST_CASE=''
+for n in "${GPUS[@]}"; do
+    [[ $n == 1 || $n == 2 || $n == 4 ]] || fail "invalid GPU count: $n (allowed: 1, 2, 4)"
+    [[ ! ${SEEN[$n]+present} ]] || fail "duplicate GPU count: $n (each arm must run twice)"
+    SEEN[$n]=1
+    CASE="$ROOT/real_case_${RES}_derecho_${n}a100"
+    [[ -d $CASE/run && -r $CASE/namelist.input && -r $CASE/environment.sh && -x $CASE/gpu_bind_pbs.sh ]] \
+        || fail "incomplete case: $CASE"
+    if [[ -z $FIRST_CASE ]]; then FIRST_CASE=$CASE; fi
+    cmp -s "$FIRST_CASE/environment.sh" "$CASE/environment.sh" \
+        || fail "case environment.sh files are not byte identical: $FIRST_CASE and $CASE"
+done
+ORDER=("${GPUS[@]}")
+for ((i=${#GPUS[@]}-1;i>=0;i--)); do ORDER+=("${GPUS[$i]}"); done
+
+# The build marker and complete manifest are checked as in ab_job.pbs; the
+# manifest must authenticate wrf.exe itself, and its digest must match EXPECT_SHA.
+verify_binary () {
+    local dir=$1 label=$2 actual
+    [[ -s $dir/build.ok && -s $dir/SHA256SUMS && -x $dir/wrf.exe ]] \
+        || { echo "ERROR: no $label binary: need wrf.exe, SHA256SUMS and nonempty build.ok in $dir" >&2; return 1; }
+    ( cd "$dir" && sha256sum -c SHA256SUMS >/dev/null ) \
+        || { echo "ERROR: $label SHA256SUMS verification failed in $dir" >&2; return 1; }
+    actual=$(sha256sum "$dir/wrf.exe") || return 1
+    actual=${actual%% *}
+    awk -v sha="$actual" -v exe="$dir/wrf.exe" '
+        $1 == sha && ($2 == "wrf.exe" || $2 == "*wrf.exe" ||
+                      $2 == "./wrf.exe" || $2 == "*./wrf.exe" ||
+                      $2 == exe || $2 == "*" exe) { found=1 }
+        END { exit !found }
+    ' "$dir/SHA256SUMS" \
+        || { echo "ERROR: $label SHA256SUMS does not authenticate $dir/wrf.exe" >&2; return 1; }
+    printf '%s\n' "$actual"
+}
+actual=$(verify_binary "$BIN_DIR" production) || exit 1
+[[ $actual == "$EXPECT_SHA" ]] || fail "wrf.exe SHA-256 mismatch: expected $EXPECT_SHA, got $actual"
+
+LOG="$D/logs/scale.${PBS_JOBID}"
+RUN_JOB="$D/runs/${PBS_JOBID}"
+RESULT="$D/results/scale_${RES}_${PBS_JOBID}.md"
+for path in "$LOG" "$RUN_JOB" "$RESULT"; do
+    [[ ! -e $path && ! -L $path ]] || fail "preserving existing path: $path; use a fresh PBS_JOBID"
+done
+mkdir -p "$D/logs" "$D/runs" "$D/results" || exit 1
+mkdir "$LOG" "$RUN_JOB" || exit 1
+exec > >(tee "$LOG/job.log") 2>&1
+echo "production SHA-256 verified: $EXPECT_SHA"
+echo "case resolution: $RES; simulated minutes: $MINUTES"
+echo "pass order: ${ORDER[*]}"
+echo 'involved case environment.sh files: byte identical'
+
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR" || exit 1
+export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+if [[ $DRYRUN == 0 ]]; then
+    source "$FIRST_CASE/environment.sh" || fail 'could not source case environment.sh'
+fi
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+# environment.sh supplies 100 in real runs; use that default without sourcing it
+# in dry runs. Forward the pool setting explicitly through Open MPI.
+export NVCOMPILER_ACC_POOL_THRESHOLD=${NVCOMPILER_ACC_POOL_THRESHOLD:-100}
+echo "NODE: $(hostname)"
+if [[ $DRYRUN == 1 ]]; then
+    echo 'DRYRUN=1: stage every pass; skip environment.sh, nvidia-smi, mpiexec and analysis.'
+else
+    nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | tee "$LOG/gpus.txt" \
+        || fail 'could not query GPUs'
+    grep -q 'A100' "$LOG/gpus.txt" || fail 'expected A100 GPUs'
+fi
+
+MEM_PID=''
+stop_sampler () {
+    if [[ -n $MEM_PID ]]; then
+        kill "$MEM_PID" 2>/dev/null || :
+        wait "$MEM_PID" 2>/dev/null || :
+        MEM_PID=''
+    fi
+}
+trap stop_sampler EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+EXPECTED_STEPS=''
+
+run_pass () {          # $1 = pass label, $2 = GPU count
+    local label=$1 n=$2 d="$RUN_JOB/$1" CASE="$ROOT/real_case_${RES}_derecho_${2}a100"
+    local f name target diff_rc actual RANKS rc tf count sampler_ok
+    local -a inputs cmd
+    mkdir "$d" && cd "$d" || return 1
+    shopt -s nullglob
+    inputs=("$CASE"/run/*)
+    [[ ${#inputs[@]} -gt 0 ]] || fail "no inputs in $CASE/run"
+    for f in "${inputs[@]}"; do
+        name=${f##*/}
+        # Same private-file exceptions as ab_job.pbs: WRF rewrites namelist.output.
+        case $name in
+            namelist.input|wrf.exe) continue ;;
+            namelist.output) cp "$f" "$name" || return 1 ;;
+            rsl.*|wrfout*|wrfrst*|wrf.log|steps.txt|gpumem*|overrides_applied.txt|decomposition_changed.txt|namelist.diff|ranks.txt)
+                fail "case input would collide with a private output: $f" ;;
+            *) target=$(readlink -f "$f") || return 1
+               [[ -e $target ]] || fail "missing input target: $f"
+               ln -s "$target" "$name" || return 1 ;;
+        esac
+    done
+    cp "$CASE/namelist.input" namelist.input || return 1
+    # Reuse the reference's override code, with no optional override file. Add
+    # validation of the final decomposition and derive the quilting rank count.
+    RANKS=$(python3 - "$CASE/namelist.input" "" "$MINUTES" "$n" <<'PY_NAMELIST'
+import pathlib, re, subprocess, sys
+
+source, override_file, minutes, ngpu = sys.argv[1:]
+path = pathlib.Path('namelist.input')
+original = pathlib.Path(source).read_text()
+text = path.read_text()
+
+def pattern(key):
+    # A leading space, the complete key, then spaces/tabs and '=': WRF formatting.
+    return re.compile(r'^( ' + re.escape(key) + r'[ \t]*=)[^\n]*$', re.M)
+
+def apply(key, value, record):
+    global text
+    p = pattern(key)
+    matches = list(p.finditer(text))
+    if not matches:
+        raise ValueError(f"namelist override key '{key}' not found in {source}")
+    replacements = [m[1] + ' ' + value for m in matches]
+    text = p.sub(lambda m: m[1] + ' ' + value, text)
+    path.write_text(text)
+    for replacement in replacements:
+        # Verify the literal value, including commas/quotes, without regex escaping.
+        if subprocess.run(['grep', '-Fxq', '--', replacement, str(path)]).returncode:
+            raise ValueError(f"namelist replacement did not take: {key} = {value}")
+        record.write(replacement + '\n')
+
+def decomposition_value(contents, key):
+    values = []
+    for m in pattern(key).finditer(contents):
+        value = m[0].split('=', 1)[1].split('!', 1)[0]
+        values.append(tuple(int(v) for v in value.split(',') if v.strip()))
+    return values
+
+try:
+    with open('overrides_applied.txt', 'w') as record:
+        record.write('# Applied in order; MINUTES/history overrides are forced last.\n')
+        if override_file:
+            for number, line in enumerate(pathlib.Path(override_file).read_text().splitlines(), 1):
+                if not line.strip() or line.lstrip().startswith(('!', '#')):
+                    continue
+                m = re.fullmatch(r'[ \t]*([A-Za-z][A-Za-z0-9_]*)[ \t]*=[ \t]*(\S.*?)[ \t]*', line)
+                if not m:
+                    raise ValueError(f'{override_file}:{number}: expected key = value')
+                apply(m[1], m[2], record)
+        # Force output at the END of the window, not just at t=0.  The reference
+        # case uses hourly history; t=0 alone would prove nothing about identity.
+        apply('run_minutes', minutes + ',', record)
+        apply('history_interval', ', '.join([minutes] * 4) + ',', record)
+    changed = [key for key in ('nproc_x', 'nproc_y')
+               if decomposition_value(original, key) != decomposition_value(text, key)]
+    pathlib.Path('decomposition_changed.txt').write_text(''.join(key + '\n' for key in changed))
+    def scalar(key):
+        values = decomposition_value(path.read_text(), key)
+        if len(values) != 1 or len(values[0]) != 1:
+            raise ValueError(f'expected exactly one integer for {key}: {values}')
+        return values[0][0]
+    nx, ny, nio = (scalar(k) for k in ('nproc_x', 'nproc_y', 'nio_tasks_per_group'))
+    if nx <= 0 or ny <= 0 or nx * ny != int(ngpu):
+        raise ValueError(f'nproc_x*nproc_y = {nx}*{ny}, expected {ngpu}')
+    if nio < 0:
+        raise ValueError(f'nio_tasks_per_group must be nonnegative: {nio}')
+    print(int(ngpu) + (1 if nio >= 1 else 0))
+except (OSError, ValueError) as exc:
+    sys.exit(f'ERROR: {exc}')
+PY_NAMELIST
+    ) || return 1
+    grep -qE "^ history_interval +=  *${MINUTES}," namelist.input || { echo 'history override failed' >&2; return 1; }
+    grep -qE "^ run_minutes +=  *${MINUTES}," namelist.input || { echo 'run_minutes override failed' >&2; return 1; }
+    diff -u --label case/namelist.input --label namelist.input "$CASE/namelist.input" namelist.input > namelist.diff
+    diff_rc=$?
+    [[ $diff_rc -le 1 ]] || fail "$label namelist diff failed"
+    cp "$BIN_DIR/wrf.exe" ./wrf.exe || return 1
+    actual=$(sha256sum ./wrf.exe) || return 1
+    [[ ${actual%% *} == "$EXPECT_SHA" ]] || fail "$label copied wrf.exe SHA-256 mismatch"
+    printf '%s\n' "$RANKS" > ranks.txt || return 1
+    export WRF_NGPU=$n
+    cmd=(env mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n "$RANKS" "$CASE/gpu_bind_pbs.sh" ./wrf.exe)
+    printf '%s g%s: nproc product=%s; ranks=%s; SHA-256 verified\n' "$label" "$n" "$n" "$RANKS"
+    printf '  WRF_NGPU=%q NVCOMPILER_ACC_POOL_THRESHOLD=%q ' "$WRF_NGPU" "$NVCOMPILER_ACC_POOL_THRESHOLD"
+    printf '%q ' "${cmd[@]}"
+    printf '> wrf.log 2>&1\n'
+    if [[ $DRYRUN == 1 ]]; then
+        echo "$label g$n $d" >> "$LOG/passes.txt"
+        echo "$label DRYRUN staged"
+        return 0
+    fi
+
+    nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits -lms 1000 > gpumem.txt 2> gpumem.err &
+    MEM_PID=$!
+    "${cmd[@]}" > wrf.log 2>&1
+    rc=$?
+    sampler_ok=1
+    kill -0 "$MEM_PID" 2>/dev/null || sampler_ok=0
+    stop_sampler
+    if [[ $rc -ne 0 ]]; then tail -40 wrf.log; echo "$label FAILED rc=$rc" >&2; return "$rc"; fi
+    [[ $sampler_ok == 1 && -s gpumem.txt ]] || { cat gpumem.err >&2; fail "$label GPU memory sampler failed"; }
+    tf=rsl.error.0000
+    grep -q 'Timing for main' "$tf" 2>/dev/null || tf=rsl.out.0000
+    grep 'Timing for main' "$tf" | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt \
+        || fail "$label has no parseable Timing for main records"
+    count=$(wc -l < steps.txt)
+    echo "$label g$n $d" >> "$LOG/passes.txt"
+    echo "$label g$n $count steps"
+    [[ $count -gt 3 ]] || fail "$label needs more than 3 steps for warm-up discard"
+    if [[ -z $EXPECTED_STEPS ]]; then EXPECTED_STEPS=$count; fi
+    [[ $count -eq $EXPECTED_STEPS ]] \
+        || fail "step-count mismatch: $label has $count, expected $EXPECTED_STEPS; adaptive time-step passes are not comparable"
+}
+
+: > "$LOG/passes.txt"
+pass=0
+for n in "${ORDER[@]}"; do
+    pass=$((pass+1))
+    printf -v label 'p%02d_g%s' "$pass" "$n"
+    run_pass "$label" "$n" || exit 1
+done
+if [[ $DRYRUN == 1 ]]; then
+    echo "outputs: $RUN_JOB"
+    echo "DRYRUN END: $(date)"
+    exit 0
+fi
+
+# Self-contained, stdlib-only analysis. The verification fixture executes this
+# exact heredoc with a synthetic passes.txt, timings, GPU samples and wrfout files.
+python3 - "$LOG/passes.txt" "$LOG/summary.txt" "$RESULT" "$RES" "$PBS_JOBID" "$MINUTES" "$EXPECT_SHA" <<'PY_ANALYSIS' || exit 1
+import collections
+import csv
+import itertools
+import math
+import pathlib
+import statistics as st
+import subprocess
+import sys
+
+manifest, summary_path, result_path, res, jobid, minutes, sha = sys.argv[1:]
+lines = [f'# GPU scaling: {res}, job {jobid}', '',
+         f'Simulated minutes: {minutes}; wrf.exe SHA-256: {sha}',
+         f'Pass manifest: {manifest}', '',
+         'Discard the first 3 steps of each pass. Radiation: wall > 2 x median of retained steps.',
+         'Means weight the two pass means equally; repeat span = max minus min of those means.',
+         'Noise floor = largest within-arm repeat span, separately for each metric.', '']
+
+def emit(line=''):
+    lines.append(line)
+
+def fmt(value):
+    return f'{value:.5f}' if math.isfinite(value) else 'n/a'
+
+def analyze():
+    passes = []
+    arms = collections.defaultdict(list)
+    for line in pathlib.Path(manifest).read_text().splitlines():
+        if not line.strip():
+            continue
+        label, arm, directory = line.split()
+        if arm not in ('g1', 'g2', 'g4'):
+            raise ValueError(f'invalid arm in manifest: {arm}')
+        if any(p['label'] == label for p in passes):
+            raise ValueError(f'duplicate pass label: {label}')
+        d = pathlib.Path(directory)
+        raw = [float(x) for x in (d / 'steps.txt').read_text().splitlines()]
+        if len(raw) <= 3 or any(not math.isfinite(x) or x <= 0 for x in raw):
+            raise ValueError(f'{label}: need more than 3 finite, positive step times')
+        retained = raw[3:]
+        median = st.median(retained)
+        p = dict(label=label, arm=arm, d=d, count=len(raw), whole=retained,
+                 ordinary=[x for x in retained if x <= 2 * median],
+                 radiation=[x for x in retained if x > 2 * median])
+        passes.append(p)
+        arms[arm].append(p)
+    if not passes or any(len(ps) != 2 for ps in arms.values()):
+        raise ValueError('need exactly two passes per arm')
+    if len({p['count'] for p in passes}) != 1:
+        raise ValueError('step-count mismatch: ' + ', '.join(f"{p['label']}={p['count']}" for p in passes))
+    order = [p['arm'] for p in passes]
+    if order != order[::-1]:
+        raise ValueError('pass order is not a palindrome')
+    arm_names = sorted(arms, key=lambda a: int(a[1:]))
+    reference = 'g1' if 'g1' in arms else arm_names[0]
+    emit('Pass order: ' + ' '.join(p['label'] for p in passes))
+    emit(f"Recorded steps: {passes[0]['count']} per pass; retained: {len(passes[0]['whole'])}.")
+    emit(f'Reference: {reference}' + (' (g1 absent; smallest GPU count present).' if reference != 'g1' else '.'))
+    emit('Speedup S(n) = T(reference)/T(gn); efficiency = S(n)/n (also when g1 is absent).')
+    emit('n/a means a metric is absent in at least one of the two repeat passes.')
+    emit()
+    emit('| Pass | Arm | Retained | Ordinary count | Radiation count | Ordinary s | Radiation s | Whole mean s |')
+    emit('|---|---|---:|---:|---:|---:|---:|---:|')
+    metrics = ('ordinary', 'radiation', 'whole')
+    for p in passes:
+        p['means'] = {key: st.mean(p[key]) if p[key] else math.nan for key in metrics}
+        emit(f"| {p['label']} | {p['arm']} | {len(p['whole'])} | {len(p['ordinary'])} | {len(p['radiation'])} | "
+             + ' | '.join(fmt(p['means'][key]) for key in metrics) + ' |')
+    emit()
+    emit('| Arm | Ordinary mean s | Repeat span s | Radiation mean s | Repeat span s | Whole mean s | Repeat span s |')
+    emit('|---|---:|---:|---:|---:|---:|---:|')
+    aggregates = {}
+    for arm in arm_names:
+        aggregates[arm] = {}
+        cells = []
+        for key in metrics:
+            values = [p['means'][key] for p in arms[arm]]
+            mean, span = ((st.mean(values), max(values) - min(values))
+                          if all(math.isfinite(v) for v in values) else (math.nan, math.nan))
+            aggregates[arm][key] = (mean, span)
+            cells.extend((fmt(mean), fmt(span)))
+        emit('| ' + arm + ' | ' + ' | '.join(cells) + ' |')
+    for key in metrics:
+        emit()
+        spans = [aggregates[a][key][1] for a in arm_names if math.isfinite(aggregates[a][key][1])]
+        floor = max(spans) if spans else math.nan
+        emit(f'{key}: noise floor = {fmt(floor)} s')
+        emit('| Arm | Time s | Speedup S(n) | Efficiency S(n)/n |')
+        emit('|---|---:|---:|---:|')
+        speedups = {}
+        for arm in arm_names:
+            value = aggregates[arm][key][0]
+            speedups[arm] = aggregates[reference][key][0] / value
+            emit(f'| {arm} | {fmt(value)} | {fmt(speedups[arm])} | {fmt(speedups[arm] / int(arm[1:]))} |')
+        ratio = speedups['g4'] / speedups['g2'] if 'g4' in speedups and 'g2' in speedups else math.nan
+        emit(f'S(4)/S(2) = {fmt(ratio)}' + (' (requires g2 and g4)' if 'g2' not in arms or 'g4' not in arms else ''))
+
+    emit()
+    emit('GPU memory peaks (MiB, 1000 ms samples; all sampled GPU indices, including idle GPUs):')
+    emit('| Arm | GPU index | Max memory.used MiB across both passes |')
+    emit('|---|---:|---:|')
+    for arm in arm_names:
+        arm_peaks = {}
+        for p in arms[arm]:
+            peaks = {}
+            with (p['d'] / 'gpumem.txt').open(newline='') as samples:
+                for row in csv.reader(samples):
+                    if not row:
+                        continue
+                    if len(row) != 2:
+                        raise ValueError(f"{p['label']}: invalid GPU sample: {row}")
+                    index, used = (int(x.strip()) for x in row)
+                    if index < 0 or used < 0:
+                        raise ValueError(f"{p['label']}: negative GPU index/memory: {row}")
+                    peaks[index] = max(peaks.get(index, 0), used)
+            if not peaks:
+                raise ValueError(f"{p['label']}: no GPU memory samples")
+            # Derived output is private to this pass, never a case symlink.
+            with (p['d'] / 'gpumem_max.txt').open('x') as output:
+                output.write('gpu_index,max_memory_used_MiB\n')
+                for index, used in sorted(peaks.items()):
+                    output.write(f'{index},{used}\n')
+                    arm_peaks[index] = max(arm_peaks.get(index, 0), used)
+        for index, used in sorted(arm_peaks.items()):
+            emit(f'| {arm} | {index} | {used} |')
+
+    def compare(left, right):
+        f1 = {p.name: p for p in left['d'].glob('wrfout_d01_*')}
+        f2 = {p.name: p for p in right['d'].glob('wrfout_d01_*')}
+        names = sorted(f1.keys() | f2.keys())
+        if not names:
+            emit('  NO WRFOUT: comparison cannot establish identity.')
+            return False
+        identical = True
+        for name in names:
+            if name not in f1 or name not in f2:
+                missing = left['label'] if name not in f1 else right['label']
+                emit(f'  {name}: MISSING in {missing}')
+                identical = False
+                continue
+            result = subprocess.run(['cmp', '-s', '--', str(f1[name]), str(f2[name])],
+                                    capture_output=True, text=True)
+            status = 'IDENTICAL' if result.returncode == 0 else ('DIFFER' if result.returncode == 1 else f'CMP ERROR rc={result.returncode}')
+            emit(f'  {name}: {status}')
+            identical &= result.returncode == 0
+        return identical
+
+    emit()
+    emit('Same-arm wrfout controls (cmp, every wrfout_d01_* file):')
+    controls_ok = True
+    for arm in arm_names:
+        left, right = arms[arm]
+        emit(f"{arm}: {left['label']} vs {right['label']}")
+        same = compare(left, right)
+        emit('  CONTROL PASSED' if same else '  CONTROL FAILED')
+        controls_ok &= same
+    emit()
+    emit('Cross-arm wrfout comparisons (first pass of each arm; cross-decomposition, informational):')
+    for a, b in itertools.combinations(arm_names, 2):
+        left, right = arms[a][0], arms[b][0]
+        emit(f"{a} vs {b}: {left['label']} vs {right['label']} (cross-decomposition, informational)")
+        compare(left, right)
+    emit()
+    emit('CONTROL PASSED: all same-arm repeat wrfout files are byte identical.' if controls_ok else
+         'CONTROL FAILED: same-arm wrfout files differ or are missing; timing/scaling conclusions are invalid.')
+    return 0 if controls_ok else 1
+
+try:
+    status = analyze()
+except (OSError, ValueError) as exc:
+    emit(f'ANALYSIS FAILED: {exc}')
+    status = 1
+report = '\n'.join(lines) + '\n'
+print(report, end='')
+for destination in (summary_path, result_path):
+    with pathlib.Path(destination).open('x') as output:
+        output.write(report)
+sys.exit(status)
+PY_ANALYSIS
+echo "summary: $LOG/summary.txt"
+echo "results: $RESULT"
+echo "outputs: $RUN_JOB"
+echo "JOB END: $(date)"

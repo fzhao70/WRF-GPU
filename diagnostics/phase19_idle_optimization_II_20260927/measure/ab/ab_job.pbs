@@ -1,0 +1,387 @@
+#!/bin/bash
+#PBS -N p19_ab
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/measure/ab/logs/ab.pbs.log
+#
+# Interleave phase-18 arms against the fixed baseline in ONE job on ONE node.
+# ARMS="name=bin:/absolute/bin_dir name=nml:/absolute/overrides.txt"
+# A combined arm is name=bin:/absolute/bin_dir+nml:/absolute/overrides.txt.
+# Any arm may append +env:/absolute/env.txt (lines KEY=VALUE, exported to every rank).
+# DRYRUN=1 PBS_JOBID=dry1 ARMS="npx=nml:$PWD/example_overrides/nproc_1x4.txt" bash ab_job.pbs
+#
+# ORDER is a palindrome -- base, c1, c2, c2, c1, base -- so a monotone drift in the
+# node cancels out of every arm's mean.  TWO passes per arm supply the noise floor
+# and the reproducibility control.  NEVER COMPARE ACROSS JOBS: node variation once
+# manufactured a convincing +9.1% regression in this project that did not exist.
+#
+# ISOLATION: runs and logs stay below this directory; no arm .job.lock is taken.
+# Case inputs and all supplied binaries/override files are read only.
+# The case binder maps local ranks 0..3 to the four PBS-visible GPUs, in order.
+# Rank 4 is the single quilting I/O server (nio_tasks_per_group=1, nio_groups=1),
+# sharing the first GPU for its managed-memory CUDA context, not doing compute.
+# Each rank sees one GPU and sets ACC_DEVICE_NUM=NVCOMPILER_ACC_DEVICE_NUM=0.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+D="$ROOT/diagnostics/phase19_idle_optimization_II_20260927/measure/ab"
+BASE="$ROOT/diagnostics/phase17_surface_driver_port_20260920/bin_S2"
+BASE_SHA=d417be8d5f956d71e4efbc956f36c10c35e940cf7ed33dba1ccbed09336d7be4
+CASE="${CASE:-$ROOT/real_case_5km_derecho_4a100}"
+ARMS="${ARMS:?Set ARMS to 'name=bin:/absolute/dir name=nml:/absolute/file'}"
+MINUTES="${MINUTES:-40}"
+DRYRUN="${DRYRUN:-0}"
+NGPU=4; RANKS=5
+
+fail () { echo "ERROR: $*" >&2; exit 1; }
+[[ -n ${PBS_JOBID:-} ]] || fail 'Submit with qsub, or set PBS_JOBID for DRYRUN=1.'
+[[ $PBS_JOBID != */* && $PBS_JOBID != . && $PBS_JOBID != .. && $PBS_JOBID != *[[:space:]]* ]] \
+    || fail 'PBS_JOBID must be a single directory name without whitespace.'
+[[ $DRYRUN == 0 || $DRYRUN == 1 ]] || fail 'DRYRUN must be 0 or 1.'
+[[ $MINUTES =~ ^[1-9][0-9]*$ ]] || fail 'MINUTES must be a positive integer.'
+[[ $CASE == /* && $CASE != *[[:space:]]* && -d $CASE/run && -r $CASE/namelist.input ]] \
+    || fail "invalid CASE: $CASE (need an absolute case directory with run/ and namelist.input)"
+LOG="$D/logs/ab.${PBS_JOBID}"; mkdir -p "$LOG" || exit 1
+exec > >(tee "$LOG/job.log") 2>&1
+
+# Keep the original build marker and manifest checks, also requiring that the
+# manifest actually authenticates wrf.exe, even if it contains other files.
+verify_binary () {
+    local dir=$1 label=$2 actual
+    [[ -s $dir/build.ok && -s $dir/SHA256SUMS && -x $dir/wrf.exe ]] \
+        || { echo "ERROR: no $label binary: need wrf.exe, SHA256SUMS and nonempty build.ok in $dir" >&2; return 1; }
+    ( cd "$dir" && sha256sum -c SHA256SUMS >/dev/null ) \
+        || { echo "ERROR: $label SHA256SUMS verification failed in $dir" >&2; return 1; }
+    actual=$(sha256sum "$dir/wrf.exe") || return 1
+    actual=${actual%% *}
+    awk -v sha="$actual" -v exe="$dir/wrf.exe" '
+        $1 == sha && ($2 == "wrf.exe" || $2 == "*wrf.exe" ||
+                      $2 == "./wrf.exe" || $2 == "*./wrf.exe" ||
+                      $2 == exe || $2 == "*" exe) { found=1 }
+        END { exit !found }
+    ' "$dir/SHA256SUMS" \
+        || { echo "ERROR: $label SHA256SUMS does not authenticate $dir/wrf.exe" >&2; return 1; }
+    printf '%s\n' "$actual"
+}
+
+actual=$(verify_binary "$BASE" baseline) || exit 1
+[[ $actual == "$BASE_SHA" ]] || fail "baseline SHA-256 mismatch: expected $BASE_SHA, got $actual"
+echo "baseline SHA-256 verified: $BASE_SHA"
+declare -A EXE SHA NML ENVF
+EXE[base]="$BASE/wrf.exe"; SHA[base]=$BASE_SHA; NML[base]=''; ENVF[base]=''
+ORDER=(base)
+read -r -a ARM_SPECS <<< "${ARMS//$'\n'/ }"
+[[ ${#ARM_SPECS[@]} -gt 0 ]] || fail 'ARMS must contain at least one name=spec.'
+for entry in "${ARM_SPECS[@]}"; do
+    [[ $entry == *=* ]] || fail "invalid arm '$entry': expected name=spec"
+    c=${entry%%=*}; spec=${entry#*=}
+    [[ $c =~ ^[A-Za-z][A-Za-z0-9_-]*$ && $c != base ]] \
+        || fail "invalid or reserved arm name '$c'"
+    [[ ! ${EXE[$c]+present} ]] || fail "duplicate arm name '$c'"
+    bin=''; nml=''; envf=''
+    if [[ $spec == *+env:* ]]; then envf=${spec##*+env:}; spec=${spec%+env:*}
+    elif [[ $spec == env:* ]]; then envf=${spec#env:}; spec=''; fi
+    if [[ -n $envf ]]; then
+        [[ $envf == /* && -f $envf && -r $envf ]] || fail "env file for $c is missing, unreadable, or not absolute: $envf"
+        grep -vE '^[[:space:]]*(#|$)' "$envf" | grep -qvE '^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*$' \
+            && fail "env file for $c: every line must be KEY=VALUE: $envf"
+    fi
+    case $spec in
+        '') [[ -n $envf ]] || fail "empty spec for $c" ;;
+        bin:*+nml:*) bin=${spec#bin:}; nml=${bin#*+nml:}; bin=${bin%%+nml:*} ;;
+        bin:*) bin=${spec#bin:} ;;
+        nml:*) nml=${spec#nml:} ;;
+        *) fail "invalid spec for $c: $spec (expected bin:, nml:, or bin:+nml:)" ;;
+    esac
+    if [[ $spec == bin:* ]]; then
+        [[ $bin == /* && -d $bin ]] || fail "binary directory for $c must exist and be absolute: $bin"
+        bin=${bin%/}
+        SHA[$c]=$(verify_binary "$bin" "candidate $c") || exit 1
+        [[ ${SHA[$c]} != "$BASE_SHA" ]] || fail "$c is the same binary as the baseline"
+        EXE[$c]="$bin/wrf.exe"
+    else
+        EXE[$c]="${EXE[base]}"; SHA[$c]=$BASE_SHA
+    fi
+    if [[ $spec == nml:* || $spec == bin:*+nml:* ]]; then
+        [[ $nml == /* && -f $nml && -r $nml ]] \
+            || fail "namelist override file for $c is missing, unreadable, or not absolute: $nml"
+    fi
+    NML[$c]=$nml; ENVF[$c]=$envf
+    ORDER+=("$c")
+done
+echo "case    : $CASE  (${MINUTES} simulated minutes)"
+for k in "${ORDER[@]}"; do
+    echo "  $(printf '%-6s' "$k") ${SHA[$k]:0:16}  ${EXE[$k]}"
+    [[ -z ${NML[$k]} ]] || echo "         overrides: ${NML[$k]}"
+    [[ -z ${ENVF[$k]} ]] || echo "         env: $(grep -vE '^[[:space:]]*(#|$)' "${ENVF[$k]}" | tr '\n' ' ')"
+done
+
+if [[ $DRYRUN == 0 ]]; then
+    source "$CASE/environment.sh"
+fi
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA
+export WRF_NGPU=$NGPU
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR" || exit 1; export TMP="$TMPDIR" TEMP="$TMPDIR"
+export CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE: $(hostname)"
+if [[ $DRYRUN == 1 ]]; then
+    echo 'DRYRUN=1: stage every pass; skip GPU/toolchain setup, mpiexec and output analysis.'
+else
+    nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | tee "$LOG/gpus.txt"
+    grep -q 'A100' "$LOG/gpus.txt" || fail 'expected A100 GPUs'
+fi
+
+NEED_DECOMP_ANALYSIS=0
+run_pass () {          # $1 = pass label, $2 = arm
+    local d="$D/runs/${PBS_JOBID}/$1" f name diff_rc rc tf
+    rm -rf "$d"; mkdir -p "$d"; cd "$d" || return 1
+    for f in "$CASE"/run/*; do
+        name=$(basename "$f")
+        # These are private files, including namelist.output which WRF rewrites.
+        case $name in
+            namelist.input|wrf.exe) continue ;;
+            namelist.output) cp "$f" "$name" || return 1 ;;
+            *) ln -sfn "$(readlink -f "$f")" "$name" || return 1 ;;
+        esac
+    done
+    cp "$CASE/namelist.input" namelist.input || return 1
+    python3 - "$CASE/namelist.input" "${NML[$2]}" "$MINUTES" <<'PY' || return 1
+import pathlib, re, subprocess, sys
+
+source, override_file, minutes = sys.argv[1:]
+path = pathlib.Path('namelist.input')
+original = pathlib.Path(source).read_text()
+text = path.read_text()
+
+def pattern(key):
+    # A leading space, the complete key, then spaces/tabs and '=': WRF formatting.
+    return re.compile(r'^( ' + re.escape(key) + r'[ \t]*=)[^\n]*$', re.M)
+
+def apply(key, value, record):
+    global text
+    p = pattern(key)
+    matches = list(p.finditer(text))
+    if not matches:
+        raise ValueError(f"namelist override key '{key}' not found in {source}")
+    replacements = [m[1] + ' ' + value for m in matches]
+    text = p.sub(lambda m: m[1] + ' ' + value, text)
+    path.write_text(text)
+    for replacement in replacements:
+        # Verify the literal value, including commas/quotes, without regex escaping.
+        if subprocess.run(['grep', '-Fxq', '--', replacement, str(path)]).returncode:
+            raise ValueError(f"namelist replacement did not take: {key} = {value}")
+        record.write(replacement + '\n')
+
+def decomposition_value(contents, key):
+    values = []
+    for m in pattern(key).finditer(contents):
+        value = m[0].split('=', 1)[1].split('!', 1)[0]
+        values.append(tuple(int(v) for v in value.split(',') if v.strip()))
+    return values
+
+try:
+    with open('overrides_applied.txt', 'w') as record:
+        record.write('# Applied in order; MINUTES/history overrides are forced last.\n')
+        if override_file:
+            for number, line in enumerate(pathlib.Path(override_file).read_text().splitlines(), 1):
+                if not line.strip() or line.lstrip().startswith(('!', '#')):
+                    continue
+                m = re.fullmatch(r'[ \t]*([A-Za-z][A-Za-z0-9_]*)[ \t]*=[ \t]*(\S.*?)[ \t]*', line)
+                if not m:
+                    raise ValueError(f'{override_file}:{number}: expected key = value')
+                apply(m[1], m[2], record)
+        # Force output at the END of the window, not just at t=0.  The reference
+        # case uses hourly history; t=0 alone would prove nothing about identity.
+        apply('run_minutes', minutes + ',', record)
+        apply('history_interval', ', '.join([minutes] * 4) + ',', record)
+    changed = [key for key in ('nproc_x', 'nproc_y')
+               if decomposition_value(original, key) != decomposition_value(text, key)]
+    pathlib.Path('decomposition_changed.txt').write_text(''.join(key + '\n' for key in changed))
+except (OSError, ValueError) as exc:
+    sys.exit(f'ERROR: {exc}')
+PY
+    grep -qE "^ history_interval +=  *${MINUTES}," namelist.input || { echo 'history override failed' >&2; return 1; }
+    grep -qE "^ run_minutes +=  *${MINUTES}," namelist.input || { echo 'run_minutes override failed' >&2; return 1; }
+    diff -u --label case/namelist.input --label namelist.input "$CASE/namelist.input" namelist.input > namelist.diff
+    diff_rc=$?
+    [[ $diff_rc -le 1 ]] || { echo "ERROR: $1 namelist diff failed" >&2; return 1; }
+    [[ ! -s decomposition_changed.txt ]] || NEED_DECOMP_ANALYSIS=1
+    cp --remove-destination "${EXE[$2]}" ./wrf.exe || return 1
+    local -a envkv=() envx=()
+    if [[ -n ${ENVF[$2]} ]]; then
+        mapfile -t envkv < <(grep -vE '^[[:space:]]*(#|$)' "${ENVF[$2]}")
+        for kv in "${envkv[@]}"; do envx+=(-x "${kv%%=*}"); done
+    fi
+    printf '%s\n' "${envkv[@]}" > env.txt
+    if [[ $DRYRUN == 1 ]]; then
+        echo "$1 $2 $d" >> "$LOG/passes.txt"
+        printf '%-6s %-6s DRYRUN staged\n' "$1" "$2"
+        return 0
+    fi
+    env "${envkv[@]}" mpiexec "${envx[@]}" --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    rc=$?
+    tf=rsl.error.0000
+    [[ $(grep -c 'Timing for main' "$tf" 2>/dev/null || echo 0) -gt 0 ]] || tf=rsl.out.0000
+    if [[ $rc -ne 0 ]]; then tail -40 wrf.log; echo "$1 ($2) FAILED rc=$rc" >&2; return "$rc"; fi
+    grep 'Timing for main' "$tf" | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+    echo "$1 $2 $d" >> "$LOG/passes.txt"
+    printf '%-6s %-6s %s steps\n' "$1" "$2" "$(wc -l < steps.txt)"
+}
+
+: > "$LOG/passes.txt"
+REV=(); for ((i=${#ORDER[@]}-1;i>=0;i--)); do REV+=("${ORDER[$i]}"); done
+n=0
+for a in "${ORDER[@]}"; do n=$((n+1)); run_pass "p$(printf %02d "$n")_$a" "$a" || exit 1; done
+for a in "${REV[@]}";   do n=$((n+1)); run_pass "p$(printf %02d "$n")_$a" "$a" || exit 1; done
+
+if [[ $DRYRUN == 1 ]]; then
+    echo "outputs: $D/runs/${PBS_JOBID}"
+    echo "DRYRUN END: $(date)"
+    exit 0
+fi
+
+echo; echo "=== timings ==="
+python3 - "$LOG/passes.txt" <<'PY' || exit 1
+import sys, os, statistics as st, collections
+passes=[l.split() for l in open(sys.argv[1]) if l.strip()]
+arms=collections.OrderedDict()
+def split(v):
+    """ordinary vs radiation steps: radiation steps are the ones above 2x the median"""
+    if not v: return [],[]
+    m=st.median(v); return [x for x in v if x<=2*m],[x for x in v if x>2*m]
+for label,arm,d in passes:
+    v=[float(x) for x in open(os.path.join(d,'steps.txt'))][3:]   # discard 3 warmup steps
+    o,r=split(v)
+    arms.setdefault(arm,[]).append(dict(label=label,all=v,ord=o,rad=r))
+print(f"{'arm':6s} {'pass':10s} {'n':>4s} {'mean all':>10s} {'n_ord':>6s} {'ordinary':>10s} {'n_rad':>6s} {'radiation':>10s}")
+for arm,ps in arms.items():
+    for p in ps:
+        mo=st.mean(p['ord']) if p['ord'] else float('nan')
+        mr=st.mean(p['rad']) if p['rad'] else float('nan')
+        print(f"{arm:6s} {p['label']:10s} {len(p['all']):4d} {st.mean(p['all']):10.5f} "
+              f"{len(p['ord']):6d} {mo:10.5f} {len(p['rad']):6d} {mr:10.5f}")
+print()
+summ={}
+def agg(ps,key):
+    v=[st.mean(p[key]) for p in ps if p[key]]
+    return (st.mean(v), max(v)-min(v)) if v else (float('nan'),float('nan'))
+for arm,ps in arms.items():
+    o,osp=agg(ps,'ord'); r,rsp=agg(ps,'rad'); a,asp=agg(ps,'all')
+    summ[arm]=dict(ord=o,ord_span=osp,rad=r,rad_span=rsp,all=a,all_span=asp)
+    print(f"  {arm:6s} ordinary {o:.5f} (span {osp:.5f})   radiation {r:.5f} (span {rsp:.5f})"
+          f"   whole {a:.5f} (span {asp:.5f})")
+print()
+# Quote the effect on EVERY metric.  A radiation-side change moves the radiation step and is
+# diluted 8x in the mean at radt=5/dt=40, so reporting only the ordinary step would hide it.
+for key,span,label in (('ord','ord_span','ordinary step'),('rad','rad_span','radiation step'),
+                       ('all','all_span','mean step')):
+    floor=max(v[span] for v in summ.values())
+    b=summ['base'][key]
+    print(f"  --- {label} --- noise floor (largest within-arm repeat span) {floor:.5f} s")
+    print(f"  {'candidate':10s} {'value':>10s} {'effect':>10s} {'pct':>9s}  verdict")
+    for arm in summ:
+        if arm=='base': continue
+        e=summ[arm][key]-b
+        v=('REAL: %.1fx the floor'%(abs(e)/floor)) if floor>0 and abs(e)>floor else 'INSIDE THE NOISE'
+        print(f"  {arm:10s} {summ[arm][key]:10.5f} {e:+10.5f} {100*e/b:+8.3f}%  {v}")
+    print()
+PY
+
+echo; echo "=== bit identity, raw bits, whole wrfout file ==="
+# Only the analysis of decomposition changes needs numpy/netCDF4.  All MPI
+# passes and the original stdlib timing analysis have finished before this load.
+if [[ $NEED_DECOMP_ANALYSIS == 1 ]]; then
+    module load conda && conda activate npl || fail 'cannot activate npl for netCDF4 analysis'
+fi
+python3 - "$LOG/passes.txt" <<'PY' || exit 1
+import sys, os, glob, filecmp, collections
+passes=[l.split() for l in open(sys.argv[1]) if l.strip()]
+f={}
+decomp={}
+for label,arm,d in passes:
+    g=sorted(glob.glob(os.path.join(d,'wrfout_d01_*')))
+    f[label]=(arm, g)
+    decomp[arm]=bool(open(os.path.join(d,'decomposition_changed.txt')).read().strip())
+missing=[k for k,(a,p) in f.items() if not p]
+if missing:
+    print('  NO WRFOUT in: %s -- the identity gate did NOT run'%' '.join(missing)); sys.exit(0)
+by=collections.OrderedDict()
+for label,(arm,p) in f.items(): by.setdefault(arm,[]).append((label,p))
+
+def same_output(paths1, paths2):
+    # The original first-file check is included.  Also cover later files when a
+    # namelist arm changes frames_per_outfile, so final-time differences count.
+    return ([os.path.basename(p) for p in paths1] == [os.path.basename(p) for p in paths2]
+            and all(filecmp.cmp(p1,p2,shallow=False) for p1,p2 in zip(paths1,paths2)))
+
+print('  controls (same arm, two passes):')
+controls_differ=False
+for arm,ps in by.items():
+    (l1,p1),(l2,p2)=ps[0],ps[1]
+    same=same_output(p1,p2)
+    controls_differ |= not same
+    print('    %-6s %s vs %s : %s'%(arm,l1,l2,'IDENTICAL' if same else 'DIFFER  <-- the run is not reproducible; every verdict below is void'))
+print('  candidate against baseline:')
+b=by['base'][0]
+for arm,ps in by.items():
+    if arm=='base': continue
+    same=same_output(b[1],ps[0][1])
+    result='BIT IDENTICAL' if same else ('DIFFER (expected: decomposition changed)' if decomp[arm] else 'DIFFER')
+    print('    %-6s %s vs %s : %s (%d bytes)'%(arm,b[0],ps[0][0],result,sum(os.path.getsize(p) for p in b[1])))
+
+if any(decomp.values()):
+    # npl's parallel netCDF4 build can import mpi4py.  These reads are serial;
+    # avoid starting another MPI runtime merely to inspect completed outputs.
+    os.environ['MPI4PY_RC_INITIALIZE']='0'
+    os.environ['MPI4PY_RC_FINALIZE']='0'
+    import numpy as np
+    from netCDF4 import Dataset
+    fields=('T', 'QVAPOR', 'U', 'V', 'W', 'PH', 'MU', 'QCLOUD')
+
+    def final_file(label):
+        return f[label][1][-1]
+
+    def final_time(ds):
+        return np.asarray(ds.variables['Times'][-1]).tobytes().decode('ascii').rstrip('\x00 ')
+
+    def field(ds, name):
+        var=ds.variables[name]
+        if 'Time' not in var.dimensions:
+            raise ValueError(f'{name} has no Time dimension in {ds.filepath()}')
+        index=tuple(-1 if dim=='Time' else slice(None) for dim in var.dimensions)
+        return np.ma.asarray(var[index], dtype=np.float64)
+
+    print('  final-time field differences (last record of last wrfout_d01 file):')
+    print('    max_rel = max(|candidate-base| / |base|); 0/0 = 0, nonzero/0 = inf')
+    with Dataset(final_file(b[0])) as base:
+        base_time=final_time(base)
+        for arm,ps in by.items():
+            if arm=='base' or not decomp[arm]: continue
+            label=ps[0][0]
+            with Dataset(final_file(label)) as cand:
+                cand_time=final_time(cand)
+                if cand_time != base_time:
+                    raise ValueError(f'final times differ: {b[0]}={base_time}, {label}={cand_time}')
+                print(f'    {arm}: {b[0]} vs {label}, time={base_time}')
+                print(f"      {'field':8s} {'max_abs':>14s} {'max_rel':>14s}")
+                for name in fields:
+                    bv,cv=field(base,name),field(cand,name)
+                    if bv.shape != cv.shape:
+                        raise ValueError(f'{arm} {name}: shape mismatch {bv.shape} vs {cv.shape}')
+                    if not np.array_equal(np.ma.getmaskarray(bv), np.ma.getmaskarray(cv)):
+                        raise ValueError(f'{arm} {name}: missing-value masks differ')
+                    bv,cv=bv.compressed(),cv.compressed()
+                    if not bv.size or not (np.isfinite(bv).all() and np.isfinite(cv).all()):
+                        raise ValueError(f'{arm} {name}: no valid data or nonfinite values')
+                    delta=np.abs(cv-bv)
+                    rel=np.divide(delta, np.abs(bv), out=np.full_like(delta,np.inf), where=bv!=0)
+                    rel[delta==0]=0
+                    print(f'      {name:8s} {delta.max():14.7e} {rel.max():14.7e}')
+if controls_differ:
+    sys.exit('ERROR: same-arm controls differ; all timing verdicts are void')
+PY
+echo; echo "outputs: $D/runs/${PBS_JOBID}"; echo "JOB END: $(date)"

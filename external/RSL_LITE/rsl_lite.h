@@ -7,6 +7,11 @@
 #      define RSL_LITE_EXCH_Y rsl_lite_exch_y
 #      define RSL_LITE_EXCH_X rsl_lite_exch_x
 #      define RSL_LITE_PACK  rsl_lite_pack
+#ifdef WRF_OPENACC
+#      define RSL_LITE_FLUSH_DEFERRED rsl_lite_flush_deferred
+#      define RSL_LITE_SET_DEFER rsl_lite_set_defer
+#      define F_PACK_FUSED_INT f_pack_fused_int
+#endif
 #if ( WRFPLUS == 1 )
 #      define RSL_LITE_PACK_AD  rsl_lite_pack_ad
 #endif
@@ -55,6 +60,11 @@
 #      define RSL_LITE_EXCH_Y rsl_lite_exch_y__
 #      define RSL_LITE_EXCH_X rsl_lite_exch_x__
 #      define RSL_LITE_PACK  rsl_lite_pack__
+#ifdef WRF_OPENACC
+#      define RSL_LITE_FLUSH_DEFERRED rsl_lite_flush_deferred__
+#      define RSL_LITE_SET_DEFER rsl_lite_set_defer__
+#      define F_PACK_FUSED_INT f_pack_fused_int__
+#endif
 #if ( WRFPLUS == 1 )
 #      define RSL_LITE_PACK_AD  rsl_lite_pack_ad__
 #endif
@@ -102,6 +112,11 @@
 #      define RSL_LITE_EXCH_Y rsl_lite_exch_y_
 #      define RSL_LITE_EXCH_X rsl_lite_exch_x_
 #      define RSL_LITE_PACK  rsl_lite_pack_
+#ifdef WRF_OPENACC
+#      define RSL_LITE_FLUSH_DEFERRED rsl_lite_flush_deferred_
+#      define RSL_LITE_SET_DEFER rsl_lite_set_defer_
+#      define F_PACK_FUSED_INT f_pack_fused_int_
+#endif
 #if ( WRFPLUS == 1 )
 #      define RSL_LITE_PACK_AD  rsl_lite_pack_ad_
 #endif
@@ -201,6 +216,24 @@ void F_PACK_LINT (long *inbuf, long *outbuf, int* memorder, int* js, int* je, in
 void F_PACK_INT (int *inbuf, int *outbuf, int* memorder, int* js, int* je, int* ks, int* ke, int* is, int* ie, int* jms, int* jme, int* kms, int* kme, int* ims, int* ime, int* curs);
 void F_UNPACK_LINT (long *inbuf, long *outbuf, int* memorder, int* js, int* je, int* ks, int* ke, int* is, int* ie, int* jms, int* jme, int* kms, int* kme, int* ims, int* ime, int* curs);
 void F_UNPACK_INT (int *inbuf, int *outbuf, int* memorder, int* js, int* je, int* ks, int* ke, int* is, int* ie, int* jms, int* jme, int* kms, int* kme, int* ims, int* ime, int* curs);
+
+#ifdef WRF_OPENACC
+#include <stdint.h>
+#define RSL_FUSED_MAX 512
+#define RSL_FUSED_CHUNK 1024   /* must equal chunk in f_pack_fused_int */
+#define RSL_FUSED_RING 8       /* host descriptor tables used round robin */
+/* Matches INTEGER(8) tab(16,*) in f_pack_fused_int, in this exact order.
+   jme is also needed for the j-dimension stride of DATA_ORDER_XYZ. */
+typedef struct rsl_fused_int_desc {
+  int64_t src_off, dst_off, order, pu ;
+  int64_t is, ie, ks, ke, js, je ;
+  int64_t ims, ime, kms, kme, jms, jme ;
+} rsl_fused_int_desc ;
+extern int rsl_defer_on ;
+void RSL_LITE_FLUSH_DEFERRED ( void ) ;
+void RSL_LITE_SET_DEFER ( int *on ) ;
+void F_PACK_FUSED_INT ( int *mem, rsl_fused_int_desc *tab, int *n, int *nchunk ) ;
+#endif
 
 #if ( WRFPLUS == 1 )
 void F_PACK_LINT_AD (long *inbuf, long *outbuf, int* memorder, int* js, int* je, int* ks, int* ke, int* is, int* ie, int* jms, int* jme, int* kms, int* kme, int* ims, int* ime, int* curs);
