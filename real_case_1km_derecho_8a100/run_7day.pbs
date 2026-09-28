@@ -36,8 +36,8 @@ set -uo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100
 NGPU=4
 RANKS=8   # 2 nodes x 4 A100; NGPU below is GPUs PER NODE (gpu_bind_pbs.sh binds by local rank)
-SEG_HOURS=12
-NSEG=14
+SEG_HOURS=72
+NSEG=1
 BASE_EPOCH=$(date -u -d '2020-07-15 00:00:00' +%s)
 
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
@@ -148,7 +148,7 @@ if [[ $NEXT -lt $NSEG ]]; then
     echo "submitting segment $NEXT of $NSEG"
     qsub "$CASE/run_7day.pbs"
 else
-    echo "CHAIN COMPLETE: $NSEG segments, 7 simulated days"
+    echo "CHAIN COMPLETE: $NSEG segments, 3 simulated days"
     awk '{s+=$0} END{}' /dev/null
     cat "$CASE/chain/history.txt"
 fi

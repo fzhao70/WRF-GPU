@@ -16,7 +16,7 @@
  history_interval                    = 60,  360,   360, 360,
  frames_per_outfile                  = 4, 1, 1, 1,
  restart                             = @RESTART@,
- restart_interval                    = 720,
+ restart_interval                    = 2160,
 
  write_hist_at_0h_rst                = .true.,
  adjust_output_times                 = .true.,
