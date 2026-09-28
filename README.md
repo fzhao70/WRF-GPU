@@ -10,11 +10,18 @@ specified lateral boundaries** at 5, 2.5 and 1 km. How to configure, build, run 
 4 x A100, radiation on (`radt=5`), adaptive dt, whole-step mean. N16 and current are from one
 palindrome A/B per case (jobs 7621399, 7621400, 7621401); S2 is from earlier jobs:
 
-| case | phase-17 S2 | phase-18 N16 | **current** (phase 18b) | vs N16 | vs S2 (cross-job) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 5 km, 250x250x60 | 0.29569 s | 0.16112 s | **0.11719 s** | **-27.3%** | -60% |
-| 2.5 km, 500x500x60 | 0.64771 s | 0.32711 s | **0.23642 s** | **-27.7%** | -63% |
-| 1 km, 1000x1000x60 | 1.757 s | 1.0643 s | **0.8026 s** | **-24.6%** | -54% |
+| case | phase-17 S2 | phase-18 N16 | **current** (phase 18b) | vs N16 | vs S2 (cross-job) | CPU (ifort, pristine) | 1 GPU node vs CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 km, 250x250x60 | 0.29569 s | 0.16112 s | **0.11719 s** | **-27.3%** | -60% | 0.2143 s, 1 node | **1.83x faster** |
+| 2.5 km, 500x500x60 | 0.64771 s | 0.32711 s | **0.23642 s** | **-27.7%** | -63% | 0.43278 s, 2 nodes | **1.83x faster** |
+| 1 km, 1000x1000x60 | 1.757 s | 1.0643 s | **0.8026 s** | **-24.6%** | -54% | 0.39676 s, 8 nodes | 2.02x slower |
+
+CPU column: Derecho CPU nodes (128 cores, 128 MPI ranks each), same case, same dt (40 / 20 / 8 s)
+and same window as the GPU A/B (40 / 40 / 20 simulated minutes from the start, first 3 steps
+dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-day runs
+(`/glade/derecho/scratch/srahimi/GPUTesting/{2.5km,1km}/em_real`, window taken from their
+`rsl.error.0000`). The 4.7.0 5 km run in the same place gives 0.21112 s over the same window, within
+1.5% of 4.8.0.
 
 * At 5 km the 4 x A100 run is **1.83x faster than a 128-core Derecho CPU node** running pristine
   WRF 4.8.0 (ifort, mean step 0.2143 s); over the full 7-day run it took 2,012 s against 3,482 s.
