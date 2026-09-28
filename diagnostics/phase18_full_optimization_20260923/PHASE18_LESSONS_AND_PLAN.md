@@ -1013,7 +1013,7 @@ double-call oracle.
 | YSU staged | `tracks/YSU_oracle` v3, both paths every call, 5 km (7619240) and 2.5 km (7619241), 40 min | `delta` **2 ULP** on call 2 (451 elements); rublten/rvblten/rthblten/rqvblten 5e4–8e8 ULP ((f-x)*rdt cancellation amplifies the solved-state difference); the other 9 outputs 0 ULP | **FAIL** |
 | RAD step 1 (+ `copy(seed_ierr)`) | 25 h run byte-identical to N16's 7-day through 07-16_01 (7614593) | 0 ULP | pass |
 | RAD13 = step 1 + `copy(seed_ierr)` + ozone | `tracks/RAD13_oz`: N16 and RAD13 ozone interpolation every call, 5 km 25 h (7619764), 2.5 km 40 min (7619765); A/B 7619260/61: -5.7% / -5.2%, byte-identical | o3 0 ULP in all 1,128 + 32 call-rank records; 25 h run frame-identical to N16 through 07-16_01 | **pass** |
-| H2 = rad3 with N16's total-sky SW optics, `reftra_sw` call and combine loop restored (clear-sky fused loop and `vrtqdr_sw_f` kept) | `RAD_oracle` with H2 as the new path, 5 km 25 h (7619438) | 0 ULP on 1.54e12 solver and 3.09e9 WRF-facing points; A/B 7619512 -7.02% (5 km), 7620063 -6.78% (2.5 km), byte-identical | pass; 7-day 7620064 43/43 byte-identical to N16; not installed (owner decision) |
+| H2 = rad3 with N16's total-sky SW optics, `reftra_sw` call and combine loop restored (clear-sky fused loop and `vrtqdr_sw_f` kept) | `RAD_oracle` with H2 as the new path, 5 km 25 h (7619438) | 0 ULP on 1.54e12 solver and 3.09e9 WRF-facing points; A/B 7619512 -7.02% (5 km), 7620063 -6.78% (2.5 km), byte-identical | pass; 7-day 7620064 43/43 byte-identical to N16; **installed** (owner decision 2026-09-27) |
 
 ### 13.4 Installed, rejected, deferred
 * Note: the first RAD13 25 h check reported DIFFER at 07-16_00 only because a 25 h run's last wrfout holds 2 frames and N16's 7-day file holds 4; a whole-file `cmp` cannot match. Frame-by-frame the two frames are identical (re-checked, every time-dependent variable).
@@ -1043,3 +1043,22 @@ call, 38% of it; RAD agent trace), the Noah-MP map kernels on the all-water doma
 N16, fault-driven before HRD), the remaining routine-exit drain groups (diffusion, advection, moist),
 the unresolved-PC host faults (30.7 per rank per step on N16). Not performance but open: a domain
 with land, and the dependence on `NVCOMPILER_ACC_POOL_THRESHOLD` at 1 km.
+
+### 13.6 H2 installed: the phase-18b production build (FINAL3)
+The owner approved H2 on 2026-09-27. H2 changes only `phys/module_ra_rrtmg_sw.F` relative to RAD13:
+the clear-sky part of the fused SW solver and `vrtqdr_sw_f` are kept (both 0 ULP in the oracle),
+and the total-sky optics, the total-sky `reftra_sw` call and the combine/direct-beam loop are N16's
+verbatim. Track `FINAL3` = FINAL2 + that file (`75d1f935`); its sources are the working tree.
+
+| case (job) | N16 | FINAL2 | **FINAL3** | FINAL3 vs N16 | radiation step N16 -> FINAL3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 km (7621399) | 0.16112 | 0.12017 | **0.11719** | **-27.3%** | 0.40527 -> 0.27699 |
+| 2.5 km (7621400) | 0.32711 | 0.24203 | **0.23642** | **-27.7%** | 1.31065 -> 0.88473 |
+| 1 km (7621401) | 1.0643 | - | **0.8026** | **-24.6%** | |
+
+wrfout byte-identical to N16 in all three jobs; same-arm repeats identical. 5 km: the CPU node's
+0.2143 s mean step is **1.83x** FINAL3's. Against the phase-17 S2 (cross-job, indicative): 5 km
+0.29569 -> 0.11719 s (-60%), 2.5 km 0.64771 -> 0.23642 s (-63%).
+
+7-day 5 km (job 7621402): 43/43 wrfout byte-identical to N16's 7-day run; wall 2,012 s (CPU node
+3,482 s: 1.73x). FINAL3 is the phase-18b production build.

@@ -1,0 +1,4 @@
+FINAL3 7-day 5 km verification (2026-09-27, job 7621402, binary 75d1f935 = N16 + CDD + HRD v2 + SER + RAD13 + H2)
+* WRF exit 0, SUCCESS, 43 wrfout, wall 2012 s (N16 2652 s, 128-core CPU node 3482 s -> GPU 1.73x).
+* All 43 wrfout_d01_* byte-identical (cmp) to gpu7day_5km_n16/run -> the N16 ref480 verification applies unchanged (PASS).
+Verdict: PASS; production build.
