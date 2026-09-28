@@ -1,0 +1,1 @@
+OMPI_MCA_btl=smcuda,self

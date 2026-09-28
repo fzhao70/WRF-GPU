@@ -14,7 +14,7 @@ ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
 [[ -s "$SRC/bin/build.ok" ]] || { echo 'No successful build to stage.' >&2; exit 1; }
 ( cd "$SRC/bin" && sha256sum -c SHA256SUMS >/dev/null )
 for res in 5km 2.5km 1km; do
-    for n in 1 2 4; do
+    for n in 1 2 4 8; do
         dst="$ROOT/real_case_${res}_derecho_${n}a100/bin"
         [[ -d "$(dirname "$dst")" ]] || { echo "skip (no case): $dst"; continue; }
         # An arm holding a mid-run binary (e.g. a 7-day chain started on it) carries HOLD_BINARY;

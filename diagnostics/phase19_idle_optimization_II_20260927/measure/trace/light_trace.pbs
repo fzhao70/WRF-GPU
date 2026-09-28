@@ -1,0 +1,32 @@
+#!/bin/bash
+#PBS -N p19_light
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/measure/trace/logs/light_trace.pbs.log
+# DRYRUN stages all four passes and prints the execution/export/analysis plan.
+# Invoke with bash; do not submit as part of verification.
+set -euo pipefail
+AUTHORIZED=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/measure/trace
+source "$AUTHORIZED/light_common.sh"
+light_init
+for pass in p1_clean p2_mpi p3_cudampi p4_clean; do
+    light_stage "$pass"
+    if [[ $DRYRUN == 1 ]]; then
+        light_dry_plan
+        continue
+    fi
+    run_environment
+    "${MPI_CMD[@]}" > wrf.log 2>&1
+    check_run
+    [[ -z $TRACE_SET ]] || light_export
+done
+ANALYZE=(python3 -B "$AUTHORIZED/light_analyze.py"
+         "$J/p1_clean" "$J/p2_mpi" "$J/p3_cudampi" "$J/p4_clean" --jobid "$PBS_JOBID")
+light_print "${ANALYZE[@]}"
+if [[ $DRYRUN == 0 ]]; then
+    "${ANALYZE[@]}"
+fi

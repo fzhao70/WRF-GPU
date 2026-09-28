@@ -174,3 +174,17 @@ byte-identical at 5, 2.5 and 1 km and over the 7-day 5 km run (43/43 files, job 
 | 1 km (7614514) | 1.0651 s | - | 0.8313 s (-21.9%) |
 
 Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §13.
+
+## 06 - host touches on the device (phase 19, NMHOST)
+
+`06_phase19_host_touches_on_device.patch`. Applies on top of 05 with `--fuzz=0 -p0`; touches the
+three WRF driver files. Once the Noah-MP IO is device resident (`NoahmpGpuResident`, a per-domain
+mirror of `residency(d)%present` kept in `NoahmpGpuCapabilityMod`):
+* the `NoahmpGpuCapable` land/ice/urban scan runs as a device OR-reduction (order independent,
+  identical flags; `.not.(x >= 0)` keeps the host's NaN behaviour);
+* the 11 per-step tile copies into `NoahmpIO` (IVGTYP ... SWDDIF) run as one device kernel;
+* `NoahmpDriverPrepare` zeroes the ten `ACC_*` accumulators with `!$acc parallel loop ... if(dev)`.
+These host touches migrated 3.7 MB (input map) and 2.2 MB (tile reset) of managed pages per launch.
+A/B (phase 19, vs IPC): 5 km mean -5.5%, 2.5 km -4.3%, wrfout byte identical (jobs 7624240/41).
+Installed as part of COMB2 (5 km -30.1%, 2.5 km -30.5%, 1 km -19.9% vs d548df21; 7-day 43/43
+byte identical, job 7624864). Record: `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md`.

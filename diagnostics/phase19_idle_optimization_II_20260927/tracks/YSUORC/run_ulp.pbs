@@ -1,0 +1,31 @@
+#!/bin/bash
+#PBS -N p19_ysuorc
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/tracks/YSUORC/logs/oracle.pbs.log
+# Debug oracle run: 5 km, MIN simulated minutes, prints YSU_ORACLE lines into rsl.error.*
+set -euo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+T=$ROOT/diagnostics/phase19_idle_optimization_II_20260927/tracks/YSUORC
+MIN=${MIN:-4}; c=${CASEL:-5km}
+CASE=$ROOT/real_case_${c}_derecho_4a100
+D=$T/runs/oracle.$c.$PBS_JOBID; mkdir -p "$D/tmp"; cd "$D"
+for src in "$CASE"/run/*; do
+    n=$(basename "$src")
+    case $n in namelist.*|rsl.*|wrfout*|wrfrst*|wrf.log|fort.*|core*|wrf.exe|real.exe|ndown.exe|tc.exe) continue;; esac
+    ln -s "$(readlink -f "$src")" "$n"
+done
+sed -e "s/^ run_minutes .*/ run_minutes                         = $MIN,/" "$CASE/namelist.input" > namelist.input
+cp -p "$T/bin/wrf.exe" wrf.exe; sha256sum wrf.exe > SHA256SUMS
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$D/tmp" TMP="$D/tmp" TEMP="$D/tmp" CUDA_CACHE_PATH="$D/tmp/cuda_cache"
+mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n 5 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 || echo "mpiexec rc=$?"
+grep -c 'SUCCESS COMPLETE WRF' rsl.error.0000 || true
+for r in 0 1 2 3; do grep -E "YSU_ULP|YSU_ORACLE|YSU_DBG" rsl.error.000$r > ulp_rank$r.txt || true; done
+wc -l ulp_rank*.txt

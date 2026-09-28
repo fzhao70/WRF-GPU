@@ -1,7 +1,7 @@
 multi-resolution A100 build tree
-generated  : 2026-09-28T00:25:35Z
+generated  : 2026-09-28T15:05:04Z
 base tree  : /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/build/WRFV4.8.0   (commit 0f8242fcc)
-refreshed  : repository HEAD 5b5acd1d0de9cb70fa7f06fb6e1f1d300f253247
+refreshed  : repository HEAD 39cbc050ac7ab35ca0ba47d196dc101a38ccdb3e
 
 path                                                 sha256(base)     sha256(HEAD)    
 dyn_em/module_advect_em.F                            03327df5462d135c c76c4fdd81eeab5c
@@ -13,22 +13,26 @@ dyn_em/module_first_rk_step_part1.F                  9bd301692d439ebb f870e2a01a
 dyn_em/module_ieva_em.F                              253dae0c98c020ff a957022c6fc1acb5
 dyn_em/module_small_step_em.F                        ee234c7aecc1e582 8dad1b8c9ed82b05
 dyn_em/solve_em.F                                    40ce21b4330a4b4a 6da1d6bd22264b4d
-external/RSL_LITE/f_pack.F90                         0875008af9552667 435fc2813cbeb233
-main/module_wrf_top.F                                3a6645ae7e4c64b8 e419f00dea3196f9
+external/RSL_LITE/c_code.c                           197ac39057be864e f40947d440840b04
+external/RSL_LITE/f_pack.F90                         0875008af9552667 60ebcc1806414530
+external/RSL_LITE/module_dm.F                        04292281429ce22b bbf63dc2e8b44c50
+external/RSL_LITE/rsl_lite.h                         8f1a1b9296a31a21 7a39c1070d31d994
+main/module_wrf_top.F                                3a6645ae7e4c64b8 c5597b6398401e17
+phys/module_bl_ysu.F                                 6a2a50b719a2b159 be4e3c24fbcaa6dd
 phys/module_pbl_driver.F                             a4e15dbe0f3b39de 346ec69fe53bfdad
 phys/module_physics_addtendc.F                       51f0b8f84c2ea7c4 98cfef8a65f9c2bd
 phys/module_ra_rrtmg_lw.F                            b95fba0406425938 b87bf2756b4fad6d
-phys/module_ra_rrtmg_sw.F                            4281d3206047e840 2508363c15cd6225
+phys/module_ra_rrtmg_sw.F                            4281d3206047e840 1ebe46f13b451dac
 phys/module_radiation_driver.F                       abfcd5db97d97fe2 a82f9cf61bfcc733
 phys/module_surface_driver.F                         818fc23eb993c26e 70e08e805bd4fd5d
-phys/module_ysu_gpu_workspace.F                      70c95fc96e52cb89 61da046362225b7e
+phys/module_ysu_gpu_workspace.F                      70c95fc96e52cb89 7dc3f2355e265e09
 share/module_bc.F                                    6566a25f30b9581d 342b36e416320013
 
-refreshed 19 file(s)
-all tracked model sources byte-identical to HEAD 5b5acd1d0de9cb70fa7f06fb6e1f1d300f253247
+refreshed 23 file(s)
+all tracked model sources byte-identical to HEAD 39cbc050ac7ab35ca0ba47d196dc101a38ccdb3e
 
-phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90 (submodule, not tracked): 77036ecbfceb0b1f -> e313b3e3c539592e from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
-phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 (submodule, not tracked): 8a48240eeb2b0dd6 -> f487788123e622e0 from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
-phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90 (submodule, not tracked): 85b5eb0cc76abf4d -> b0c7d50907f5f2e3 from patches/noahmp_gpu_port stages 01-05 (live, sha256sum -c OK)
-phys/physics_mmm/bl_ysu.F90 (submodule, not tracked): 1c9e136281624df4 -> c9fad5fa4298288f from patches/ysu_pool_slot_first/bl_ysu.F90.after (phase 18 N8)
-sources differing from FINAL3 (verified 75d1f935): 0 of 2020
+phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90 (submodule, not tracked): 77036ecbfceb0b1f -> 4fa57fdb960bff96 from patches/noahmp_gpu_port stages 01-06 (live, sha256sum -c OK)
+phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 (submodule, not tracked): 8a48240eeb2b0dd6 -> ff601252e0b28b8b from patches/noahmp_gpu_port stages 01-06 (live, sha256sum -c OK)
+phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90 (submodule, not tracked): 85b5eb0cc76abf4d -> edcfc7224317127b from patches/noahmp_gpu_port stages 01-06 (live, sha256sum -c OK)
+phys/physics_mmm/bl_ysu.F90 (submodule, not tracked): 1c9e136281624df4 -> e6c6a44bcd1b738f from patches/ysu_staged_phase19/bl_ysu.F90.after (phase 19 YSU2)
+sources differing from COMB2 (tracks/COMB2 tree, wrf.exe 84fbe03f; frame/module_dm.F is generated): 0 of 946

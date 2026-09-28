@@ -2914,7 +2914,7 @@
       end subroutine cldprmc_alloc_pool
 
 ! ----------------------------------------------------------------------------
-      subroutine cldprmc_sw(nlayers, lay_lo, lay_hi, inflag, iceflag, liqflag, cldfmc, &
+      subroutine cldprmc_sw(nlayers, lay_lo, lay_hi, ig_lo, ig_hi, inflag, iceflag, liqflag, cldfmc, &
                             ciwpmc, clwpmc, cswpmc, reicmc, relqmc, resnmc, &
                             taormc, taucmc, ssacmc, asmcmc, fsfcmc, ierr, islot)
 !$acc routine seq   ! PHASE RRTMG SW step 2: device-callable stage. seq, NOT vector -- a
@@ -2932,6 +2932,8 @@
 
       integer(kind=im), intent(in) :: nlayers         ! total number of layers
       integer(kind=im), intent(in) :: lay_lo, lay_hi  ! PHASE 18 R-SW step 4c: layer range this call computes
+      integer(kind=im), intent(in) :: ig_lo, ig_hi    ! PHASE 19: g-point range this call computes (each
+                                                      !   (ig,lay) element is independent)
       integer(kind=im), intent(in) :: inflag          ! see definitions
       integer(kind=im), intent(in) :: iceflag         ! see definitions
       integer(kind=im), intent(in) :: liqflag         ! see definitions
@@ -3017,7 +3019,7 @@
 
 ! Some of these initializations are done elsewhere
       do lay = lay_lo, lay_hi
-         do ig = 1, ngptsw
+         do ig = ig_lo, ig_hi
             taormc(ig,lay) = taucmc(ig,lay)
 !            taucmc(ig,lay) = 0.0_rb
 !            ssacmc(ig,lay) = 1.0_rb
@@ -3029,7 +3031,7 @@
       do lay = lay_lo, lay_hi
 
 ! Main g-point interval loop
-         do ig = 1, ngptsw 
+         do ig = ig_lo, ig_hi
             cwp = ciwpmc(ig,lay) + clwpmc(ig,lay) + cswpmc(ig,lay)
 
             if (cldfmc(ig,lay) .ge. cldmin .and. &
@@ -11392,6 +11394,7 @@
                        uvcd_g, uvfd_g, uvcddir_g, uvfddir_g, nicd_g, nifd_g, nicddir_g, nifddir_g
       integer(kind=im), parameter :: sw_gpt_chunk = 1024   ! columns per (column x g-point) launch
       integer(kind=im) :: cldprmc_ierr        ! PHASE RRTMG SW step 2: per-column error code
+      integer(kind=im) :: ig_c                ! PHASE 19: g-point index of the cloud-optics kernel
       integer(kind=im) :: iout                ! output option flag (inactive)
       integer(kind=im) :: iaer                ! aerosol option flag
       integer(kind=im) :: idelm               ! delta-m scaling flag (inactive)
@@ -11721,19 +11724,45 @@
 ! (albedo, the icld=0 / iaer=0 whole-array fills, flux zeroing) into KB.
 !   KA (col x lay): cldprmc_sw + setcoef_sw + per-layer staging.  KB (col).  KC (col x lay): taumol_sw.
 ! Error path: ierr is the max code over a column's layers, not the first hit.
-!$acc parallel loop gang vector collapse(2) vector_length(128) &
-!$acc   private(cldprmc_ierr, laytrop_d, layswtch_d, laylow_d, ib, ig, ia) reduction(max:ierr)
+! PHASE 19: cloud optics get their own kernel over (column, layer, g-point).  Each (ig,lay)
+! element of cldprmc_sw is independent and is computed by the same statements as before, one
+! thread per element instead of one thread looping over 112 g-points (KA was 23.5 ms/launch at
+! 238 registers, 5 km).  Error path: ierr is still the max code; on an error KA below still runs
+! (the caller aborts on ierr /= 0 before any result is used), and the cp_err* diagnostics of a
+! failing column can come from any failing g-point.
+!$acc parallel loop gang vector collapse(3) vector_length(128) &
+!$acc   private(cldprmc_ierr) reduction(max:ierr)
       do iplon = 1, ncol
          do lay_c = 1, nlayers
-         call cldprmc_sw(nlayers, lay_c, lay_c, inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), &
+            do ig_c = 1, ngptsw
+         call cldprmc_sw(nlayers, lay_c, lay_c, ig_c, ig_c, inflag, iceflag, liqflag, sr_cldfmc(:,:,iplon), &
                          sr_ciwpmc(:,:,iplon), sr_clwpmc(:,:,iplon), sr_cswpmc(:,:,iplon), sr_reicmc(:,iplon), &
                               sr_relqmc(:,iplon), sr_resnmc(:,iplon), &
                          sr_taormc(:,:,iplon), sr_taucmc(:,:,iplon), sr_ssacmc(:,:,iplon), sr_asmcmc(:,:,iplon), &
                               sr_fsfcmc(:,:,iplon), cldprmc_ierr, iplon)
-         if (cldprmc_ierr .ne. 0) then
-            ierr = max(ierr, cldprmc_ierr)
-            cycle
-         endif
+         if (cldprmc_ierr .ne. 0) ierr = max(ierr, cldprmc_ierr)
+            enddo
+         enddo
+      enddo
+! PHASE 19: the cloud transposes, likewise one thread per (layer, g-point).
+      if (icld.ge.1) then
+!$acc parallel loop gang vector collapse(3)
+      do iplon = 1, ncol
+         do ig_c = 1, ngptsw
+            do lay_c = 1, nlayers
+               sr_zcldfmc(lay_c,ig_c,iplon) = sr_cldfmc(ig_c,lay_c,iplon)
+               sr_ztaucmc(lay_c,ig_c,iplon) = sr_taucmc(ig_c,lay_c,iplon)
+               sr_ztaormc(lay_c,ig_c,iplon) = sr_taormc(ig_c,lay_c,iplon)
+               sr_zasycmc(lay_c,ig_c,iplon) = sr_asmcmc(ig_c,lay_c,iplon)
+               sr_zomgcmc(lay_c,ig_c,iplon) = sr_ssacmc(ig_c,lay_c,iplon)
+            enddo
+         enddo
+      enddo
+      endif
+!$acc parallel loop gang vector collapse(2) vector_length(128) &
+!$acc   private(laytrop_d, layswtch_d, laylow_d, ib, ig, ia)
+      do iplon = 1, ncol
+         do lay_c = 1, nlayers
          call setcoef_sw(nlayers, lay_c, lay_c, sr_pavel(:,iplon), sr_tavel(:,iplon), sr_pz(:,iplon), &
                          sr_tz(:,iplon), sr_tbound(iplon), sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
                          laytrop_d, layswtch_d, laylow_d, sr_jp(:,iplon), sr_jt(:,iplon), sr_jt1(:,iplon), &
@@ -11743,15 +11772,6 @@
                               sr_fac11(:,iplon), &
                          sr_selffac(:,iplon), sr_selffrac(:,iplon), sr_indself(:,iplon), sr_forfac(:,iplon), &
                               sr_forfrac(:,iplon), sr_indfor(:,iplon))
-         if (icld.ge.1) then
-               do ig=1,ngptsw
-                  sr_zcldfmc(lay_c,ig,iplon) = sr_cldfmc(ig,lay_c,iplon)
-                  sr_ztaucmc(lay_c,ig,iplon) = sr_taucmc(ig,lay_c,iplon)
-                  sr_ztaormc(lay_c,ig,iplon) = sr_taormc(ig,lay_c,iplon)
-                  sr_zasycmc(lay_c,ig,iplon) = sr_asmcmc(ig,lay_c,iplon)
-                  sr_zomgcmc(lay_c,ig,iplon) = sr_ssacmc(ig,lay_c,iplon)
-            enddo
-         endif
          if (iaer.eq.6) then
             do ib = 1, nbndsw
                   sr_ztaua(lay_c,ib,iplon) = 0._rb

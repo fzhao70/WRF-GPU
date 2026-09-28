@@ -31,6 +31,7 @@
 #include "rsl_lite.h"
 #ifdef WRF_OPENACC
 #include <openacc.h>
+#include <stdlib.h>
 #endif
 #include "rsl_skew_probe.h"
 #ifdef RSL_SKEW_PROBE
@@ -329,6 +330,88 @@ BYTE_BCAST_FROM_ROOT ( char * buf, int * size, int *root , int * Fcomm )
 static int yp_curs, ym_curs, xp_curs, xm_curs ;
 static int yp_curs_recv, ym_curs_recv, xp_curs_recv, xm_curs_recv ;
 
+#ifdef WRF_OPENACC
+int rsl_defer_on = 0 ;
+static int rsl_pack_calls = 0 ;
+static int rsl_defer_n = 0, rsl_defer_kind ;
+/* C is built without -acc: these static arrays are pageable host memory. */
+/* Host tables are used round robin (RSL_FUSED_RING): acc_memcpy_to_device_async stages a pageable
+   source before returning, and the ring keeps a table untouched for several further flushes even if
+   a runtime did not. */
+static rsl_fused_int_desc rsl_defer_ring[RSL_FUSED_RING][RSL_FUSED_MAX] ;
+static int rsl_defer_slot = 0 ;
+#define rsl_defer_tab (rsl_defer_ring[rsl_defer_slot])
+static uintptr_t rsl_defer_src[RSL_FUSED_MAX], rsl_defer_dst[RSL_FUSED_MAX] ;
+static rsl_fused_int_desc *rsl_defer_dev = NULL ;
+
+void RSL_LITE_FLUSH_DEFERRED ( void )
+{
+  uintptr_t base ;
+  int f, nchunk ;
+  int64_t cnt, maxcnt ;
+
+  if ( rsl_defer_n == 0 ) return ;
+  base = rsl_defer_src[0] ;
+  for ( f = 0 ; f < rsl_defer_n ; ++f ) {
+    if ( rsl_defer_src[f] < base ) base = rsl_defer_src[f] ;
+    if ( rsl_defer_dst[f] < base ) base = rsl_defer_dst[f] ;
+  }
+  maxcnt = 0 ;
+  for ( f = 0 ; f < rsl_defer_n ; ++f ) {
+    cnt = (rsl_defer_tab[f].ie-rsl_defer_tab[f].is+1)*(rsl_defer_tab[f].ke-rsl_defer_tab[f].ks+1)*
+          (rsl_defer_tab[f].je-rsl_defer_tab[f].js+1) ;
+    if ( cnt > maxcnt ) maxcnt = cnt ;
+    if ( (rsl_defer_src[f]-base) % 4 != 0 || (rsl_defer_dst[f]-base) % 4 != 0 ) {
+      fprintf( stderr, "RSL_LITE fused descriptor %d: address offset is not a multiple of 4\n", f ) ;
+      RSL_FATAL(99) ;
+      return ;
+    }
+    rsl_defer_tab[f].src_off = (int64_t)((rsl_defer_src[f]-base)/4) ;
+    rsl_defer_tab[f].dst_off = (int64_t)((rsl_defer_dst[f]-base)/4) ;
+  }
+  if ( rsl_defer_dev == NULL ) {
+    rsl_defer_dev = (rsl_fused_int_desc *)acc_malloc( RSL_FUSED_MAX*sizeof(rsl_fused_int_desc) ) ;
+    if ( rsl_defer_dev == NULL ) {
+      fprintf( stderr, "RSL_LITE: cannot allocate fused device descriptor table\n" ) ;
+      RSL_FATAL(99) ;
+      return ;
+    }
+  }
+  acc_memcpy_to_device_async( rsl_defer_dev, rsl_defer_tab,
+                             rsl_defer_n*sizeof(rsl_defer_tab[0]), 1 ) ;
+  nchunk = (int)((maxcnt + RSL_FUSED_CHUNK - 1) / RSL_FUSED_CHUNK) ;
+  if ( nchunk < 1 ) nchunk = 1 ;
+  F_PACK_FUSED_INT( (int *)base, rsl_defer_dev, &rsl_defer_n, &nchunk ) ;
+  /* Assumes acc_memcpy_to_device_async stages a pageable source before returning,
+     so the host table can be reused now. Device table reuse is ordered on queue 1. */
+  rsl_defer_n = 0 ;
+  rsl_defer_slot = (rsl_defer_slot + 1) % RSL_FUSED_RING ;
+}
+
+void RSL_LITE_SET_DEFER ( int *on )
+{
+  rsl_defer_on = *on ;
+}
+
+static void rsl_defer_int ( int *src, int *dst, int pu, int order,
+                            int is, int ie, int ks, int ke, int js, int je,
+                            int ims, int ime, int kms, int kme, int jms, int jme,
+                            int *wcount )
+{
+  rsl_fused_int_desc *d ;
+  if ( rsl_defer_n == RSL_FUSED_MAX ||
+       (rsl_defer_n != 0 && rsl_defer_kind != pu) ) RSL_LITE_FLUSH_DEFERRED() ;
+  rsl_defer_kind = pu ;
+  rsl_defer_src[rsl_defer_n] = (uintptr_t)src ;
+  rsl_defer_dst[rsl_defer_n] = (uintptr_t)dst ;
+  d = &rsl_defer_tab[rsl_defer_n++] ;
+  d->order = order ; d->pu = pu ;
+  d->is = is ; d->ie = ie ; d->ks = ks ; d->ke = ke ; d->js = js ; d->je = je ;
+  d->ims = ims ; d->ime = ime ; d->kms = kms ; d->kme = kme ; d->jms = jms ; d->jme = jme ;
+  *wcount = (ie-is+1)*(je-js+1)*(ke-ks+1) ;
+}
+#endif
+
 int
 RSL_LITE_INIT_EXCH ( 
                 int * Fcomm0,
@@ -342,6 +425,10 @@ RSL_LITE_INIT_EXCH (
                 int * me0, int * np0 , int * np_x0 , int * np_y0 ,
                 int * ips0 , int * ipe0 , int * jps0 , int * jpe0 , int * kps0 , int * kpe0 )
 {
+#ifdef WRF_OPENACC
+  RSL_LITE_FLUSH_DEFERRED() ;
+  rsl_pack_calls = 0 ;
+#endif
   int n3dR, n2dR, typesizeR ;
   int n3dI, n2dI, typesizeI ;
   int n3dD, n2dD, typesizeD ;
@@ -483,6 +570,9 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
   ips = *ips0-1 ; ipe = *ipe0-1 ; jps = *jps0-1 ; jpe = *jpe0-1 ; kps = *kps0-1 ; kpe = *kpe0-1 ;
   xy = *xy0 ;
   pu = *pu0 ;
+#ifdef WRF_OPENACC
+  if ( pu == 0 ) ++rsl_pack_calls ;
+#endif
 
 /* need to adapt for other memory orders */
 
@@ -521,6 +611,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             yp_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)buf, (int *)(p+yp_curs), pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_PACK_INT ( (int * )buf, (int * )(p+yp_curs), imemord, &js, &je, &ks, &ke, &is, &ie,
                                                &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             yp_curs += wcount*typesize ;
@@ -542,6 +638,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             yp_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)(p+yp_curs), (int *)buf, pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_UNPACK_INT ( (int * )(p+yp_curs), (int * )buf, imemord, &js, &je, &ks, &ke, &is, &ie,
                                                &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             yp_curs += wcount*typesize ;
@@ -575,6 +677,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             ym_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)buf, (int *)(p+ym_curs), pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_PACK_INT ( (int * )buf, (int * )(p+ym_curs), imemord, &js, &je, &ks, &ke, &is, &ie,
                                                &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             ym_curs += wcount*typesize ;
@@ -596,6 +704,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             ym_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)(p+ym_curs), (int *)buf, pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_UNPACK_INT ( (int * )(p+ym_curs), (int * )buf, imemord, &js, &je, &ks, &ke, &is, &ie,
                                                  &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             ym_curs += wcount*typesize ;
@@ -635,6 +749,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             xp_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)buf, (int *)(p+xp_curs), pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_PACK_INT ( (int * )buf, (int * )(p+xp_curs), imemord, &js, &je, &ks, &ke, &is, &ie,
                                                &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             xp_curs += wcount*typesize ;
@@ -656,6 +776,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             xp_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)(p+xp_curs), (int *)buf, pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_UNPACK_INT ( (int * )(p+xp_curs), (int * )buf, imemord, &js, &je, &ks, &ke, &is, &ie,
                                                  &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             xp_curs += wcount*typesize ;
@@ -691,6 +817,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             xm_curs += wcount*typesize ;
           }
 	  else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)buf, (int *)(p+xm_curs), pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_PACK_INT ( (int * )buf, (int * )(p+xm_curs), imemord, &js, &je, &ks, &ke, &is, &ie,
                                                &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             xm_curs += wcount*typesize ;
@@ -712,6 +844,12 @@ RSL_LITE_PACK ( int * Fcomm0, char * buf , int * shw0 ,
             xm_curs += wcount*typesize ;
           } 
           else if ( typesize == 4 ) {
+#ifdef WRF_OPENACC
+            if ( rsl_defer_on == 1 && (*imemord == DATA_ORDER_XZY || *imemord == DATA_ORDER_XYZ) ) {
+              rsl_defer_int( (int *)(p+xm_curs), (int *)buf, pu, *imemord,
+                             is, ie, ks, ke, js, je, ims, ime, kms, kme, jms, jme, &wcount ) ;
+            } else
+#endif
             F_UNPACK_INT ( (int * )(p+xm_curs), (int * )buf, imemord, &js, &je, &ks, &ke, &is, &ie,
                                                  &jms,&jme,&kms,&kme,&ims,&ime, &wcount ) ;
             xm_curs += wcount*typesize ;
@@ -1039,6 +1177,7 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   int me, np, np_x, np_y ;
   int yp, ym, xp, xm, ierr ;
 #ifdef WRF_OPENACC
+  RSL_LITE_FLUSH_DEFERRED() ;
   /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
      MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
      per-kernel implicit syncs a step was paying. */
@@ -1048,6 +1187,10 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   MPI_Status stat ;
   MPI_Comm comm, *comm0, dummy_comm ;
 
+#ifdef WRF_OPENACC
+  /* Generated SIZE>1 guards are identical on all ranks, so the partner skips too. */
+  if ( rsl_pack_calls != 0 ) {
+#endif
   comm0 = &dummy_comm ;
   *comm0 = MPI_Comm_f2c( *Fcomm0 ) ;
   comm = *comm0 ; me = *me0 ; np = *np0 ; np_x = *np_x0 ; np_y = *np_y0 ;
@@ -1073,6 +1216,9 @@ RSL_LITE_EXCH_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
     if ( ym != MPI_PROC_NULL && *sendw_m > 0 ) {  MPI_Wait( &ym_send, &stat ) ;  }
       RSL_PROBE_WAIT_END ; }
   }
+#ifdef WRF_OPENACC
+  }
+#endif
   yp_curs = 0 ; ym_curs = 0 ; xp_curs = 0 ; xm_curs = 0 ;
   yp_curs_recv = 0 ; ym_curs_recv = 0 ; 
   xp_curs_recv = 0 ; xm_curs_recv = 0 ;
@@ -1086,6 +1232,7 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   int me, np, np_x, np_y ;
   int yp, ym, xp, xm ;
 #ifdef WRF_OPENACC
+  RSL_LITE_FLUSH_DEFERRED() ;
   /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
      MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
      per-kernel implicit syncs a step was paying. */
@@ -1095,6 +1242,10 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
   MPI_Status stat ;
   MPI_Comm comm, *comm0, dummy_comm ;
 
+#ifdef WRF_OPENACC
+  /* Generated SIZE>1 guards are identical on all ranks, so the partner skips too. */
+  if ( rsl_pack_calls != 0 ) {
+#endif
   comm0 = &dummy_comm ;
   *comm0 = MPI_Comm_f2c( *Fcomm0 ) ;
   comm = *comm0 ; me = *me0 ; np = *np0 ; np_x = *np_x0 ; np_y = *np_y0 ;
@@ -1120,6 +1271,9 @@ RSL_LITE_EXCH_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , int * np_y0 
     if ( xm != MPI_PROC_NULL && *sendw_m > 0 ) {  MPI_Wait( &xm_send, &stat ) ;  }
       RSL_PROBE_WAIT_END ; }
   }
+#ifdef WRF_OPENACC
+  }
+#endif
   yp_curs = 0 ; ym_curs = 0 ; xp_curs = 0 ; xm_curs = 0 ;
   yp_curs_recv = 0 ; ym_curs_recv = 0 ; 
   xp_curs_recv = 0 ; xm_curs_recv = 0 ;

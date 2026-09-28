@@ -9,6 +9,63 @@
          INTEGER , PARAMETER :: DATA_ORDER_YZX = 6
       END MODULE duplicate_of_driver_constants
 
+#if defined(WRF_OPENACC) || defined(WRF_OPENACC_HOSTTEST)
+      SUBROUTINE f_pack_fused_int ( mem, tab, n, nchunk )
+        USE duplicate_of_driver_constants
+        IMPLICIT NONE
+        INTEGER mem(*), n, nchunk
+! C rsl_fused_int_desc: src_off,dst_off,order,pu,is,ie,ks,ke,js,je,
+!                       ims,ime,kms,kme,jms,jme. Offsets are 4-byte elements.
+! One gang per (descriptor, chunk of RSL_FUSED_CHUNK elements): a whole exchange in one launch,
+! with the same parallel width as the per-field kernels it replaces.  nchunk = max chunks of
+! any descriptor in the batch (computed on the host); surplus chunks do nothing.
+        INTEGER(8) tab(16,*)
+        INTEGER, PARAMETER :: chunk = 1024
+        INTEGER f, c
+        INTEGER(8) e, e0, e1, ni, nk, nj, cnt, mi, mk, mj
+        INTEGER(8) src_off, dst_off, order, pu, i, j, k, rest, field_index
+! Both descriptor copies and kernels use queue 1; mem and tab are device pointers.
+!$acc parallel loop gang collapse(2) deviceptr(mem,tab) async(1) &
+!$acc& private(e0,e1,ni,nk,nj,cnt,mi,mk,mj,src_off,dst_off,order,pu)
+        DO f = 1, n
+          DO c = 0, nchunk-1
+          ni = tab(6,f)-tab(5,f)+1_8
+          nk = tab(8,f)-tab(7,f)+1_8
+          nj = tab(10,f)-tab(9,f)+1_8
+          cnt = ni*nk*nj
+          e0 = INT(c,8)*INT(chunk,8)
+          e1 = MIN(e0+INT(chunk,8), cnt) - 1_8
+          src_off = tab(1,f)
+          dst_off = tab(2,f)
+          order = tab(3,f)
+          pu = tab(4,f)
+          mi = tab(12,f)-tab(11,f)+1_8
+          mk = tab(14,f)-tab(13,f)+1_8
+          mj = tab(16,f)-tab(15,f)+1_8
+!$acc loop vector private(i,j,k,rest,field_index)
+          DO e = e0, e1
+            i = tab(5,f)+MOD(e,ni)
+            rest = e/ni
+            IF ( order == DATA_ORDER_XZY ) THEN
+              k = tab(7,f)+MOD(rest,nk)
+              j = tab(9,f)+rest/nk
+              field_index = i-tab(11,f) + mi*(k-tab(13,f) + mk*(j-tab(15,f)))
+            ELSE
+              j = tab(9,f)+MOD(rest,nj)
+              k = tab(7,f)+rest/nj
+              field_index = i-tab(11,f) + mi*(j-tab(15,f) + mj*(k-tab(13,f)))
+            END IF
+            IF ( pu == 0_8 ) THEN
+              mem(dst_off+e+1_8) = mem(src_off+field_index+1_8)
+            ELSE
+              mem(dst_off+field_index+1_8) = mem(src_off+e+1_8)
+            END IF
+          END DO
+          END DO
+        END DO
+      END SUBROUTINE f_pack_fused_int
+#endif
+
       SUBROUTINE f_pack_int ( inbuf, outbuf, memorder, js, je, ks, ke,            &
      &                    is, ie, jms, jme, kms, kme, ims, ime, curs )
         USE duplicate_of_driver_constants

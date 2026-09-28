@@ -1,0 +1,221 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -94,6 +94,7 @@
+     use NoahmpReadTableMod
+     use SnowInputSnicarMod
+     use NoahmpDriverMainMod
++    use NoahmpGpuCapabilityMod, only : NoahmpGpuResident
+     use module_sf_urban,    only: IRI_SCHEME
+ 
+     implicit none
+@@ -542,17 +543,41 @@
+     ! 2D/3D variables
+     ! Copy independent fields over the tile.
+     ! Guarded mappings remain in the per-column loop below.
+-    NoahmpIO%IVGTYP(its:ite,jts:jte)               = IVGTYP(its:ite,jts:jte)
+-    NoahmpIO%ISLTYP(its:ite,jts:jte)               = ISLTYP(its:ite,jts:jte)
+-    NoahmpIO%XLAND(its:ite,jts:jte)                = XLAND(its:ite,jts:jte)
+-    NoahmpIO%XICE(its:ite,jts:jte)                 = XICE(its:ite,jts:jte)
+-    NoahmpIO%PLANTING(its:ite,jts:jte)             = PLANTING(its:ite,jts:jte)
+-    NoahmpIO%HARVEST(its:ite,jts:jte)              = HARVEST(its:ite,jts:jte)
+-    NoahmpIO%SEASON_GDD(its:ite,jts:jte)           = SEASON_GDD(its:ite,jts:jte)
+-    NoahmpIO%XLAT(its:ite,jts:jte)                 = XLAT(its:ite,jts:jte)
+-    NoahmpIO%XLONG(its:ite,jts:jte)                = XLONG(its:ite,jts:jte)
+-    NoahmpIO%SWDDIR(its:ite,jts:jte)               = SWDDIR(its:ite,jts:jte)
+-    NoahmpIO%SWDDIF(its:ite,jts:jte)               = SWDDIF(its:ite,jts:jte)
++    if (NoahmpGpuResident(NoahmpIO)) then
++      ! Phase 19: once the Noah-MP IO is device resident, copy on the device: the host copies
++      ! pulled these managed pages to the host every step (10.1 CPU faults/rank/step, job 7621650).
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) &
++      !$acc& copyin(IVGTYP(its:ite,jts:jte), ISLTYP(its:ite,jts:jte), XLAND(its:ite,jts:jte), XICE(its:ite,jts:jte)) &
++      !$acc& copyin(PLANTING(its:ite,jts:jte), HARVEST(its:ite,jts:jte), SEASON_GDD(its:ite,jts:jte)) &
++      !$acc& copyin(XLAT(its:ite,jts:jte), XLONG(its:ite,jts:jte), SWDDIR(its:ite,jts:jte), SWDDIF(its:ite,jts:jte))
++      do J = jts, jte
++        do I = its, ite
++          NoahmpIO%IVGTYP(I,J) = IVGTYP(I,J)
++          NoahmpIO%ISLTYP(I,J) = ISLTYP(I,J)
++          NoahmpIO%XLAND(I,J) = XLAND(I,J)
++          NoahmpIO%XICE(I,J) = XICE(I,J)
++          NoahmpIO%PLANTING(I,J) = PLANTING(I,J)
++          NoahmpIO%HARVEST(I,J) = HARVEST(I,J)
++          NoahmpIO%SEASON_GDD(I,J) = SEASON_GDD(I,J)
++          NoahmpIO%XLAT(I,J) = XLAT(I,J)
++          NoahmpIO%XLONG(I,J) = XLONG(I,J)
++          NoahmpIO%SWDDIR(I,J) = SWDDIR(I,J)
++          NoahmpIO%SWDDIF(I,J) = SWDDIF(I,J)
++        end do
++      end do
++    else
++      NoahmpIO%IVGTYP(its:ite,jts:jte)               = IVGTYP(its:ite,jts:jte)
++      NoahmpIO%ISLTYP(its:ite,jts:jte)               = ISLTYP(its:ite,jts:jte)
++      NoahmpIO%XLAND(its:ite,jts:jte)                = XLAND(its:ite,jts:jte)
++      NoahmpIO%XICE(its:ite,jts:jte)                 = XICE(its:ite,jts:jte)
++      NoahmpIO%PLANTING(its:ite,jts:jte)             = PLANTING(its:ite,jts:jte)
++      NoahmpIO%HARVEST(its:ite,jts:jte)              = HARVEST(its:ite,jts:jte)
++      NoahmpIO%SEASON_GDD(its:ite,jts:jte)           = SEASON_GDD(its:ite,jts:jte)
++      NoahmpIO%XLAT(its:ite,jts:jte)                 = XLAT(its:ite,jts:jte)
++      NoahmpIO%XLONG(its:ite,jts:jte)                = XLONG(its:ite,jts:jte)
++      NoahmpIO%SWDDIR(its:ite,jts:jte)               = SWDDIR(its:ite,jts:jte)
++      NoahmpIO%SWDDIF(its:ite,jts:jte)               = SWDDIF(its:ite,jts:jte)
++    end if
+     call NoahmpDriverInputMapInit(NoahmpIO, inputs_on_device)
+     forcing_kts = NoahmpIO%KTS
+     ! P8W3D is read at three runtime-variable k indices (1, KTS, KTS+1), so the compiler cannot
+--- phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -39,7 +39,7 @@
+       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true.)
+     end if
+-    call NoahmpDriverPrepare(NoahmpIO)
++    call NoahmpDriverPrepare(NoahmpIO, device_inputs)
+     if (capable) then
+       call NoahmpGpuRun(NoahmpIO, NoahmpDriverPrepareOcean, NoahmpDriverHostColumn, handled, device_inputs)
+       if (.not. handled) then
+@@ -54,9 +54,15 @@
+     end if
+   end subroutine NoahmpDriverMain
+ 
+-  subroutine NoahmpDriverPrepare(NoahmpIO)
++  subroutine NoahmpDriverPrepare(NoahmpIO, on_device)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    ! Phase 19: zero the ten accumulators on the device when the GPU inputs are resident, so these
++    ! managed pages stop migrating host<->device every step (faults at the upstream lines below).
++    logical, optional, intent(in) :: on_device
+     integer :: I, J, K
++    logical :: dev
++    dev = .false.
++    if (present(on_device)) dev = on_device
+ ! W3_BEGIN_UPSTREAM_PREPARE
+     !---------------------------------------------------------------------
+     !  Treatment of Noah-MP soil timestep
+@@ -66,6 +72,7 @@
+     NoahmpIO%SOIL_UPDATE_STEPS = max(NoahmpIO%SOIL_UPDATE_STEPS,1)
+ 
+     if ( NoahmpIO%SOIL_UPDATE_STEPS == 1 ) then
++       !$acc parallel loop collapse(2) present(NoahmpIO) if(dev)
+        do J = NoahmpIO%JTS, NoahmpIO%JTE
+        do I = NoahmpIO%ITS, NoahmpIO%ITE
+           NoahmpIO%ACC_SSOILXY(I,J)    = 0.0
+@@ -84,6 +91,7 @@
+ 
+     if ( NoahmpIO%SOIL_UPDATE_STEPS > 1 ) then
+        if ( mod(NoahmpIO%ITIMESTEP, NoahmpIO%SOIL_UPDATE_STEPS) == 1 ) then
++          !$acc parallel loop collapse(2) present(NoahmpIO) if(dev)
+           do J = NoahmpIO%JTS, NoahmpIO%JTE
+           do I = NoahmpIO%ITS, NoahmpIO%ITE
+              NoahmpIO%ACC_SSOILXY(I,J)    = 0.0
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -6,9 +6,28 @@
+ !$ use omp_lib, only : omp_get_num_threads
+   implicit none
+   private
+-  public :: NoahmpGpuCapable
++  public :: NoahmpGpuCapable, NoahmpGpuResident, NoahmpGpuSetResident
++  ! Phase 19: per-domain mirror of NoahmpGpuDriverMod residency(d)%present (set there), so the
++  ! host-side callers below can choose the device path without a USE cycle.
++  integer, parameter :: max_resident_domains = 64
++  logical, save :: resident_flag(max_resident_domains) = .false.
+ contains
+ 
++  logical function NoahmpGpuResident(NoahmpIO)
++    type(NoahmpIO_type), intent(in) :: NoahmpIO
++    integer :: d
++    NoahmpGpuResident = .false.
++    do d = 1, min(size(NoahmpIOdom), max_resident_domains)
++      if (loc(NoahmpIO) == loc(NoahmpIOdom(d))) NoahmpGpuResident = resident_flag(d)
++    end do
++  end function NoahmpGpuResident
++
++  subroutine NoahmpGpuSetResident(d, flag)
++    integer, intent(in) :: d
++    logical, intent(in) :: flag
++    if (d >= 1 .and. d <= max_resident_domains) resident_flag(d) = flag
++  end subroutine NoahmpGpuSetResident
++
+   logical function NoahmpGpuCapable(NoahmpIO)
+     type(NoahmpIO_type), intent(in) :: NoahmpIO
+     integer :: I, J, domain_id, d
+@@ -43,22 +62,42 @@
+     has_urban = .false.
+     has_glacier = .false.
+     has_seaice = .false.
+-    do J = NoahmpIO%JTS, NoahmpIO%JTE
+-      do I = NoahmpIO%ITS, NoahmpIO%ITE
+-        if ( NoahmpIO%XICE(I,J) >= NoahmpIO%XICE_THRESHOLD ) then
+-          has_seaice = .true.
+-          cycle
+-        end if
+-        if (NoahmpIO%SEAICE(I,J) > 0.0) then
+-          has_seaice = .true.
+-          cycle
+-        end if
+-        if ( (NoahmpIO%XLAND(I,J)-1.5) >= 0.0 ) cycle
+-        if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) has_glacier = .true.
+-        if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISURBAN_TABLE .or. &
+-            NoahmpIO%IVGTYP(I,J) > NoahmpIO%URBTYPE_beg) has_urban = .true.
++    if (NoahmpGpuResident(NoahmpIO)) then
++      ! Phase 19: the same scan as the host loop below, as a device OR-reduction (order-independent,
++      ! so identical flags); the host scan pulled XICE/SEAICE/XLAND/IVGTYP to the host every step.
++      !$acc parallel loop collapse(2) gang vector present(NoahmpIO) &
++      !$acc& reduction(.or.:has_seaice, has_glacier, has_urban)
++      do J = NoahmpIO%JTS, NoahmpIO%JTE
++        do I = NoahmpIO%ITS, NoahmpIO%ITE
++          if ( NoahmpIO%XICE(I,J) >= NoahmpIO%XICE_THRESHOLD ) then
++            has_seaice = .true.
++          else if (NoahmpIO%SEAICE(I,J) > 0.0) then
++            has_seaice = .true.
++          else if ( .not. ((NoahmpIO%XLAND(I,J)-1.5) >= 0.0) ) then
++            if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) has_glacier = .true.
++            if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISURBAN_TABLE .or. &
++                NoahmpIO%IVGTYP(I,J) > NoahmpIO%URBTYPE_beg) has_urban = .true.
++          end if
++        end do
+       end do
+-    end do
++    else
++      do J = NoahmpIO%JTS, NoahmpIO%JTE
++        do I = NoahmpIO%ITS, NoahmpIO%ITE
++          if ( NoahmpIO%XICE(I,J) >= NoahmpIO%XICE_THRESHOLD ) then
++            has_seaice = .true.
++            cycle
++          end if
++          if (NoahmpIO%SEAICE(I,J) > 0.0) then
++            has_seaice = .true.
++            cycle
++          end if
++          if ( (NoahmpIO%XLAND(I,J)-1.5) >= 0.0 ) cycle
++          if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) has_glacier = .true.
++          if (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISURBAN_TABLE .or. &
++              NoahmpIO%IVGTYP(I,J) > NoahmpIO%URBTYPE_beg) has_urban = .true.
++        end do
++      end do
++    end if
+ 
+     ! Explicit positive fallback controls from the S4 contract (all 27).
+     if (NoahmpIO%IOPT_ALB == 3) return ! control: snicar
+@@ -844,6 +883,7 @@
+ 
+ module NoahmpGpuDriverMod
+   use NoahmpIOVarType, only : NoahmpIO_type, NoahmpIOdom
++  use NoahmpGpuCapabilityMod, only : NoahmpGpuSetResident
+   use NoahmpGpuParameterPackMod, only : NoahmpGpuPackParameters, noahmp_c4_parameter_payload_type, &
+     NoahmpC4PayloadEqual, NOAHMP_C4_PACK_OK, kind_noahmp, undefined_real
+   use NoahmpGpuVarType, only : noahmp_type
+@@ -987,6 +1027,7 @@
+     !$acc enter data copyin(NoahmpIO%zwtxy)
+     residency(d)%identity = identity
+     residency(d)%present = .true.
++    call NoahmpGpuSetResident(d, .true.)
+   end subroutine NoahmpGpuResidencyInit
+ 
+   subroutine NoahmpGpuResidencyFinalize(NoahmpIO, host_current, feedback_current)
+@@ -1132,6 +1173,7 @@
+     end if
+     !$acc exit data delete(NoahmpIO)
+     residency(d)%present = .false.
++    call NoahmpGpuSetResident(d, .false.)
+     residency(d)%identity = 0
+     if (owner == loc(NoahmpIO%XLAND)) call NoahmpGpuRelease()
+     ! WRF has no shutdown call here. An integration owner can call this public

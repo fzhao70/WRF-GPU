@@ -34,7 +34,7 @@ BASE=0f8242fcc                       # the commit the phase-13 private tree was 
 cd "$REPO"
 HEAD_SHA=$(git rev-parse HEAD)
 # The refresh is only meaningful against a clean index for the paths it copies.
-git diff --quiet HEAD -- $(git diff --name-only "$BASE" HEAD -- '*.F' '*.F90') \
+git diff --quiet HEAD -- $(git diff --name-only "$BASE" HEAD -- '*.F' '*.F90' 'external/RSL_LITE/*.c' 'external/RSL_LITE/*.h') \
     || { echo 'working tree differs from HEAD in a file being refreshed' >&2; exit 1; }
 
 mkdir -p "$CASE/build"
@@ -60,7 +60,7 @@ while read -r f; do
     git show "HEAD:$f" | cmp -s - "$DST/$f" || { echo "refresh failed for $f" >&2; exit 1; }
     printf '%-52s %-16s %-16s\n' "$f" "$before" "$after" >> "$MAN"
     n=$((n+1))
-done < <(git diff --name-only "$BASE" HEAD -- '*.F' '*.F90' | grep -vE '^(diagnostics|patches|project_scripts)/')
+done < <(git diff --name-only "$BASE" HEAD -- '*.F' '*.F90' 'external/RSL_LITE/*.c' 'external/RSL_LITE/*.h' | grep -vE '^(diagnostics|patches|project_scripts)/')
 
 printf '\nrefreshed %d file(s)\n' "$n" >> "$MAN"
 

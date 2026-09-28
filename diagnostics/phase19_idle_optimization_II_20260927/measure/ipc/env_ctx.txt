@@ -1,0 +1,1 @@
+LD_PRELOAD=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/measure/ipc/cuda_preinit.so
