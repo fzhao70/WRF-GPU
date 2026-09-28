@@ -16,7 +16,7 @@
  history_interval                    = 60,  360,   360, 360,
  frames_per_outfile                  = 4, 1, 1, 1,
  restart                             = @RESTART@,
- restart_interval                    = 1440,
+ restart_interval                    = 720,
 
  write_hist_at_0h_rst                = .true.,
  adjust_output_times                 = .true.,
@@ -91,26 +91,26 @@
  !   3. when two splits are equally square, put the larger factor in nproc_x.
  ! Only 4 GPUs at 5 km was measured; re-measure for other counts (the A/B harness is 4-GPU only).
  ! See real_case_multires_derecho_build/README.md, section "Choosing nproc_x and nproc_y".
- nproc_x                             = 1,
- nproc_y                             = 1,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
 
  parent_id         = 1,
  parent_grid_ratio = 1,
  i_parent_start    = 1,
  j_parent_start    = 1,
 
- e_we = 500,
- e_sn = 500,
+ e_we = 1000,
+ e_sn = 1000,
 
- dx = 2500,
- dy = 2500,
+ dx = 1000,
+ dy = 1000,
 
  e_vert                              = 60,    60,   60,  60,
  p_top_requested                     = 5000,
  num_metgrid_levels                  = 38,
  num_metgrid_soil_levels             = 4,
- dx                                  = 2500, 9000,  3000, 3000,
- dy                                  = 2500, 9000,  3000, 3000,
+ dx                                  = 1000, 9000,  3000, 3000,
+ dy                                  = 1000, 9000,  3000, 3000,
  grid_id                             = 1, 2, 3,    4,
  parent_time_step_ratio              =  1, 5,     3,   3,
 
@@ -228,6 +228,22 @@
  /
 
  &namelist_quilt
- nio_tasks_per_group = 1,
+ ! QUILTING OFF AT 1 km, and only at 1 km.  io_form 11 alone does NOT fix the overflow: the
+ ! quilt server buffers the WHOLE history record and gathers it in one call
+ ! (module_io_quilt_old.F:718 ALLOCATE(obuf(obufsize)) then one collect_on_comm), so at 1 km
+ ! that single gather is 5.7 GB and displace[] passes INT_MAX.  Measured: PNETCDF_QUILT was
+ ! compiled in and quilt_pnc was in the binary (34 symbols), and job 7549754 still aborted with
+ ! the identical displace[2] = -1829142424.
+ ! With quilting off the PnetCDF path writes each rank's own patch --
+ ! frame/module_io.F:2689 sets starts=PatchStart, ends=PatchEnd and calls ext_pnc_write_field,
+ ! which never gathers.  The only collect_on_comm outside the quilt modules is in
+ ! wrf_patch_to_global_generic / wrf_global_to_patch_generic, and the PnetCDF write path calls
+ ! neither.  Cost: no async I/O overlap, worth -9.95%% wall at 11 writes/600 steps and -1.16%%
+ ! at 2 writes by PHASE10_TRACK_P_RESULTS.md.
+ ! 5 km keeps quilting: its records are under the limit and it runs.  2.5 km does NOT -- its
+ ! HISTORY record (1.23 GB/frame) is under the limit, but its RESTART record is ~6 GB and
+ ! overflows the same way (job 7549753, displace[2] = -1236231992), so the 4xA100 2.5 km arm
+ ! now runs unquilted as well.
+ nio_tasks_per_group = 0,
  nio_groups = 1,
  /

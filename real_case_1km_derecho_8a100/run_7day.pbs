@@ -1,27 +1,28 @@
 #!/bin/bash
-#PBS -N p17_1km_1g_7d
+#PBS -N p19_1km_8g_7d
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=1:ncpus=64:mpiprocs=1:ngpus=4:mem=480GB
+#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
 #PBS -l walltime=12:00:00
+#PBS -l job_priority=premium
 #PBS -j oe
-#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_1a100/logs/run7day.pbs.log
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100/logs/run7day.pbs.log
 #
-# Phase-17 PRODUCTION run: the full 7 simulated days of the 1km case on 1 Derecho A100(s).
+# Phase-17 PRODUCTION run: the full 7 simulated days of the 1km case on 4 Derecho A100(s).
 #
 # THIS IS NOT THE TIMING RUN.  run_a100.pbs runs 20 simulated minutes with a FIXED time step and
 # is what the scaling comparison is built from.  This script runs the source configuration --
 # 7 days, ADAPTIVE time step, hourly history -- and its step count is therefore not known in
 # advance.  Do not read a scaling number off this job.
 #
-# CHAINED RESTARTS.  28 segment(s) of 6 simulated hours each.  Every segment writes a
+# CHAINED RESTARTS.  14 segment(s) of 12 simulated hours each.  Every segment writes a
 # restart at its end and resubmits the next one; the chain state lives in chain/state.txt and is
 # the only thing that says where the run is.  All segments share ONE working directory,
 # runs/7day, because WRF restarts read wrfrst_d01_<date> from the working directory and the
 # history files have to accumulate somewhere.
 #
 # ESTIMATED COST (extrapolated, never measured at this resolution -- see diagnostics/phase17_multires_20260920/RUNTIME_7DAY.md):
-#   5.9 h per segment, 165.0 h for the whole 7 days on 1 A100(s).
+#   5.3 h per segment, 64.0 h for the whole 7 days on 4 A100(s).
 #   Walltime requested is 12:00:00, the assumed Derecho ceiling, on every segment of every
 #   arm -- the segment estimate is an extrapolation, so the margin is deliberately the largest
 #   the queue allows rather than a multiple of a number that has never been checked.  If a
@@ -32,11 +33,11 @@
 # resolution (wrfout only; streams 13, 14 and 22 are off), plus one restart file per segment.  Check quota before starting, and do not run
 # more than one resolution's 7-day production at a time.
 set -uo pipefail
-CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_1a100
-NGPU=1
-RANKS=1
-SEG_HOURS=6
-NSEG=28
+CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100
+NGPU=4
+RANKS=8   # 2 nodes x 4 A100; NGPU below is GPUs PER NODE (gpu_bind_pbs.sh binds by local rank)
+SEG_HOURS=12
+NSEG=14
 BASE_EPOCH=$(date -u -d '2020-07-15 00:00:00' +%s)
 
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
@@ -108,7 +109,7 @@ fi
 
 df -h . | tail -1
 t0=$(date +%s)
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
+mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -x WRF_NGPU -x ACC_DEVICE_TYPE -x NVCOMPILER_ACC_DEVICE_TYPE -x NVCOMPILER_ACC_CUDA_HEAPSIZE -x TMPDIR -x TMP -x TEMP -x CUDA_CACHE_PATH --bind-to core --map-by ppr:4:node -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   segment wall: $((t1-t0)) s = $(awk "BEGIN{printf \"%.2f\", ($t1-$t0)/3600}") h"

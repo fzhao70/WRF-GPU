@@ -99,8 +99,8 @@
  !   3. when two splits are equally square, put the larger factor in nproc_x.
  ! Only 4 GPUs at 5 km was measured; re-measure for other counts (the A/B harness is 4-GPU only).
  ! See real_case_multires_derecho_build/README.md, section "Choosing nproc_x and nproc_y".
- nproc_x                             = 2,
- nproc_y                             = 1,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
 
  parent_id         = 1,
  parent_grid_ratio = 1,

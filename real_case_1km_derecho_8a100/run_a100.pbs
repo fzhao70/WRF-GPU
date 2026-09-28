@@ -1,29 +1,30 @@
 #!/bin/bash
-#PBS -N p17_2p5km_1gpu
+#PBS -N p19_1km_8g
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=1:ncpus=64:mpiprocs=2:ngpus=4:mem=480GB
-#PBS -l walltime=03:00:00
+#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=06:00:00
 #PBS -j oe
-#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_1a100/logs/run.pbs.log
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100/logs/run.pbs.log
 #
-# Phase-17 multi-resolution real case: 2.5 km grid, 500x500x60, on 1 Derecho A100(s).
+# Phase-17 multi-resolution real case: 1 km grid, 1000x1000x60, on 4 Derecho A100(s).
 #
-# 1 compute rank(s) in a 1x1 decomposition plus one quilting (async I/O) rank.
+# 4 compute rank(s) in a 2x2 decomposition plus one quilting (async I/O) rank.
 # A Derecho GPU job holds the whole 4-GPU node whatever it asks for, so this arm keeps the node
-# private and simply leaves 3 A100(s) idle; gpu_bind_pbs.sh restricts each rank to one device.
+# private and simply leaves 0 A100(s) idle; gpu_bind_pbs.sh restricts each rank to one device.
 #
 # The timing namelist mirrors the 5 km arm's: 20 simulated minutes, adaptive stepping OFF, and a
-# FIXED time step chosen to hold dt/dx at 8.0 s/km -- dt=20 s here, so the run is 60 steps
+# FIXED time step chosen to hold dt/dx at 8.0 s/km -- dt=8 s here, so the run is 150 steps
 # and radt=5 min puts 4 radiation calls in it.  Every arm at every resolution therefore
 # reports the same statistic over the same simulated interval.
 #
 # NOTHING HERE HAS BEEN RUN.  There is no reference number for this resolution to check against,
 # and the fixed dt is a scaling choice, not a measured one -- see README.md.
 set -uo pipefail
-CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_1a100
-NGPU=1
-RANKS=2
+CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100
+NGPU=4
+RANKS=8   # 2 nodes x 4 A100; NGPU below is GPUs PER NODE (gpu_bind_pbs.sh binds by local rank)
 [[ -n ${PBS_JOBID:-} ]] || { echo 'Submit this script with qsub.' >&2; exit 1; }
 exec 9>"$CASE/.job.lock"
 flock -n 9 || { echo 'Another build or run is using this case.' >&2; exit 1; }
@@ -62,10 +63,10 @@ grep -E '^ (nproc_x|nproc_y|time_step|run_minutes|use_adaptive_time_step|e_we|e_
 # wrong grid here.  grid_fdda=0 means it is never opened; refuse to launch if that ever changes.
 grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda is on but wrffdda_d01 is the 5 km grid' >&2; exit 1; }
 
-printf 'Launching %s compute rank(s) (%s) + 1 quilt rank on %s A100(s); heap=%s bytes\n' \
-       "$NGPU" "1x1" "$NGPU" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
+printf 'Launching %s compute rank(s) (%s) (unquilted) on %s A100(s); heap=%s bytes\n' \
+       "$RANKS" "4x2 over 2 nodes" "$RANKS" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
 t0=$(date +%s)
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -x WRF_NGPU -x ACC_DEVICE_TYPE -x NVCOMPILER_ACC_DEVICE_TYPE -x NVCOMPILER_ACC_CUDA_HEAPSIZE -x TMPDIR -x TMP -x TEMP -x CUDA_CACHE_PATH --bind-to core --map-by ppr:4:node -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   wall: $((t1-t0)) s"
@@ -93,7 +94,7 @@ if not w:
 w_s=sorted(w)
 mean=sum(w)/len(w)
 med=w_s[len(w_s)//2] if len(w_s)%2 else 0.5*(w_s[len(w_s)//2-1]+w_s[len(w_s)//2])
-# radiation fires every radt=5 min = 15.0 steps at dt=20 s, so the slow steps are the tail of
+# radiation fires every radt=5 min = 37.5 steps at dt=8 s, so the slow steps are the tail of
 # the distribution rather than a fixed stride; report the split instead of assuming a period.
 cut=0.5*(min(w)+max(w))
 fast=[x for x in w if x<=cut]; slow=[x for x in w if x>cut]
@@ -106,7 +107,7 @@ print('  max    s/step   : %.5f' % max(w))
 if fast and slow:
     print('  fast steps      : %d, mean %.5f  (no radiation call)' % (len(fast), sum(fast)/len(fast)))
     print('  slow steps      : %d, mean %.5f  (radiation call)'    % (len(slow), sum(slow)/len(slow)))
-print('  resolution      : 2.5km, 500 x 500 x 60, dt=20 s')
+print('  resolution      : 1km, 1000 x 1000 x 60, dt=8 s')
 print('  NO REFERENCE    : this resolution has never been run; nothing to compare against yet')
 PY
 echo "outputs: $D"
