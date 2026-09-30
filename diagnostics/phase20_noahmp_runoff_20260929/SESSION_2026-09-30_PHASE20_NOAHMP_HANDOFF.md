@@ -11,7 +11,7 @@ Branch `phase20_whole_fix` (pushed; another session's "whole fix" work shares it
 | Stage 08: `opt_rad` 1,2,3 on GPU (one line in `NoahmpGpuCapable`) | committed `66ffd0535`, pushed |
 | README: phase-20 section, VIC reason (README.GPU.md §5a), GPU sizing table, UW banner | committed `9ef3e6074`, `4acbe6483`, `f9c086ac3`, pushed |
 | **Stage 09 (in progress): `opt_tksno` 2-5, `opt_btr` 2-3, `opt_inf` 2, `opt_stc` 2-3, `opt_gla` 2, `opt_rsf` 2-4, `opt_snf` 2-5** | Codex running on track `tracks/OPTS`; 17 CPU refs queued |
-| Production (`real_case_multires_derecho_build`, binary `21d319b2`) | **unchanged**; install of stages 07-09 DEFERRED by the user |
+| Production (`real_case_multires_derecho_build`) | production is `65f32017` (B10, another session, `441e3873d`); its Noah-MP sources are stage 06 (checked `build/.../NoahmpGpuDriverMod.F90`), so **stages 07-09 are NOT in it**; their install is DEFERRED by the user |
 
 **User decisions (binding):**
 - After the seven options of stage 09, **port nothing else in Noah-MP** (no opt_alb/scf/compact/sfc/crs/frz, dveg,
