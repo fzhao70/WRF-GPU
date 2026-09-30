@@ -1,0 +1,512 @@
+--- ovh/phys/module_radiation_driver.F
++++ src/phys/module_radiation_driver.F
+@@ -4,6 +4,20 @@
+ MODULE module_radiation_driver
+   real, private, parameter :: ALBEDO_MIN = 0.0, ALBEDO_MAX = 1.0, ANGEXP_MIN = 0.0, AOD_MIN = 0.0, &
+       AERASY_MIN = -1.0, AERASY_MAX = 1.0, QVAPOR_MIN = 0.0, QCLOUD_MIN = 0.0, QSNOW_MIN = 0.0
++  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_ozflg
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_ozmixt
++  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_aerodt
++  INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra1_flag
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cemiss
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_temp
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_save
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_save
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_save
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_cu_weight
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_cu_weight
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_cu_weight
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra_cu
++
+ CONTAINS
+ !BOP
+ ! !IROUTINE: radiation_driver - interface to radiation physics options
+@@ -546,7 +560,6 @@
+    REAL,  DIMENSION( ims:ime, jms:jme ), OPTIONAL,                &
+           INTENT(INOUT) ::                                  AODTOT
+ 
+-   REAL,  DIMENSION( ims:ime, levsiz, jms:jme, n_ozmixm ) :: OZFLG
+ 
+    REAL,  DIMENSION(levsiz), OPTIONAL, INTENT(IN )  ::     PIN
+    REAL,  DIMENSION(alevsiz), OPTIONAL, INTENT(IN )  ::     PINA
+@@ -950,12 +963,8 @@
+    REAL                           :: p_top_dummy
+ 
+ ! LOCAL  VAR
+-   INTEGER, DIMENSION( ims:ime, kms:kme, jms:jme ) ::    cldfra1_flag
+    REAL, DIMENSION( ims:ime, jms:jme ) ::             GLAT,GLON
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::    CEMISS
+    REAL, DIMENSION( ims:ime, jms:jme ) ::             coszr
+-   REAL, DIMENSION( ims:ime, levsiz, jms:jme )  ::    ozmixt
+-   REAL, DIMENSION( ims:ime, alevsiz, jms:jme, 1:no_src_types )  ::    aerodt
+ 
+    REAL    ::    DECLIN,SOLCON,XXLAT,TLOCTM,XT24, CEN_LAT, cldfra_cup_mod
+    INTEGER ::    i,j,k,its,ite,jts,jte,ij
+@@ -968,13 +977,7 @@
+                                                           ITRMN
+    REAL    ::    OBECL,SINOB,SXLONG,ARG,DECDEG,                  &
+                  DJUL,RJUL,ECCFAC
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qc_temp
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qi_save,qc_save
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qs_save
+-
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qc_cu_weight
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qi_cu_weight
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: qs_cu_weight
++
+ 
+    REAL    ::    gridkm, Wice,Wh2o
+    REAL, DIMENSION(kms:kme):: t_1d, p_1d, Dz_1d, qv_1d, qc_1d, qi_1d, qs_1d, cf_1d
+@@ -986,7 +989,6 @@
+ !ZCX
+    REAL    ::    cldji,cldlji
+ !ckay
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::    cldfra_cu
+ !------------------------------------------------------------------
+ ! solar related variables are added to declaration
+ !-------------------------------------------------
+@@ -1029,6 +1031,162 @@
+ 
+    logical, save :: firstime = .true.
+    logical, save :: feedback_restart, direct_sw_feedback
++
++   IF (ALLOCATED(rad_ozflg)) THEN
++     IF (ANY(LBOUND(rad_ozflg) /= (/ ims, 1, jms, 1 /)) .OR. &
++         ANY(UBOUND(rad_ozflg) /= (/ ime, levsiz, jme, n_ozmixm /))) THEN
++       !$acc exit data delete(rad_ozflg)
++       DEALLOCATE(rad_ozflg)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_ozflg)) THEN
++     ALLOCATE(rad_ozflg(ims:ime, levsiz, jms:jme, n_ozmixm))
++     !$acc enter data create(rad_ozflg)
++   END IF
++
++   IF (ALLOCATED(rad_ozmixt)) THEN
++     IF (ANY(LBOUND(rad_ozmixt) /= (/ ims, 1, jms /)) .OR. &
++         ANY(UBOUND(rad_ozmixt) /= (/ ime, levsiz, jme /))) THEN
++       !$acc exit data delete(rad_ozmixt)
++       DEALLOCATE(rad_ozmixt)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_ozmixt)) THEN
++     ALLOCATE(rad_ozmixt(ims:ime, levsiz, jms:jme))
++     !$acc enter data create(rad_ozmixt)
++   END IF
++
++   IF (ALLOCATED(rad_aerodt)) THEN
++     IF (ANY(LBOUND(rad_aerodt) /= (/ ims, 1, jms, 1 /)) .OR. &
++         ANY(UBOUND(rad_aerodt) /= (/ ime, alevsiz, jme, no_src_types /))) THEN
++       !$acc exit data delete(rad_aerodt)
++       DEALLOCATE(rad_aerodt)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_aerodt)) THEN
++     ALLOCATE(rad_aerodt(ims:ime, alevsiz, jms:jme, 1:no_src_types))
++     !$acc enter data create(rad_aerodt)
++   END IF
++
++   IF (ALLOCATED(rad_cldfra1_flag)) THEN
++     IF (ANY(LBOUND(rad_cldfra1_flag) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_cldfra1_flag) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_cldfra1_flag)
++       DEALLOCATE(rad_cldfra1_flag)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_cldfra1_flag)) THEN
++     ALLOCATE(rad_cldfra1_flag(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_cldfra1_flag)
++   END IF
++
++   IF (ALLOCATED(rad_cemiss)) THEN
++     IF (ANY(LBOUND(rad_cemiss) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_cemiss) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_cemiss)
++       DEALLOCATE(rad_cemiss)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_cemiss)) THEN
++     ALLOCATE(rad_cemiss(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_cemiss)
++   END IF
++
++   IF (ALLOCATED(rad_qc_temp)) THEN
++     IF (ANY(LBOUND(rad_qc_temp) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qc_temp) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qc_temp)
++       DEALLOCATE(rad_qc_temp)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qc_temp)) THEN
++     ALLOCATE(rad_qc_temp(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qc_temp)
++   END IF
++
++   IF (ALLOCATED(rad_qi_save)) THEN
++     IF (ANY(LBOUND(rad_qi_save) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qi_save) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qi_save)
++       DEALLOCATE(rad_qi_save)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qi_save)) THEN
++     ALLOCATE(rad_qi_save(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qi_save)
++   END IF
++
++   IF (ALLOCATED(rad_qc_save)) THEN
++     IF (ANY(LBOUND(rad_qc_save) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qc_save) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qc_save)
++       DEALLOCATE(rad_qc_save)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qc_save)) THEN
++     ALLOCATE(rad_qc_save(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qc_save)
++   END IF
++
++   IF (ALLOCATED(rad_qs_save)) THEN
++     IF (ANY(LBOUND(rad_qs_save) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qs_save) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qs_save)
++       DEALLOCATE(rad_qs_save)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qs_save)) THEN
++     ALLOCATE(rad_qs_save(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qs_save)
++   END IF
++
++   IF (ALLOCATED(rad_qc_cu_weight)) THEN
++     IF (ANY(LBOUND(rad_qc_cu_weight) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qc_cu_weight) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qc_cu_weight)
++       DEALLOCATE(rad_qc_cu_weight)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qc_cu_weight)) THEN
++     ALLOCATE(rad_qc_cu_weight(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qc_cu_weight)
++   END IF
++
++   IF (ALLOCATED(rad_qi_cu_weight)) THEN
++     IF (ANY(LBOUND(rad_qi_cu_weight) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qi_cu_weight) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qi_cu_weight)
++       DEALLOCATE(rad_qi_cu_weight)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qi_cu_weight)) THEN
++     ALLOCATE(rad_qi_cu_weight(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qi_cu_weight)
++   END IF
++
++   IF (ALLOCATED(rad_qs_cu_weight)) THEN
++     IF (ANY(LBOUND(rad_qs_cu_weight) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_qs_cu_weight) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_qs_cu_weight)
++       DEALLOCATE(rad_qs_cu_weight)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_qs_cu_weight)) THEN
++     ALLOCATE(rad_qs_cu_weight(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_qs_cu_weight)
++   END IF
++
++   IF (ALLOCATED(rad_cldfra_cu)) THEN
++     IF (ANY(LBOUND(rad_cldfra_cu) /= (/ ims, kms, jms /)) .OR. &
++         ANY(UBOUND(rad_cldfra_cu) /= (/ ime, kme, jme /))) THEN
++       !$acc exit data delete(rad_cldfra_cu)
++       DEALLOCATE(rad_cldfra_cu)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(rad_cldfra_cu)) THEN
++     ALLOCATE(rad_cldfra_cu(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(rad_cldfra_cu)
++   END IF
+ 
+ #if ( WRF_CMAQ == 1 )
+    if (firstime) then
+@@ -1261,7 +1419,7 @@
+            DO j=jts,jte
+            DO k=kts,kte
+            DO i=its,ite
+-             qc_save(i,k,j) = qc(i,k,j)
++             rad_qc_save(i,k,j) = qc(i,k,j)
+            ENDDO
+            ENDDO
+            ENDDO
+@@ -1271,7 +1429,7 @@
+            DO j=jts,jte
+            DO k=kts,kte
+            DO i=its,ite
+-             qi_save(i,k,j) = qi(i,k,j)
++             rad_qi_save(i,k,j) = qi(i,k,j)
+            ENDDO
+            ENDDO
+            ENDDO
+@@ -1282,7 +1440,7 @@
+              DO j=jts,jte
+              DO k=kts,kte
+              DO i=its,ite
+-               qs_save(i,k,j) = qs(i,k,j)
++               rad_qs_save(i,k,j) = qs(i,k,j)
+              ENDDO
+              ENDDO
+              ENDDO
+@@ -1295,7 +1453,7 @@
+            DO j=jts,jte
+            DO k=kts,kte
+            DO i=its,ite
+-             qc_temp(I,K,J)=qc(I,K,J)
++             rad_qc_temp(I,K,J)=qc(I,K,J)
+            ENDDO
+            ENDDO
+            ENDDO
+@@ -1304,7 +1462,7 @@
+            DO j=jts,jte
+            DO k=kts,kte
+            DO i=its,ite
+-             qc_temp(I,K,J)=0.
++             rad_qc_temp(I,K,J)=0.
+            ENDDO
+            ENDDO
+            ENDDO
+@@ -1378,7 +1536,7 @@
+         CALL cal_cldfra1(CLDFRA,qv,qc,qi,qs,               &
+                    F_QV,F_QC,F_QI,F_QS,t,p,                &
+                    F_ICE_PHY,F_RAIN_PHY,                   &
+-                   mp_physics,cldfra1_flag,                &
++                   mp_physics,rad_cldfra1_flag,                &
+                    ids,ide, jds,jde, kds,kde,              &
+                    ims,ime, jms,jme, kms,kme,              &
+                    its,ite, jts,jte, kts,kte               )
+@@ -1389,12 +1547,12 @@
+              DO j = jts,jte
+              DO k = kts,kte
+              DO i = its,ite
+-                cldfra_cu(i,k,j)=cldfra_dp(i,k,j)+cldfra_sh(i,k,j) ! Cu cloud fraction
+-                CLDFRA(i,k,j)=(1.-cldfra_cu(i,k,j))*CLDFRA(i,k,j)  ! Update resolved cloud fraction for Cu punch-through
+-                CLDFRA(i,k,j)=CLDFRA(i,k,j)+cldfra_cu(i,k,j)       ! New total cloud fraction
++                rad_cldfra_cu(i,k,j)=cldfra_dp(i,k,j)+cldfra_sh(i,k,j) ! Cu cloud fraction
++                CLDFRA(i,k,j)=(1.-rad_cldfra_cu(i,k,j))*CLDFRA(i,k,j)  ! Update resolved cloud fraction for Cu punch-through
++                CLDFRA(i,k,j)=CLDFRA(i,k,j)+rad_cldfra_cu(i,k,j)       ! New total cloud fraction
+                 CLDFRA(i,k,j)=AMIN1(1.0,CLDFRA(i,k,j))
+-                qc(i,k,j) = qc(i,k,j)+qc_cu(i,k,j)*cldfra_cu(i,k,j)
+-                qi(i,k,j) = qi(i,k,j)+qi_cu(i,k,j)*cldfra_cu(i,k,j)
++                qc(i,k,j) = qc(i,k,j)+qc_cu(i,k,j)*rad_cldfra_cu(i,k,j)
++                qi(i,k,j) = qi(i,k,j)+qi_cu(i,k,j)*rad_cldfra_cu(i,k,j)
+              ENDDO
+              ENDDO
+              ENDDO
+@@ -1403,47 +1561,47 @@
+              DO k = kts,kte
+              DO i = its,ite
+                 IF (qc(i,k,j).eq.0.0.and.qc_cu(i,k,j).gt.0.0) THEN
+-                    qc_cu_weight(i,k,j) = 1.0
++                    rad_qc_cu_weight(i,k,j) = 1.0
+                 ELSE IF (qc(i,k,j).gt.0.0.and.qc_cu(i,k,j).eq.0.0) THEN
+-                    qc_cu_weight(i,k,j) = 0.0
++                    rad_qc_cu_weight(i,k,j) = 0.0
+                 ELSE IF (qc(i,k,j).eq.0.0.and.qc_cu(i,k,j).eq.0.0) THEN
+-                    qc_cu_weight(i,k,j) = 0.0
++                    rad_qc_cu_weight(i,k,j) = 0.0
+                 ELSE
+-                    qc_cu_weight(i,k,j) = (qc_cu(i,k,j)*cldfra_cu(i,k,j))/(qc(i,k,j) + qc_cu(i,k,j)*cldfra_cu(i,k,j))
++                    rad_qc_cu_weight(i,k,j) = (qc_cu(i,k,j)*rad_cldfra_cu(i,k,j))/(qc(i,k,j) + qc_cu(i,k,j)*rad_cldfra_cu(i,k,j))
+                 END IF
+                 IF (qi(i,k,j).eq.0.0.and.qi_cu(i,k,j).gt.0.0) THEN
+-                    qi_cu_weight(i,k,j) = 1.0
++                    rad_qi_cu_weight(i,k,j) = 1.0
+                 ELSE IF (qi(i,k,j).gt.0.0.and.qi_cu(i,k,j).eq.0.0) THEN
+-                    qi_cu_weight(i,k,j) = 0.0
++                    rad_qi_cu_weight(i,k,j) = 0.0
+                 ELSE IF (qi(i,k,j).eq.0.0.and.qi_cu(i,k,j).eq.0.0) THEN
+-                    qi_cu_weight(i,k,j) = 0.0
++                    rad_qi_cu_weight(i,k,j) = 0.0
+                 ELSE
+-                    qi_cu_weight(i,k,j) =(qi_cu(i,k,j)*cldfra_cu(i,k,j))/(qi(i,k,j) + qi_cu(i,k,j)*cldfra_cu(i,k,j))
++                    rad_qi_cu_weight(i,k,j) =(qi_cu(i,k,j)*rad_cldfra_cu(i,k,j))/(qi(i,k,j) + qi_cu(i,k,j)*rad_cldfra_cu(i,k,j))
+                 END IF
+                 IF (qs(i,k,j).eq.0.0.and.qs_cu(i,k,j).gt.0.0) THEN
+-                    qs_cu_weight(i,k,j) = 1.0
++                    rad_qs_cu_weight(i,k,j) = 1.0
+                 ELSE IF (qs(i,k,j).gt.0.0.and.qs_cu(i,k,j).eq.0.0) THEN
+-                    qs_cu_weight(i,k,j) = 0.0
++                    rad_qs_cu_weight(i,k,j) = 0.0
+                 ELSE IF (qs(i,k,j).eq.0.0.and.qs_cu(i,k,j).eq.0.0) THEN
+-                    qs_cu_weight(i,k,j) = 0.0
++                    rad_qs_cu_weight(i,k,j) = 0.0
+                 ELSE
+-                    qs_cu_weight(i,k,j)=(qs_cu(i,k,j)*cldfra_cu(i,k,j))/(qs(i,k,j) + qs_cu(i,k,j)*cldfra_cu(i,k,j))
++                    rad_qs_cu_weight(i,k,j)=(qs_cu(i,k,j)*rad_cldfra_cu(i,k,j))/(qs(i,k,j) + qs_cu(i,k,j)*rad_cldfra_cu(i,k,j))
+                 END IF
+ 
+ ! use re_cloud, re_ice and re_snow to store combined effective radii from MSKF and Morrison microphysics
+-                re_cloud(i,k,j) = EFCS(I,K,J)*qc_cu_weight(I,K,J) &
+-                                + EFCG(I,K,J)*(1-qc_cu_weight(I,K,J))
++                re_cloud(i,k,j) = EFCS(I,K,J)*rad_qc_cu_weight(I,K,J) &
++                                + EFCG(I,K,J)*(1-rad_qc_cu_weight(I,K,J))
+                 re_cloud(i,k,j) = re_cloud(i,k,j) * 1.E-6
+-                re_ice(i,k,j)   = EFIS(I,K,J)*qi_cu_weight(I,K,J) &
+-                                + EFIG(I,K,J)*(1-qi_cu_weight(I,K,J))
++                re_ice(i,k,j)   = EFIS(I,K,J)*rad_qi_cu_weight(I,K,J) &
++                                + EFIG(I,K,J)*(1-rad_qi_cu_weight(I,K,J))
+                 re_ice(i,k,j)   = re_ice(i,k,j) * 1.E-6
+-                re_snow(i,k,j)  = EFSS(I,K,J)*qs_cu_weight(I,K,J) &
+-                                + EFSG(I,K,J)*(1-qs_cu_weight(I,K,J))
++                re_snow(i,k,j)  = EFSS(I,K,J)*rad_qs_cu_weight(I,K,J) &
++                                + EFSG(I,K,J)*(1-rad_qs_cu_weight(I,K,J))
+                 re_snow(i,k,j)  = re_snow(i,k,j) * 1.E-6
+                 has_reqc = 1
+                 has_reqi = 1
+                 has_reqs = 1
+-                qs(i,k,j) = qs(i,k,j)+qs_cu(i,k,j)*cldfra_cu(i,k,j)
++                qs(i,k,j) = qs(i,k,j)+qs_cu(i,k,j)*rad_cldfra_cu(i,k,j)
+ 
+              ENDDO
+              ENDDO
+@@ -1573,14 +1731,14 @@
+                     compute_cldfra_cup = .true.
+                     if (icloud == 1 ) then
+                        compute_cldfra_cup = .false.  !-- LK Berg, 4/26/17
+-                       if(cldfra1_flag(i,k,j) == 1 .and. shall(i,j) .gt. 1) then
++                       if(rad_cldfra1_flag(i,k,j) == 1 .and. shall(i,j) .gt. 1) then
+                           CLDFRA(i,k,j)=0.
+-                       elseif(cldfra1_flag(i,k,j) == 1 .and. shall(i,j) .le. 1) then
++                       elseif(rad_cldfra1_flag(i,k,j) == 1 .and. shall(i,j) .le. 1) then
+                           CLDFRA(i,k,j)=0.
+                           compute_cldfra_cup = .true.    ! No resolved clouds, but check of shallow clouds.  -- LK Berg, 4/26/17
+-                       elseif(cldfra1_flag(i,k,j) == 2 .and. shall(i,j) .gt. 1) then
++                       elseif(rad_cldfra1_flag(i,k,j) == 2 .and. shall(i,j) .gt. 1) then
+                           CLDFRA(i,k,j)=1.
+-                       elseif(cldfra1_flag(i,k,j) == 3) then
++                       elseif(rad_cldfra1_flag(i,k,j) == 3) then
+                           compute_cldfra_cup = .true.
+                        endif
+                     endif
+@@ -1793,7 +1951,7 @@
+         RTHRATENLWC(I,K,J)=0.
+         RTHRATENSW(I,K,J)=0.
+         RTHRATENSWC(I,K,J)=0.
+-        CEMISS(I,K,J)=0.0
++        rad_cemiss(I,K,J)=0.0
+      ENDDO
+      ENDDO
+      ENDDO
+@@ -1867,19 +2025,19 @@
+ !                             its , ite , jts , jte , kts , kte )
+ ! this is the CAM version
+ ! interpolate to model time-step
+-        call ozn_time_int(julday,julian,ozmixm,ozmixt,levsiz,n_ozmixm,    &
++        call ozn_time_int(julday,julian,ozmixm,rad_ozmixt,levsiz,n_ozmixm,    &
+                               ids , ide , jds , jde , kds , kde ,     &
+                               ims , ime , jms , jme , kms , kme ,     &
+                               its , ite , jts , jte , kts , kte, residency_supported )
+ 
+ ! interpolate to model model levels
+         if (residency_supported) then
+-        call ozn_p_int_resident(p ,pin, levsiz, ozmixt, o3rad, &
++        call ozn_p_int_resident(p ,pin, levsiz, rad_ozmixt, o3rad, &
+                               ids , ide , jds , jde , kds , kde ,     &
+                               ims , ime , jms , jme , kms , kme ,     &
+                               its , ite , jts , jte , kts , kte )
+         else
+-        call ozn_p_int(p ,pin, levsiz, ozmixt, o3rad, &
++        call ozn_p_int(p ,pin, levsiz, rad_ozmixt, o3rad, &
+                               ids , ide , jds , jde , kds , kde ,     &
+                               ims , ime , jms , jme , kms , kme ,     &
+                               its , ite , jts , jte , kts , kte )
+@@ -1888,12 +2046,12 @@
+ 
+      IF ( PRESENT( AEROD ) ) THEN
+      IF ( aer_opt .EQ. 1 .AND. id .EQ. 1 ) THEN
+-        call aer_time_int(julday,julian,aerodm,aerodt,alevsiz,n_ozmixm-1,no_src_types,    &
++        call aer_time_int(julday,julian,aerodm,rad_aerodt,alevsiz,n_ozmixm-1,no_src_types,    &
+                               ids , ide , jds , jde , kds , kde ,     &
+                               ims , ime , jms , jme , kms , kme ,     &
+                               its , ite , jts , jte , kts , kte )
+ 
+-        call aer_p_int(p ,pina, alevsiz, aerodt, aerod, no_src_types, p8w, AODTOT, &
++        call aer_p_int(p ,pina, alevsiz, rad_aerodt, aerod, no_src_types, p8w, AODTOT, &
+                               ids , ide , jds , jde , kds , kde ,     &
+                               ims , ime , jms , jme , kms , kme ,     &
+                               its , ite , jts , jte , kts , kte )
+@@ -2000,7 +2158,7 @@
+                  CALL ETARA(                                        &
+                   DT=dt,XLAND=xland                                 &
+                  ,P8W=p8w,DZ8W=dz8w,RHO_PHY=rho,P_PHY=p,T=t         &
+-                 ,QV=qv,QW=qc_temp,QI=qi,QS=qs                      &
++                 ,QV=qv,QW=rad_qc_temp,QI=qi,QS=qs                      &
+                  ,TSK2D=tsk,GLW=GLW,RSWIN=SWDOWN,GSW=GSW            &
+                  ,RSWINC=SWDOWNC,CLDFRA=CLDFRA,PI3D=pi              &
+                  ,GLAT=glat,GLON=glon,HTOP=htop,HBOT=hbot           &
+@@ -2047,7 +2205,7 @@
+                      SWDNB=SWDNB,SWDNBC=SWDNBC,                        &
+                      LWUPB=LWUPB,LWUPBC=LWUPBC,                        &
+                      LWDNB=LWDNB,LWDNBC=LWDNBC,                        &
+-                     SWCF=SWCF,LWCF=LWCF,OLR=RLWTOA,CEMISS=CEMISS,     &
++                     SWCF=SWCF,LWCF=LWCF,OLR=RLWTOA,CEMISS=rad_cemiss,     &
+                      TAUCLDC=TAUCLDC,TAUCLDI=TAUCLDI,COSZR=COSZR,      &
+                      GSW=GSW,GLW=GLW,XLAT=XLAT,XLONG=XLONG,            &
+                      ALBEDO=ALBEDO,t_phy=t,TSK=TSK,EMISS=EMISS         &
+@@ -2269,11 +2427,11 @@
+           CALL wrf_debug (100, 'CALL Fu-Liou-Gu')
+           flg_lw  = .true.
+ !test Jin Kong 11/01/2011 for ozone
+-          ozflg = 0.
++          rad_ozflg = 0.
+ !test over
+           CALL RAD_FLG(                               &
+                peven=p8w,podd=p,t8w=t8w,degrees=t     &
+-              ,pi3d=pi,o3=ozflg                       &
++              ,pi3d=pi,o3=rad_ozflg                       &
+               ,G=G,CP=CP                              &
+               ,albedo=ALBEDO,tskin=tsk                &
+               ,h2o=QV,cld_iccld=QI,cld_wlcld=QC       &
+@@ -2556,7 +2714,7 @@
+                      SWDNB=SWDNB,SWDNBC=SWDNBC,                        &
+                      LWUPB=LWUPB,LWUPBC=LWUPBC,                        &
+                      LWDNB=LWDNB,LWDNBC=LWDNBC,                        &
+-                     SWCF=SWCF,LWCF=LWCF,OLR=RLWTOA,CEMISS=CEMISS,     &
++                     SWCF=SWCF,LWCF=LWCF,OLR=RLWTOA,CEMISS=rad_cemiss,     &
+                      TAUCLDC=TAUCLDC,TAUCLDI=TAUCLDI,COSZR=COSZR,      &
+                      GSW=GSW,GLW=GLW,XLAT=XLAT,XLONG=XLONG,            &
+                      ALBEDO=ALBEDO,t_phy=t,TSK=TSK,EMISS=EMISS         &
+@@ -2871,7 +3029,7 @@
+                  CALL ETARA(                                        &
+                   DT=dt,XLAND=xland                                 &
+                  ,P8W=p8w,DZ8W=dz8w,RHO_PHY=rho,P_PHY=p,T=t         &
+-                 ,QV=qv,QW=qc_temp,QI=qi,QS=qs                      &
++                 ,QV=qv,QW=rad_qc_temp,QI=qi,QS=qs                      &
+                  ,TSK2D=tsk,GLW=GLW,RSWIN=SWDOWN,GSW=GSW            &
+                  ,RSWINC=SWDOWNC,CLDFRA=CLDFRA,PI3D=pi              &
+                  ,GLAT=glat,GLON=glon,HTOP=htop,HBOT=hbot           &
+@@ -3217,7 +3375,7 @@
+          DO j=jts,jte
+          DO k=kts,kte
+          DO i=its,ite
+-           qc(i,k,j) = qc_save(i,k,j)
++           qc(i,k,j) = rad_qc_save(i,k,j)
+          ENDDO
+          ENDDO
+          ENDDO
+@@ -3227,7 +3385,7 @@
+          DO j=jts,jte
+          DO k=kts,kte
+          DO i=its,ite
+-           qi(i,k,j) = qi_save(i,k,j)
++           qi(i,k,j) = rad_qi_save(i,k,j)
+          ENDDO
+          ENDDO
+          ENDDO
+@@ -3238,7 +3396,7 @@
+          DO j=jts,jte
+          DO k=kts,kte
+          DO i=its,ite
+-           qs(i,k,j) = qs_save(i,k,j)
++           qs(i,k,j) = rad_qs_save(i,k,j)
+          ENDDO
+          ENDDO
+          ENDDO

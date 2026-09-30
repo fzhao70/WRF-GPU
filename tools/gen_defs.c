@@ -111,21 +111,26 @@ gen_i1_decls ( char * dn )
         sprintf(post,",num_%s)",p->name) ;
         dimspec=dimension_with_ranges( "grid%",",DIMENSION(",-1,t2,p,post,"" ) ;
         /*          type dim pdecl   name */
+        /* I1_PERSIST_<name>: the including routine declares <name>_tend/_old itself (e.g. as SAVE allocatables) */
+        fprintf(fp, "#ifndef I1_PERSIST_%s\n", p->name) ;
         fprintf(fp, "%-10s%-20s%-10s :: %s\n",
                     field_type( t1, p ) ,
                     dimspec ,
                     "" ,
                     fname ) ;
+        fprintf(fp, "#endif\n") ;
         sprintf(fname,"%s_old",p->name) ;
         sprintf(post,",num_%s)",p->name) ;
         dimspec=dimension_with_ranges( "grid%",",DIMENSION(",-1,t2,p,post,"" ) ;
         /*          type dim pdecl   name */
         fprintf(fp, "#ifndef NO_I1_OLD\n") ;
+        fprintf(fp, "#ifndef I1_PERSIST_%s\n", p->name) ;
         fprintf(fp, "%-10s%-20s%-10s :: %s\n",
                     field_type( t1, p ) ,
                     dimspec ,
                     "" ,
                     fname ) ;
+        fprintf(fp, "#endif\n") ;
         fprintf(fp, "#endif\n") ;
       }
     }

@@ -12,6 +12,8 @@ MODULE module_small_step_em
    USE module_model_constants
    USE module_bc, ONLY : ser_skip_exit_drain
 
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_rhs3
+
 CONTAINS
 
 SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
@@ -1334,7 +1336,6 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       REAL, DIMENSION( its:ite ) :: mut_inv
 !     msft_inv and wdwn are gone (inlined per thread); rhs is promoted to 3-D because it is
 !     accumulated across nests and read at k-1,k,k+1 through to the final ph update.
-      REAL, DIMENSION( its:ite, kts:kte, jts:jte ) :: rhs3
       REAL :: wdwn_k, wdwn_kp1, dampwt_l
       INTEGER :: i,j,k, i_start, i_end, j_start, j_end, k_start, k_end
       REAL, DIMENSION (kts:kte) :: dampwt
@@ -1418,10 +1419,22 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 ! value.  That is a race in the original OpenACC port.  It is dead code here (damp_opt/=3) and
 ! is now a thread-local scalar, which removes the race and is what the serial code computes.
 ! ---------------------------------------------------------------------------------------
+   IF (ALLOCATED(aw_rhs3)) THEN
+      IF (ANY(LBOUND(aw_rhs3) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(aw_rhs3) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(aw_rhs3)
+         DEALLOCATE(aw_rhs3)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(aw_rhs3)) THEN
+      ALLOCATE(aw_rhs3(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(aw_rhs3)
+   END IF
+
   !$acc parallel loop gang vector collapse(2) async(1)
   DO j = j_start, j_end
   DO i = i_start, i_end
-    rhs3(i,1,j) = 0.
+    aw_rhs3(i,1,j) = 0.
   ENDDO
   ENDDO
 
@@ -1433,7 +1446,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
                   +(1.-epssm)*t_2ave(i,k,j))
     t_2ave(i,k,j)=(t_2ave(i,k,j) + (c1h(k)*Muave(i,j))*t0) &
                   /((c1h(k)*Muts(i,j)+c2h(k))*(t0+t_1(i,k,j)))
-    rhs3(i,k+1,j) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
+    aw_rhs3(i,k+1,j) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
   ENDDO
   ENDDO
   ENDDO
@@ -1445,7 +1458,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
     DO i = i_start, i_end
        wdwn_k   = rdnw(k-1)*(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
        wdwn_kp1 = rdnw(k+1-1)*(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
-       rhs3(i,k,j) = rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
+       aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
                                                 +fnp(k)*wdwn_k )
     ENDDO
     ENDDO
@@ -1459,7 +1472,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
                  *(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
        wdwn_kp1 = .5*(ww(i,k+1,j)+ww(i,k+1-1,j))*rdnw(k+1-1)   &
                  *(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
-       rhs3(i,k,j) = rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
+       aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
                                       +fnp(k)*wdwn_k )
     ENDDO
     ENDDO
@@ -1470,8 +1483,8 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   DO j = j_start, j_end
   DO k = 2, k_end+1
   DO i = i_start, i_end
-    rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
-    if(top_lid .and. k.eq.k_end+1)rhs3(i,k,j)=0.
+    aw_rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*aw_rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
+    if(top_lid .and. k.eq.k_end+1)aw_rhs3(i,k,j)=0.
   ENDDO
   ENDDO
   ENDDO
@@ -1501,10 +1514,10 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
                + (1./msfty(i,j))*cqw(i,k,j)*(                    &
           +.5*dts*g*rdn(k)*                                      &
            (c2a(i,k  ,j)*rdnw(k  )/(c1h(k)*MUT(i,j)+c2h(k))                         &
-      *((1.+epssm)*(rhs3(i,k+1,j)-rhs3(i,k  ,j))                 &
+      *((1.+epssm)*(aw_rhs3(i,k+1,j)-aw_rhs3(i,k  ,j))                 &
        +(1.-epssm)*(ph(i,k+1,j)-ph(i,k  ,j)))                    &
            -c2a(i,k-1,j)*rdnw(k-1)/(c1h(k-1)*MUT(i,j)+c2h(k-1))                       &
-      *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))                 &
+      *((1.+epssm)*(aw_rhs3(i,k  ,j)-aw_rhs3(i,k-1,j))                 &
        +(1.-epssm)*(ph(i,k  ,j)-ph(i,k-1,j)))))                  &
               +dts*g*(1./msfty(i,j))*(rdn(k)*                    &
            (c2a(i,k  ,j)*alt(i,k  ,j)*t_2ave(i,k  ,j)            &
@@ -1521,7 +1534,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
      w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
          +(1./msfty(i,j))*(                                    &
        -.5*dts*g/(c1h(k-1)*MUT(i,j)+c2h(k-1))*rdnw(k-1)**2*2.*c2a(i,k-1,j)            &
-           *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))               &
+           *((1.+epssm)*(aw_rhs3(i,k  ,j)-aw_rhs3(i,k-1,j))               &
             +(1.-epssm)*(ph(i,k,j)-ph(i,k-1,j)))                  &
        -dts*g*(2.*rdnw(k-1)*                                      &
                  c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j)        &
@@ -1566,7 +1579,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   DO j = j_start, j_end
   DO k = k_end+1,2,-1
   DO i = i_start, i_end
-     ph(i,k,j) = rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
+     ph(i,k,j) = aw_rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
                     *w(i,k,j)/(c1f(k)*muts(i,j)+c2f(k))
   ENDDO
   ENDDO

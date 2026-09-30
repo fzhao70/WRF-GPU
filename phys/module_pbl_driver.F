@@ -5,6 +5,14 @@ MODULE module_pbl_driver
   real, private, parameter :: QCLOUD_MIN = 0.0
   real, private, parameter :: QVAPOR_MIN = 0.0
   real, private, parameter :: QKE_MIN = 1.e-4
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqncblten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnwfablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnifablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnbcablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_v_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_u_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_tke_windfarm
+
 CONTAINS
 
 !------------------------------------------------------------------
@@ -731,8 +739,6 @@ CONTAINS
                      ,rqvblten,rqcblten,rqrblten                 &
                      ,rqiblten,rqsblten,rqgblten,rqniblten         !rqniblten  used in CAMUWPBL
 
-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::   & !local: added for MYNN
-                      rqncblten,rqnwfablten,rqnifablten,rqnbcablten
 
    REAL,       DIMENSION( ims:ime, jms:jme )                    , &
                OPTIONAL                                         , &
@@ -811,8 +817,6 @@ CONTAINS
 
 !  LOCAL  VAR
 
-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::v_phytmp
-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::u_phytmp
 
    REAL,       DIMENSION( ims:ime, jms:jme )          ::  TSKOLD, &
                                                           USTOLD, &
@@ -859,7 +863,6 @@ CONTAINS
    integer iu_bep,iurb,idiff
    real seamask,thsk,zzz,unew,vnew,tnew,qnew,umom,vmom
    REAL :: z0,z1,z2,w1,w2
-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: TKE_windfarm ! Yulong add for WLM
    INTEGER :: ihour, jmonth, jday
 !
 ! FASDAS
@@ -877,6 +880,90 @@ CONTAINS
 !------------------------------------------------------------------
 !
 !!!!!!!if using BEP set flag_bep to true
+   IF (ALLOCATED(pbl_rqncblten)) THEN
+     IF (ANY(LBOUND(pbl_rqncblten) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_rqncblten) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_rqncblten)
+       DEALLOCATE(pbl_rqncblten)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_rqncblten)) THEN
+     ALLOCATE(pbl_rqncblten(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_rqncblten)
+   END IF
+
+   IF (ALLOCATED(pbl_rqnwfablten)) THEN
+     IF (ANY(LBOUND(pbl_rqnwfablten) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_rqnwfablten) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_rqnwfablten)
+       DEALLOCATE(pbl_rqnwfablten)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_rqnwfablten)) THEN
+     ALLOCATE(pbl_rqnwfablten(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_rqnwfablten)
+   END IF
+
+   IF (ALLOCATED(pbl_rqnifablten)) THEN
+     IF (ANY(LBOUND(pbl_rqnifablten) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_rqnifablten) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_rqnifablten)
+       DEALLOCATE(pbl_rqnifablten)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_rqnifablten)) THEN
+     ALLOCATE(pbl_rqnifablten(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_rqnifablten)
+   END IF
+
+   IF (ALLOCATED(pbl_rqnbcablten)) THEN
+     IF (ANY(LBOUND(pbl_rqnbcablten) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_rqnbcablten) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_rqnbcablten)
+       DEALLOCATE(pbl_rqnbcablten)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_rqnbcablten)) THEN
+     ALLOCATE(pbl_rqnbcablten(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_rqnbcablten)
+   END IF
+
+   IF (ALLOCATED(pbl_v_phytmp)) THEN
+     IF (ANY(LBOUND(pbl_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_v_phytmp) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_v_phytmp)
+       DEALLOCATE(pbl_v_phytmp)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_v_phytmp)) THEN
+     ALLOCATE(pbl_v_phytmp(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_v_phytmp)
+   END IF
+
+   IF (ALLOCATED(pbl_u_phytmp)) THEN
+     IF (ANY(LBOUND(pbl_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_u_phytmp) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_u_phytmp)
+       DEALLOCATE(pbl_u_phytmp)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_u_phytmp)) THEN
+     ALLOCATE(pbl_u_phytmp(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_u_phytmp)
+   END IF
+
+   IF (ALLOCATED(pbl_tke_windfarm)) THEN
+     IF (ANY(LBOUND(pbl_tke_windfarm) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(pbl_tke_windfarm) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(pbl_tke_windfarm)
+       DEALLOCATE(pbl_tke_windfarm)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(pbl_tke_windfarm)) THEN
+     ALLOCATE(pbl_tke_windfarm(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(pbl_tke_windfarm)
+   END IF
+
     SELECT CASE(sf_urban_physics)
       CASE (BEPSCHEME)
         flag_bep=.true.
@@ -1049,8 +1136,8 @@ CONTAINS
          HPBL_HOLD(i,j)=PBLH(i,j)
 
          DO k=kts,kte
-            v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
-            u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
+            pbl_v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
+            pbl_u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
          ENDDO
 
 ! PSFC : in Pa
@@ -1084,8 +1171,8 @@ CONTAINS
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
            DO k=kms,kme
-              u_phytmp(i,k,j)=0.
-              v_phytmp(i,k,j)=0.
+              pbl_u_phytmp(i,k,j)=0.
+              pbl_v_phytmp(i,k,j)=0.
            ENDDO
            ENDDO
            ENDDO
@@ -1195,7 +1282,7 @@ CONTAINS
                 PRESENT( te_temf ) .AND. PRESENT( cfm_temf ) .AND. &
                 PRESENT( hol      ) ) THEN
              CALL temfpbl(                                              &
-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy,RHO=rho               &
               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
@@ -1239,7 +1326,7 @@ CONTAINS
                 PRESENT( hol      ) ) THEN
 !
              CALL ysu(                                              &
-               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
@@ -1324,7 +1411,7 @@ CONTAINS
                 PRESENT( hol      ) ) THEN
 !
              CALL shinhong(                                         &
-               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
@@ -1392,7 +1479,7 @@ CONTAINS
 
              CALL wrf_debug(100,'in MRF')
              CALL mrf(                                              &
-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
               ,QV3D=qv_curr                                         &
               ,QC3D=qc_curr                                         &
               ,QI3D=qi_curr                                         &
@@ -1439,7 +1526,7 @@ CONTAINS
                                                         .TRUE.  ) THEN
              CALL wrf_debug(100,'in GFS')
              CALL bl_gfs(                                           &
-               U3D=u_phytmp,V3D=v_phytmp                            &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp                            &
               ,TH3D=th_phy,T3D=t_phy                                &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,PI3D=pi_phy                                &
@@ -1567,8 +1654,8 @@ CONTAINS
                     ,ENTR_EDKF=entr_EDKF, DETR_EDKF=detr_EDKF             & 
                     ,THL_UP=thl_up, THV_UP=thv_up, RT_UP=rt_up            &
                     ,RV_UP=rv_up,RC_UP=rc_up, U_UP=u_up, V_UP=v_up        &
-                    ,FRAC_UP=frac_up, RC_MF=rc_mf,WTHV=u_phytmp           &
-                    ,PLM_BL89=v_phytmp   ) 
+                    ,FRAC_UP=frac_up, RC_MF=rc_mf,WTHV=pbl_u_phytmp           &
+                    ,PLM_BL89=pbl_v_phytmp   ) 
                ENDIF   
 
              CALL wrf_debug(100,'in QNSEPBL')
@@ -1584,7 +1671,7 @@ CONTAINS
               ,TKE=tke_pbl,EXCH_H=exch_h,EXCH_M=exch_m,USTAR=ust,ZNT=znt      &
               ,EL_MYJ=el_pbl,PBLH=pblh,KPBL=kpbl,CT=ct              &
               ,AKHS=akhs,AKMS=akms,ELFLX=lh                         &
-              ,HFX=hfx,WTHV_MF=u_phytmp,LM_BL89=v_phytmp            & 
+              ,HFX=hfx,WTHV_MF=pbl_u_phytmp,LM_BL89=pbl_v_phytmp            & 
               ,RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten    &
               ,RQVBLTEN=rqvblten,RQCBLTEN=rqcblten                  &
               ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
@@ -1626,7 +1713,7 @@ CONTAINS
              CALL wrf_debug(100,'in ACM PBL')
 
              CALL ACMPBL(                                                        &
-               XTIME=itimestep, DTPBL=dtbl,U3D=u_phytmp, V3D=v_phytmp          &
+               XTIME=itimestep, DTPBL=dtbl,U3D=pbl_u_phytmp, V3D=pbl_v_phytmp          &
               ,PP3D=p_phy, DZ8W=dz8w, TH3D=th_phy, T3D=t_phy                   &
               ,QV3D=qv_curr, QC3D=qc_curr, QI3D=qi_curr, RR3D=rho                &
 #if (WRF_CHEM == 1)
@@ -1715,10 +1802,10 @@ CONTAINS
                    &Tsq=tsq,Qsq=qsq,Cov=cov,                             &
                    &RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten,   &
                    &RQVBLTEN=rqvblten,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten,&
-                   &RQNCBLTEN=rqncblten,RQNIBLTEN=rqniblten,             &
+                   &RQNCBLTEN=pbl_rqncblten,RQNIBLTEN=rqniblten,             &
                    &RQSBLTEN=rqsblten,                                   &
-                   &RQNWFABLTEN=rqnwfablten,RQNIFABLTEN=rqnifablten,     &
-                   &RQNBCABLTEN=rqnbcablten,                             &
+                   &RQNWFABLTEN=pbl_rqnwfablten,RQNIFABLTEN=pbl_rqnifablten,     &
+                   &RQNBCABLTEN=pbl_rqnbcablten,                             &
 !                   &Ro3BLTEN=ro3blten,                                   &
                    &EXCH_H=exch_h,EXCH_M=exch_m,                         &
                    &pblh=pblh,KPBL=KPBL,                                 &
@@ -1828,7 +1915,7 @@ CONTAINS
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
-                   scalar_tend(i,k,j,P_QNC)=RQNCBLTEN(i,k,j)
+                   scalar_tend(i,k,j,P_QNC)=pbl_rqncblten(i,k,j)
                 enddo
                 enddo
                 enddo
@@ -1840,7 +1927,7 @@ CONTAINS
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
-                   scalar_tend(i,k,j,P_QNWFA)=RQNWFABLTEN(i,k,j)
+                   scalar_tend(i,k,j,P_QNWFA)=pbl_rqnwfablten(i,k,j)
                 enddo
                 enddo
                 enddo
@@ -1850,7 +1937,7 @@ CONTAINS
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
-                   scalar_tend(i,k,j,P_QNIFA)=RQNIFABLTEN(i,k,j)
+                   scalar_tend(i,k,j,P_QNIFA)=pbl_rqnifablten(i,k,j)
                 enddo
                 enddo
                 enddo
@@ -1860,7 +1947,7 @@ CONTAINS
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
-                   scalar_tend(i,k,j,P_QNBCA)=RQNBCABLTEN(i,k,j)
+                   scalar_tend(i,k,j,P_QNBCA)=pbl_rqnbcablten(i,k,j)
                 enddo
                 enddo
                 enddo
@@ -1879,7 +1966,7 @@ CONTAINS
                 CALL wrf_debug(100,'in EEPSPBL')
 
                 CALL  eeps(&
-                   U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
+                   U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
                   ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
                   ,QR3D=qr_curr,QS3D=qs_curr,QG3D=qg_curr               &
                   ,P3D=p_phy,PI3D=pi_phy,PEK=pek,PEP=pep                &
@@ -1920,8 +2007,8 @@ CONTAINS
              CALL wrf_debug(100,'in keps')
              CALL KEPS(TSK=tsk,MOL=mol,XTIME=itimestep,FRC_URB2D=frc_urb2d            &
               , FLAG_BEP=flag_bep  &
-              ,DZ8W=dz8w,DT=dt,U_PHY=u_phytmp                                  &
-              ,V_PHY=v_phytmp,TH_PHY=th_phy                                    &
+              ,DZ8W=dz8w,DT=dt,U_PHY=pbl_u_phytmp                                  &
+              ,V_PHY=pbl_v_phytmp,TH_PHY=th_phy                                    &
               ,PI_PHY=pi_phy,RTHRATEN=RTHRATEN,P8W=p8w                         &
               ,RHO=rho,QV_CURR=qv_curr,QC_CURR=qc_curr,HFX=hfx                 &
               ,QFX=qfx,USTAR=ust,CP=cp,G=g                                     &
@@ -1952,8 +2039,8 @@ CONTAINS
              CALL wrf_debug(100,'in boulac')
 
              CALL BOULAC(FRC_URB2D=frc_urb2d,IDIFF=idiff,FLAG_BEP=flag_bep     &
-              ,DZ8W=dz8w,DT=dt,U_PHY=u_phytmp                                  &
-              ,V_PHY=v_phytmp,TH_PHY=th_phy                                    &
+              ,DZ8W=dz8w,DT=dt,U_PHY=pbl_u_phytmp                                  &
+              ,V_PHY=pbl_v_phytmp,TH_PHY=th_phy                                    &
               ,RHO=rho,QV_CURR=qv_curr,QC_CURR=qc_curr,HFX=hfx                 &
               ,QFX=qfx,USTAR=ust,CP=cp,G=g                                     &
               ,RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten               &
@@ -2037,7 +2124,7 @@ CONTAINS
                PRESENT( hol      )                           .AND. &
                                        .TRUE.  ) THEN
              CALL gbmpbl(                                           &
-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
               ,P3D=p_phy,PI3D=pi_phy                                &
               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
@@ -2138,7 +2225,7 @@ CONTAINS
                      &,ID=id                                             &
                      &,Z_AT_W=z_at_w,z_at_m=z,u=u_phy,v=v_phy            &
                      &,DX=dx,DZ=dz8w,DT=dt                               &
-                     &,TKE=TKE_windfarm                                  &
+                     &,TKE=pbl_tke_windfarm                                  &
                      &,DU=rublten,DV=rvblten                             &
                      &,WINDFARM_OPT=windfarm_opt,POWER=power             &
                      &,windfarm_wake_model=windfarm_wake_model           &
@@ -2151,7 +2238,7 @@ CONTAINS
                      &)
 
                      IF (bl_mynn_tkeadvect) THEN
-                        QKE = QKE + 2.*TKE_windfarm
+                        QKE = QKE + 2.*pbl_tke_windfarm
                         qke_adv=qke
                      ENDIF
 

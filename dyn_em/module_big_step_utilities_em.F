@@ -20,6 +20,8 @@ MODULE module_big_step_utilities_em
    USE module_wrf_error
    USE module_bc, ONLY : ser_skip_exit_drain
 
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cv_vxgm
+
 CONTAINS
 
 !-------------------------------------------------------------------------------
@@ -4502,7 +4504,6 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    INTEGER :: i_start, i_end, j_start, j_end
 !   INTEGER :: irmin, irmax, jrmin, jrmax
 
-   REAL , DIMENSION( its-1:ite , kts:kte, jts-1:jte ) :: vxgm
 
    LOGICAL :: specified
 
@@ -4547,7 +4548,19 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       IF ( config_flags%periodic_x ) i_start = its-1
       IF ( config_flags%periodic_x ) i_end = ite
 
-   !$acc data create(vxgm)
+   IF (ALLOCATED(cv_vxgm)) THEN
+      IF (ANY(LBOUND(cv_vxgm) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(cv_vxgm) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(cv_vxgm)
+         DEALLOCATE(cv_vxgm)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(cv_vxgm)) THEN
+      ALLOCATE(cv_vxgm(its-1:ite, kts:kte, jts-1:jte))
+      !$acc enter data create(cv_vxgm)
+   END IF
+
+   !$acc data present(cv_vxgm)
    !$acc parallel loop collapse(3) async(1)
    DO j=j_start, j_end
    DO k=kts,ktf
@@ -4558,7 +4571,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
 !     But we know that this is not = 0 for cylindrical,
 !     therefore use msfvX in 1st line
 !     which => by symmetry use msfuY in 2nd line - ???  
-      vxgm(i,k,j)=0.5*(u(i,k,j)+u(i+1,k,j))*(msfvx(i,j+1)-msfvx(i,j))*rdy - &
+      cv_vxgm(i,k,j)=0.5*(u(i,k,j)+u(i+1,k,j))*(msfvx(i,j+1)-msfvx(i,j))*rdy - &
                   0.5*(v(i,k,j)+v(i,k,j+1))*(msfuy(i+1,j)-msfuy(i,j))*rdx
    ENDDO
    ENDDO
@@ -4574,7 +4587,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
      !$acc parallel loop gang vector collapse(2) async(1)
      DO j = jts, jte-1
      DO k = kts, ktf
-       vxgm(its-1,k,j) =  vxgm(its,k,j)
+       cv_vxgm(its-1,k,j) =  cv_vxgm(its,k,j)
      ENDDO
      ENDDO
 
@@ -4586,7 +4599,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
      !$acc parallel loop gang vector collapse(2) async(1)
      DO j = jts, jte-1
      DO k = kts, ktf
-       vxgm(ite,k,j) =  vxgm(ite-1,k,j)
+       cv_vxgm(ite,k,j) =  cv_vxgm(ite-1,k,j)
      ENDDO
      ENDDO
 
@@ -4601,7 +4614,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
      !$acc parallel loop gang vector collapse(2) async(1)
      DO k = kts, ktf
      DO i = its-1, ite
-       vxgm(i,k,jts-1) =  vxgm(i,k,jts)
+       cv_vxgm(i,k,jts-1) =  cv_vxgm(i,k,jts)
      ENDDO
      ENDDO
 
@@ -4616,7 +4629,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
      !$acc parallel loop gang vector collapse(2) async(1)
      DO k = kts, ktf
      DO i = its-1, ite
-       vxgm(i,k,jte) =  vxgm(i,k,jte-1)
+       cv_vxgm(i,k,jte) =  cv_vxgm(i,k,jte-1)
      ENDDO
      ENDDO
 
@@ -4666,7 +4679,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       DO k=kts,ktf
       DO i=i_start,i_end
 
-         ru_tend(i,k,j)=ru_tend(i,k,j) + 0.5*(vxgm(i,k,j)+vxgm(i-1,k,j)) &
+         ru_tend(i,k,j)=ru_tend(i,k,j) + 0.5*(cv_vxgm(i,k,j)+cv_vxgm(i-1,k,j)) &
                  *0.25*(rv(i-1,k,j+1)+rv(i,k,j+1)+rv(i-1,k,j)+rv(i,k,j)) &
                   - u(i,k,j)*reradius &
                  *0.25*(rw(i-1,k+1,j)+rw(i-1,k,j)+rw(i,k+1,j)+rw(i,k,j))
@@ -4721,7 +4734,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       DO k=kts,ktf
       DO i=its,MIN(ite,ide-1)
 
-         rv_tend(i,k,j)=rv_tend(i,k,j) - 0.5*(vxgm(i,k,j)+vxgm(i,k,j-1)) &
+         rv_tend(i,k,j)=rv_tend(i,k,j) - 0.5*(cv_vxgm(i,k,j)+cv_vxgm(i,k,j-1)) &
                  *0.25*(ru(i,k,j)+ru(i+1,k,j)+ru(i,k,j-1)+ru(i+1,k,j-1)) &
                        - (msfvy(i,j)/msfvx(i,j))*v(i,k,j)*reradius       &
                  *0.25*(rw(i,k+1,j-1)+rw(i,k,j-1)+rw(i,k+1,j)+rw(i,k,j))

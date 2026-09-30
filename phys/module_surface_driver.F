@@ -2,6 +2,9 @@
 !
 MODULE module_surface_driver
   real, private, parameter :: QVAPOR_MIN = 0.0, SMOIS_MIN = 0.0, SMOIS_MAX = 1.0
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp
+
 CONTAINS
 
    SUBROUTINE surface_driver(                                         &
@@ -1282,8 +1285,6 @@ CONTAINS
 
 !  LOCAL  VAR
 
-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::v_phytmp
-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::u_phytmp
 
    REAL,       DIMENSION( ims:ime, jms:jme )          ::          &
                                                              QGH, &
@@ -1553,6 +1554,30 @@ CONTAINS
 !
 !------------------------------------------------------------------
 ! Initialize local variables
+   IF (ALLOCATED(sfc_v_phytmp)) THEN
+     IF (ANY(LBOUND(sfc_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(sfc_v_phytmp) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(sfc_v_phytmp)
+       DEALLOCATE(sfc_v_phytmp)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(sfc_v_phytmp)) THEN
+     ALLOCATE(sfc_v_phytmp(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(sfc_v_phytmp)
+   END IF
+
+   IF (ALLOCATED(sfc_u_phytmp)) THEN
+     IF (ANY(LBOUND(sfc_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(sfc_u_phytmp) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(sfc_u_phytmp)
+       DEALLOCATE(sfc_u_phytmp)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(sfc_u_phytmp)) THEN
+     ALLOCATE(sfc_u_phytmp(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(sfc_u_phytmp)
+   END IF
+
   q_ref2m = 0.0
 !------------------------------------------------------------------
 !
@@ -1628,8 +1653,8 @@ CONTAINS
     DO j = j_start(ij),j_end(ij)
       DO k = kms,kme
         DO i = i_start(ij),i_end(ij)
-          v_phytmp(i, k, j) = 0.
-          u_phytmp(i, k, j) = 0.
+          sfc_v_phytmp(i, k, j) = 0.
+          sfc_u_phytmp(i, k, j) = 0.
         ENDDO
       ENDDO
     ENDDO
@@ -2353,8 +2378,8 @@ CONTAINS
        DO j=j_start(ij),j_end(ij)
        DO k=kts,kte
        DO i=i_start(ij),i_end(ij)
-            v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
-            u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
+            sfc_v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
+            sfc_u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
        ENDDO
        ENDDO
        ENDDO
@@ -2362,8 +2387,8 @@ CONTAINS
        !$acc parallel loop collapse(2)
        DO j=j_start(ij),j_end(ij)
        DO i=i_start(ij),i_end(ij)
-          u_phytmp(i,kts,j)=u_phytmp(i,kts,j)-uoce(i,j)
-          v_phytmp(i,kts,j)=v_phytmp(i,kts,j)-voce(i,j)
+          sfc_u_phytmp(i,kts,j)=sfc_u_phytmp(i,kts,j)-uoce(i,j)
+          sfc_v_phytmp(i,kts,j)=sfc_v_phytmp(i,kts,j)-voce(i,j)
        ENDDO
        ENDDO
      ENDDO
@@ -2381,7 +2406,7 @@ CONTAINS
        IF(PRESENT(SCM_FORCE_FLUX))THEN
          IF (scm_force_flux .EQ. 1) THEN
 ! surface forcing by observed fluxes
-         CALL scmflux(u_phytmp, v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
+         CALL scmflux(sfc_u_phytmp, sfc_v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
                      cp, rcp, xlv, psfc, cpm, xland,                     &
                      psim, psih, hfx, qfx, lh, tsk, flhc, flqc,          &
                      znt, gz1oz0, wspd,                                  &
@@ -2413,7 +2438,7 @@ CONTAINS
                                                       .TRUE. ) THEN
          CALL wrf_debug( 100, 'in SFCLAY' )
          IF ( FRACTIONAL_SEAICE == 1 ) THEN
-            CALL SFCLAY_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr,&
+            CALL SFCLAY_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2431,7 +2456,7 @@ CONTAINS
                  ustm,ck,cka,cd,cda,isftcflx,iz0tlnd,scm_force_flux, &
                  sf_surface_physics  )
          ELSE
-         CALL SFCLAY(u_phytmp,v_phytmp,t_phy,qv_curr,              &
+         CALL SFCLAY(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,              &
                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2466,7 +2491,7 @@ CONTAINS
          CALL wrf_debug( 100, 'in SFCLAY' )
 
          IF ( FRACTIONAL_SEAICE == 1 ) THEN
-            CALL SFCLAYREV_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr,&
+            CALL SFCLAYREV_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2486,7 +2511,7 @@ CONTAINS
                  shalwater_z0,water_depth,                           & 
                  scm_force_flux,sf_surface_physics,errmsg,errflg     )
          ELSE
-         CALL SFCLAYREV(u_phytmp,v_phytmp,t_phy,qv_curr,&
+         CALL SFCLAYREV(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2521,7 +2546,7 @@ CONTAINS
                                                       .TRUE. ) THEN
          CALL wrf_debug( 100, 'in PX Surface Layer scheme' )
          IF ( FRACTIONAL_SEAICE == 1 ) THEN
-            CALL PXSFCLAY_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,th_phy,qv_curr,&
+            CALL PXSFCLAY_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,th_phy,qv_curr,&
                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,       &
                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2535,7 +2560,7 @@ CONTAINS
                  ims,ime, jms,jme, kms,kme,                          &
                  i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte    )
          ELSE
-         CALL PXSFCLAY(u_phytmp,v_phytmp,t_phy,th_phy,qv_curr,&
+         CALL PXSFCLAY(sfc_u_phytmp,sfc_v_phytmp,t_phy,th_phy,qv_curr,&
                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,       &
                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
@@ -2613,7 +2638,7 @@ CONTAINS
        IF(PRESENT(SCM_FORCE_FLUX))THEN
          IF (scm_force_flux .EQ. 1) THEN
 ! surface forcing by observed fluxes
-         CALL scmflux(u_phytmp, v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
+         CALL scmflux(sfc_u_phytmp, sfc_v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
                      cp, rcp, xlv, psfc, cpm, xland,                     &
                      psim, psih, hfx, qfx, lh, tsk, flhc, flqc,          &
                      znt, gz1oz0, wspd,                                  &
@@ -2697,7 +2722,7 @@ CONTAINS
        IF (PRESENT(qv_curr) .AND. .TRUE. ) THEN
        CALL wrf_debug( 100, 'in GFSSFC' )
        IF (FRACTIONAL_SEAICE == 1) THEN
-          CALL SF_GFS_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr, &
+          CALL SF_GFS_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr, &
                p_phy,CP,RCP,R_d,XLV,PSFC,CHS,CHS2,CQS2,CPM,        &
                ZNT,UST,PSIM,PSIH,                                  &
                XLAND,HFX,QFX,LH,TSK,FLHC,FLQC,                     &
@@ -2714,7 +2739,7 @@ CONTAINS
                ims,ime, jms,jme, kms,kme,                          &
                i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte    )
       ELSE
-         CALL SF_GFS(u_phytmp,v_phytmp,t_phy,qv_curr,              &
+         CALL SF_GFS(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,              &
                p_phy,CP,RCP,R_d,XLV,PSFC,CHS,CHS2,CQS2,CPM,        &
                ZNT,UST,PSIM,PSIH,                                  &
                XLAND,HFX,QFX,LH,TSK,FLHC,FLQC,                     &
@@ -2740,7 +2765,7 @@ CONTAINS
 
          IF (FRACTIONAL_SEAICE == 1) THEN
           CALL MYNN_SEAICE_WRAPPER(                                  &
-               u3d=u_phytmp,v3d=v_phytmp,t3d=t_phy,qv3d=qv_curr,     &
+               u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,t3d=t_phy,qv3d=qv_curr,     &
                p3d=p_phy,dz8w=dz8w,th3d=th_phy,rho=rho,              &
                psfc=psfc,chs=chs,chs2=chs2,cqs=cqs,cqs2=cqs2,cpm=cpm,&
                znt=znt,ust=ust,pblh=pblh,mavail=mavail,zol=zol,      &
@@ -2770,7 +2795,7 @@ CONTAINS
                flag_lsm=sf_surface_physics,restart=restart_flag,     &
                errmsg=errmsg,errflg=errflg                           ) 
          ELSE
-          CALL mynnsfc_driver(u3d=u_phytmp,v3d=v_phytmp,t3d=t_phy, &
+          CALL mynnsfc_driver(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,t3d=t_phy, &
                qv3d=qv_curr,p3d=p_phy,dz8w=dz8w,th3d=th_phy,       &
                rho3d=rho,psfcpa=psfc,                              &
                chs=chs,chs2=chs2,cqs=cqs,cqs2=cqs2,cpm=cpm,        &
@@ -2812,7 +2837,7 @@ CONTAINS
        !    ZNT(i,j) = 0.03     ! For GABLS2
        ! ENDDO
        ! ENDDO
-         CALL TEMFSFCLAY(u3d=u_phytmp,v3d=v_phytmp,th3d=th_phy,    &
+         CALL TEMFSFCLAY(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,th3d=th_phy,    &
                qv3d=qv_curr,p3d=p_phy,pi3d=pi_phy,rho=rho,z=z,ht=ht, &
                CP=cp,G=g,ROVCP=rcp,R=r_d,XLV=xlv,psfc=psfc,chs=chs,&
                chs2=chs2,cqs2=cqs2,CPM=cpm,znt=znt,ust=ust,        &
@@ -2833,7 +2858,7 @@ CONTAINS
      CASE (IDEALSCMSFCSCHEME)
        IF (PRESENT(qv_curr)) THEN
          CALL wrf_debug( 100, 'in IDEALSCMSFCLAY' )
-         CALL IDEALSCMSFCLAY(u3d=u_phytmp,v3d=v_phytmp,th3d=th_phy,    &
+         CALL IDEALSCMSFCLAY(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,th3d=th_phy,    &
                qv3d=qv_curr,p3d=p_phy,pi3d=pi_phy,rho=rho,z=z,ht=ht, &
                CP=cp,G=g,ROVCP=rcp,R=r_d,XLV=xlv,psfc=psfc,chs=chs,  &
                chs2=chs2,cqs2=cqs2,CPM=cpm,znt=znt,ust=ust,        &
@@ -2871,12 +2896,12 @@ CONTAINS
         DO J=j_start(ij),j_end(ij)
         DO I=i_start(ij),i_end(ij)
            IF(ABS(U10(I,J)) .GT. 1.E-10) THEN
-              uratx(I,J) = U_PHYTMP(I,1,J)/U10(I,J)
+              uratx(I,J) = sfc_u_phytmp(I,1,J)/U10(I,J)
            ELSE
               uratx(I,J) = 1.2
            END IF
            IF(ABS(V10(I,J)) .GT. 1.E-10) THEN
-              vratx(I,J) = V_PHYTMP(I,1,J)/V10(I,J)
+              vratx(I,J) = sfc_v_phytmp(I,1,J)/V10(I,J)
            ELSE
               vratx(I,J) = 1.2
            END IF
@@ -4796,7 +4821,7 @@ CONTAINS
                       smois(i,1,j), smois(i,2,j), smois(i,3,j),                    &
                       tslb(i,1,j), tslb(i,2,j), tslb(i,3,j),                       &
                       snow(i,j), sfcrunoff(i,j), xice_save(i,j),                   &
-                      u_phytmp(i,1,j),v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
+                      sfc_u_phytmp(i,1,j),sfc_v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
                       p_phy(i,1,j), psfc(i,j),                                     &
                       swdown(i,j), canwat(i,j),                                    &
                  alswvisdir(i,j),alswvisdif(i,j),alswnirdir(i,j),alswnirdif(i,j),  &
@@ -4817,7 +4842,7 @@ CONTAINS
                      smois(i,1,j), smois(i,2,j), smois(i,3,j),                    &
                      tslb(i,1,j), tslb(i,2,j), tslb(i,3,j),                       &
                      snow(i,j), sfcrunoff(i,j),                                   &
-                     u_phytmp(i,1,j),v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
+                     sfc_u_phytmp(i,1,j),sfc_v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
                      p_phy(i,1,j), psfc(i,j), ivgtyp(i,j),                        &
                      swdown(i,j), canwat(i,j),                                    &
                 alswvisdir(i,j),alswvisdif(i,j),alswnirdir(i,j),alswnirdif(i,j),  &
@@ -4857,8 +4882,8 @@ CONTAINS
          ELSE
            snowh(i,j) = snowdepth(i,j)
          ENDIF
-         U10(i,j) = UV10*u_phytmp(i,1,j)/SQRT(u_phytmp(i,1,j)**2+v_phytmp(i,1,j)**2)
-         V10(i,j) = UV10*v_phytmp(i,1,j)/SQRT(u_phytmp(i,1,j)**2+v_phytmp(i,1,j)**2)
+         U10(i,j) = UV10*sfc_u_phytmp(i,1,j)/SQRT(sfc_u_phytmp(i,1,j)**2+sfc_v_phytmp(i,1,j)**2)
+         V10(i,j) = UV10*sfc_v_phytmp(i,1,j)/SQRT(sfc_u_phytmp(i,1,j)**2+sfc_v_phytmp(i,1,j)**2)
 !        Overwrite WSPD to remove convective velocity (wspd=wspd1 in YSU)
 !        WSPD(I,J)=sqrt( u_phytmp(i,1,j)*u_phytmp(i,1,j) +      &
 !                        v_phytmp(i,1,j)*v_phytmp(i,1,j) ) + 1.e-9

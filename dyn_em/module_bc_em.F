@@ -10,6 +10,9 @@ MODULE module_bc_em
    USE module_wrf_error
    USE module_model_constants, ONLY: R_d, R_v, T0
 
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbd_rfield
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbs_rscalar
+
 CONTAINS
 
 !------------------------------------------------------------------------
@@ -253,7 +256,6 @@ CONTAINS
    REAL, INTENT(IN   ) :: dtbc
 
 ! changed to tile dimensions, 20090923, JM
-   REAL , DIMENSION( its-1:ite+1 , kts:kte, jts-1:jte+1  ) :: rfield
    INTEGER :: i_start, i_end, j_start, j_end, i, j, k
 
            CALL relax_bdytend ( ru, ru_tendf,             &
@@ -283,15 +285,27 @@ CONTAINS
            j_start = max(jts-1, jds)
            j_end = min(jte+1, jde-1)
 
-           !$acc data create(rfield)
-           CALL mass_weight ( ph , mut , rfield , c1f, c2f, &
+           IF (ALLOCATED(rbd_rfield)) THEN
+              IF (ANY(LBOUND(rbd_rfield) /= (/ its-1, kts, jts-1 /)) .OR. &
+                  ANY(UBOUND(rbd_rfield) /= (/ ite+1, kte, jte+1 /))) THEN
+                 !$acc exit data delete(rbd_rfield)
+                 DEALLOCATE(rbd_rfield)
+              END IF
+           END IF
+           IF (.NOT. ALLOCATED(rbd_rfield)) THEN
+              ALLOCATE(rbd_rfield(its-1:ite+1, kts:kte, jts-1:jte+1))
+              !$acc enter data create(rbd_rfield)
+           END IF
+
+           !$acc data present(rbd_rfield)
+           CALL mass_weight ( ph , mut , rbd_rfield , c1f, c2f, &
                               ids,ide, jds,jde, kds,kde,    &        ! domain dims
                               ims,ime, jms,jme, kms,kme,    &        ! memory dims
                               its-1,ite+1 , jts-1,jte+1 ,   &        ! rfield dims
                               kts,kte,                      &        ! rfield
                               i_start,i_end, j_start,j_end, kts,kte)  ! tile dims
 
-           CALL relax_bdytend_tile ( rfield, ph_tendf,             &
+           CALL relax_bdytend_tile ( rbd_rfield, ph_tendf,             &
                                ph_bxs,ph_bxe,ph_bys,ph_bye, ph_btxs,ph_btxe,ph_btys,ph_btye,       &
                                'h'        , config_flags, &
                                spec_bdy_width, spec_zone, relax_zone, &
@@ -302,14 +316,14 @@ CONTAINS
                                its,ite, jts,jte, kts,kte,  &
                                its-1, ite+1, jts-1,jte+1,kts,kte )  ! dims of first argument
 
-           CALL mass_weight ( t,   mut , rfield , c1h, c2h, &
+           CALL mass_weight ( t,   mut , rbd_rfield , c1h, c2h, &
                               ids,ide, jds,jde, kds,kde,    &         ! domain dims
                               ims,ime, jms,jme, kms,kme,    &         ! memory dims
                               its-1,ite+1 , jts-1,jte+1 ,   &        ! rfield dims
                               kts,kte,                      &        ! rfield
                               i_start,i_end, j_start,j_end, kts,kte-1) ! tile dims
 
-           CALL relax_bdytend_tile ( rfield, t_tendf,              &
+           CALL relax_bdytend_tile ( rbd_rfield, t_tendf,              &
                                t_bxs,t_bxe,t_bys,t_bye, t_btxs,t_btxe,t_btys,t_btye,       &
                                't'        , config_flags, &
                                spec_bdy_width, spec_zone, relax_zone, &
@@ -337,14 +351,14 @@ CONTAINS
            j_start = max(jts-1, jds)
            j_end = min(jte+1, jde-1)
 
-           CALL mass_weight ( w , mut , rfield , c1f, c2f, &
+           CALL mass_weight ( w , mut , rbd_rfield , c1f, c2f, &
                               ids,ide, jds,jde, kds,kde,   &        ! domain dims
                               ims,ime, jms,jme, kms,kme,   &        ! memory dims
                               its-1,ite+1 , jts-1,jte+1 ,  &        ! rfield dims
                               kts,kte,                     &        ! rfield
                               i_start,i_end, j_start,j_end, kts,kte) ! tile dims
 
-           CALL relax_bdytend_tile ( rfield, rw_tendf,             &
+           CALL relax_bdytend_tile ( rbd_rfield, rw_tendf,             &
                                w_bxs,w_bxe,w_bys,w_bye, w_btxs,w_btxe,w_btys,w_btye,       &
                                'h'        , config_flags, &
                                spec_bdy_width, spec_zone, relax_zone, &
@@ -394,7 +408,6 @@ CONTAINS
    REAL, INTENT(IN   ) :: dtbc
 !Local
    INTEGER :: i,j,k, i_start, i_end, j_start, j_end
-   REAL , DIMENSION( ims:ime , kms:kme, jms:jme  ) :: rscalar
 
 ! rscalar will be calculated beyond tile limits because relax_bdytend
 !   requires a 5-point stencil, and this avoids need for inter-tile/patch
@@ -404,14 +417,26 @@ CONTAINS
            j_start = max(jts-1, jds)
            j_end = min(jte+1, jde-1)
 
-           !$acc data create(rscalar)
-           CALL mass_weight ( scalar , mu , rscalar, c1h, c2h, &
+           IF (ALLOCATED(rbs_rscalar)) THEN
+              IF (ANY(LBOUND(rbs_rscalar) /= (/ ims, kms, jms /)) .OR. &
+                  ANY(UBOUND(rbs_rscalar) /= (/ ime, kme, jme /))) THEN
+                 !$acc exit data delete(rbs_rscalar)
+                 DEALLOCATE(rbs_rscalar)
+              END IF
+           END IF
+           IF (.NOT. ALLOCATED(rbs_rscalar)) THEN
+              ALLOCATE(rbs_rscalar(ims:ime, kms:kme, jms:jme))
+              !$acc enter data create(rbs_rscalar)
+           END IF
+
+           !$acc data present(rbs_rscalar)
+           CALL mass_weight ( scalar , mu , rbs_rscalar, c1h, c2h, &
                               ids,ide, jds,jde, kds,kde,   &          ! domain dims
                               ims,ime, jms,jme, kms,kme,   &          ! memory dims
                               ims,ime, jms,jme, kms,kme,   &          ! rfield dims
                               i_start,i_end, j_start,j_end, kts,kte-1) ! tile dims
 
-           CALL relax_bdytend (rscalar, scalar_tend,             &
+           CALL relax_bdytend (rbs_rscalar, scalar_tend,             &
                                scalar_bxs,scalar_bxe,scalar_bys,scalar_bye, scalar_btxs,scalar_btxe,scalar_btys,scalar_btye,       &
                                'q'        , config_flags, &
                                spec_bdy_width, spec_zone, relax_zone, &

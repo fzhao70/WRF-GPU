@@ -1,0 +1,516 @@
+--- snap_c/module_diffusion_em.F	2026-09-29 18:12:52.000000000 -0600
++++ src/dyn_em/module_diffusion_em.F	2026-09-29 18:57:21.000000000 -0600
+@@ -22,6 +22,13 @@
+     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: smg_def2
+     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdm_z_at_w
+ 
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1avg
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2avg
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zx
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zy
++
+     CONTAINS
+ 
+ !=======================================================================
+@@ -3394,12 +3401,6 @@
+    INTEGER :: i_start, i_end, j_start, j_end
+    INTEGER :: is_ext,ie_ext,js_ext,je_ext
+ 
+-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
+-                                                              titau2avg, &
+-                                                                 titau1, &
+-                                                                 titau2, &
+-                                                                zy_at_u, &
+-                                                                zx_at_u
+ 
+ ! new
+ !                                                                 zxavg, &
+@@ -3415,7 +3416,79 @@
+ ! End declarations.
+ !-----------------------------------------------------------------------
+ 
+-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_u, zy_at_u )
++   IF (ALLOCATED(hd2_titau1)) THEN
++      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1)
++         DEALLOCATE(hd2_titau1)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
++      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2)) THEN
++      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2)
++         DEALLOCATE(hd2_titau2)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
++      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2)
++   END IF
++
++   IF (ALLOCATED(hd2_titau1avg)) THEN
++      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1avg)
++         DEALLOCATE(hd2_titau1avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
++      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1avg)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2avg)) THEN
++      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2avg)
++         DEALLOCATE(hd2_titau2avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
++      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2avg)
++   END IF
++
++   IF (ALLOCATED(hd2_zx)) THEN
++      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zx)
++         DEALLOCATE(hd2_zx)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zx)) THEN
++      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zx)
++   END IF
++
++   IF (ALLOCATED(hd2_zy)) THEN
++      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zy)
++         DEALLOCATE(hd2_zy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zy)) THEN
++      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zy)
++   END IF
++
++!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+    ktf=MIN(kte,kde-1)
+ 
+ !-----------------------------------------------------------------------
+@@ -3457,7 +3530,7 @@
+    ie_ext=0
+    js_ext=0
+    je_ext=0
+-   CALL cal_titau_11_22_33( config_flags, titau1,            &
++   CALL cal_titau_11_22_33( config_flags, hd2_titau1,            &
+                             tke, xkmh, defor11,              &
+                             nba_mij(ims,kms,jms,P_m11), rho, &
+                             is_ext, ie_ext, js_ext, je_ext,  &
+@@ -3470,7 +3543,7 @@
+    ie_ext=0
+    js_ext=0
+    je_ext=1
+-   CALL cal_titau_12_21( config_flags, titau2,            &
++   CALL cal_titau_12_21( config_flags, hd2_titau2,            &
+                          xkmh, defor12,                   &
+                          nba_mij(ims,kms,jms,P_m12), rho, &
+                          is_ext, ie_ext, js_ext, je_ext,  &
+@@ -3485,18 +3558,18 @@
+    DO j = j_start, j_end
+    DO k = kts+1,ktf
+    DO i = i_start, i_end
+-      titau1avg(i,k,j)=0.5*(fnm(k)*(titau1(i-1,k  ,j)+titau1(i,k  ,j))+ &
+-                            fnp(k)*(titau1(i-1,k-1,j)+titau1(i,k-1,j)))
+-      titau2avg(i,k,j)=0.5*(fnm(k)*(titau2(i,k  ,j+1)+titau2(i,k  ,j))+ &
+-                            fnp(k)*(titau2(i,k-1,j+1)+titau2(i,k-1,j)))
++      hd2_titau1avg(i,k,j)=0.5*(fnm(k)*(hd2_titau1(i-1,k  ,j)+hd2_titau1(i,k  ,j))+ &
++                            fnp(k)*(hd2_titau1(i-1,k-1,j)+hd2_titau1(i,k-1,j)))
++      hd2_titau2avg(i,k,j)=0.5*(fnm(k)*(hd2_titau2(i,k  ,j+1)+hd2_titau2(i,k  ,j))+ &
++                            fnp(k)*(hd2_titau2(i,k-1,j+1)+hd2_titau2(i,k-1,j)))
+ !     tmpzy = 0.25*( zy(i-1,k,j  )+zy(i,k,j  )+ &
+ !                    zy(i-1,k,j+1)+zy(i,k,j+1)  )
+ !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i-1,j))
+ !      titau1avg(i,k,j)=titau1avg(i,k,j)*zx(i,k,j)*tmpzeta_z
+ !      titau2avg(i,k,j)=titau2avg(i,k,j)*tmpzy    *tmpzeta_z
+ 
+-      zx_at_u(i, k, j) = 0.5 * (zx(i, k, j) + zx(i, k + 1 , j))
+-      zy_at_u(i, k, j) = 0.125 * (zy(i - 1, k, j) + zy(i, k, j) + &
++      hd2_zx(i, k, j) = 0.5 * (zx(i, k, j) + zx(i, k + 1 , j))
++      hd2_zy(i, k, j) = 0.125 * (zy(i - 1, k, j) + zy(i, k, j) + &
+           zy(i - 1, k, j + 1) + zy(i, k, j + 1) + zy(i - 1, k + 1, j) + &
+           zy(i, k + 1, j) + zy(i - 1, k + 1, j + 1) + zy(i, k + 1, j + 1))
+ 
+@@ -3510,12 +3583,12 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end
+    DO i = i_start, i_end
+-      titau1avg(i,kts,j)=0.
+-      titau1avg(i,ktf+1,j)=0.
+-      titau2avg(i,kts,j)=0.
+-      titau2avg(i,ktf+1,j)=0.
+-      zx_at_u(i, kts, j) = 0.5 * (zx(i, kts, j) + zx(i, kts + 1 , j))
+-      zy_at_u(i, kts, j) = 0.125 * (zy(i - 1, kts, j) + zy(i, kts, j) + &
++      hd2_titau1avg(i,kts,j)=0.
++      hd2_titau1avg(i,ktf+1,j)=0.
++      hd2_titau2avg(i,kts,j)=0.
++      hd2_titau2avg(i,ktf+1,j)=0.
++      hd2_zx(i, kts, j) = 0.5 * (zx(i, kts, j) + zx(i, kts + 1 , j))
++      hd2_zy(i, kts, j) = 0.125 * (zy(i - 1, kts, j) + zy(i, kts, j) + &
+           zy(i - 1, kts, j + 1) + zy(i, kts, j + 1) + zy(i - 1, kts + 1, j) + &
+           zy(i, kts + 1, j) + zy(i - 1, kts + 1, j + 1) + zy(i, kts + 1, j + 1))
+    ENDDO
+@@ -3531,10 +3604,10 @@
+ 
+       tmpdz = (1./rdzw(i,k,j)+1./rdzw(i-1,k,j))/2.
+       tendency(i,k,j)=tendency(i,k,j) +  g*tmpdz/dnw(k) *             &
+-           (mrdx*(titau1(i,k,j  ) - titau1(i-1,k,j)) +                &
+-            mrdy*(titau2(i,k,j+1) - titau2(i  ,k,j)) -                &
+-            msfux(i,j)*zx_at_u(i,k,j)*(titau1avg(i,k+1,j)-titau1avg(i,k,j)) / tmpdz - &
+-            msfuy(i,j)*zy_at_u(i,k,j)*(titau2avg(i,k+1,j)-titau2avg(i,k,j)) / tmpdz   &
++           (mrdx*(hd2_titau1(i,k,j  ) - hd2_titau1(i-1,k,j)) +                &
++            mrdy*(hd2_titau2(i,k,j+1) - hd2_titau2(i  ,k,j)) -                &
++            msfux(i,j)*hd2_zx(i,k,j)*(hd2_titau1avg(i,k+1,j)-hd2_titau1avg(i,k,j)) / tmpdz - &
++            msfuy(i,j)*hd2_zy(i,k,j)*(hd2_titau2avg(i,k+1,j)-hd2_titau2avg(i,k,j)) / tmpdz   &
+                                                                   )
+    ENDDO
+    ENDDO
+@@ -3604,12 +3677,6 @@
+    INTEGER :: i_start, i_end, j_start, j_end
+    INTEGER :: is_ext,ie_ext,js_ext,je_ext
+ 
+-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
+-                                                              titau2avg, &
+-                                                                 titau1, &
+-                                                                 titau2, &
+-                                                                zy_at_v, &
+-                                                                zx_at_v
+ ! new
+ !                                                                 zxavg, &
+ !                                                                 zyavg
+@@ -3621,7 +3688,79 @@
+ ! End declarations.
+ !-----------------------------------------------------------------------
+ 
+-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_v, zy_at_v )
++   IF (ALLOCATED(hd2_titau1)) THEN
++      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1)
++         DEALLOCATE(hd2_titau1)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
++      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2)) THEN
++      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2)
++         DEALLOCATE(hd2_titau2)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
++      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2)
++   END IF
++
++   IF (ALLOCATED(hd2_titau1avg)) THEN
++      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1avg)
++         DEALLOCATE(hd2_titau1avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
++      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1avg)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2avg)) THEN
++      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2avg)
++         DEALLOCATE(hd2_titau2avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
++      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2avg)
++   END IF
++
++   IF (ALLOCATED(hd2_zx)) THEN
++      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zx)
++         DEALLOCATE(hd2_zx)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zx)) THEN
++      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zx)
++   END IF
++
++   IF (ALLOCATED(hd2_zy)) THEN
++      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zy)
++         DEALLOCATE(hd2_zy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zy)) THEN
++      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zy)
++   END IF
++
++!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+    ktf=MIN(kte,kde-1)
+ 
+ !-----------------------------------------------------------------------
+@@ -3663,7 +3802,7 @@
+    ie_ext=1
+    js_ext=0
+    je_ext=0
+-   CALL cal_titau_12_21( config_flags, titau1,           &
++   CALL cal_titau_12_21( config_flags, hd2_titau1,           &
+                          xkmh, defor12,                  &
+                          nba_mij(ims,kms,jms,P_m12),rho, &
+                          is_ext,ie_ext,js_ext,je_ext,    &
+@@ -3676,7 +3815,7 @@
+    ie_ext=0
+    js_ext=1
+    je_ext=0
+-   CALL cal_titau_11_22_33( config_flags, titau2,           &
++   CALL cal_titau_11_22_33( config_flags, hd2_titau2,           &
+                             tke, xkmh, defor22,             &
+                             nba_mij(ims,kms,jms,P_m22),rho, &
+                             is_ext, ie_ext, js_ext, je_ext, &
+@@ -3688,17 +3827,17 @@
+    DO j = j_start, j_end
+    DO k = kts+1,ktf
+    DO i = i_start, i_end
+-      titau1avg(i,k,j)=0.5*(fnm(k)*(titau1(i+1,k  ,j)+titau1(i,k  ,j))+ &
+-                            fnp(k)*(titau1(i+1,k-1,j)+titau1(i,k-1,j)))
+-      titau2avg(i,k,j)=0.5*(fnm(k)*(titau2(i,k  ,j-1)+titau2(i,k  ,j))+ &
+-                            fnp(k)*(titau2(i,k-1,j-1)+titau2(i,k-1,j)))
++      hd2_titau1avg(i,k,j)=0.5*(fnm(k)*(hd2_titau1(i+1,k  ,j)+hd2_titau1(i,k  ,j))+ &
++                            fnp(k)*(hd2_titau1(i+1,k-1,j)+hd2_titau1(i,k-1,j)))
++      hd2_titau2avg(i,k,j)=0.5*(fnm(k)*(hd2_titau2(i,k  ,j-1)+hd2_titau2(i,k  ,j))+ &
++                            fnp(k)*(hd2_titau2(i,k-1,j-1)+hd2_titau2(i,k-1,j)))
+ 
+ !      tmpzx = 0.25*( zx(i,k,j  )+zx(i+1,k,j  )+ &
+ !                     zx(i,k,j-1)+zx(i+1,k,j-1)  )
+-      zx_at_v(i, k, j) = 0.125 * (zx(i, k, j) + zx(i + 1, k, j) +     &
++      hd2_zx(i, k, j) = 0.125 * (zx(i, k, j) + zx(i + 1, k, j) +     &
+           zx(i, k, j - 1) + zx(i + 1, k, j - 1) + zx(i, k + 1, j) +   &
+           zx(i + 1, k + 1, j) + zx(i, k + 1, j - 1) + zx(i + 1, k + 1, j - 1))
+-      zy_at_v(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k + 1 , j))
++      hd2_zy(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k + 1 , j))
+ 
+ !     titau1avg(i,k,j)=titau1avg(i,k,j)*tmpzx
+ !     titau2avg(i,k,j)=titau2avg(i,k,j)*zy(i,k,j)
+@@ -3711,14 +3850,14 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end
+    DO i = i_start, i_end
+-      titau1avg(i,kts,j)=0.
+-      titau1avg(i,ktf+1,j)=0.
+-      titau2avg(i,kts,j)=0.
+-      titau2avg(i,ktf+1,j)=0.
+-      zx_at_v(i, kts, j) = 0.125 * (zx(i, kts, j) + zx(i + 1, kts, j) +     &
++      hd2_titau1avg(i,kts,j)=0.
++      hd2_titau1avg(i,ktf+1,j)=0.
++      hd2_titau2avg(i,kts,j)=0.
++      hd2_titau2avg(i,ktf+1,j)=0.
++      hd2_zx(i, kts, j) = 0.125 * (zx(i, kts, j) + zx(i + 1, kts, j) +     &
+           zx(i, kts, j - 1) + zx(i + 1, kts, j - 1) + zx(i, kts + 1, j) + &
+           zx(i + 1, kts + 1, j) + zx(i, kts + 1, j - 1) + zx(i + 1, kts + 1, j - 1))
+-      zy_at_v(i, kts, j) = 0.5 * (zy(i, kts, j) + zy(i, kts + 1 , j))
++      hd2_zy(i, kts, j) = 0.5 * (zy(i, kts, j) + zy(i, kts + 1 , j))
+    ENDDO
+    ENDDO
+ !
+@@ -3731,10 +3870,10 @@
+       mrdy=msfvy(i,j)*rdy
+       tmpdz = (1./rdzw(i,k,j)+1./rdzw(i,k,j-1))/2.
+       tendency(i,k,j)=tendency(i,k,j) +    g*tmpdz/dnw(k) *           &
+-           (mrdy*(titau2(i,k,j  ) - titau2(i,k,j-1)) +                &
+-            mrdx*(titau1(i+1,k,j) - titau1(i  ,k,j)) -                &
+-            msfvx(i,j)*zx_at_v(i,k,j)*(titau1avg(i,k+1,j)-titau1avg(i,k,j)) / tmpdz - &
+-            msfvy(i,j)*zy_at_v(i,k,j)*(titau2avg(i,k+1,j)-titau2avg(i,k,j)) / tmpdz   &
++           (mrdy*(hd2_titau2(i,k,j  ) - hd2_titau2(i,k,j-1)) +                &
++            mrdx*(hd2_titau1(i+1,k,j) - hd2_titau1(i  ,k,j)) -                &
++            msfvx(i,j)*hd2_zx(i,k,j)*(hd2_titau1avg(i,k+1,j)-hd2_titau1avg(i,k,j)) / tmpdz - &
++            msfvy(i,j)*hd2_zy(i,k,j)*(hd2_titau2avg(i,k+1,j)-hd2_titau2avg(i,k,j)) / tmpdz   &
+                                                                   )
+ 
+    ENDDO
+@@ -3805,12 +3944,6 @@
+    INTEGER :: i_start, i_end, j_start, j_end
+    INTEGER :: is_ext,ie_ext,js_ext,je_ext
+ 
+-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
+-                                                              titau2avg, &
+-                                                                 titau1, &
+-                                                                 titau2, &
+-                                                                zx_at_w, &
+-                                                                zy_at_w
+ ! new
+ !                                                                 zxavg, &
+ !                                                                 zyavg
+@@ -3822,7 +3955,79 @@
+ ! End declarations.
+ !-----------------------------------------------------------------------
+ 
+-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_w, zy_at_w )
++   IF (ALLOCATED(hd2_titau1)) THEN
++      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1)
++         DEALLOCATE(hd2_titau1)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
++      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2)) THEN
++      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2)
++         DEALLOCATE(hd2_titau2)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
++      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2)
++   END IF
++
++   IF (ALLOCATED(hd2_titau1avg)) THEN
++      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau1avg)
++         DEALLOCATE(hd2_titau1avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
++      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau1avg)
++   END IF
++
++   IF (ALLOCATED(hd2_titau2avg)) THEN
++      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_titau2avg)
++         DEALLOCATE(hd2_titau2avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
++      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_titau2avg)
++   END IF
++
++   IF (ALLOCATED(hd2_zx)) THEN
++      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zx)
++         DEALLOCATE(hd2_zx)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zx)) THEN
++      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zx)
++   END IF
++
++   IF (ALLOCATED(hd2_zy)) THEN
++      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hd2_zy)
++         DEALLOCATE(hd2_zy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hd2_zy)) THEN
++      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hd2_zy)
++   END IF
++
++!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+    ktf=MIN(kte,kde-1)
+ 
+ !-----------------------------------------------------------------------
+@@ -3863,7 +4068,7 @@
+    ie_ext=1
+    js_ext=0
+    je_ext=0
+-   CALL cal_titau_13_31( config_flags, titau1, defor13,   &
++   CALL cal_titau_13_31( config_flags, hd2_titau1, defor13,   &
+                          nba_mij(ims,kms,jms,P_m13),      &
+                          xkmv, fnm, fnp, rho,             &
+                          is_ext, ie_ext, js_ext, je_ext,  &
+@@ -3876,7 +4081,7 @@
+    ie_ext=0
+    js_ext=0
+    je_ext=1
+-   CALL cal_titau_23_32( config_flags, titau2, defor23,   &
++   CALL cal_titau_23_32( config_flags, hd2_titau2, defor23,   &
+                          nba_mij(ims,kms,jms,P_m23),      &
+                          xkmv, fnm, fnp, rho,             &
+                          is_ext, ie_ext, js_ext, je_ext,  &
+@@ -3891,12 +4096,12 @@
+    DO j = j_start, j_end
+    DO k = kts,ktf
+    DO i = i_start, i_end
+-      titau1avg(i,k,j)=0.25*(titau1(i+1,k+1,j)+titau1(i,k+1,j)+ &
+-                             titau1(i+1,k  ,j)+titau1(i,k  ,j))
+-      titau2avg(i,k,j)=0.25*(titau2(i,k+1,j+1)+titau2(i,k+1,j)+ &
+-                             titau2(i,k  ,j+1)+titau2(i,k  ,j))
+-      zx_at_w(i, k, j) = 0.5 * (zx(i, k, j) + zx(i + 1, k, j))
+-      zy_at_w(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k, j + 1))
++      hd2_titau1avg(i,k,j)=0.25*(hd2_titau1(i+1,k+1,j)+hd2_titau1(i,k+1,j)+ &
++                             hd2_titau1(i+1,k  ,j)+hd2_titau1(i,k  ,j))
++      hd2_titau2avg(i,k,j)=0.25*(hd2_titau2(i,k+1,j+1)+hd2_titau2(i,k+1,j)+ &
++                             hd2_titau2(i,k  ,j+1)+hd2_titau2(i,k  ,j))
++      hd2_zx(i, k, j) = 0.5 * (zx(i, k, j) + zx(i + 1, k, j))
++      hd2_zy(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k, j + 1))
+ ! new
+ !      tmpzx  =0.25*( zx(i,k  ,j)+zx(i+1,k  ,j)+ &
+ !                     zx(i,k+1,j)+zx(i+1,k+1,j)  )
+@@ -3914,8 +4119,8 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end
+    DO i = i_start, i_end
+-      titau1avg(i,ktf+1,j)=0.
+-      titau2avg(i,ktf+1,j)=0.
++      hd2_titau1avg(i,ktf+1,j)=0.
++      hd2_titau2avg(i,ktf+1,j)=0.
+    ENDDO
+    ENDDO
+ 
+@@ -3928,10 +4133,10 @@
+       mrdy=msfty(i,j)*rdy
+ 
+      tendency(i,k,j)=tendency(i,k,j) +   g/(dn(k)*rdz(i,k,j)) *         &
+-           (mrdx*(titau1(i+1,k,j)-titau1(i,k,j))+                       &
+-            mrdy*(titau2(i,k,j+1)-titau2(i,k,j))-                       &
+-            msfty(i,j)*rdz(i,k,j)*(zx_at_w(i,k,j)*(titau1avg(i,k,j)-titau1avg(i,k-1,j))+ &
+-                                   zy_at_w(i,k,j)*(titau2avg(i,k,j)-titau2avg(i,k-1,j))  &
++           (mrdx*(hd2_titau1(i+1,k,j)-hd2_titau1(i,k,j))+                       &
++            mrdy*(hd2_titau2(i,k,j+1)-hd2_titau2(i,k,j))-                       &
++            msfty(i,j)*rdz(i,k,j)*(hd2_zx(i,k,j)*(hd2_titau1avg(i,k,j)-hd2_titau1avg(i,k-1,j))+ &
++                                   hd2_zy(i,k,j)*(hd2_titau2avg(i,k,j)-hd2_titau2avg(i,k-1,j))  &
+                                   )                                     &
+            )
+    ENDDO

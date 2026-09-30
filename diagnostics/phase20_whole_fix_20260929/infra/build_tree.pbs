@@ -1,0 +1,77 @@
+#!/bin/bash
+#PBS -N p20_build
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_whole_fix_20260929/logs/build.pbs.log
+#
+# Phase 20: incremental A100 build of one phase-20 track tree (copied from phase-19 OVH):
+#     qsub -v TRACK=base          infra/build_tree.pbs     # the base tree
+#     qsub -v TRACK=<name>        infra/build_tree.pbs     # tracks/<name>/tree
+#     add FULL=1 for ./clean -a first (needed after any Registry edit: the registry is not
+#     re-run by an incremental make, and `ar` then silently drops share/)
+# Same post-build checks as real_case_multires_derecho_build/build_a100.pbs.  Never writes
+# outside the named tree and its bin/ and logs/.
+set -euo pipefail
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase18_full_optimization_20260923/infra/common.sh
+P19=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_whole_fix_20260929   # phase-20 tracks
+FINAL3_SHA=8567a1b6cb456d0394bf653c2383cce09ce0a72c31eabbc1859d504169bea3e0   # OVH: a track binary must differ from it
+: "${TRACK:?qsub -v TRACK=<name|base>}"; FULL=${FULL:-0}
+[[ -n ${PBS_JOBID:-} ]] || { echo 'Submit with qsub.' >&2; exit 1; }
+TD="$P19/tracks/$TRACK"
+B="$TD/tree/WRFV4.8.0"; OUT="$TD/bin"
+[[ -d "$B" ]] || { echo "no tree: $B" >&2; exit 1; }
+[[ "$(readlink -f "$B")" != "$(readlink -f "$MULTIRES/build/WRFV4.8.0")" ]] || exit 1
+mkdir -p "$OUT" "$TD/logs"
+exec 9>"$TD/.build.lock"; flock -n 9 || { echo 'tree busy' >&2; exit 1; }
+LOG="$TD/logs/build.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+echo "TRACK=$TRACK FULL=$FULL tree=$B"; date; hostname
+source "$MULTIRES/environment.sh"
+export WRF_SRC_ROOT_DIR="$B" GIT_CEILING_DIRECTORIES="$TD/tree"
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+nvfortran --version | head -2
+cd "$B"
+[[ -s configure.wrf ]] || { echo 'no configure.wrf' >&2; exit 1; }
+cp configure.wrf "$LOG/configure.wrf"
+if [[ $TRACK != base ]]; then
+    diff "$P18/tracks/FINAL3/tree/WRFV4.8.0/configure.wrf" configure.wrf > "$LOG/configure.diff" && echo "configure.wrf == base" \
+      || { echo "configure.wrf differs from base:"; cat "$LOG/configure.diff"; }
+fi
+rm -f "$OUT/build.ok" main/wrf.exe
+[[ $FULL == 1 ]] && ./clean -a > "$LOG/clean.log" 2>&1 && cp "$LOG/configure.wrf" configure.wrf
+t0=$(date +%s)
+set +e; ./compile -j 1 em_real > "$LOG/compile.log" 2>&1; rc=$?; set -e
+echo "compile rc=$rc after $(( $(date +%s) - t0 )) s"
+if [[ $rc -ne 0 ]] || grep -Eq 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|Error [1-9][0-9]*([[:space:]]|$)|undefined reference|cannot find -l' "$LOG/compile.log"; then
+    grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|Error [1-9]|undefined reference' "$LOG/compile.log" | head -40
+    tail -60 "$LOG/compile.log"; echo "BUILD FAILED" >&2; exit 1
+fi
+[[ -s main/wrf.exe ]] || { echo 'wrf.exe not produced' >&2; exit 1; }
+for obj in phys/module_bl_ysu.o phys/module_ysu_gpu_workspace.o phys/module_mp_wsm6.o \
+           phys/module_ra_rrtmg_lw.o phys/module_ra_rrtmg_sw.o phys/module_sf_sstskin.o \
+           share/module_bc.o dyn_em/module_bc_em.o phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.o; do
+    [[ -s $obj ]] || { echo "missing object $obj" >&2; exit 1; }
+done
+nobj=$(ar t main/libwrflib.a | wc -l); echo "libwrflib.a objects: $nobj"
+[[ $nobj -ge 700 ]] || { echo 'libwrflib.a is short (share/ or phys/ dropped?)' >&2; exit 1; }
+# write to files first: `cmd | grep -q` fails under pipefail when grep exits early (SIGPIPE)
+readelf -SW main/wrf.exe > "$LOG/elf_sections.txt"; grep -q '\.nv_fatbin' "$LOG/elf_sections.txt" || { echo 'no .nv_fatbin' >&2; exit 1; }
+nm -C main/wrf.exe > "$LOG/nm.txt"; grep -q 'ext_pnc_' "$LOG/nm.txt" || { echo 'no PnetCDF symbols' >&2; exit 1; }
+ldd main/wrf.exe > "$LOG/ldd.txt"; ! grep -q 'not found' "$LOG/ldd.txt" || { cat "$LOG/ldd.txt"; exit 1; }
+if grep -q 'Generating NVIDIA GPU code' "$LOG/compile.log"; then
+    grep -q -- '-gpu=cuda12.9,cc80,lineinfo,mem:managed' "$LOG/compile.log" || { echo 'cc80/managed flags absent' >&2; exit 1; }
+    ! grep -q -- 'cc70' "$LOG/compile.log" || { echo 'cc70 leaked' >&2; exit 1; }
+fi
+grep -nE 'Generating implicit copy(in|out)?\(' "$LOG/compile.log" > "$LOG/implicit_copies.txt" || true
+echo "implicit copy clauses in recompiled files: $(wc -l < "$LOG/implicit_copies.txt")"
+cp -p main/wrf.exe "$OUT/wrf.exe"
+( cd "$OUT" && sha256sum wrf.exe > SHA256SUMS && cat SHA256SUMS )
+SHA=$(awk '{print $1}' "$OUT/SHA256SUMS")
+BASE_TREE_SHA=$FINAL3_SHA
+[[ $TRACK == base || $SHA != "$BASE_TREE_SHA" ]] || { echo "track binary is byte-identical to the OVH binary: the edit did not compile in" >&2; exit 1; }
+printf 'TRACK=%s\nPBS_JOBID=%s\nSHA=%s\nBASELINE_SHA=%s\nLOG=%s\n' "$TRACK" "$PBS_JOBID" "$SHA" "$BASELINE_SHA" "$LOG" > "$OUT/build.ok"
+echo "BUILD OK: $OUT/wrf.exe"; date

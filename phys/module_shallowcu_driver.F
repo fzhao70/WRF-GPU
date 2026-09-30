@@ -8,6 +8,10 @@ MODULE module_shallowcu_driver
   real, private, parameter :: QCLOUD_MIN = 0.0
   real, private, parameter :: QVAPOR_MIN = 0.0
 
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_tke_scr
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_kth_scr
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_bbls_scr
+
 CONTAINS
    SUBROUTINE shallowcu_driver(                                       &
                  ! Order dependent args for domain, mem, and tile dims
@@ -429,7 +433,6 @@ CONTAINS
                    INTENT(INOUT) ::                              &
                                  ainckfsa
 
-  REAL, DIMENSION( ims:ime, kms:kme, jms:jme )  :: tke_scr, kth_scr, bbls_scr
 
     ! WRF-Solar EPS
   integer, intent (in) :: multi_perturb 
@@ -465,6 +468,42 @@ CONTAINS
 
 
 !-----------------------------------------------------------------
+
+   IF (ALLOCATED(shc_tke_scr)) THEN
+     IF (ANY(LBOUND(shc_tke_scr) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(shc_tke_scr) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(shc_tke_scr)
+       DEALLOCATE(shc_tke_scr)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(shc_tke_scr)) THEN
+     ALLOCATE(shc_tke_scr(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(shc_tke_scr)
+   END IF
+
+   IF (ALLOCATED(shc_kth_scr)) THEN
+     IF (ANY(LBOUND(shc_kth_scr) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(shc_kth_scr) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(shc_kth_scr)
+       DEALLOCATE(shc_kth_scr)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(shc_kth_scr)) THEN
+     ALLOCATE(shc_kth_scr(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(shc_kth_scr)
+   END IF
+
+   IF (ALLOCATED(shc_bbls_scr)) THEN
+     IF (ANY(LBOUND(shc_bbls_scr) /= (/ ims,kms,jms /)) .OR. &
+         ANY(UBOUND(shc_bbls_scr) /= (/ ime,kme,jme /))) THEN
+       !$acc exit data delete(shc_bbls_scr)
+       DEALLOCATE(shc_bbls_scr)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(shc_bbls_scr)) THEN
+     ALLOCATE(shc_bbls_scr(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(shc_bbls_scr)
+   END IF
 
    if (.not. PRESENT(CURR_SECS)) then
       curr_secs_pass = -1
@@ -606,9 +645,9 @@ CONTAINS
          DO j=jts,jte
          DO i=its,ite
          DO k=kts,kte
-            tke_scr(I,K,J) = tke_pbl(I,K,J)
-            kth_scr(I,K,J) = exch_h(I,K,J)
-            bbls_scr(I,K,J) = el_pbl(I,K,J)
+            shc_tke_scr(I,K,J) = tke_pbl(I,K,J)
+            shc_kth_scr(I,K,J) = exch_h(I,K,J)
+            shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
          ENDDO
          ENDDO
          ENDDO
@@ -616,9 +655,9 @@ CONTAINS
          DO j=jts,jte
          DO i=its,ite
          DO k=kts,kte
-            tke_scr(I,K,J) = 0.5 * qke(I,K,J)
-            kth_scr(I,K,J) = exch_h(I,K,J)
-            bbls_scr(I,K,J) = el_pbl(I,K,J)
+            shc_tke_scr(I,K,J) = 0.5 * qke(I,K,J)
+            shc_kth_scr(I,K,J) = exch_h(I,K,J)
+            shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
          ENDDO
          ENDDO
          ENDDO
@@ -649,7 +688,7 @@ CONTAINS
            ,U=u,V=v, w=w, TH=th ,T=t                                     &
            ,QV=qv_curr, QC=qc_curr, QR=qr_curr, DZ8W=dz8w                &
            ,PCPS=p, RHO=rho, Z_AT_W=z_at_w, PI=pi                        &
-           ,TKE=tke_scr, kth=kth_scr, bbls=bbls_scr                      &
+           ,TKE=shc_tke_scr, kth=shc_kth_scr, bbls=shc_bbls_scr                      &
            ,ten_radl=rthratenlw, ten_rads=rthratensw                     &
            ,RAINSH=RAINSH, RAINSHV=RAINSHV,rainshvb=rainshvb             &
            ,pblmax=pblmax, capesave=capesave, xtime1=xtime1              &

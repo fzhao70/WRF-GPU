@@ -1,0 +1,746 @@
+--- ovh/phys/module_mp_wsm6.F	2026-08-27 22:15:56.000000000 -0600
++++ src/phys/module_mp_wsm6.F	2026-09-29 18:39:21.000000000 -0600
+@@ -97,7 +97,7 @@
+ !local variables and arrays:
+  logical:: do_microp_re,l_snow,l_graupel
+  integer:: i,j,k,ic
+- integer:: ni,nk,njchunk,ncol,jstart,jend
++ integer:: ni,nk,nj,nchunk,njchunk,ncol,ncolc,jstart,jend
+ 
+ !--- GPU port: target number of (column x level) points handled by one call to
+ !    mp_wsm6_run.  The (i,j) plane is flattened into a single column index so the
+@@ -127,20 +127,24 @@
+  nk = kte-kts+1
+  njchunk = max(1,nck_target/max(ni*nk,1))
+  njchunk = min(njchunk,jte-jts+1)
++ nj     = jte-jts+1
++ nchunk = (nj+njchunk-1)/njchunk
++ njchunk = (nj+nchunk-1)/nchunk
++ ncolc = ni*njchunk
+ 
+  j_chunk_loop: do jstart = jts,jte,njchunk
+ 
+     jend = min(jstart+njchunk-1,jte)
+     ncol = ni*(jend-jstart+1)
+ 
+-    allocate(rain_hv(ncol),rainncv_hv(ncol),sr_hv(ncol))
+-    allocate(snow_hv(ncol),snowncv_hv(ncol))
+-    allocate(graupel_hv(ncol),graupelncv_hv(ncol))
+-    allocate(t_hv(ncol,kts:kte),den_hv(ncol,kts:kte),p_hv(ncol,kts:kte),delz_hv(ncol,kts:kte))
+-    allocate(qv_hv(ncol,kts:kte),qc_hv(ncol,kts:kte),qi_hv(ncol,kts:kte))
+-    allocate(qr_hv(ncol,kts:kte),qs_hv(ncol,kts:kte),qg_hv(ncol,kts:kte))
++    allocate(rain_hv(ncolc),rainncv_hv(ncolc),sr_hv(ncolc))
++    allocate(snow_hv(ncolc),snowncv_hv(ncolc))
++    allocate(graupel_hv(ncolc),graupelncv_hv(ncolc))
++    allocate(t_hv(ncolc,kts:kte),den_hv(ncolc,kts:kte),p_hv(ncolc,kts:kte),delz_hv(ncolc,kts:kte))
++    allocate(qv_hv(ncolc,kts:kte),qc_hv(ncolc,kts:kte),qi_hv(ncolc,kts:kte))
++    allocate(qr_hv(ncolc,kts:kte),qs_hv(ncolc,kts:kte),qg_hv(ncolc,kts:kte))
+ #if(WRF_CHEM == 1)
+-    allocate(rainprod_hv(ncol,kts:kte),evapprod_hv(ncol,kts:kte))
++    allocate(rainprod_hv(ncolc,kts:kte),evapprod_hv(ncolc,kts:kte))
+ #endif
+ 
+ !--- pack (i,j) -> flat column index, on the device:
+@@ -162,6 +166,21 @@
+           enddo
+        enddo
+     enddo
++!$acc parallel loop gang vector collapse(2)
++    do k = kts,kte
++       do ic = ncol+1,ncolc
++          den_hv(ic,k) = den_hv(ncol,k)
++          p_hv(ic,k) = p_hv(ncol,k)
++          delz_hv(ic,k) = delz_hv(ncol,k)
++          t_hv(ic,k) = t_hv(ncol,k)
++          qv_hv(ic,k) = qv_hv(ncol,k)
++          qc_hv(ic,k) = qc_hv(ncol,k)
++          qi_hv(ic,k) = qi_hv(ncol,k)
++          qr_hv(ic,k) = qr_hv(ncol,k)
++          qs_hv(ic,k) = qs_hv(ncol,k)
++          qg_hv(ic,k) = qg_hv(ncol,k)
++       enddo
++    enddo
+ 
+ !$acc parallel loop gang vector collapse(2) private(ic)
+     do j = jstart,jend
+@@ -172,6 +191,12 @@
+           if(l_graupel) graupel_hv(ic) = graupel(i,j)
+        enddo
+     enddo
++!$acc parallel loop gang vector
++    do ic = ncol+1,ncolc
++       rain_hv(ic) = rain_hv(ncol)
++       if(l_snow)    snow_hv(ic)    = snow_hv(ncol)
++       if(l_graupel) graupel_hv(ic) = graupel_hv(ncol)
++    enddo
+ 
+ !--- call to cloud microphysics scheme:
+     call mp_wsm6_run(t=t_hv,q=qv_hv,qc=qc_hv,qi=qi_hv,qr=qr_hv,qs=qs_hv,qg=qg_hv, &
+@@ -180,7 +205,7 @@
+                  xlf0=xlf0,den0=den0,denr=denr,cliq=cliq,cice=cice,psat=psat,     &
+                  rain=rain_hv,rainncv=rainncv_hv,sr=sr_hv,snow=snow_hv,           &
+                  snowncv=snowncv_hv,graupel=graupel_hv,graupelncv=graupelncv_hv,  &
+-                 its=1,ite=ncol,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg       &
++                 its=1,ite=ncolc,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg       &
+ #if(WRF_CHEM == 1)
+                  ,rainprod2d=rainprod_hv,evapprod2d=evapprod_hv                   &
+ #endif
+@@ -249,7 +274,7 @@
+ !    re_cloud/re_ice/re_snow untouched, so the whole block is skipped in that case
+ !    (this is what avoids dragging the slab arrays back to the host every step).
+      if(do_microp_re) then
+-        allocate(re_qc_hv(ncol,kts:kte),re_qi_hv(ncol,kts:kte),re_qs_hv(ncol,kts:kte))
++        allocate(re_qc_hv(ncolc,kts:kte),re_qi_hv(ncolc,kts:kte),re_qs_hv(ncolc,kts:kte))
+ !$acc parallel loop gang vector collapse(3) private(ic)
+         do j = jstart,jend
+         do k = kts,kte
+@@ -262,10 +287,19 @@
+            enddo
+         enddo
+         enddo
++!$acc parallel loop gang vector collapse(2)
++        do k = kts,kte
++           do ic = ncol+1,ncolc
++              t_hv(ic,k) = t_hv(ncol,k)
++              re_qc_hv(ic,k) = re_qc_hv(ncol,k)
++              re_qi_hv(ic,k) = re_qi_hv(ncol,k)
++              re_qs_hv(ic,k) = re_qs_hv(ncol,k)
++           enddo
++        enddo
+ 
+         call  mp_wsm6_effectRad_run(do_microp_re,t_hv,qc_hv,qi_hv,qs_hv,den_hv,qmin,t0c, &
+                       re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
+-                      re_qi_hv,re_qs_hv,1,ncol,kts,kte,errmsg,errflg)
++                      re_qi_hv,re_qs_hv,1,ncolc,kts,kte,errmsg,errflg)
+ 
+ !$acc parallel loop gang vector collapse(3) private(ic)
+         do j = jstart,jend
+--- ovh/phys/physics_mmm/mp_wsm6.F90	2026-08-24 19:15:59.000000000 -0600
++++ src/phys/physics_mmm/mp_wsm6.F90	2026-09-29 18:39:44.000000000 -0600
+@@ -78,6 +78,17 @@
+ !$acc                rsloper3max,rslopes3max,rslopeg3max,pidn0s,pidnc)
+ 
+ 
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_rh
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_qsat
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_rslope
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_rslope2
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_rslope3
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_rslopeb
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_qrs_tmp
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_falk
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_fall
++ real(kind=kind_phys),allocatable,dimension(:,:,:),save,private:: wsm6_work1
++
+  contains
+ 
+ 
+@@ -343,17 +354,6 @@
+  integer,intent(out):: errflg
+ 
+ !local variables and arrays:
+- real(kind=kind_phys),dimension(its:ite,kts:kte,3)::              &
+-                                                              rh, &
+-                                                            qsat, &
+-                                                          rslope, &
+-                                                         rslope2, &
+-                                                         rslope3, &
+-                                                         rslopeb, &
+-                                                         qrs_tmp, &
+-                                                            falk, &
+-                                                            fall, &
+-                                                           work1
+  real(kind=kind_phys),dimension(its:ite,kts:kte)::                &
+                                                            fallc, &
+                                                            falkc, &
+@@ -463,6 +463,126 @@
+  conden(a,b,c,d,e) = (max(b,qmin)-c)/(1.+d*d/(rv*e)*c/(a*a))
+ !
+ !
++ if (allocated(wsm6_rh)) then
++    if (any(lbound(wsm6_rh) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_rh) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_rh)
++       deallocate(wsm6_rh)
++    end if
++ end if
++ if (.not. allocated(wsm6_rh)) then
++    allocate(wsm6_rh(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_rh)
++ end if
++
++ if (allocated(wsm6_qsat)) then
++    if (any(lbound(wsm6_qsat) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_qsat) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_qsat)
++       deallocate(wsm6_qsat)
++    end if
++ end if
++ if (.not. allocated(wsm6_qsat)) then
++    allocate(wsm6_qsat(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_qsat)
++ end if
++
++ if (allocated(wsm6_rslope)) then
++    if (any(lbound(wsm6_rslope) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_rslope) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_rslope)
++       deallocate(wsm6_rslope)
++    end if
++ end if
++ if (.not. allocated(wsm6_rslope)) then
++    allocate(wsm6_rslope(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_rslope)
++ end if
++
++ if (allocated(wsm6_rslope2)) then
++    if (any(lbound(wsm6_rslope2) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_rslope2) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_rslope2)
++       deallocate(wsm6_rslope2)
++    end if
++ end if
++ if (.not. allocated(wsm6_rslope2)) then
++    allocate(wsm6_rslope2(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_rslope2)
++ end if
++
++ if (allocated(wsm6_rslope3)) then
++    if (any(lbound(wsm6_rslope3) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_rslope3) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_rslope3)
++       deallocate(wsm6_rslope3)
++    end if
++ end if
++ if (.not. allocated(wsm6_rslope3)) then
++    allocate(wsm6_rslope3(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_rslope3)
++ end if
++
++ if (allocated(wsm6_rslopeb)) then
++    if (any(lbound(wsm6_rslopeb) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_rslopeb) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_rslopeb)
++       deallocate(wsm6_rslopeb)
++    end if
++ end if
++ if (.not. allocated(wsm6_rslopeb)) then
++    allocate(wsm6_rslopeb(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_rslopeb)
++ end if
++
++ if (allocated(wsm6_qrs_tmp)) then
++    if (any(lbound(wsm6_qrs_tmp) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_qrs_tmp) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_qrs_tmp)
++       deallocate(wsm6_qrs_tmp)
++    end if
++ end if
++ if (.not. allocated(wsm6_qrs_tmp)) then
++    allocate(wsm6_qrs_tmp(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_qrs_tmp)
++ end if
++
++ if (allocated(wsm6_falk)) then
++    if (any(lbound(wsm6_falk) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_falk) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_falk)
++       deallocate(wsm6_falk)
++    end if
++ end if
++ if (.not. allocated(wsm6_falk)) then
++    allocate(wsm6_falk(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_falk)
++ end if
++
++ if (allocated(wsm6_fall)) then
++    if (any(lbound(wsm6_fall) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_fall) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_fall)
++       deallocate(wsm6_fall)
++    end if
++ end if
++ if (.not. allocated(wsm6_fall)) then
++    allocate(wsm6_fall(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_fall)
++ end if
++
++ if (allocated(wsm6_work1)) then
++    if (any(lbound(wsm6_work1) /= (/ its,kts,1 /)) .or. &
++        any(ubound(wsm6_work1) /= (/ ite,kte,3 /))) then
++       !$acc exit data delete(wsm6_work1)
++       deallocate(wsm6_work1)
++    end if
++ end if
++ if (.not. allocated(wsm6_work1)) then
++    allocate(wsm6_work1(its:ite,kts:kte,3))
++    !$acc enter data create(wsm6_work1)
++ end if
++
+  idim = ite-its+1
+  kdim = kte-kts+1
+ !
+@@ -568,21 +688,21 @@
+    do k = kts, kte
+      do i = its, ite
+        tr=ttp/t(i,k)
+-       qsat(i,k,1)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
+-       qsat(i,k,1) = min(qsat(i,k,1),0.99*p(i,k))
+-       qsat(i,k,1) = ep2 * qsat(i,k,1) / (p(i,k) - qsat(i,k,1))
+-       qsat(i,k,1) = max(qsat(i,k,1),qmin)
+-       rh(i,k,1) = max(q(i,k) / qsat(i,k,1),qmin)
++       wsm6_qsat(i,k,1)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
++       wsm6_qsat(i,k,1) = min(wsm6_qsat(i,k,1),0.99*p(i,k))
++       wsm6_qsat(i,k,1) = ep2 * wsm6_qsat(i,k,1) / (p(i,k) - wsm6_qsat(i,k,1))
++       wsm6_qsat(i,k,1) = max(wsm6_qsat(i,k,1),qmin)
++       wsm6_rh(i,k,1) = max(q(i,k) / wsm6_qsat(i,k,1),qmin)
+        tr=ttp/t(i,k)
+        if(t(i,k).lt.ttp) then
+-         qsat(i,k,2)=psat*exp(log(tr)*(xai))*exp(xbi*(1.-tr))
++         wsm6_qsat(i,k,2)=psat*exp(log(tr)*(xai))*exp(xbi*(1.-tr))
+        else
+-         qsat(i,k,2)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
++         wsm6_qsat(i,k,2)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
+        endif
+-       qsat(i,k,2) = min(qsat(i,k,2),0.99*p(i,k))
+-       qsat(i,k,2) = ep2 * qsat(i,k,2) / (p(i,k) - qsat(i,k,2))
+-       qsat(i,k,2) = max(qsat(i,k,2),qmin)
+-       rh(i,k,2) = max(q(i,k) / qsat(i,k,2),qmin)
++       wsm6_qsat(i,k,2) = min(wsm6_qsat(i,k,2),0.99*p(i,k))
++       wsm6_qsat(i,k,2) = ep2 * wsm6_qsat(i,k,2) / (p(i,k) - wsm6_qsat(i,k,2))
++       wsm6_qsat(i,k,2) = max(wsm6_qsat(i,k,2),qmin)
++       wsm6_rh(i,k,2) = max(q(i,k) / wsm6_qsat(i,k,2),qmin)
+      enddo
+    enddo
+ !
+@@ -620,12 +740,12 @@
+        pgeml(i,k) = 0.
+        psevp(i,k) = 0.
+        pgevp(i,k) = 0.
+-       falk(i,k,1) = 0.
+-       falk(i,k,2) = 0.
+-       falk(i,k,3) = 0.
+-       fall(i,k,1) = 0.
+-       fall(i,k,2) = 0.
+-       fall(i,k,3) = 0.
++       wsm6_falk(i,k,1) = 0.
++       wsm6_falk(i,k,2) = 0.
++       wsm6_falk(i,k,3) = 0.
++       wsm6_fall(i,k,1) = 0.
++       wsm6_fall(i,k,2) = 0.
++       wsm6_fall(i,k,3) = 0.
+        fallc(i,k) = 0.
+        falkc(i,k) = 0.
+        xni(i,k) = 1.e3
+@@ -650,21 +770,21 @@
+ !$acc parallel loop gang vector collapse(2)
+    do k = kts, kte
+      do i = its, ite
+-       qrs_tmp(i,k,1) = qr(i,k)
+-       qrs_tmp(i,k,2) = qs(i,k)
+-       qrs_tmp(i,k,3) = qg(i,k)
++       wsm6_qrs_tmp(i,k,1) = qr(i,k)
++       wsm6_qrs_tmp(i,k,2) = qs(i,k)
++       wsm6_qrs_tmp(i,k,3) = qg(i,k)
+      enddo
+    enddo
+-   call slope_wsm6(qrs_tmp,den_tmp,denfac,t,rslope,rslopeb,rslope2,rslope3, &
+-                   work1,its,ite,kts,kte)
++   call slope_wsm6(wsm6_qrs_tmp,den_tmp,denfac,t,wsm6_rslope,wsm6_rslopeb,wsm6_rslope2,wsm6_rslope3, &
++                   wsm6_work1,its,ite,kts,kte)
+ !
+ !$acc parallel loop gang vector collapse(2)
+    do k = kte, kts, -1
+      do i = its, ite
+-       workr(i,k) = work1(i,k,1)
++       workr(i,k) = wsm6_work1(i,k,1)
+        qsum(i,k) = max( (qs(i,k)+qg(i,k)), 1.E-15)
+        if( qsum(i,k) .gt. 1.e-15 ) then
+-         worka(i,k) = (work1(i,k,2)*qs(i,k) + work1(i,k,3)*qg(i,k)) &
++         worka(i,k) = (wsm6_work1(i,k,2)*qs(i,k) + wsm6_work1(i,k,3)*qg(i,k)) &
+                     / qsum(i,k)
+        else
+          worka(i,k) = 0.
+@@ -685,27 +805,27 @@
+        qr(i,k) = max(denqrs1(i,k)/den(i,k),0.)
+        qs(i,k) = max(denqrs2(i,k)/den(i,k),0.)
+        qg(i,k) = max(denqrs3(i,k)/den(i,k),0.)
+-       fall(i,k,1) = denqrs1(i,k)*workr(i,k)/delz(i,k)
+-       fall(i,k,2) = denqrs2(i,k)*worka(i,k)/delz(i,k)
+-       fall(i,k,3) = denqrs3(i,k)*worka(i,k)/delz(i,k)
++       wsm6_fall(i,k,1) = denqrs1(i,k)*workr(i,k)/delz(i,k)
++       wsm6_fall(i,k,2) = denqrs2(i,k)*worka(i,k)/delz(i,k)
++       wsm6_fall(i,k,3) = denqrs3(i,k)*worka(i,k)/delz(i,k)
+      enddo
+    enddo
+ !$acc parallel loop gang vector
+    do i = its, ite
+-     fall(i,1,1) = delqrs1(i)/delz(i,1)/dtcld
+-     fall(i,1,2) = delqrs2(i)/delz(i,1)/dtcld
+-     fall(i,1,3) = delqrs3(i)/delz(i,1)/dtcld
++     wsm6_fall(i,1,1) = delqrs1(i)/delz(i,1)/dtcld
++     wsm6_fall(i,1,2) = delqrs2(i)/delz(i,1)/dtcld
++     wsm6_fall(i,1,3) = delqrs3(i)/delz(i,1)/dtcld
+    enddo
+ !$acc parallel loop gang vector collapse(2)
+    do k = kts, kte
+      do i = its, ite
+-       qrs_tmp(i,k,1) = qr(i,k)
+-       qrs_tmp(i,k,2) = qs(i,k)
+-       qrs_tmp(i,k,3) = qg(i,k)
++       wsm6_qrs_tmp(i,k,1) = qr(i,k)
++       wsm6_qrs_tmp(i,k,2) = qs(i,k)
++       wsm6_qrs_tmp(i,k,3) = qg(i,k)
+      enddo
+    enddo
+-   call slope_wsm6(qrs_tmp,den_tmp,denfac,t,rslope,rslopeb,rslope2,rslope3, &
+-                   work1,its,ite,kts,kte)
++   call slope_wsm6(wsm6_qrs_tmp,den_tmp,denfac,t,wsm6_rslope,wsm6_rslopeb,wsm6_rslope2,wsm6_rslope3, &
++                   wsm6_work1,its,ite,kts,kte)
+ !
+ !$acc parallel loop gang vector collapse(2) private(supcol,xlf,coeres)
+    do k = kte, kts, -1
+@@ -720,9 +840,9 @@
+          xlf = xlf0
+          work2(i,k) = venfac(p(i,k),t(i,k),den(i,k))
+          if(qs(i,k).gt.0.) then
+-           coeres = rslope2(i,k,2)*sqrt(rslope(i,k,2)*rslopeb(i,k,2))
++           coeres = wsm6_rslope2(i,k,2)*sqrt(wsm6_rslope(i,k,2)*wsm6_rslopeb(i,k,2))
+            psmlt(i,k) = xka(t(i,k),den(i,k))/xlf*(t0c-t(i,k))*pi/2.         &
+-                      *n0sfac(i,k)*(precs1*rslope2(i,k,2)                   &
++                      *n0sfac(i,k)*(precs1*wsm6_rslope2(i,k,2)                   &
+                       +precs2*work2(i,k)*coeres)/den(i,k)
+            psmlt(i,k) = min(max(psmlt(i,k)*dtcld/mstep(i),                  &
+                       -qs(i,k)/mstep(i)),0.)
+@@ -735,9 +855,9 @@
+ !       (T>T0: G->R)
+ !---------------------------------------------------------------
+          if(qg(i,k).gt.0.) then
+-           coeres = rslope2(i,k,3)*sqrt(rslope(i,k,3)*rslopeb(i,k,3))
++           coeres = wsm6_rslope2(i,k,3)*sqrt(wsm6_rslope(i,k,3)*wsm6_rslopeb(i,k,3))
+            pgmlt(i,k) = xka(t(i,k),den(i,k))/xlf                            &
+-                      *(t0c-t(i,k))*(precg1*rslope2(i,k,3)                  &
++                      *(t0c-t(i,k))*(precg1*wsm6_rslope2(i,k,3)                  &
+                       +precg2*work2(i,k)*coeres)/den(i,k)
+            pgmlt(i,k) = min(max(pgmlt(i,k)*dtcld/mstep(i),                  &
+                      -qg(i,k)/mstep(i)),0.)
+@@ -790,9 +910,9 @@
+ !
+ !$acc parallel loop gang vector private(fallsum,fallsum_qsi,fallsum_qg)
+    do i = its, ite
+-     fallsum = fall(i,kts,1)+fall(i,kts,2)+fall(i,kts,3)+fallc(i,kts)
+-     fallsum_qsi = fall(i,kts,2)+fallc(i,kts)
+-     fallsum_qg = fall(i,kts,3)
++     fallsum = wsm6_fall(i,kts,1)+wsm6_fall(i,kts,2)+wsm6_fall(i,kts,3)+fallc(i,kts)
++     fallsum_qsi = wsm6_fall(i,kts,2)+fallc(i,kts)
++     fallsum_qg = wsm6_fall(i,kts,3)
+      if(fallsum.gt.0.) then
+        rainncv(i) = fallsum*delz(i,kts)/denr*dtcld*1000. + rainncv(i)
+        rain(i) = fallsum*delz(i,kts)/denr*dtcld*1000. + rain(i)
+@@ -868,8 +988,8 @@
+ !        pfrzdtr = min(20.*pi**2*pfrz1*n0r*denr/den(i,k)                    &
+ !                * (exp(pfrz2*supcol)-1.)*rslope3(i,k,1)**2                 &
+ !                * rslope(i,k,1)*dtcld,qr(i,k))
+-         temp = rslope3(i,k,1)
+-         temp = temp*temp*rslope(i,k,1)
++         temp = wsm6_rslope3(i,k,1)
++         temp = temp*temp*wsm6_rslope(i,k,1)
+          supcolt=min(supcol,50.)
+          pfrzdtr = min(20.*(pi*pi)*pfrz1*n0r*denr/den(i,k)                  &
+                  *(exp(pfrz2*supcolt)-1.)*temp*dtcld,                       &
+@@ -888,13 +1008,13 @@
+ !$acc parallel loop gang vector collapse(2)
+    do k = kts, kte
+      do i = its, ite
+-       qrs_tmp(i,k,1) = qr(i,k)
+-       qrs_tmp(i,k,2) = qs(i,k)
+-       qrs_tmp(i,k,3) = qg(i,k)
++       wsm6_qrs_tmp(i,k,1) = qr(i,k)
++       wsm6_qrs_tmp(i,k,2) = qs(i,k)
++       wsm6_qrs_tmp(i,k,3) = qg(i,k)
+      enddo
+    enddo
+-   call slope_wsm6(qrs_tmp,den_tmp,denfac,t,rslope,rslopeb,rslope2,rslope3, &
+-                   work1,its,ite,kts,kte)
++   call slope_wsm6(wsm6_qrs_tmp,den_tmp,denfac,t,wsm6_rslope,wsm6_rslopeb,wsm6_rslope2,wsm6_rslope3, &
++                   wsm6_work1,its,ite,kts,kte)
+ !------------------------------------------------------------------
+ ! work1: the thermodynamic term in the denominator associated with
+ !        heat conduction and vapor diffusion
+@@ -904,8 +1024,8 @@
+ !$acc parallel loop gang vector collapse(2)
+    do k = kts, kte
+      do i = its, ite
+-       work1(i,k,1) = diffac(xl(i,k),p(i,k),t(i,k),den(i,k),qsat(i,k,1))
+-       work1(i,k,2) = diffac(xls,p(i,k),t(i,k),den(i,k),qsat(i,k,2))
++       wsm6_work1(i,k,1) = diffac(xl(i,k),p(i,k),t(i,k),den(i,k),wsm6_qsat(i,k,1))
++       wsm6_work1(i,k,2) = diffac(xls,p(i,k),t(i,k),den(i,k),wsm6_qsat(i,k,2))
+        work2(i,k) = venfac(p(i,k),t(i,k),den(i,k))
+      enddo
+    enddo
+@@ -921,7 +1041,7 @@
+ !$acc parallel loop gang vector collapse(2) private(supsat,satdt,coeres)
+    do k = kts, kte
+      do i = its, ite
+-       supsat = max(q(i,k),qmin)-qsat(i,k,1)
++       supsat = max(q(i,k),qmin)-wsm6_qsat(i,k,1)
+        satdt = supsat/dtcld
+ !---------------------------------------------------------------
+ ! praut: auto conversion rate from cloud to rain [HDC 16]
+@@ -936,7 +1056,7 @@
+ !        (C->R)
+ !---------------------------------------------------------------
+        if(qr(i,k).gt.qcrmin.and.qc(i,k).gt.qmin) then
+-         pracw(i,k) = min(pacrr*rslope3(i,k,1)*rslopeb(i,k,1)               &
++         pracw(i,k) = min(pacrr*wsm6_rslope3(i,k,1)*wsm6_rslopeb(i,k,1)               &
+                     * qc(i,k)*denfac(i,k),qc(i,k)/dtcld)
+        endif
+ !---------------------------------------------------------------
+@@ -944,9 +1064,9 @@
+ !        (V->R or R->V)
+ !---------------------------------------------------------------
+        if(qr(i,k).gt.0.) then
+-         coeres = rslope2(i,k,1)*sqrt(rslope(i,k,1)*rslopeb(i,k,1))
+-         prevp(i,k) = (rh(i,k,1)-1.)*(precr1*rslope2(i,k,1)                 &
+-                    + precr2*work2(i,k)*coeres)/work1(i,k,1)
++         coeres = wsm6_rslope2(i,k,1)*sqrt(wsm6_rslope(i,k,1)*wsm6_rslopeb(i,k,1))
++         prevp(i,k) = (wsm6_rh(i,k,1)-1.)*(precr1*wsm6_rslope2(i,k,1)                 &
++                    + precr2*work2(i,k)*coeres)/wsm6_work1(i,k,1)
+          if(prevp(i,k).lt.0.) then
+            prevp(i,k) = max(prevp(i,k),-qr(i,k)/dtcld)
+            prevp(i,k) = max(prevp(i,k),satdt/2)
+@@ -978,7 +1098,7 @@
+      do i = its, ite
+        supcol = t0c-t(i,k)
+        n0sfac(i,k) = max(min(exp(alpha*supcol),n0smax/n0s),1.)
+-       supsat = max(q(i,k),qmin)-qsat(i,k,2)
++       supsat = max(q(i,k),qmin)-wsm6_qsat(i,k,2)
+        satdt = supsat/dtcld
+        ifsat = 0
+ !-------------------------------------------------------------
+@@ -994,9 +1114,9 @@
+        xmi = den(i,k)*qi(i,k)/xni(i,k)
+        diameter  = min(dicon * sqrt(xmi),dimax)
+        vt2i = 1.49e4*diameter**1.31
+-       vt2r=pvtr*rslopeb(i,k,1)*denfac(i,k)
+-       vt2s=pvts*rslopeb(i,k,2)*denfac(i,k)
+-       vt2g=pvtg*rslopeb(i,k,3)*denfac(i,k)
++       vt2r=pvtr*wsm6_rslopeb(i,k,1)*denfac(i,k)
++       vt2s=pvts*wsm6_rslopeb(i,k,2)*denfac(i,k)
++       vt2g=pvtg*wsm6_rslopeb(i,k,3)*denfac(i,k)
+        qsum(i,k) = max( (qs(i,k)+qg(i,k)), 1.E-15)
+        if(qsum(i,k) .gt. 1.e-15) then
+          vt2ave=(vt2s*qs(i,k)+vt2g*qg(i,k))/(qsum(i,k))
+@@ -1009,8 +1129,8 @@
+ ! praci: accretion of cloud ice by rain [HL A15] [LFO 25]
+ !          (T<T0: I->R)
+ !-------------------------------------------------------------
+-           acrfac = 2.*rslope3(i,k,1)+2.*diameter*rslope2(i,k,1)            &
+-                  + diameter**2*rslope(i,k,1)
++           acrfac = 2.*wsm6_rslope3(i,k,1)+2.*diameter*wsm6_rslope2(i,k,1)            &
++                  + diameter**2*wsm6_rslope(i,k,1)
+            praci(i,k) = pi*qi(i,k)*n0r*abs(vt2r-vt2i)*acrfac/4.
+ ! reduce collection efficiency (suggested by B. Wilt)
+            praci(i,k) = praci(i,k)*min(max(0.0,qr(i,k)/qi(i,k)),1.)**2
+@@ -1020,8 +1140,8 @@
+ !        (T<T0: R->S or R->G)
+ !-------------------------------------------------------------
+            piacr(i,k) = pi**2*avtr*n0r*denr*xni(i,k)*denfac(i,k)            &
+-                      * g6pbr*rslope3(i,k,1)*rslope3(i,k,1)                 &
+-                      * rslopeb(i,k,1)/24./den(i,k)
++                      * g6pbr*wsm6_rslope3(i,k,1)*wsm6_rslope3(i,k,1)                 &
++                      * wsm6_rslopeb(i,k,1)/24./den(i,k)
+ ! reduce collection efficiency (suggested by B. Wilt)
+            piacr(i,k) = piacr(i,k)*min(max(0.0,qi(i,k)/qr(i,k)),1.)**2
+            piacr(i,k) = min(piacr(i,k),qr(i,k)/dtcld)
+@@ -1031,8 +1151,8 @@
+ !        (T<T0: I->S)
+ !-------------------------------------------------------------
+          if(qs(i,k).gt.qcrmin) then
+-           acrfac = 2.*rslope3(i,k,2)+2.*diameter*rslope2(i,k,2)            &
+-                  + diameter**2*rslope(i,k,2)
++           acrfac = 2.*wsm6_rslope3(i,k,2)+2.*diameter*wsm6_rslope2(i,k,2)            &
++                  + diameter**2*wsm6_rslope(i,k,2)
+            psaci(i,k) = pi*qi(i,k)*eacrs*n0s*n0sfac(i,k)                    &
+                       * abs(vt2ave-vt2i)*acrfac/4.
+            psaci(i,k) = min(psaci(i,k),qi(i,k)/dtcld)
+@@ -1043,8 +1163,8 @@
+ !-------------------------------------------------------------
+          if(qg(i,k).gt.qcrmin) then
+            egi = exp(0.07*(-supcol))
+-           acrfac = 2.*rslope3(i,k,3)+2.*diameter*rslope2(i,k,3)            &
+-                  + diameter**2*rslope(i,k,3)
++           acrfac = 2.*wsm6_rslope3(i,k,3)+2.*diameter*wsm6_rslope2(i,k,3)            &
++                  + diameter**2*wsm6_rslope(i,k,3)
+            pgaci(i,k) = pi*egi*qi(i,k)*n0g*abs(vt2ave-vt2i)*acrfac/4.
+            pgaci(i,k) = min(pgaci(i,k),qi(i,k)/dtcld)
+          endif
+@@ -1054,7 +1174,7 @@
+ !        (T<T0: C->S, and T>=T0: C->R)
+ !-------------------------------------------------------------
+        if(qs(i,k).gt.qcrmin.and.qc(i,k).gt.qmin) then
+-         psacw(i,k) = min(pacrc*n0sfac(i,k)*rslope3(i,k,2)*rslopeb(i,k,2)   &
++         psacw(i,k) = min(pacrc*n0sfac(i,k)*wsm6_rslope3(i,k,2)*wsm6_rslopeb(i,k,2)   &
+ ! reduce collection efficiency (suggested by B. Wilt)
+                     * min(max(0.0,qs(i,k)/qc(i,k)),1.)**2                   &
+                     * qc(i,k)*denfac(i,k),qc(i,k)/dtcld)
+@@ -1064,7 +1184,7 @@
+ !        (T<T0: C->G, and T>=T0: C->R)
+ !-------------------------------------------------------------
+        if(qg(i,k).gt.qcrmin.and.qc(i,k).gt.qmin) then
+-         pgacw(i,k) = min(pacrg*rslope3(i,k,3)*rslopeb(i,k,3)               &
++         pgacw(i,k) = min(pacrg*wsm6_rslope3(i,k,3)*wsm6_rslopeb(i,k,3)               &
+ ! reduce collection efficiency (suggested by B. Wilt)
+                     * min(max(0.0,qg(i,k)/qc(i,k)),1.)**2                   &
+                     * qc(i,k)*denfac(i,k),qc(i,k)/dtcld)
+@@ -1083,9 +1203,9 @@
+ !-------------------------------------------------------------
+        if(qs(i,k).gt.qcrmin.and.qr(i,k).gt.qcrmin) then
+          if(supcol.gt.0) then
+-           acrfac = 5.*rslope3(i,k,2)*rslope3(i,k,2)*rslope(i,k,1)          &
+-                  + 2.*rslope3(i,k,2)*rslope2(i,k,2)*rslope2(i,k,1)         &
+-                  + .5*rslope2(i,k,2)*rslope2(i,k,2)*rslope3(i,k,1)
++           acrfac = 5.*wsm6_rslope3(i,k,2)*wsm6_rslope3(i,k,2)*wsm6_rslope(i,k,1)          &
++                  + 2.*wsm6_rslope3(i,k,2)*wsm6_rslope2(i,k,2)*wsm6_rslope2(i,k,1)         &
++                  + .5*wsm6_rslope2(i,k,2)*wsm6_rslope2(i,k,2)*wsm6_rslope3(i,k,1)
+            pracs(i,k) = pi**2*n0r*n0s*n0sfac(i,k)*abs(vt2r-vt2ave)          &
+                       * (dens/den(i,k))*acrfac
+ ! reduce collection efficiency (suggested by B. Wilt)
+@@ -1096,9 +1216,9 @@
+ ! psacr: accretion of rain by snow [HL A10] [LFO 28]
+ !         (T<T0:R->S or R->G) (T>=T0: enhance melting of snow)
+ !-------------------------------------------------------------
+-         acrfac = 5.*rslope3(i,k,1)*rslope3(i,k,1)*rslope(i,k,2)            &
+-                + 2.*rslope3(i,k,1)*rslope2(i,k,1)*rslope2(i,k,2)           &
+-                +.5*rslope2(i,k,1)*rslope2(i,k,1)*rslope3(i,k,2)
++         acrfac = 5.*wsm6_rslope3(i,k,1)*wsm6_rslope3(i,k,1)*wsm6_rslope(i,k,2)            &
++                + 2.*wsm6_rslope3(i,k,1)*wsm6_rslope2(i,k,1)*wsm6_rslope2(i,k,2)           &
++                +.5*wsm6_rslope2(i,k,1)*wsm6_rslope2(i,k,1)*wsm6_rslope3(i,k,2)
+          psacr(i,k) = pi**2*n0r*n0s*n0sfac(i,k)*abs(vt2ave-vt2r)            &
+                     * (denr/den(i,k))*acrfac
+ ! reduce collection efficiency (suggested by B. Wilt)
+@@ -1110,9 +1230,9 @@
+ !         (T<T0: R->G) (T>=T0: enhance melting of graupel)
+ !-------------------------------------------------------------
+        if(qg(i,k).gt.qcrmin.and.qr(i,k).gt.qcrmin) then
+-         acrfac = 5.*rslope3(i,k,1)*rslope3(i,k,1)*rslope(i,k,3)            &
+-                + 2.*rslope3(i,k,1)*rslope2(i,k,1)*rslope2(i,k,3)           &
+-                + .5*rslope2(i,k,1)*rslope2(i,k,1)*rslope3(i,k,3)
++         acrfac = 5.*wsm6_rslope3(i,k,1)*wsm6_rslope3(i,k,1)*wsm6_rslope(i,k,3)            &
++                + 2.*wsm6_rslope3(i,k,1)*wsm6_rslope2(i,k,1)*wsm6_rslope2(i,k,3)           &
++                + .5*wsm6_rslope2(i,k,1)*wsm6_rslope2(i,k,1)*wsm6_rslope3(i,k,3)
+          pgacr(i,k) = pi**2*n0r*n0g*abs(vt2ave-vt2r)*(denr/den(i,k))        &
+                     * acrfac
+ ! reduce collection efficiency (suggested by B. Wilt)
+@@ -1151,7 +1271,7 @@
+ !       (T<T0: V->I or I->V)
+ !-------------------------------------------------------------
+          if(qi(i,k).gt.0.and.ifsat.ne.1) then
+-           pidep(i,k) = 4.*diameter*xni(i,k)*(rh(i,k,2)-1.)/work1(i,k,2)
++           pidep(i,k) = 4.*diameter*xni(i,k)*(wsm6_rh(i,k,2)-1.)/wsm6_work1(i,k,2)
+            supice = satdt-prevp(i,k)
+            if(pidep(i,k).lt.0.) then
+              pidep(i,k) = max(max(pidep(i,k),satdt/2),supice)
+@@ -1166,9 +1286,9 @@
+ !        (T<T0: V->S or S->V)
+ !-------------------------------------------------------------
+          if(qs(i,k).gt.0..and.ifsat.ne.1) then
+-           coeres = rslope2(i,k,2)*sqrt(rslope(i,k,2)*rslopeb(i,k,2))
+-           psdep(i,k) = (rh(i,k,2)-1.)*n0sfac(i,k)*(precs1*rslope2(i,k,2)   &
+-                      + precs2*work2(i,k)*coeres)/work1(i,k,2)
++           coeres = wsm6_rslope2(i,k,2)*sqrt(wsm6_rslope(i,k,2)*wsm6_rslopeb(i,k,2))
++           psdep(i,k) = (wsm6_rh(i,k,2)-1.)*n0sfac(i,k)*(precs1*wsm6_rslope2(i,k,2)   &
++                      + precs2*work2(i,k)*coeres)/wsm6_work1(i,k,2)
+            supice = satdt-prevp(i,k)-pidep(i,k)
+            if(psdep(i,k).lt.0.) then
+              psdep(i,k) = max(psdep(i,k),-qs(i,k)/dtcld)
+@@ -1184,9 +1304,9 @@
+ !        (T<T0: V->G or G->V)
+ !-------------------------------------------------------------
+          if(qg(i,k).gt.0..and.ifsat.ne.1) then
+-           coeres = rslope2(i,k,3)*sqrt(rslope(i,k,3)*rslopeb(i,k,3))
+-           pgdep(i,k) = (rh(i,k,2)-1.)*(precg1*rslope2(i,k,3)               &
+-                      + precg2*work2(i,k)*coeres)/work1(i,k,2)
++           coeres = wsm6_rslope2(i,k,3)*sqrt(wsm6_rslope(i,k,3)*wsm6_rslopeb(i,k,3))
++           pgdep(i,k) = (wsm6_rh(i,k,2)-1.)*(precg1*wsm6_rslope2(i,k,3)               &
++                      + precg2*work2(i,k)*coeres)/wsm6_work1(i,k,2)
+            supice = satdt-prevp(i,k)-pidep(i,k)-psdep(i,k)
+            if(pgdep(i,k).lt.0.) then
+              pgdep(i,k) = max(pgdep(i,k),-qg(i,k)/dtcld)
+@@ -1233,21 +1353,21 @@
+ !       (T>=T0: S->V)
+ !-------------------------------------------------------------
+        if(supcol.lt.0.) then
+-         if(qs(i,k).gt.0..and.rh(i,k,1).lt.1.) then
+-           coeres = rslope2(i,k,2)*sqrt(rslope(i,k,2)*rslopeb(i,k,2))
+-           psevp(i,k) = (rh(i,k,1)-1.)*n0sfac(i,k)*(precs1                  &
+-                      * rslope2(i,k,2)+precs2*work2(i,k)                    &
+-                      * coeres)/work1(i,k,1)
++         if(qs(i,k).gt.0..and.wsm6_rh(i,k,1).lt.1.) then
++           coeres = wsm6_rslope2(i,k,2)*sqrt(wsm6_rslope(i,k,2)*wsm6_rslopeb(i,k,2))
++           psevp(i,k) = (wsm6_rh(i,k,1)-1.)*n0sfac(i,k)*(precs1                  &
++                      * wsm6_rslope2(i,k,2)+precs2*work2(i,k)                    &
++                      * coeres)/wsm6_work1(i,k,1)
+            psevp(i,k) = min(max(psevp(i,k),-qs(i,k)/dtcld),0.)
+          endif
+ !-------------------------------------------------------------
+ ! pgevp: evaporation of melting graupel [HL A25] [RH84 A19]
+ !       (T>=T0: G->V)
+ !-------------------------------------------------------------
+-         if(qg(i,k).gt.0..and.rh(i,k,1).lt.1.) then
+-           coeres = rslope2(i,k,3)*sqrt(rslope(i,k,3)*rslopeb(i,k,3))
+-           pgevp(i,k) = (rh(i,k,1)-1.)*(precg1*rslope2(i,k,3)               &
+-                      + precg2*work2(i,k)*coeres)/work1(i,k,1)
++         if(qg(i,k).gt.0..and.wsm6_rh(i,k,1).lt.1.) then
++           coeres = wsm6_rslope2(i,k,3)*sqrt(wsm6_rslope(i,k,3)*wsm6_rslopeb(i,k,3))
++           pgevp(i,k) = (wsm6_rh(i,k,1)-1.)*(precg1*wsm6_rslope2(i,k,3)               &
++                      + precg2*work2(i,k)*coeres)/wsm6_work1(i,k,1)
+            pgevp(i,k) = min(max(pgevp(i,k),-qg(i,k)/dtcld),0.)
+          endif
+        endif
+@@ -1465,19 +1585,19 @@
+    do k = kts, kte
+      do i = its, ite
+        tr=ttp/t(i,k)
+-       qsat(i,k,1)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
+-       qsat(i,k,1) = min(qsat(i,k,1),0.99*p(i,k))
+-       qsat(i,k,1) = ep2 * qsat(i,k,1) / (p(i,k) - qsat(i,k,1))
+-       qsat(i,k,1) = max(qsat(i,k,1),qmin)
++       wsm6_qsat(i,k,1)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
++       wsm6_qsat(i,k,1) = min(wsm6_qsat(i,k,1),0.99*p(i,k))
++       wsm6_qsat(i,k,1) = ep2 * wsm6_qsat(i,k,1) / (p(i,k) - wsm6_qsat(i,k,1))
++       wsm6_qsat(i,k,1) = max(wsm6_qsat(i,k,1),qmin)
+        tr=ttp/t(i,k)
+        if(t(i,k).lt.ttp) then
+-         qsat(i,k,2)=psat*exp(log(tr)*(xai))*exp(xbi*(1.-tr))
++         wsm6_qsat(i,k,2)=psat*exp(log(tr)*(xai))*exp(xbi*(1.-tr))
+        else
+-         qsat(i,k,2)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
++         wsm6_qsat(i,k,2)=psat*exp(log(tr)*(xa))*exp(xb*(1.-tr))
+        endif
+-       qsat(i,k,2) = min(qsat(i,k,2),0.99*p(i,k))
+-       qsat(i,k,2) = ep2 * qsat(i,k,2) / (p(i,k) - qsat(i,k,2))
+-       qsat(i,k,2) = max(qsat(i,k,2),qmin)
++       wsm6_qsat(i,k,2) = min(wsm6_qsat(i,k,2),0.99*p(i,k))
++       wsm6_qsat(i,k,2) = ep2 * wsm6_qsat(i,k,2) / (p(i,k) - wsm6_qsat(i,k,2))
++       wsm6_qsat(i,k,2) = max(wsm6_qsat(i,k,2),qmin)
+      enddo
+    enddo
+ !
+@@ -1489,11 +1609,11 @@
+ !$acc parallel loop gang vector collapse(2)
+    do k = kts, kte
+      do i = its, ite
+-       work1(i,k,1) = conden(t(i,k),q(i,k),qsat(i,k,1),xl(i,k),cpm(i,k))
+-       work2(i,k) = qc(i,k)+work1(i,k,1)
+-       pcond(i,k) = min(max(work1(i,k,1)/dtcld,0.),max(q(i,k),0.)/dtcld)
+-       if(qc(i,k).gt.0..and.work1(i,k,1).lt.0.)                          &
+-         pcond(i,k) = max(work1(i,k,1),-qc(i,k))/dtcld
++       wsm6_work1(i,k,1) = conden(t(i,k),q(i,k),wsm6_qsat(i,k,1),xl(i,k),cpm(i,k))
++       work2(i,k) = qc(i,k)+wsm6_work1(i,k,1)
++       pcond(i,k) = min(max(wsm6_work1(i,k,1)/dtcld,0.),max(q(i,k),0.)/dtcld)
++       if(qc(i,k).gt.0..and.wsm6_work1(i,k,1).lt.0.)                          &
++         pcond(i,k) = max(wsm6_work1(i,k,1),-qc(i,k))/dtcld
+          q(i,k) = q(i,k)-pcond(i,k)*dtcld
+          qc(i,k) = max(qc(i,k)+pcond(i,k)*dtcld,0.)
+          t(i,k) = t(i,k)+pcond(i,k)*xl(i,k)/cpm(i,k)*dtcld

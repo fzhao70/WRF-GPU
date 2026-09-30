@@ -9,6 +9,26 @@
     USE module_big_step_utilities_em, only: grid_config_rec_type, param_first_scalar, p_qv, p_qi, p_qc
     USE module_model_constants
 
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_H1avg, hds_H2avg, hds_H1, hds_H2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_xkxavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_rhoavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_tmp1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qvs
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qctmp
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_tmp1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hat
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hatavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: smg_def2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdm_z_at_w
+
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1avg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2avg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zx
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zy
+
     CONTAINS
 
 !=======================================================================
@@ -93,8 +113,6 @@
     REAL, DIMENSION( its:ite, jts:jte )  &
     :: mm, zzavg, zeta_zd12
 
-    REAL, DIMENSION( its-2:ite+2, kts:kte, jts-2:jte+2 )  &
-    :: tmp1, hat, hatavg
 
 ! End declarations.
 !-----------------------------------------------------------------------
@@ -110,7 +128,43 @@
 ! In the following section, calculate 3-d divergence and the first three
 ! (defor11, defor22, defor33) of six deformation terms.
 
-!$acc data create( hat, hatavg, tmp1, mm )
+   IF (ALLOCATED(cdd_tmp1)) THEN
+      IF (ANY(LBOUND(cdd_tmp1) /= (/ its-2, kts, jts-2 /)) .OR. &
+          ANY(UBOUND(cdd_tmp1) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc exit data delete(cdd_tmp1)
+         DEALLOCATE(cdd_tmp1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(cdd_tmp1)) THEN
+      ALLOCATE(cdd_tmp1(its-2:ite+2, kts:kte, jts-2:jte+2))
+      !$acc enter data create(cdd_tmp1)
+   END IF
+
+   IF (ALLOCATED(cdd_hat)) THEN
+      IF (ANY(LBOUND(cdd_hat) /= (/ its-2, kts, jts-2 /)) .OR. &
+          ANY(UBOUND(cdd_hat) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc exit data delete(cdd_hat)
+         DEALLOCATE(cdd_hat)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(cdd_hat)) THEN
+      ALLOCATE(cdd_hat(its-2:ite+2, kts:kte, jts-2:jte+2))
+      !$acc enter data create(cdd_hat)
+   END IF
+
+   IF (ALLOCATED(cdd_hatavg)) THEN
+      IF (ANY(LBOUND(cdd_hatavg) /= (/ its-2, kts, jts-2 /)) .OR. &
+          ANY(UBOUND(cdd_hatavg) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc exit data delete(cdd_hatavg)
+         DEALLOCATE(cdd_hatavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(cdd_hatavg)) THEN
+      ALLOCATE(cdd_hatavg(its-2:ite+2, kts:kte, jts-2:jte+2))
+      !$acc enter data create(cdd_hatavg)
+   END IF
+
+!$acc data create(mm) present(cdd_hat,cdd_hatavg,cdd_tmp1)
     ktes1   = kte-1
     ktes2   = kte-2
 
@@ -142,7 +196,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end+1
-      hat(i,k,j) = u(i,k,j) / msfuy(i,j)
+      cdd_hat(i,k,j) = u(i,k,j) / msfuy(i,j)
     END DO
     END DO
     END DO
@@ -153,9 +207,9 @@
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
-      hatavg(i,k,j) = 0.5 *  &
-                    ( fnm(k) * ( hat(i,k  ,j) + hat(i+1,  k,j) ) +  &
-                      fnp(k) * ( hat(i,k-1,j) + hat(i+1,k-1,j) ) )
+      cdd_hatavg(i,k,j) = 0.5 *  &
+                    ( fnm(k) * ( cdd_hat(i,k  ,j) + cdd_hat(i+1,  k,j) ) +  &
+                      fnp(k) * ( cdd_hat(i,k-1,j) + cdd_hat(i+1,k-1,j) ) )
     END DO
     END DO
     END DO
@@ -165,16 +219,16 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, j_end
     DO i = i_start, i_end
-      hatavg(i,1,j)   =  0.5 * (  &
-                         cf1 * hat(i  ,1,j) +  &
-                         cf2 * hat(i  ,2,j) +  &
-                         cf3 * hat(i  ,3,j) +  &
-                         cf1 * hat(i+1,1,j) +  &
-                         cf2 * hat(i+1,2,j) +  &
-                         cf3 * hat(i+1,3,j) )
-      hatavg(i,kte,j) =  0.5 * (  &
-                        cft1 * ( hat(i,ktes1,j) + hat(i+1,ktes1,j) )  +  &
-                        cft2 * ( hat(i,ktes2,j) + hat(i+1,ktes2,j) ) )
+      cdd_hatavg(i,1,j)   =  0.5 * (  &
+                         cf1 * cdd_hat(i  ,1,j) +  &
+                         cf2 * cdd_hat(i  ,2,j) +  &
+                         cf3 * cdd_hat(i  ,3,j) +  &
+                         cf1 * cdd_hat(i+1,1,j) +  &
+                         cf2 * cdd_hat(i+1,2,j) +  &
+                         cf3 * cdd_hat(i+1,3,j) )
+      cdd_hatavg(i,kte,j) =  0.5 * (  &
+                        cft1 * ( cdd_hat(i,ktes1,j) + cdd_hat(i+1,ktes1,j) )  +  &
+                        cft2 * ( cdd_hat(i,ktes2,j) + cdd_hat(i+1,ktes2,j) ) )
     END DO
     END DO
 
@@ -191,7 +245,7 @@
       tmpzx       = 0.25 * (  &
                     zx(i,k  ,j) + zx(i+1,k  ,j) +  &
                     zx(i,k+1,j) + zx(i+1,k+1,j) )
-      tmp1(i,k,j) = ( hatavg(i,k+1,j) - hatavg(i,k,j) ) *tmpzx * rdzw(i,k,j)
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k+1,j) - cdd_hatavg(i,k,j) ) *tmpzx * rdzw(i,k,j)
       ! tmp1 to here = partial dpsi/dx * partial du^/dpsi:
     END DO
     END DO
@@ -201,8 +255,8 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      tmp1(i,k,j) = mm(i,j) * ( rdx * ( hat(i+1,k,j) - hat(i,k,j) ) -  &
-                    tmp1(i,k,j))
+      cdd_tmp1(i,k,j) = mm(i,j) * ( rdx * ( cdd_hat(i+1,k,j) - cdd_hat(i,k,j) ) -  &
+                    cdd_tmp1(i,k,j))
     END DO
     END DO
     END DO
@@ -220,7 +274,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      defor11(i,k,j) = 2.0 * tmp1(i,k,j)
+      defor11(i,k,j) = 2.0 * cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -235,7 +289,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      div(i,k,j) = tmp1(i,k,j)
+      div(i,k,j) = cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -256,9 +310,9 @@
       ! trouble.  But we are OK since v at the poles is 0., and that takes
       ! precedence in this case.
       IF ((config_flags%polar) .AND. ((j == jds) .OR. (j == jde))) THEN
-         hat(i,k,j) = 0.
+         cdd_hat(i,k,j) = 0.
       ELSE ! normal code
-      hat(i,k,j) = v(i,k,j) / msfvx(i,j)
+      cdd_hat(i,k,j) = v(i,k,j) / msfvx(i,j)
       ENDIF
     END DO
     END DO
@@ -270,9 +324,9 @@
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
-      hatavg(i,k,j) = 0.5 * (  &
-                      fnm(k) * ( hat(i,k  ,j) + hat(i,k  ,j+1) ) +  &
-                      fnp(k) * ( hat(i,k-1,j) + hat(i,k-1,j+1) ) )
+      cdd_hatavg(i,k,j) = 0.5 * (  &
+                      fnm(k) * ( cdd_hat(i,k  ,j) + cdd_hat(i,k  ,j+1) ) +  &
+                      fnp(k) * ( cdd_hat(i,k-1,j) + cdd_hat(i,k-1,j+1) ) )
     END DO
     END DO
     END DO
@@ -282,16 +336,16 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, j_end
     DO i = i_start, i_end
-      hatavg(i,1,j)   =  0.5 * (  &
-                         cf1 * hat(i,1,j  ) +  &
-                         cf2 * hat(i,2,j  ) +  &
-                         cf3 * hat(i,3,j  ) +  &
-                         cf1 * hat(i,1,j+1) +  &
-                         cf2 * hat(i,2,j+1) +  &
-                         cf3 * hat(i,3,j+1) )
-      hatavg(i,kte,j) =  0.5 * (  &
-                        cft1 * ( hat(i,ktes1,j) + hat(i,ktes1,j+1) ) +  &
-                        cft2 * ( hat(i,ktes2,j) + hat(i,ktes2,j+1) ) )
+      cdd_hatavg(i,1,j)   =  0.5 * (  &
+                         cf1 * cdd_hat(i,1,j  ) +  &
+                         cf2 * cdd_hat(i,2,j  ) +  &
+                         cf3 * cdd_hat(i,3,j  ) +  &
+                         cf1 * cdd_hat(i,1,j+1) +  &
+                         cf2 * cdd_hat(i,2,j+1) +  &
+                         cf3 * cdd_hat(i,3,j+1) )
+      cdd_hatavg(i,kte,j) =  0.5 * (  &
+                        cft1 * ( cdd_hat(i,ktes1,j) + cdd_hat(i,ktes1,j+1) ) +  &
+                        cft2 * ( cdd_hat(i,ktes2,j) + cdd_hat(i,ktes2,j+1) ) )
     END DO
     END DO
 
@@ -308,7 +362,7 @@
       tmpzy       =  0.25 * (  &
                      zy(i,k  ,j) + zy(i,k  ,j+1) +  &
                      zy(i,k+1,j) + zy(i,k+1,j+1)  )
-      tmp1(i,k,j) = ( hatavg(i,k+1,j) - hatavg(i,k,j) ) * tmpzy * rdzw(i,k,j)
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k+1,j) - cdd_hatavg(i,k,j) ) * tmpzy * rdzw(i,k,j)
       ! tmp1 to here = partial dpsi/dy * partial dv^/dpsi:
     END DO
     END DO
@@ -318,8 +372,8 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      tmp1(i,k,j) = mm(i,j) * (  &
-                    rdy * ( hat(i,k,j+1) - hat(i,k,j) ) - tmp1(i,k,j) )
+      cdd_tmp1(i,k,j) = mm(i,j) * (  &
+                    rdy * ( cdd_hat(i,k,j+1) - cdd_hat(i,k,j) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -337,7 +391,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      defor22(i,k,j) = 2.0 * tmp1(i,k,j)
+      defor22(i,k,j) = 2.0 * cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -353,7 +407,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      div(i,k,j) = div(i,k,j) + tmp1(i,k,j)
+      div(i,k,j) = div(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -373,7 +427,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      tmp1(i,k,j) = ( w(i,k+1,j) - w(i,k,j) ) * rdzw(i,k,j)
+      cdd_tmp1(i,k,j) = ( w(i,k+1,j) - w(i,k,j) ) * rdzw(i,k,j)
     END DO
     END DO
     END DO
@@ -388,7 +442,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      defor33(i,k,j) = 2.0 * tmp1(i,k,j)
+      defor33(i,k,j) = 2.0 * cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -404,7 +458,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      div(i,k,j) = div(i,k,j) + tmp1(i,k,j)
+      div(i,k,j) = div(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -470,7 +524,7 @@
     DO i =i_start, i_end
       ! Fixes to set_physical_bc2/3d for polar boundary conditions
       ! remove issues with loop over j
-      hat(i,k,j) = u(i,k,j) / msfux(i,j)
+      cdd_hat(i,k,j) = u(i,k,j) / msfux(i,j)
     END DO
     END DO
     END DO
@@ -481,9 +535,9 @@
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
-      hatavg(i,k,j) = 0.5 * (  &
-                      fnm(k) * ( hat(i,k  ,j-1) + hat(i,k  ,j) ) +  &
-                      fnp(k) * ( hat(i,k-1,j-1) + hat(i,k-1,j) ) )
+      cdd_hatavg(i,k,j) = 0.5 * (  &
+                      fnm(k) * ( cdd_hat(i,k  ,j-1) + cdd_hat(i,k  ,j) ) +  &
+                      fnp(k) * ( cdd_hat(i,k-1,j-1) + cdd_hat(i,k-1,j) ) )
     END DO
     END DO
     END DO
@@ -493,16 +547,16 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, j_end
     DO i = i_start, i_end
-      hatavg(i,1,j)   =  0.5 * (  &
-                         cf1 * hat(i,1,j-1) +  &
-                         cf2 * hat(i,2,j-1) +  &
-                         cf3 * hat(i,3,j-1) +  &
-                         cf1 * hat(i,1,j  ) +  &
-                         cf2 * hat(i,2,j  ) +  &
-                         cf3 * hat(i,3,j  ) )
-      hatavg(i,kte,j) =  0.5 * (  &
-                        cft1 * ( hat(i,ktes1,j-1) + hat(i,ktes1,j) ) +  &
-                        cft2 * ( hat(i,ktes2,j-1) + hat(i,ktes2,j) ) )
+      cdd_hatavg(i,1,j)   =  0.5 * (  &
+                         cf1 * cdd_hat(i,1,j-1) +  &
+                         cf2 * cdd_hat(i,2,j-1) +  &
+                         cf3 * cdd_hat(i,3,j-1) +  &
+                         cf1 * cdd_hat(i,1,j  ) +  &
+                         cf2 * cdd_hat(i,2,j  ) +  &
+                         cf3 * cdd_hat(i,3,j  ) )
+      cdd_hatavg(i,kte,j) =  0.5 * (  &
+                        cft1 * ( cdd_hat(i,ktes1,j-1) + cdd_hat(i,ktes1,j) ) +  &
+                        cft2 * ( cdd_hat(i,ktes2,j-1) + cdd_hat(i,ktes2,j) ) )
     END DO
     END DO
 
@@ -515,7 +569,7 @@
       tmpzy       = 0.25 * (  &
                     zy(i-1,k  ,j) + zy(i,k  ,j) +  &
                     zy(i-1,k+1,j) + zy(i,k+1,j) )
-      tmp1(i,k,j) = ( hatavg(i,k+1,j) - hatavg(i,k,j) ) *  &
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k+1,j) - cdd_hatavg(i,k,j) ) *  &
                     0.25 * tmpzy * ( rdzw(i,k,j) + rdzw(i-1,k,j) + &
                                      rdzw(i-1,k,j-1) + rdzw(i,k,j-1) )
     END DO
@@ -541,7 +595,7 @@
     DO k = kts, ktf
     DO i = i_start, i_end
       defor12(i,k,j) = mm(i,j) * (  &
-                       rdy * ( hat(i,k,j) - hat(i,k,j-1) ) - tmp1(i,k,j) )
+                       rdy * ( cdd_hat(i,k,j) - cdd_hat(i,k,j-1) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -558,7 +612,7 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start-1, i_end
-       hat(i,k,j) = v(i,k,j) / msfvy(i,j)
+       cdd_hat(i,k,j) = v(i,k,j) / msfvy(i,j)
     END DO
     END DO
     END DO
@@ -569,9 +623,9 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      hatavg(i,k,j) = 0.5 * (  &
-                      fnm(k) * ( hat(i-1,k  ,j) + hat(i,k  ,j) ) +  &
-                      fnp(k) * ( hat(i-1,k-1,j) + hat(i,k-1,j) ) )
+      cdd_hatavg(i,k,j) = 0.5 * (  &
+                      fnm(k) * ( cdd_hat(i-1,k  ,j) + cdd_hat(i,k  ,j) ) +  &
+                      fnp(k) * ( cdd_hat(i-1,k-1,j) + cdd_hat(i,k-1,j) ) )
     END DO
     END DO
     END DO
@@ -581,16 +635,16 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, j_end
     DO i = i_start, i_end
-       hatavg(i,1,j)   =  0.5 * (  &
-                          cf1 * hat(i-1,1,j) +  &
-                          cf2 * hat(i-1,2,j) +  &
-                          cf3 * hat(i-1,3,j) +  &
-                          cf1 * hat(i  ,1,j) +  &
-                          cf2 * hat(i  ,2,j) +  &
-                          cf3 * hat(i  ,3,j) )
-       hatavg(i,kte,j) =  0.5 * (  &
-                         cft1 * ( hat(i,ktes1,j) + hat(i-1,ktes1,j) ) +  &
-                         cft2 * ( hat(i,ktes2,j) + hat(i-1,ktes2,j) ) )
+       cdd_hatavg(i,1,j)   =  0.5 * (  &
+                          cf1 * cdd_hat(i-1,1,j) +  &
+                          cf2 * cdd_hat(i-1,2,j) +  &
+                          cf3 * cdd_hat(i-1,3,j) +  &
+                          cf1 * cdd_hat(i  ,1,j) +  &
+                          cf2 * cdd_hat(i  ,2,j) +  &
+                          cf3 * cdd_hat(i  ,3,j) )
+       cdd_hatavg(i,kte,j) =  0.5 * (  &
+                         cft1 * ( cdd_hat(i,ktes1,j) + cdd_hat(i-1,ktes1,j) ) +  &
+                         cft2 * ( cdd_hat(i,ktes2,j) + cdd_hat(i-1,ktes2,j) ) )
     END DO
     END DO
 
@@ -609,7 +663,7 @@
       tmpzx       = 0.25 * (  &
                     zx(i,k  ,j-1) + zx(i,k  ,j) +  &
                     zx(i,k+1,j-1) + zx(i,k+1,j) )
-      tmp1(i,k,j) = ( hatavg(i,k+1,j) - hatavg(i,k,j) ) *  &
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k+1,j) - cdd_hatavg(i,k,j) ) *  &
                     0.25 * tmpzx * ( rdzw(i,k,j) + rdzw(i,k,j-1) + &
                                      rdzw(i-1,k,j-1) + rdzw(i-1,k,j) )
     END DO
@@ -650,11 +704,11 @@
 
       nba_rij(i,k,j,P_r12) = defor12(i,k,j) -  &
                              mm(i,j) * (   &
-                             rdx * ( hat(i,k,j) - hat(i-1,k,j) ) - tmp1(i,k,j) )
+                             rdx * ( cdd_hat(i,k,j) - cdd_hat(i-1,k,j) ) - cdd_tmp1(i,k,j) )
 
       defor12(i,k,j) = defor12(i,k,j) +  &
                        mm(i,j) * (  &
-                       rdx * ( hat(i,k,j) - hat(i-1,k,j) ) - tmp1(i,k,j) )
+                       rdx * ( cdd_hat(i,k,j) - cdd_hat(i-1,k,j) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -713,7 +767,7 @@
     DO i = i_start, i_end
       defor12(i,k,j) = defor12(i,k,j) +  &
                        mm(i,j) * (  &
-                       rdx * ( hat(i,k,j) - hat(i-1,k,j) ) - tmp1(i,k,j) )
+                       rdx * ( cdd_hat(i,k,j) - cdd_hat(i-1,k,j) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -804,7 +858,7 @@
     DO j = j_start, j_end
     DO k = kts, kte
     DO i = i_start, i_end
-      hat(i,k,j) = w(i,k,j) / msfty(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msfty(i,j)
     END DO
     END DO
     END DO
@@ -813,7 +867,7 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, MIN( jte, jde-1 )
     DO k = kts, kte
-      hat(i,k,j) = w(i,k,j) / msfty(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msfty(i,j)
     END DO
     END DO
 
@@ -821,7 +875,7 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO k = kts, kte
     DO i = i_start, MIN( ite, ide-1 )
-      hat(i,k,j) = w(i,k,j) / msfty(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msfty(i,j)
     END DO
     END DO
 
@@ -831,11 +885,11 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      hatavg(i,k,j) = 0.25 * (  &
-                      hat(i  ,k  ,j) +  &
-                      hat(i  ,k+1,j) +  &
-                      hat(i-1,k  ,j) +  &
-                      hat(i-1,k+1,j) )
+      cdd_hatavg(i,k,j) = 0.25 * (  &
+                      cdd_hat(i  ,k  ,j) +  &
+                      cdd_hat(i  ,k+1,j) +  &
+                      cdd_hat(i-1,k  ,j) +  &
+                      cdd_hat(i-1,k+1,j) )
     END DO
     END DO
     END DO
@@ -846,7 +900,7 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      tmp1(i,k,j) = ( hatavg(i,k,j) - hatavg(i,k-1,j) ) * zx(i,k,j) *  &
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k,j) - cdd_hatavg(i,k-1,j) ) * zx(i,k,j) *  &
                     0.5 * ( rdz(i,k,j) + rdz(i-1,k,j) )
     END DO
     END DO
@@ -864,7 +918,7 @@
     DO k = kts+1, ktf
     DO i = i_start, i_end
       defor13(i,k,j) = mm(i,j) * (  &
-                       rdx * ( hat(i,k,j) - hat(i-1,k,j) ) - tmp1(i,k,j) )
+                       rdx * ( cdd_hat(i,k,j) - cdd_hat(i-1,k,j) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -889,7 +943,7 @@
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
-        tmp1(i,k,j) = ( u(i,k,j) - u(i,k-1,j) ) *  &
+        cdd_tmp1(i,k,j) = ( u(i,k,j) - u(i,k-1,j) ) *  &
                       0.5 * ( rdz(i,k,j) + rdz(i-1,k,j) )
       END DO
       END DO
@@ -901,7 +955,7 @@
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
-        tmp1(i,k,j) = ( u(i,k,j) - u_base(k) - u(i,k-1,j) + u_base(k-1) ) *  &
+        cdd_tmp1(i,k,j) = ( u(i,k,j) - u_base(k) - u(i,k-1,j) + u_base(k-1) ) *  &
                       0.5 * ( rdz(i,k,j) + rdz(i-1,k,j) )
       END DO
       END DO
@@ -931,8 +985,8 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      nba_rij(i,k,j,P_r13) =  tmp1(i,k,j) - defor13(i,k,j)
-      defor13(i,k,j) = defor13(i,k,j) + tmp1(i,k,j)
+      nba_rij(i,k,j,P_r13) =  cdd_tmp1(i,k,j) - defor13(i,k,j)
+      defor13(i,k,j) = defor13(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -951,7 +1005,7 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      defor13(i,k,j) = defor13(i,k,j) + tmp1(i,k,j)
+      defor13(i,k,j) = defor13(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -992,7 +1046,7 @@
     DO j = j_start, j_end
     DO k = kts, kte
     DO i = i_start, i_end
-      hat(i,k,j) = w(i,k,j) / msftx(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msftx(i,j)
     END DO
     END DO
     END DO
@@ -1001,7 +1055,7 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO j = j_start, MIN( jte, jde-1 )
     DO k = kts, kte
-      hat(i,k,j) = w(i,k,j) / msftx(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msftx(i,j)
     END DO
     END DO
 
@@ -1009,7 +1063,7 @@
 !$acc parallel loop gang vector collapse(2) async(1)
     DO k = kts, kte
     DO i = i_start, MIN( ite, ide-1 )
-      hat(i,k,j) = w(i,k,j) / msftx(i,j)
+      cdd_hat(i,k,j) = w(i,k,j) / msftx(i,j)
     END DO
     END DO
 
@@ -1019,11 +1073,11 @@
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      hatavg(i,k,j) = 0.25 * (  &
-                      hat(i,k  ,j  ) +  &
-                      hat(i,k+1,j  ) +  &
-                      hat(i,k  ,j-1) +  &
-                      hat(i,k+1,j-1) )
+      cdd_hatavg(i,k,j) = 0.25 * (  &
+                      cdd_hat(i,k  ,j  ) +  &
+                      cdd_hat(i,k+1,j  ) +  &
+                      cdd_hat(i,k  ,j-1) +  &
+                      cdd_hat(i,k+1,j-1) )
     END DO
     END DO
     END DO
@@ -1034,7 +1088,7 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      tmp1(i,k,j) = ( hatavg(i,k,j) - hatavg(i,k-1,j) ) * zy(i,k,j) *  &
+      cdd_tmp1(i,k,j) = ( cdd_hatavg(i,k,j) - cdd_hatavg(i,k-1,j) ) * zy(i,k,j) *  &
                     0.5 * ( rdz(i,k,j) + rdz(i,k,j-1) )
     END DO
     END DO
@@ -1052,7 +1106,7 @@
     DO k = kts+1, ktf
     DO i = i_start, i_end
       defor23(i,k,j) = mm(i,j) * (  &
-                       rdy * ( hat(i,k,j) - hat(i,k,j-1) ) - tmp1(i,k,j) )
+                       rdy * ( cdd_hat(i,k,j) - cdd_hat(i,k,j-1) ) - cdd_tmp1(i,k,j) )
     END DO
     END DO
     END DO
@@ -1077,7 +1131,7 @@
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
-        tmp1(i,k,j) = ( v(i,k,j) - v(i,k-1,j) ) *  &
+        cdd_tmp1(i,k,j) = ( v(i,k,j) - v(i,k-1,j) ) *  &
                       0.5 * ( rdz(i,k,j) + rdz(i,k,j-1) )
       END DO
       END DO
@@ -1089,7 +1143,7 @@
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
-        tmp1(i,k,j) = ( v(i,k,j) - v_base(k) - v(i,k-1,j) + v_base(k-1) ) *  &
+        cdd_tmp1(i,k,j) = ( v(i,k,j) - v_base(k) - v(i,k-1,j) + v_base(k-1) ) *  &
                       0.5 * ( rdz(i,k,j) + rdz(i,k,j-1) )
       END DO
       END DO
@@ -1122,8 +1176,8 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      nba_rij(i,k,j,P_r23) = tmp1(i,k,j) - defor23(i,k,j)
-      defor23(i,k,j) = defor23(i,k,j) + tmp1(i,k,j)
+      nba_rij(i,k,j,P_r23) = cdd_tmp1(i,k,j) - defor23(i,k,j)
+      defor23(i,k,j) = defor23(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -1199,7 +1253,7 @@
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      defor23(i,k,j) = defor23(i,k,j) + tmp1(i,k,j)
+      defor23(i,k,j) = defor23(i,k,j) + cdd_tmp1(i,k,j)
     END DO
     END DO
     END DO
@@ -1611,13 +1665,47 @@ END SUBROUTINE cal_dampkm
     REAL, DIMENSION( its:ite, jts:jte )  &
     :: tmp1sfc, tmp1top
 
-    REAL, DIMENSION( its:ite, kts:kte, jts:jte )  &
-    :: tmp1, qvs, qctmp
 
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( tmp1, qvs, qctmp, tmp1sfc, tmp1top )
+   IF (ALLOCATED(n2_tmp1)) THEN
+      IF (ANY(LBOUND(n2_tmp1) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(n2_tmp1) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(n2_tmp1)
+         DEALLOCATE(n2_tmp1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(n2_tmp1)) THEN
+      ALLOCATE(n2_tmp1(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(n2_tmp1)
+   END IF
+
+   IF (ALLOCATED(n2_qvs)) THEN
+      IF (ANY(LBOUND(n2_qvs) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(n2_qvs) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(n2_qvs)
+         DEALLOCATE(n2_qvs)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(n2_qvs)) THEN
+      ALLOCATE(n2_qvs(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(n2_qvs)
+   END IF
+
+   IF (ALLOCATED(n2_qctmp)) THEN
+      IF (ANY(LBOUND(n2_qctmp) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(n2_qctmp) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(n2_qctmp)
+         DEALLOCATE(n2_qctmp)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(n2_qctmp)) THEN
+      ALLOCATE(n2_qctmp(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(n2_qctmp)
+   END IF
+
+!$acc data create(tmp1sfc,tmp1top) present(n2_tmp1,n2_qvs,n2_qctmp)
     qc_cr   = 0.00001  ! in Kg/Kg
 
     ktf     = MIN( kte, kde-1 )
@@ -1645,7 +1733,7 @@ END SUBROUTINE cal_dampkm
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
-        qctmp(i,k,j) = moist(i,k,j,P_QC)
+        n2_qctmp(i,k,j) = moist(i,k,j,P_QC)
       END DO
       END DO
       END DO
@@ -1654,7 +1742,7 @@ END SUBROUTINE cal_dampkm
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
-         qctmp(i,k,j) = 0.0
+         n2_qctmp(i,k,j) = 0.0
       END DO
       END DO
       END DO
@@ -1664,7 +1752,7 @@ END SUBROUTINE cal_dampkm
     DO j = jts, jte
     DO k = kts, kte
     DO i = its, ite
-      tmp1(i,k,j) = 0.0
+      n2_tmp1(i,k,j) = 0.0
     END DO
     END DO
     END DO
@@ -1683,7 +1771,7 @@ END SUBROUTINE cal_dampkm
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
-          tmp1(i,k,j) = tmp1(i,k,j) + moist(i,k,j,ispe)
+          n2_tmp1(i,k,j) = n2_tmp1(i,k,j) + moist(i,k,j,ispe)
         END DO
         END DO
         END DO
@@ -1712,7 +1800,7 @@ END SUBROUTINE cal_dampkm
     DO i = i_start, i_end
       tc         = t(i,k,j) - SVPT0
       es         = 1000.0 * SVP1 * EXP( SVP2 * tc / ( t(i,k,j) - SVP3 ) )
-      qvs(i,k,j) = EP_2 * es / ( p(i,k,j) - es )
+      n2_qvs(i,k,j) = EP_2 * es / ( p(i,k,j) - es )
     END DO
     END DO
     END DO
@@ -1722,23 +1810,23 @@ END SUBROUTINE cal_dampkm
     DO k = kts+1, ktf-1
     DO i = i_start, i_end
       tmpdz = 1.0 / rdz(i,k,j) + 1.0 / rdz(i,k+1,j)
-      IF ( moist(i,k,j,P_QV) .GE. qvs(i,k,j) .OR. qctmp(i,k,j) .GE. qc_cr) THEN
+      IF ( moist(i,k,j,P_QV) .GE. n2_qvs(i,k,j) .OR. n2_qctmp(i,k,j) .GE. qc_cr) THEN
         xlvqv      = XLV * moist(i,k,j,P_QV)
         coefa      = ( 1.0 + xlvqv / R_d / t(i,k,j) ) / &
                      ( 1.0 + XLV * xlvqv / Cp / R_v / t(i,k,j) / t(i,k,j) ) /  &
                      theta(i,k,j)
         thetaep1   = theta(i,k+1,j) *  &
-                     ( 1.0 + XLV * qvs(i,k+1,j) / Cp / t(i,k+1,j) )
+                     ( 1.0 + XLV * n2_qvs(i,k+1,j) / Cp / t(i,k+1,j) )
         thetaem1   = theta(i,k-1,j) *  &
-                     ( 1.0 + XLV * qvs(i,k-1,j) / Cp / t(i,k-1,j) )
+                     ( 1.0 + XLV * n2_qvs(i,k-1,j) / Cp / t(i,k-1,j) )
         BN2(i,k,j) = g * ( coefa * ( thetaep1 - thetaem1 ) / tmpdz -  &
-                     ( tmp1(i,k+1,j) - tmp1(i,k-1,j) ) / tmpdz )
+                     ( n2_tmp1(i,k+1,j) - n2_tmp1(i,k-1,j) ) / tmpdz )
       ELSE
         BN2(i,k,j) = g * ( (theta(i,k+1,j) - theta(i,k-1,j) ) /  &
                      theta(i,k,j) / tmpdz +  &
                      1.61 * ( moist(i,k+1,j,P_QV) - moist(i,k-1,j,P_QV) ) / &
                      tmpdz -   &
-                     ( tmp1(i,k+1,j) - tmp1(i,k-1,j) ) / tmpdz )
+                     ( n2_tmp1(i,k+1,j) - n2_tmp1(i,k-1,j) ) / tmpdz )
       ENDIF
     END DO
     END DO
@@ -1750,20 +1838,20 @@ END SUBROUTINE cal_dampkm
     DO i = i_start, i_end
       tmpdz     = 1.0 / rdz(i,k+1,j) + 0.5 / rdzw(i,k,j)
       thetasfc  = T8w(i,kts,j) / ( p8w(i,k,j) / p1000mb )**( R_d / Cp )
-      IF ( moist(i,k,j,P_QV) .GE. qvs(i,k,j) .OR. qctmp(i,k,j) .GE. qc_cr) THEN
-        qvsfc     = cf1 * qvs(i,1,j) +  &
-                    cf2 * qvs(i,2,j) +  &
-                    cf3 * qvs(i,3,j)
+      IF ( moist(i,k,j,P_QV) .GE. n2_qvs(i,k,j) .OR. n2_qctmp(i,k,j) .GE. qc_cr) THEN
+        qvsfc     = cf1 * n2_qvs(i,1,j) +  &
+                    cf2 * n2_qvs(i,2,j) +  &
+                    cf3 * n2_qvs(i,3,j)
         xlvqv      = XLV * moist(i,k,j,P_QV)
         coefa      = ( 1.0 + xlvqv / R_d / t(i,k,j) ) /  &
                      ( 1.0 + XLV * xlvqv / Cp / R_v / t(i,k,j) / t(i,k,j) ) /  &
                      theta(i,k,j)
         thetaep1   = theta(i,k+1,j) *  &
-                     ( 1.0 + XLV * qvs(i,k+1,j) / Cp / t(i,k+1,j) )
+                     ( 1.0 + XLV * n2_qvs(i,k+1,j) / Cp / t(i,k+1,j) )
         thetaesfc  = thetasfc *  &
                      ( 1.0 + XLV * qvsfc / Cp / t8w(i,kts,j) )
         BN2(i,k,j) = g * ( coefa * ( thetaep1 - thetaesfc ) / tmpdz -  &
-                     ( tmp1(i,k+1,j) - tmp1sfc(i,j) ) / tmpdz )
+                     ( n2_tmp1(i,k+1,j) - tmp1sfc(i,j) ) / tmpdz )
       ELSE
         qvsfc     = cf1 * moist(i,1,j,P_QV) +  &
                     cf2 * moist(i,2,j,P_QV) +  &
@@ -1780,7 +1868,7 @@ END SUBROUTINE cal_dampkm
                      theta(i,k,j) / tmpdz +  &
                      1.61 * ( moist(i,k+1,j,P_QV) - qvsfc ) /  &
                      tmpdz -  &
-                     ( tmp1(i,k+1,j) - tmp1sfc(i,j) ) / tmpdz  )
+                     ( n2_tmp1(i,k+1,j) - tmp1sfc(i,j) ) / tmpdz  )
 ! end of MARTA/WCS change
 
       ENDIF
@@ -2080,7 +2168,6 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
    REAL    :: deltas, tmp, pr, mlen_h, c_s
    REAL    :: dxm, dym, tmpzx, tmpzy, alpha, def_limit
 
-   REAL, DIMENSION( its:ite , kts:kte , jts:jte )                 ::     def2
 
 ! End declarations.
 !-----------------------------------------------------------------------
@@ -2106,16 +2193,28 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
    pr=prandtl
    c_s = config_flags%c_s
 
-   !$acc data create(def2)
+   IF (ALLOCATED(smg_def2)) THEN
+      IF (ANY(LBOUND(smg_def2) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(smg_def2) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(smg_def2)
+         DEALLOCATE(smg_def2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(smg_def2)) THEN
+      ALLOCATE(smg_def2(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(smg_def2)
+   END IF
+
+   !$acc data present(smg_def2)
 
    !$acc parallel loop gang vector collapse(3) private(tmp) async(1)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
-      def2(i,k,j)=0.25*((defor11(i,k,j)-defor22(i,k,j))*(defor11(i,k,j)-defor22(i,k,j)))
+      smg_def2(i,k,j)=0.25*((defor11(i,k,j)-defor22(i,k,j))*(defor11(i,k,j)-defor22(i,k,j)))
       tmp=0.25*(defor12(i  ,k,j)+defor12(i  ,k,j+1)+ &
                 defor12(i+1,k,j)+defor12(i+1,k,j+1))
-      def2(i,k,j)=def2(i,k,j)+tmp*tmp
+      smg_def2(i,k,j)=smg_def2(i,k,j)+tmp*tmp
    enddo
    enddo
    enddo
@@ -2126,7 +2225,7 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
       DO k = kts, ktf
       DO i = i_start, i_end
          mlen_h=sqrt(dx/msftx(i,j) * dy/msfty(i,j))
-         tmp=sqrt(def2(i,k,j))
+         tmp=sqrt(smg_def2(i,k,j))
 !        xkmh(i,k,j)=max(c_s*c_s*mlen_h*mlen_h*tmp, 1.0E-6*mlen_h*mlen_h )
          xkmh(i,k,j)=c_s*c_s*mlen_h*mlen_h*tmp
          xkmh(i,k,j)=min(xkmh(i,k,j), 10.*mlen_h )
@@ -3302,14 +3401,6 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    INTEGER :: i_start, i_end, j_start, j_end
    INTEGER :: is_ext,ie_ext,js_ext,je_ext
 
-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
-                                                              titau2avg, &
-                                                                 titau1, &
-                                                                 titau2, &
-                                                                 xkxavg, &
-                                                                  rravg, &
-                                                                zy_at_u, &
-                                                                zx_at_u
 
 ! new
 !                                                                 zxavg, &
@@ -3325,7 +3416,79 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_u, zy_at_u )
+   IF (ALLOCATED(hd2_titau1)) THEN
+      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1)
+         DEALLOCATE(hd2_titau1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
+      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2)) THEN
+      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2)
+         DEALLOCATE(hd2_titau2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
+      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2)
+   END IF
+
+   IF (ALLOCATED(hd2_titau1avg)) THEN
+      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1avg)
+         DEALLOCATE(hd2_titau1avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
+      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1avg)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2avg)) THEN
+      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2avg)
+         DEALLOCATE(hd2_titau2avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
+      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2avg)
+   END IF
+
+   IF (ALLOCATED(hd2_zx)) THEN
+      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zx)
+         DEALLOCATE(hd2_zx)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zx)) THEN
+      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zx)
+   END IF
+
+   IF (ALLOCATED(hd2_zy)) THEN
+      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zy)
+         DEALLOCATE(hd2_zy)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zy)) THEN
+      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zy)
+   END IF
+
+!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3367,7 +3530,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ie_ext=0
    js_ext=0
    je_ext=0
-   CALL cal_titau_11_22_33( config_flags, titau1,            &
+   CALL cal_titau_11_22_33( config_flags, hd2_titau1,            &
                             tke, xkmh, defor11,              &
                             nba_mij(ims,kms,jms,P_m11), rho, &
                             is_ext, ie_ext, js_ext, je_ext,  &
@@ -3380,7 +3543,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ie_ext=0
    js_ext=0
    je_ext=1
-   CALL cal_titau_12_21( config_flags, titau2,            &
+   CALL cal_titau_12_21( config_flags, hd2_titau2,            &
                          xkmh, defor12,                   &
                          nba_mij(ims,kms,jms,P_m12), rho, &
                          is_ext, ie_ext, js_ext, je_ext,  &
@@ -3395,18 +3558,18 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
-      titau1avg(i,k,j)=0.5*(fnm(k)*(titau1(i-1,k  ,j)+titau1(i,k  ,j))+ &
-                            fnp(k)*(titau1(i-1,k-1,j)+titau1(i,k-1,j)))
-      titau2avg(i,k,j)=0.5*(fnm(k)*(titau2(i,k  ,j+1)+titau2(i,k  ,j))+ &
-                            fnp(k)*(titau2(i,k-1,j+1)+titau2(i,k-1,j)))
+      hd2_titau1avg(i,k,j)=0.5*(fnm(k)*(hd2_titau1(i-1,k  ,j)+hd2_titau1(i,k  ,j))+ &
+                            fnp(k)*(hd2_titau1(i-1,k-1,j)+hd2_titau1(i,k-1,j)))
+      hd2_titau2avg(i,k,j)=0.5*(fnm(k)*(hd2_titau2(i,k  ,j+1)+hd2_titau2(i,k  ,j))+ &
+                            fnp(k)*(hd2_titau2(i,k-1,j+1)+hd2_titau2(i,k-1,j)))
 !     tmpzy = 0.25*( zy(i-1,k,j  )+zy(i,k,j  )+ &
 !                    zy(i-1,k,j+1)+zy(i,k,j+1)  )
 !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i-1,j))
 !      titau1avg(i,k,j)=titau1avg(i,k,j)*zx(i,k,j)*tmpzeta_z
 !      titau2avg(i,k,j)=titau2avg(i,k,j)*tmpzy    *tmpzeta_z
 
-      zx_at_u(i, k, j) = 0.5 * (zx(i, k, j) + zx(i, k + 1 , j))
-      zy_at_u(i, k, j) = 0.125 * (zy(i - 1, k, j) + zy(i, k, j) + &
+      hd2_zx(i, k, j) = 0.5 * (zx(i, k, j) + zx(i, k + 1 , j))
+      hd2_zy(i, k, j) = 0.125 * (zy(i - 1, k, j) + zy(i, k, j) + &
           zy(i - 1, k, j + 1) + zy(i, k, j + 1) + zy(i - 1, k + 1, j) + &
           zy(i, k + 1, j) + zy(i - 1, k + 1, j + 1) + zy(i, k + 1, j + 1))
 
@@ -3420,12 +3583,12 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end
    DO i = i_start, i_end
-      titau1avg(i,kts,j)=0.
-      titau1avg(i,ktf+1,j)=0.
-      titau2avg(i,kts,j)=0.
-      titau2avg(i,ktf+1,j)=0.
-      zx_at_u(i, kts, j) = 0.5 * (zx(i, kts, j) + zx(i, kts + 1 , j))
-      zy_at_u(i, kts, j) = 0.125 * (zy(i - 1, kts, j) + zy(i, kts, j) + &
+      hd2_titau1avg(i,kts,j)=0.
+      hd2_titau1avg(i,ktf+1,j)=0.
+      hd2_titau2avg(i,kts,j)=0.
+      hd2_titau2avg(i,ktf+1,j)=0.
+      hd2_zx(i, kts, j) = 0.5 * (zx(i, kts, j) + zx(i, kts + 1 , j))
+      hd2_zy(i, kts, j) = 0.125 * (zy(i - 1, kts, j) + zy(i, kts, j) + &
           zy(i - 1, kts, j + 1) + zy(i, kts, j + 1) + zy(i - 1, kts + 1, j) + &
           zy(i, kts + 1, j) + zy(i - 1, kts + 1, j + 1) + zy(i, kts + 1, j + 1))
    ENDDO
@@ -3441,10 +3604,10 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
 
       tmpdz = (1./rdzw(i,k,j)+1./rdzw(i-1,k,j))/2.
       tendency(i,k,j)=tendency(i,k,j) +  g*tmpdz/dnw(k) *             &
-           (mrdx*(titau1(i,k,j  ) - titau1(i-1,k,j)) +                &
-            mrdy*(titau2(i,k,j+1) - titau2(i  ,k,j)) -                &
-            msfux(i,j)*zx_at_u(i,k,j)*(titau1avg(i,k+1,j)-titau1avg(i,k,j)) / tmpdz - &
-            msfuy(i,j)*zy_at_u(i,k,j)*(titau2avg(i,k+1,j)-titau2avg(i,k,j)) / tmpdz   &
+           (mrdx*(hd2_titau1(i,k,j  ) - hd2_titau1(i-1,k,j)) +                &
+            mrdy*(hd2_titau2(i,k,j+1) - hd2_titau2(i  ,k,j)) -                &
+            msfux(i,j)*hd2_zx(i,k,j)*(hd2_titau1avg(i,k+1,j)-hd2_titau1avg(i,k,j)) / tmpdz - &
+            msfuy(i,j)*hd2_zy(i,k,j)*(hd2_titau2avg(i,k+1,j)-hd2_titau2avg(i,k,j)) / tmpdz   &
                                                                   )
    ENDDO
    ENDDO
@@ -3514,14 +3677,6 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    INTEGER :: i_start, i_end, j_start, j_end
    INTEGER :: is_ext,ie_ext,js_ext,je_ext
 
-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
-                                                              titau2avg, &
-                                                                 titau1, &
-                                                                 titau2, &
-                                                                 xkxavg, &
-                                                                  rravg, &
-                                                                zy_at_v, &
-                                                                zx_at_v
 ! new
 !                                                                 zxavg, &
 !                                                                 zyavg
@@ -3533,7 +3688,79 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_v, zy_at_v )
+   IF (ALLOCATED(hd2_titau1)) THEN
+      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1)
+         DEALLOCATE(hd2_titau1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
+      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2)) THEN
+      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2)
+         DEALLOCATE(hd2_titau2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
+      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2)
+   END IF
+
+   IF (ALLOCATED(hd2_titau1avg)) THEN
+      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1avg)
+         DEALLOCATE(hd2_titau1avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
+      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1avg)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2avg)) THEN
+      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2avg)
+         DEALLOCATE(hd2_titau2avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
+      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2avg)
+   END IF
+
+   IF (ALLOCATED(hd2_zx)) THEN
+      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zx)
+         DEALLOCATE(hd2_zx)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zx)) THEN
+      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zx)
+   END IF
+
+   IF (ALLOCATED(hd2_zy)) THEN
+      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zy)
+         DEALLOCATE(hd2_zy)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zy)) THEN
+      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zy)
+   END IF
+
+!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3575,7 +3802,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ie_ext=1
    js_ext=0
    je_ext=0
-   CALL cal_titau_12_21( config_flags, titau1,           &
+   CALL cal_titau_12_21( config_flags, hd2_titau1,           &
                          xkmh, defor12,                  &
                          nba_mij(ims,kms,jms,P_m12),rho, &
                          is_ext,ie_ext,js_ext,je_ext,    &
@@ -3588,7 +3815,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ie_ext=0
    js_ext=1
    je_ext=0
-   CALL cal_titau_11_22_33( config_flags, titau2,           &
+   CALL cal_titau_11_22_33( config_flags, hd2_titau2,           &
                             tke, xkmh, defor22,             &
                             nba_mij(ims,kms,jms,P_m22),rho, &
                             is_ext, ie_ext, js_ext, je_ext, &
@@ -3600,17 +3827,17 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    DO j = j_start, j_end
    DO k = kts+1,ktf
    DO i = i_start, i_end
-      titau1avg(i,k,j)=0.5*(fnm(k)*(titau1(i+1,k  ,j)+titau1(i,k  ,j))+ &
-                            fnp(k)*(titau1(i+1,k-1,j)+titau1(i,k-1,j)))
-      titau2avg(i,k,j)=0.5*(fnm(k)*(titau2(i,k  ,j-1)+titau2(i,k  ,j))+ &
-                            fnp(k)*(titau2(i,k-1,j-1)+titau2(i,k-1,j)))
+      hd2_titau1avg(i,k,j)=0.5*(fnm(k)*(hd2_titau1(i+1,k  ,j)+hd2_titau1(i,k  ,j))+ &
+                            fnp(k)*(hd2_titau1(i+1,k-1,j)+hd2_titau1(i,k-1,j)))
+      hd2_titau2avg(i,k,j)=0.5*(fnm(k)*(hd2_titau2(i,k  ,j-1)+hd2_titau2(i,k  ,j))+ &
+                            fnp(k)*(hd2_titau2(i,k-1,j-1)+hd2_titau2(i,k-1,j)))
 
 !      tmpzx = 0.25*( zx(i,k,j  )+zx(i+1,k,j  )+ &
 !                     zx(i,k,j-1)+zx(i+1,k,j-1)  )
-      zx_at_v(i, k, j) = 0.125 * (zx(i, k, j) + zx(i + 1, k, j) +     &
+      hd2_zx(i, k, j) = 0.125 * (zx(i, k, j) + zx(i + 1, k, j) +     &
           zx(i, k, j - 1) + zx(i + 1, k, j - 1) + zx(i, k + 1, j) +   &
           zx(i + 1, k + 1, j) + zx(i, k + 1, j - 1) + zx(i + 1, k + 1, j - 1))
-      zy_at_v(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k + 1 , j))
+      hd2_zy(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k + 1 , j))
 
 !     titau1avg(i,k,j)=titau1avg(i,k,j)*tmpzx
 !     titau2avg(i,k,j)=titau2avg(i,k,j)*zy(i,k,j)
@@ -3623,14 +3850,14 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end
    DO i = i_start, i_end
-      titau1avg(i,kts,j)=0.
-      titau1avg(i,ktf+1,j)=0.
-      titau2avg(i,kts,j)=0.
-      titau2avg(i,ktf+1,j)=0.
-      zx_at_v(i, kts, j) = 0.125 * (zx(i, kts, j) + zx(i + 1, kts, j) +     &
+      hd2_titau1avg(i,kts,j)=0.
+      hd2_titau1avg(i,ktf+1,j)=0.
+      hd2_titau2avg(i,kts,j)=0.
+      hd2_titau2avg(i,ktf+1,j)=0.
+      hd2_zx(i, kts, j) = 0.125 * (zx(i, kts, j) + zx(i + 1, kts, j) +     &
           zx(i, kts, j - 1) + zx(i + 1, kts, j - 1) + zx(i, kts + 1, j) + &
           zx(i + 1, kts + 1, j) + zx(i, kts + 1, j - 1) + zx(i + 1, kts + 1, j - 1))
-      zy_at_v(i, kts, j) = 0.5 * (zy(i, kts, j) + zy(i, kts + 1 , j))
+      hd2_zy(i, kts, j) = 0.5 * (zy(i, kts, j) + zy(i, kts + 1 , j))
    ENDDO
    ENDDO
 !
@@ -3643,10 +3870,10 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
       mrdy=msfvy(i,j)*rdy
       tmpdz = (1./rdzw(i,k,j)+1./rdzw(i,k,j-1))/2.
       tendency(i,k,j)=tendency(i,k,j) +    g*tmpdz/dnw(k) *           &
-           (mrdy*(titau2(i,k,j  ) - titau2(i,k,j-1)) +                &
-            mrdx*(titau1(i+1,k,j) - titau1(i  ,k,j)) -                &
-            msfvx(i,j)*zx_at_v(i,k,j)*(titau1avg(i,k+1,j)-titau1avg(i,k,j)) / tmpdz - &
-            msfvy(i,j)*zy_at_v(i,k,j)*(titau2avg(i,k+1,j)-titau2avg(i,k,j)) / tmpdz   &
+           (mrdy*(hd2_titau2(i,k,j  ) - hd2_titau2(i,k,j-1)) +                &
+            mrdx*(hd2_titau1(i+1,k,j) - hd2_titau1(i  ,k,j)) -                &
+            msfvx(i,j)*hd2_zx(i,k,j)*(hd2_titau1avg(i,k+1,j)-hd2_titau1avg(i,k,j)) / tmpdz - &
+            msfvy(i,j)*hd2_zy(i,k,j)*(hd2_titau2avg(i,k+1,j)-hd2_titau2avg(i,k,j)) / tmpdz   &
                                                                   )
 
    ENDDO
@@ -3717,14 +3944,6 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    INTEGER :: i_start, i_end, j_start, j_end
    INTEGER :: is_ext,ie_ext,js_ext,je_ext
 
-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    :: titau1avg, &
-                                                              titau2avg, &
-                                                                 titau1, &
-                                                                 titau2, &
-                                                                 xkxavg, &
-                                                                  rravg, &
-                                                                zx_at_w, &
-                                                                zy_at_w
 ! new
 !                                                                 zxavg, &
 !                                                                 zyavg
@@ -3736,7 +3955,79 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( titau1, titau2, titau1avg, titau2avg, zx_at_w, zy_at_w )
+   IF (ALLOCATED(hd2_titau1)) THEN
+      IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1)
+         DEALLOCATE(hd2_titau1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1)) THEN
+      ALLOCATE(hd2_titau1(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2)) THEN
+      IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2)
+         DEALLOCATE(hd2_titau2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2)) THEN
+      ALLOCATE(hd2_titau2(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2)
+   END IF
+
+   IF (ALLOCATED(hd2_titau1avg)) THEN
+      IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau1avg)
+         DEALLOCATE(hd2_titau1avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
+      ALLOCATE(hd2_titau1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau1avg)
+   END IF
+
+   IF (ALLOCATED(hd2_titau2avg)) THEN
+      IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_titau2avg)
+         DEALLOCATE(hd2_titau2avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
+      ALLOCATE(hd2_titau2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_titau2avg)
+   END IF
+
+   IF (ALLOCATED(hd2_zx)) THEN
+      IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zx)
+         DEALLOCATE(hd2_zx)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zx)) THEN
+      ALLOCATE(hd2_zx(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zx)
+   END IF
+
+   IF (ALLOCATED(hd2_zy)) THEN
+      IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hd2_zy)
+         DEALLOCATE(hd2_zy)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hd2_zy)) THEN
+      ALLOCATE(hd2_zy(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hd2_zy)
+   END IF
+
+!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3777,7 +4068,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ie_ext=1
    js_ext=0
    je_ext=0
-   CALL cal_titau_13_31( config_flags, titau1, defor13,   &
+   CALL cal_titau_13_31( config_flags, hd2_titau1, defor13,   &
                          nba_mij(ims,kms,jms,P_m13),      &
                          xkmv, fnm, fnp, rho,             &
                          is_ext, ie_ext, js_ext, je_ext,  &
@@ -3790,7 +4081,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ie_ext=0
    js_ext=0
    je_ext=1
-   CALL cal_titau_23_32( config_flags, titau2, defor23,   &
+   CALL cal_titau_23_32( config_flags, hd2_titau2, defor23,   &
                          nba_mij(ims,kms,jms,P_m23),      &
                          xkmv, fnm, fnp, rho,             &
                          is_ext, ie_ext, js_ext, je_ext,  &
@@ -3805,12 +4096,12 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    DO j = j_start, j_end
    DO k = kts,ktf
    DO i = i_start, i_end
-      titau1avg(i,k,j)=0.25*(titau1(i+1,k+1,j)+titau1(i,k+1,j)+ &
-                             titau1(i+1,k  ,j)+titau1(i,k  ,j))
-      titau2avg(i,k,j)=0.25*(titau2(i,k+1,j+1)+titau2(i,k+1,j)+ &
-                             titau2(i,k  ,j+1)+titau2(i,k  ,j))
-      zx_at_w(i, k, j) = 0.5 * (zx(i, k, j) + zx(i + 1, k, j))
-      zy_at_w(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k, j + 1))
+      hd2_titau1avg(i,k,j)=0.25*(hd2_titau1(i+1,k+1,j)+hd2_titau1(i,k+1,j)+ &
+                             hd2_titau1(i+1,k  ,j)+hd2_titau1(i,k  ,j))
+      hd2_titau2avg(i,k,j)=0.25*(hd2_titau2(i,k+1,j+1)+hd2_titau2(i,k+1,j)+ &
+                             hd2_titau2(i,k  ,j+1)+hd2_titau2(i,k  ,j))
+      hd2_zx(i, k, j) = 0.5 * (zx(i, k, j) + zx(i + 1, k, j))
+      hd2_zy(i, k, j) = 0.5 * (zy(i, k, j) + zy(i, k, j + 1))
 ! new
 !      tmpzx  =0.25*( zx(i,k  ,j)+zx(i+1,k  ,j)+ &
 !                     zx(i,k+1,j)+zx(i+1,k+1,j)  )
@@ -3828,8 +4119,8 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end
    DO i = i_start, i_end
-      titau1avg(i,ktf+1,j)=0.
-      titau2avg(i,ktf+1,j)=0.
+      hd2_titau1avg(i,ktf+1,j)=0.
+      hd2_titau2avg(i,ktf+1,j)=0.
    ENDDO
    ENDDO
 
@@ -3842,10 +4133,10 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
       mrdy=msfty(i,j)*rdy
 
      tendency(i,k,j)=tendency(i,k,j) +   g/(dn(k)*rdz(i,k,j)) *         &
-           (mrdx*(titau1(i+1,k,j)-titau1(i,k,j))+                       &
-            mrdy*(titau2(i,k,j+1)-titau2(i,k,j))-                       &
-            msfty(i,j)*rdz(i,k,j)*(zx_at_w(i,k,j)*(titau1avg(i,k,j)-titau1avg(i,k-1,j))+ &
-                                   zy_at_w(i,k,j)*(titau2avg(i,k,j)-titau2avg(i,k-1,j))  &
+           (mrdx*(hd2_titau1(i+1,k,j)-hd2_titau1(i,k,j))+                       &
+            mrdy*(hd2_titau2(i,k,j+1)-hd2_titau2(i,k,j))-                       &
+            msfty(i,j)*rdz(i,k,j)*(hd2_zx(i,k,j)*(hd2_titau1avg(i,k,j)-hd2_titau1avg(i,k-1,j))+ &
+                                   hd2_zy(i,k,j)*(hd2_titau2avg(i,k,j)-hd2_titau2avg(i,k-1,j))  &
                                   )                                     &
            )
    ENDDO
@@ -3919,15 +4210,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 
    INTEGER :: i_start, i_end, j_start, j_end
 
-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    ::     H1avg, &
-                                                                  H2avg, &
-                                                                     H1, &
-                                                                     H2, &
-                                                                 xkxavg, &
-                                                                zx_at_m, &
-                                                                zy_at_m
 
-   REAL , DIMENSION( its:ite, kts:kte, jts:jte)            ::  tmptendf
 
    REAL    :: mrdx, mrdy, rcoup
    REAL    :: tmpzx, tmpzy, tmpzeta_z, rdzu, rdzv
@@ -3936,7 +4219,103 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( H1, H2, H1avg, H2avg, xkxavg, zx_at_m, zy_at_m, tmptendf )
+   IF (ALLOCATED(hds_H1avg)) THEN
+      IF (ANY(LBOUND(hds_H1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_H1avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_H1avg)
+         DEALLOCATE(hds_H1avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_H1avg)) THEN
+      ALLOCATE(hds_H1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_H1avg)
+   END IF
+
+   IF (ALLOCATED(hds_H2avg)) THEN
+      IF (ANY(LBOUND(hds_H2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_H2avg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_H2avg)
+         DEALLOCATE(hds_H2avg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_H2avg)) THEN
+      ALLOCATE(hds_H2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_H2avg)
+   END IF
+
+   IF (ALLOCATED(hds_H1)) THEN
+      IF (ANY(LBOUND(hds_H1) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_H1) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_H1)
+         DEALLOCATE(hds_H1)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_H1)) THEN
+      ALLOCATE(hds_H1(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_H1)
+   END IF
+
+   IF (ALLOCATED(hds_H2)) THEN
+      IF (ANY(LBOUND(hds_H2) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_H2) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_H2)
+         DEALLOCATE(hds_H2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_H2)) THEN
+      ALLOCATE(hds_H2(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_H2)
+   END IF
+
+   IF (ALLOCATED(hds_xkxavg)) THEN
+      IF (ANY(LBOUND(hds_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_xkxavg)
+         DEALLOCATE(hds_xkxavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_xkxavg)) THEN
+      ALLOCATE(hds_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_xkxavg)
+   END IF
+
+   IF (ALLOCATED(hds_zx_at_m)) THEN
+      IF (ANY(LBOUND(hds_zx_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_zx_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_zx_at_m)
+         DEALLOCATE(hds_zx_at_m)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_zx_at_m)) THEN
+      ALLOCATE(hds_zx_at_m(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_zx_at_m)
+   END IF
+
+   IF (ALLOCATED(hds_zy_at_m)) THEN
+      IF (ANY(LBOUND(hds_zy_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(hds_zy_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(hds_zy_at_m)
+         DEALLOCATE(hds_zy_at_m)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_zy_at_m)) THEN
+      ALLOCATE(hds_zy_at_m(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(hds_zy_at_m)
+   END IF
+
+   IF (ALLOCATED(hds_tmptendf)) THEN
+      IF (ANY(LBOUND(hds_tmptendf) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(hds_tmptendf) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(hds_tmptendf)
+         DEALLOCATE(hds_tmptendf)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(hds_tmptendf)) THEN
+      ALLOCATE(hds_tmptendf(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(hds_tmptendf)
+   END IF
+
+!$acc data present( hds_H1, hds_H2, hds_H1avg, hds_H2avg, hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf )
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3983,7 +4362,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
-         tmptendf(i,k,j)=tendency(i,k,j)
+         hds_tmptendf(i,k,j)=tendency(i,k,j)
       ENDDO
       ENDDO
       ENDDO
@@ -3995,7 +4374,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    DO j = j_start, j_end
    DO k = kts, ktf
    DO i = i_start, i_end + 1
-      xkxavg(i,k,j)=0.5*(xkhh(i-1,k,j)+xkhh(i,k,j))*0.5*(rho(i-1,k,j)+rho(i,k,j))
+      hds_xkxavg(i,k,j)=0.5*(xkhh(i-1,k,j)+xkhh(i,k,j))*0.5*(rho(i-1,k,j)+rho(i,k,j))
    ENDDO
    ENDDO
    ENDDO
@@ -4004,7 +4383,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    DO j = j_start, j_end
    DO k = kts+1, ktf
    DO i = i_start, i_end + 1
-      H1avg(i,k,j)=0.5*(fnm(k)*(var(i-1,k  ,j)+var(i,k  ,j))+  &
+      hds_H1avg(i,k,j)=0.5*(fnm(k)*(var(i-1,k  ,j)+var(i,k  ,j))+  &
                         fnp(k)*(var(i-1,k-1,j)+var(i,k-1,j)))
    ENDDO
    ENDDO
@@ -4013,10 +4392,10 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end
    DO i = i_start, i_end + 1
-      H1avg(i,kts  ,j)=0.5*(cf1*var(i  ,1,j)+cf2*var(i  ,2,j)+ &
+      hds_H1avg(i,kts  ,j)=0.5*(cf1*var(i  ,1,j)+cf2*var(i  ,2,j)+ &
                             cf3*var(i  ,3,j)+cf1*var(i-1,1,j)+  &
                             cf2*var(i-1,2,j)+cf3*var(i-1,3,j))
-      H1avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
+      hds_H1avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
                             var(i,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1)+ &
                             var(i-1,ktes1,j)+(var(i-1,ktes1,j)- &
                             var(i-1,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1))
@@ -4030,9 +4409,9 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! new
       tmpzx = 0.5*( zx(i,k,j)+ zx(i,k+1,j))
       rdzu = 2./(1./rdzw(i,k,j) + 1./rdzw(i-1,k,j))
-      H1(i,k,j)=-msfux(i,j)*xkxavg(i,k,j)*(                      &
+      hds_H1(i,k,j)=-msfux(i,j)*hds_xkxavg(i,k,j)*(                      &
                  rdx*(var(i,k,j)-var(i-1,k,j)) - tmpzx*         &
-                     (H1avg(i,k+1,j)-H1avg(i,k,j))*rdzu )
+                     (hds_H1avg(i,k+1,j)-hds_H1avg(i,k,j))*rdzu )
 
 !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i-1,j))
 !      H1(i,k,j)=-msfuy(i,j)*xkxavg(i,k,j)*(                         &
@@ -4048,7 +4427,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    DO j = j_start, j_end + 1
    DO k = kts, ktf
    DO i = i_start, i_end
-      xkxavg(i,k,j)=0.5*(xkhh(i,k,j-1)+xkhh(i,k,j))*0.5*(rho(i,k,j-1)+rho(i,k,j))
+      hds_xkxavg(i,k,j)=0.5*(xkhh(i,k,j-1)+xkhh(i,k,j))*0.5*(rho(i,k,j-1)+rho(i,k,j))
    ENDDO
    ENDDO
    ENDDO
@@ -4057,7 +4436,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    DO j = j_start, j_end + 1
    DO k = kts+1,   ktf
    DO i = i_start, i_end
-      H2avg(i,k,j)=0.5*(fnm(k)*(var(i,k  ,j-1)+var(i,k  ,j))+  &
+      hds_H2avg(i,k,j)=0.5*(fnm(k)*(var(i,k  ,j-1)+var(i,k  ,j))+  &
                         fnp(k)*(var(i,k-1,j-1)+var(i,k-1,j)))
    ENDDO
    ENDDO
@@ -4066,10 +4445,10 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end + 1
    DO i = i_start, i_end
-      H2avg(i,kts  ,j)=0.5*(cf1*var(i,1,j  )+cf2*var(i  ,2,j)+ &
+      hds_H2avg(i,kts  ,j)=0.5*(cf1*var(i,1,j  )+cf2*var(i  ,2,j)+ &
                             cf3*var(i,3,j  )+cf1*var(i,1,j-1)+  &
                             cf2*var(i,2,j-1)+cf3*var(i,3,j-1))
-      H2avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
+      hds_H2avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
                             var(i,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1)+ &
                             var(i,ktes1,j-1)+(var(i,ktes1,j-1)- &
                             var(i,ktes2,j-1))*0.5*dnw(ktes1)/dn(ktes1))
@@ -4083,9 +4462,9 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! new
       tmpzy = 0.5*( zy(i,k,j)+ zy(i,k+1,j))
       rdzv = 2./(1./rdzw(i,k,j) + 1./rdzw(i,k,j-1))
-      H2(i,k,j)=-msfvy(i,j)*xkxavg(i,k,j)*(                       &
+      hds_H2(i,k,j)=-msfvy(i,j)*hds_xkxavg(i,k,j)*(                       &
                  rdy*(var(i,k,j)-var(i,k,j-1)) - tmpzy*          &
-                     (H2avg(i ,k+1,j)-H2avg(i,k,j))*rdzv)
+                     (hds_H2avg(i ,k+1,j)-hds_H2avg(i,k,j))*rdzv)
 
 !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i,j-1))
 !      H2(i,k,j)=-msfvy(i,j)*xkxavg(i,k,j)*(                         &
@@ -4099,10 +4478,10 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    DO j = j_start, j_end
    DO k = kts+1, ktf
    DO i = i_start, i_end
-      H1avg(i,k,j)=0.5*(fnm(k)*(H1(i+1,k  ,j)+H1(i,k  ,j))+  &
-                        fnp(k)*(H1(i+1,k-1,j)+H1(i,k-1,j)))
-      H2avg(i,k,j)=0.5*(fnm(k)*(H2(i,k  ,j+1)+H2(i,k  ,j))+  &
-                        fnp(k)*(H2(i,k-1,j+1)+H2(i,k-1,j)))
+      hds_H1avg(i,k,j)=0.5*(fnm(k)*(hds_H1(i+1,k  ,j)+hds_H1(i,k  ,j))+  &
+                        fnp(k)*(hds_H1(i+1,k-1,j)+hds_H1(i,k-1,j)))
+      hds_H2avg(i,k,j)=0.5*(fnm(k)*(hds_H2(i,k  ,j+1)+hds_H2(i,k  ,j))+  &
+                        fnp(k)*(hds_H2(i,k-1,j+1)+hds_H2(i,k-1,j)))
 ! new
 !     zxavg(i,k,j)=fnm(k)*zx(i,k,j)+fnp(k)*zx(i,k-1,j)
 !     zyavg(i,k,j)=fnm(k)*zy(i,k,j)+fnp(k)*zy(i,k-1,j)
@@ -4110,8 +4489,8 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 ! H1avg(i,k,j)=zx*H1avg*zeta_z
 ! H2avg(i,k,j)=zy*H2avg*zeta_z
 
-      zx_at_m(i, k, j) = 0.25*(zx(i,k,j)+ zx(i+1,k,j) + zx(i,k+1,j)+ zx(i+1,k+1,j))
-      zy_at_m(i, k, j) = 0.25*(zy(i,k,j)+ zy(i,k,j+1) + zy(i,k+1,j)+ zy(i,k+1,j+1))
+      hds_zx_at_m(i, k, j) = 0.25*(zx(i,k,j)+ zx(i+1,k,j) + zx(i,k+1,j)+ zx(i+1,k+1,j))
+      hds_zy_at_m(i, k, j) = 0.25*(zy(i,k,j)+ zy(i,k,j+1) + zy(i,k+1,j)+ zy(i,k+1,j+1))
 
 !      H1avg(i,k,j)=H1avg(i,k,j)*tmpzx*zeta_z(i,j)
 !      H2avg(i,k,j)=H2avg(i,k,j)*tmpzy*zeta_z(i,j)
@@ -4122,12 +4501,12 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
 !$acc parallel loop gang vector collapse(2) async(1)
    DO j = j_start, j_end
    DO i = i_start, i_end
-      H1avg(i,kts  ,j)=0.
-      H1avg(i,ktf+1,j)=0.
-      H2avg(i,kts  ,j)=0.
-      H2avg(i,ktf+1,j)=0.
-      zx_at_m(i, kts, j) = 0.25*(zx(i,kts,j)+ zx(i+1,kts,j) + zx(i,kts+1,j)+ zx(i+1,kts+1,j))
-      zy_at_m(i, kts, j) = 0.25*(zy(i,kts,j)+ zy(i,kts,j+1) + zy(i,kts+1,j)+ zy(i,kts+1,j+1))
+      hds_H1avg(i,kts  ,j)=0.
+      hds_H1avg(i,ktf+1,j)=0.
+      hds_H2avg(i,kts  ,j)=0.
+      hds_H2avg(i,ktf+1,j)=0.
+      hds_zx_at_m(i, kts, j) = 0.25*(zx(i,kts,j)+ zx(i+1,kts,j) + zx(i,kts+1,j)+ zx(i+1,kts+1,j))
+      hds_zy_at_m(i, kts, j) = 0.25*(zy(i,kts,j)+ zy(i,kts,j+1) + zy(i,kts+1,j)+ zy(i,kts+1,j+1))
 
    ENDDO
    ENDDO
@@ -4141,10 +4520,10 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
       mrdy=msfty(i,j)*rdy
 
       tendency(i,k,j)=tendency(i,k,j) +   g/(dnw(k)*rdzw(i,k,j)) * &
-           (mrdx*(H1(i+1,k,j)-H1(i  ,k,j)) +                       &
-            mrdy*(H2(i,k,j+1)-H2(i,k,j  )) -                       &
-            msftx(i,j)*zx_at_m(i, k, j)*(H1avg(i,k+1,j)-H1avg(i,k,j))*rdzw(i,k,j) - &
-            msfty(i,j)*zy_at_m(i, k, j)*(H2avg(i,k+1,j)-H2avg(i,k,j))*rdzw(i,k,j)   &
+           (mrdx*(hds_H1(i+1,k,j)-hds_H1(i  ,k,j)) +                       &
+            mrdy*(hds_H2(i,k,j+1)-hds_H2(i,k,j  )) -                       &
+            msftx(i,j)*hds_zx_at_m(i, k, j)*(hds_H1avg(i,k+1,j)-hds_H1avg(i,k,j))*rdzw(i,k,j) - &
+            msfty(i,j)*hds_zy_at_m(i, k, j)*(hds_H2avg(i,k+1,j)-hds_H2avg(i,k,j))*rdzw(i,k,j)   &
            )
    ENDDO
    ENDDO
@@ -4155,8 +4534,8 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
       DO j = j_start, j_end
       DO k = kts,ktf
       DO i = i_start, i_end
-          tendency(i,k,j)=tmptendf(i,k,j)+2.* &
-                          (tendency(i,k,j)-tmptendf(i,k,j))
+          tendency(i,k,j)=hds_tmptendf(i,k,j)+2.* &
+                          (tendency(i,k,j)-hds_tmptendf(i,k,j))
       ENDDO
       ENDDO
       ENDDO
@@ -5744,13 +6123,35 @@ END SUBROUTINE nonlocal_flux
     INTEGER  &
     :: i, j, k, ktf, i_start, i_end, j_start, j_end
 
-    REAL, DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1 )  &
-    :: xkxavg, rhoavg
 
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( xkxavg, rhoavg )
+   IF (ALLOCATED(ct_xkxavg)) THEN
+      IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_xkxavg)
+         DEALLOCATE(ct_xkxavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
+      ALLOCATE(ct_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_xkxavg)
+   END IF
+
+   IF (ALLOCATED(ct_rhoavg)) THEN
+      IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_rhoavg)
+         DEALLOCATE(ct_rhoavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
+      ALLOCATE(ct_rhoavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_rhoavg)
+   END IF
+
+!$acc data present( ct_xkxavg, ct_rhoavg )
     ktf = MIN( kte, kde-1 )
 
 ! Needs one more point in the x and y directions.
@@ -5780,9 +6181,9 @@ END SUBROUTINE nonlocal_flux
     DO j = j_start, j_end
     DO k = kts, ktf
     DO i = i_start, i_end
-      rhoavg(i,k,j) = 0.25 * ( rho(i-1,k,j  ) + rho(i,k,j  ) +  &
+      ct_rhoavg(i,k,j) = 0.25 * ( rho(i-1,k,j  ) + rho(i,k,j  ) +  &
                                rho(i-1,k,j-1) + rho(i,k,j-1) )
-      xkxavg(i,k,j) = rhoavg(i,k,j) *                           &
+      ct_xkxavg(i,k,j) = ct_rhoavg(i,k,j) *                           &
                       0.25 * ( xkx(i-1,k,j  ) + xkx(i,k,j  ) +  &
                                xkx(i-1,k,j-1) + xkx(i,k,j-1) )
     END DO
@@ -5798,7 +6199,7 @@ END SUBROUTINE nonlocal_flux
       DO k = kts, ktf
       DO i = i_start, i_end
 
-        titau(i,k,j) = rhoavg(i,k,j) * mtau(i,k,j)
+        titau(i,k,j) = ct_rhoavg(i,k,j) * mtau(i,k,j)
 
       END DO
       END DO
@@ -5812,8 +6213,8 @@ END SUBROUTINE nonlocal_flux
         DO j = j_start, j_end
         DO k = kts, ktf
         DO i = i_start, i_end
-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
-          mtau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)  / rhoavg(i,k,j)
+          titau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)
+          mtau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)  / ct_rhoavg(i,k,j)
 
         END DO
         END DO
@@ -5826,7 +6227,7 @@ END SUBROUTINE nonlocal_flux
         DO k = kts, ktf
         DO i = i_start, i_end
 
-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
+          titau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)
 
         END DO
         END DO
@@ -5898,13 +6299,35 @@ END SUBROUTINE nonlocal_flux
     INTEGER  &
     :: i, j, k, ktf, i_start, i_end, j_start, j_end
 
-    REAL, DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1 )  &
-    :: xkxavg, rhoavg
 
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( xkxavg, rhoavg )
+   IF (ALLOCATED(ct_xkxavg)) THEN
+      IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_xkxavg)
+         DEALLOCATE(ct_xkxavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
+      ALLOCATE(ct_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_xkxavg)
+   END IF
+
+   IF (ALLOCATED(ct_rhoavg)) THEN
+      IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_rhoavg)
+         DEALLOCATE(ct_rhoavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
+      ALLOCATE(ct_rhoavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_rhoavg)
+   END IF
+
+!$acc data present( ct_xkxavg, ct_rhoavg )
     ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -5934,9 +6357,9 @@ END SUBROUTINE nonlocal_flux
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      rhoavg(i,k,j) = 0.5 * ( fnm(k) * ( rho(i-1,k  ,j) + rho(i,k  ,j) ) + &
+      ct_rhoavg(i,k,j) = 0.5 * ( fnm(k) * ( rho(i-1,k  ,j) + rho(i,k  ,j) ) + &
                               fnp(k) * ( rho(i-1,k-1,j) + rho(i,k-1,j) ) )
-      xkxavg(i,k,j) = rhoavg(i,k,j)  *                                     &
+      ct_xkxavg(i,k,j) = ct_rhoavg(i,k,j)  *                                     &
                       0.5 * ( fnm(k) * ( xkx(i,k  ,j) + xkx(i-1,k  ,j) ) + &
                               fnp(k) * ( xkx(i,k-1,j) + xkx(i-1,k-1,j) ) )
     END DO
@@ -5949,7 +6372,7 @@ END SUBROUTINE nonlocal_flux
       DO j = j_start, j_end
       DO k = kts+1, ktf
       DO i = i_start, i_end
-         titau(i,k,j) = rhoavg(i,k,j) * mtau(i,k,j)
+         titau(i,k,j) = ct_rhoavg(i,k,j) * mtau(i,k,j)
       ENDDO
       ENDDO
       ENDDO
@@ -5963,8 +6386,8 @@ END SUBROUTINE nonlocal_flux
         DO k = kts+1, ktf
         DO i = i_start, i_end
 
-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
-          mtau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)  / rhoavg(i,k,j)
+          titau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)
+          mtau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)  / ct_rhoavg(i,k,j)
 
         ENDDO
         ENDDO
@@ -5977,7 +6400,7 @@ END SUBROUTINE nonlocal_flux
         DO k = kts+1, ktf
         DO i = i_start, i_end
 
-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
+          titau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)
 
         ENDDO
         ENDDO
@@ -6057,13 +6480,35 @@ END SUBROUTINE nonlocal_flux
     INTEGER  &
     :: i, j, k, ktf, i_start, i_end, j_start, j_end
 
-    REAL, DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1 )  &
-    :: xkxavg, rhoavg
 
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( xkxavg, rhoavg )
+   IF (ALLOCATED(ct_xkxavg)) THEN
+      IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_xkxavg)
+         DEALLOCATE(ct_xkxavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
+      ALLOCATE(ct_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_xkxavg)
+   END IF
+
+   IF (ALLOCATED(ct_rhoavg)) THEN
+      IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
+         !$acc exit data delete(ct_rhoavg)
+         DEALLOCATE(ct_rhoavg)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
+      ALLOCATE(ct_rhoavg(its-1:ite+1, kts:kte, jts-1:jte+1))
+      !$acc enter data create(ct_rhoavg)
+   END IF
+
+!$acc data present( ct_xkxavg, ct_rhoavg )
      ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -6093,9 +6538,9 @@ END SUBROUTINE nonlocal_flux
     DO j = j_start, j_end
     DO k = kts+1, ktf
     DO i = i_start, i_end
-      rhoavg(i,k,j) = 0.5 * ( fnm(k) * ( rho(i,k  ,j) + rho(i,k  ,j-1) ) + &
+      ct_rhoavg(i,k,j) = 0.5 * ( fnm(k) * ( rho(i,k  ,j) + rho(i,k  ,j-1) ) + &
                               fnp(k) * ( rho(i,k-1,j) + rho(i,k-1,j-1) ) )
-      xkxavg(i,k,j) = rhoavg(i,k,j)  *                                     &
+      ct_xkxavg(i,k,j) = ct_rhoavg(i,k,j)  *                                     &
                       0.5 * ( fnm(k) * ( xkx(i,k  ,j) + xkx(i,k  ,j-1) ) + &
                               fnp(k) * ( xkx(i,k-1,j) + xkx(i,k-1,j-1) ) )
     END DO
@@ -6109,7 +6554,7 @@ END SUBROUTINE nonlocal_flux
       DO k = kts+1, ktf
       DO i = i_start, i_end
 
-        titau(i,k,j) =  rhoavg(i,k,j) * mtau(i,k,j)
+        titau(i,k,j) =  ct_rhoavg(i,k,j) * mtau(i,k,j)
 
       END DO
       END DO
@@ -6124,8 +6569,8 @@ END SUBROUTINE nonlocal_flux
         DO k = kts+1, ktf
         DO i = i_start, i_end
 
-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
-          mtau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)  / rhoavg(i,k,j)
+          titau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)
+          mtau(i,k,j) = - ct_xkxavg(i,k,j) * defor(i,k,j)  / ct_rhoavg(i,k,j)
 
         END DO
         END DO
@@ -6138,7 +6583,7 @@ END SUBROUTINE nonlocal_flux
         DO k = kts+1, ktf
         DO i = i_start, i_end
 
-          titau(i,k,j) = -  xkxavg(i,k,j) * defor(i,k,j)
+          titau(i,k,j) = -  ct_xkxavg(i,k,j) * defor(i,k,j)
 
         END DO
         END DO
@@ -7243,8 +7688,6 @@ END SUBROUTINE phy_bc
 
 ! Local variables.
 
-    REAL, DIMENSION( its-1:ite, kts:kte, jts-1:jte )  &
-    :: z_at_w
 
     INTEGER  &
     :: i, j, k, i_start, i_end, j_start, j_end, ktf
@@ -7252,7 +7695,19 @@ END SUBROUTINE phy_bc
 ! End declarations.
 !-----------------------------------------------------------------------
 
-!$acc data create( z_at_w )
+   IF (ALLOCATED(cdm_z_at_w)) THEN
+      IF (ANY(LBOUND(cdm_z_at_w) /= (/ its-1, kts, jts-1 /)) .OR. &
+          ANY(UBOUND(cdm_z_at_w) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(cdm_z_at_w)
+         DEALLOCATE(cdm_z_at_w)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(cdm_z_at_w)) THEN
+      ALLOCATE(cdm_z_at_w(its-1:ite, kts:kte, jts-1:jte))
+      !$acc enter data create(cdm_z_at_w)
+   END IF
+
+!$acc data present( cdm_z_at_w )
     ktf = MIN( kte, kde-1 )
 
 ! Bug fix, WCS, 22 april 2002.
@@ -7283,26 +7738,26 @@ END SUBROUTINE phy_bc
 ! Bug fix, WCS, 22 april 2002
 
       DO i = i_start, i_end
-        z_at_w(i,k,j) = ( ph(i,k,j) + phb(i,k,j) ) / g
+        cdm_z_at_w(i,k,j) = ( ph(i,k,j) + phb(i,k,j) ) / g
       END DO
       END DO
 
       DO k = 1, ktf
       DO i = i_start, i_end
-        rdzw(i,k,j) = 1.0 / ( z_at_w(i,k+1,j) - z_at_w(i,k,j) )
+        rdzw(i,k,j) = 1.0 / ( cdm_z_at_w(i,k+1,j) - cdm_z_at_w(i,k,j) )
       END DO
       END DO
 
       DO k = 2, ktf
       DO i = i_start, i_end
-        rdz(i,k,j) = 2.0 / ( z_at_w(i,k+1,j) - z_at_w(i,k-1,j) )
+        rdz(i,k,j) = 2.0 / ( cdm_z_at_w(i,k+1,j) - cdm_z_at_w(i,k-1,j) )
       END DO
       END DO
 
 ! Bug fix, WCS, 22 april 2002; added the following code
 
       DO i = i_start, i_end
-        rdz(i,1,j) = 2./(z_at_w(i,2,j)-z_at_w(i,1,j))
+        rdz(i,1,j) = 2./(cdm_z_at_w(i,2,j)-cdm_z_at_w(i,1,j))
       END DO
 
     END DO

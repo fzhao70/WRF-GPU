@@ -97,7 +97,7 @@
 !local variables and arrays:
  logical:: do_microp_re,l_snow,l_graupel
  integer:: i,j,k,ic
- integer:: ni,nk,njchunk,ncol,jstart,jend
+ integer:: ni,nk,nj,nchunk,njchunk,ncol,ncolc,jstart,jend
 
 !--- GPU port: target number of (column x level) points handled by one call to
 !    mp_wsm6_run.  The (i,j) plane is flattened into a single column index so the
@@ -127,20 +127,24 @@
  nk = kte-kts+1
  njchunk = max(1,nck_target/max(ni*nk,1))
  njchunk = min(njchunk,jte-jts+1)
+ nj     = jte-jts+1
+ nchunk = (nj+njchunk-1)/njchunk
+ njchunk = (nj+nchunk-1)/nchunk
+ ncolc = ni*njchunk
 
  j_chunk_loop: do jstart = jts,jte,njchunk
 
     jend = min(jstart+njchunk-1,jte)
     ncol = ni*(jend-jstart+1)
 
-    allocate(rain_hv(ncol),rainncv_hv(ncol),sr_hv(ncol))
-    allocate(snow_hv(ncol),snowncv_hv(ncol))
-    allocate(graupel_hv(ncol),graupelncv_hv(ncol))
-    allocate(t_hv(ncol,kts:kte),den_hv(ncol,kts:kte),p_hv(ncol,kts:kte),delz_hv(ncol,kts:kte))
-    allocate(qv_hv(ncol,kts:kte),qc_hv(ncol,kts:kte),qi_hv(ncol,kts:kte))
-    allocate(qr_hv(ncol,kts:kte),qs_hv(ncol,kts:kte),qg_hv(ncol,kts:kte))
+    allocate(rain_hv(ncolc),rainncv_hv(ncolc),sr_hv(ncolc))
+    allocate(snow_hv(ncolc),snowncv_hv(ncolc))
+    allocate(graupel_hv(ncolc),graupelncv_hv(ncolc))
+    allocate(t_hv(ncolc,kts:kte),den_hv(ncolc,kts:kte),p_hv(ncolc,kts:kte),delz_hv(ncolc,kts:kte))
+    allocate(qv_hv(ncolc,kts:kte),qc_hv(ncolc,kts:kte),qi_hv(ncolc,kts:kte))
+    allocate(qr_hv(ncolc,kts:kte),qs_hv(ncolc,kts:kte),qg_hv(ncolc,kts:kte))
 #if(WRF_CHEM == 1)
-    allocate(rainprod_hv(ncol,kts:kte),evapprod_hv(ncol,kts:kte))
+    allocate(rainprod_hv(ncolc,kts:kte),evapprod_hv(ncolc,kts:kte))
 #endif
 
 !--- pack (i,j) -> flat column index, on the device:
@@ -162,6 +166,21 @@
           enddo
        enddo
     enddo
+!$acc parallel loop gang vector collapse(2)
+    do k = kts,kte
+       do ic = ncol+1,ncolc
+          den_hv(ic,k) = den_hv(ncol,k)
+          p_hv(ic,k) = p_hv(ncol,k)
+          delz_hv(ic,k) = delz_hv(ncol,k)
+          t_hv(ic,k) = t_hv(ncol,k)
+          qv_hv(ic,k) = qv_hv(ncol,k)
+          qc_hv(ic,k) = qc_hv(ncol,k)
+          qi_hv(ic,k) = qi_hv(ncol,k)
+          qr_hv(ic,k) = qr_hv(ncol,k)
+          qs_hv(ic,k) = qs_hv(ncol,k)
+          qg_hv(ic,k) = qg_hv(ncol,k)
+       enddo
+    enddo
 
 !$acc parallel loop gang vector collapse(2) private(ic)
     do j = jstart,jend
@@ -172,6 +191,12 @@
           if(l_graupel) graupel_hv(ic) = graupel(i,j)
        enddo
     enddo
+!$acc parallel loop gang vector
+    do ic = ncol+1,ncolc
+       rain_hv(ic) = rain_hv(ncol)
+       if(l_snow)    snow_hv(ic)    = snow_hv(ncol)
+       if(l_graupel) graupel_hv(ic) = graupel_hv(ncol)
+    enddo
 
 !--- call to cloud microphysics scheme:
     call mp_wsm6_run(t=t_hv,q=qv_hv,qc=qc_hv,qi=qi_hv,qr=qr_hv,qs=qs_hv,qg=qg_hv, &
@@ -180,7 +205,7 @@
                  xlf0=xlf0,den0=den0,denr=denr,cliq=cliq,cice=cice,psat=psat,     &
                  rain=rain_hv,rainncv=rainncv_hv,sr=sr_hv,snow=snow_hv,           &
                  snowncv=snowncv_hv,graupel=graupel_hv,graupelncv=graupelncv_hv,  &
-                 its=1,ite=ncol,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg       &
+                 its=1,ite=ncolc,kts=kts,kte=kte,errmsg=errmsg,errflg=errflg       &
 #if(WRF_CHEM == 1)
                  ,rainprod2d=rainprod_hv,evapprod2d=evapprod_hv                   &
 #endif
@@ -249,7 +274,7 @@
 !    re_cloud/re_ice/re_snow untouched, so the whole block is skipped in that case
 !    (this is what avoids dragging the slab arrays back to the host every step).
      if(do_microp_re) then
-        allocate(re_qc_hv(ncol,kts:kte),re_qi_hv(ncol,kts:kte),re_qs_hv(ncol,kts:kte))
+        allocate(re_qc_hv(ncolc,kts:kte),re_qi_hv(ncolc,kts:kte),re_qs_hv(ncolc,kts:kte))
 !$acc parallel loop gang vector collapse(3) private(ic)
         do j = jstart,jend
         do k = kts,kte
@@ -262,10 +287,19 @@
            enddo
         enddo
         enddo
+!$acc parallel loop gang vector collapse(2)
+        do k = kts,kte
+           do ic = ncol+1,ncolc
+              t_hv(ic,k) = t_hv(ncol,k)
+              re_qc_hv(ic,k) = re_qc_hv(ncol,k)
+              re_qi_hv(ic,k) = re_qi_hv(ncol,k)
+              re_qs_hv(ic,k) = re_qs_hv(ncol,k)
+           enddo
+        enddo
 
         call  mp_wsm6_effectRad_run(do_microp_re,t_hv,qc_hv,qi_hv,qs_hv,den_hv,qmin,t0c, &
                       re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
-                      re_qi_hv,re_qs_hv,1,ncol,kts,kte,errmsg,errflg)
+                      re_qi_hv,re_qs_hv,1,ncolc,kts,kte,errmsg,errflg)
 
 !$acc parallel loop gang vector collapse(3) private(ic)
         do j = jstart,jend

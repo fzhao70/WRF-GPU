@@ -13921,6 +13921,12 @@ use mcica_subcol_gen_lw, only: mcica_subcol_lw
     integer , save    :: nlayers    
     real, PARAMETER :: deltap = 4.  ! Pressure interval for buffer layer in mb
     
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cldfmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_clwpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_ciwpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cswpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_taucmcl
+
 CONTAINS
 
 !------------------------------------------------------------------
@@ -14211,11 +14217,6 @@ CONTAINS
                                                          reicmcl, &
                                                          resnmcl
     real, dimension( nbndlw, max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::        taucld
-    real, dimension( ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers )  ::        cldfmcl, &
-                                                         clwpmcl, &
-                                                         ciwpmcl, &
-                                                         cswpmcl, &
-                                                         taucmcl
     real, dimension( max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers, nbndlw )  ::           tauaer
 
 ! Output arrays contain extra layer from model top to TOA
@@ -14381,6 +14382,66 @@ CONTAINS
                   266.13,263.96,261.54,258.93,256.15,253.23,      &
                   249.89,246.67,243.48,240.25,236.66,233.86/    
 !------------------------------------------------------------------
+    IF (ALLOCATED(lwr_cldfmcl)) THEN
+      IF (ANY(LBOUND(lwr_cldfmcl) /= (/ 1, 1, kts /)) .OR. &
+          ANY(UBOUND(lwr_cldfmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
+        !$acc exit data delete(lwr_cldfmcl)
+        DEALLOCATE(lwr_cldfmcl)
+      END IF
+    END IF
+    IF (.NOT. ALLOCATED(lwr_cldfmcl)) THEN
+      ALLOCATE(lwr_cldfmcl(1:ngptlw, 1:max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers))
+      !$acc enter data create(lwr_cldfmcl)
+    END IF
+
+    IF (ALLOCATED(lwr_clwpmcl)) THEN
+      IF (ANY(LBOUND(lwr_clwpmcl) /= (/ 1, 1, kts /)) .OR. &
+          ANY(UBOUND(lwr_clwpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
+        !$acc exit data delete(lwr_clwpmcl)
+        DEALLOCATE(lwr_clwpmcl)
+      END IF
+    END IF
+    IF (.NOT. ALLOCATED(lwr_clwpmcl)) THEN
+      ALLOCATE(lwr_clwpmcl(1:ngptlw, 1:max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers))
+      !$acc enter data create(lwr_clwpmcl)
+    END IF
+
+    IF (ALLOCATED(lwr_ciwpmcl)) THEN
+      IF (ANY(LBOUND(lwr_ciwpmcl) /= (/ 1, 1, kts /)) .OR. &
+          ANY(UBOUND(lwr_ciwpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
+        !$acc exit data delete(lwr_ciwpmcl)
+        DEALLOCATE(lwr_ciwpmcl)
+      END IF
+    END IF
+    IF (.NOT. ALLOCATED(lwr_ciwpmcl)) THEN
+      ALLOCATE(lwr_ciwpmcl(1:ngptlw, 1:max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers))
+      !$acc enter data create(lwr_ciwpmcl)
+    END IF
+
+    IF (ALLOCATED(lwr_cswpmcl)) THEN
+      IF (ANY(LBOUND(lwr_cswpmcl) /= (/ 1, 1, kts /)) .OR. &
+          ANY(UBOUND(lwr_cswpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
+        !$acc exit data delete(lwr_cswpmcl)
+        DEALLOCATE(lwr_cswpmcl)
+      END IF
+    END IF
+    IF (.NOT. ALLOCATED(lwr_cswpmcl)) THEN
+      ALLOCATE(lwr_cswpmcl(1:ngptlw, 1:max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers))
+      !$acc enter data create(lwr_cswpmcl)
+    END IF
+
+    IF (ALLOCATED(lwr_taucmcl)) THEN
+      IF (ANY(LBOUND(lwr_taucmcl) /= (/ 1, 1, kts /)) .OR. &
+          ANY(UBOUND(lwr_taucmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
+        !$acc exit data delete(lwr_taucmcl)
+        DEALLOCATE(lwr_taucmcl)
+      END IF
+    END IF
+    IF (.NOT. ALLOCATED(lwr_taucmcl)) THEN
+      ALLOCATE(lwr_taucmcl(1:ngptlw, 1:max(ite-its+1, RRTMG_LW_COLMAX), kts:nlayers))
+      !$acc enter data create(lwr_taucmcl)
+    END IF
+
 #if ( WRF_CHEM == 1 )
       IF ( aer_ra_feedback == 1) then
       IF ( .NOT. &
@@ -15492,23 +15553,23 @@ CONTAINS
                           play(ic:ic,:), cldfrac(ic:ic,:), ciwpth(ic:ic,:), clwpth(ic:ic,:), &
                           cswpth(ic:ic,:), rei(ic:ic,:), rel(ic:ic,:), res(ic:ic,:), taucld(:,ic:ic,:), &
                           hgt(ic:ic,:), idcor, juldat, xlat_b(ic:ic), &
-                          cldfmcl(:,ic:ic,:), ciwpmcl(:,ic:ic,:), clwpmcl(:,ic:ic,:), &
-                          cswpmcl(:,ic:ic,:), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
-                          taucmcl(:,ic:ic,:), mcica_ierr)
+                          lwr_cldfmcl(:,ic:ic,:), lwr_ciwpmcl(:,ic:ic,:), lwr_clwpmcl(:,ic:ic,:), &
+                          lwr_cswpmcl(:,ic:ic,:), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
+                          lwr_taucmcl(:,ic:ic,:), mcica_ierr)
                if (mcica_ierr .ne. 0) exit
             enddo
          else
             call mcica_subcol_lw(iplon, nbatch, nlay, icld, permuteseed, irng, play, &
                           cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
                           hgt, idcor, juldat, xlat_b(1:nbatch), &
-                          cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
+                          lwr_cldfmcl, lwr_ciwpmcl, lwr_clwpmcl, lwr_cswpmcl, reicmcl, relqmcl, resnmcl, lwr_taucmcl, &
                           mcica_ierr)
          endif
 #else
          call mcica_subcol_lw(iplon, nbatch, nlay, icld, permuteseed, irng, play, &
                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, &
                        hgt, idcor, juldat, xlat_b(1:nbatch), &
-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, taucmcl, &
+                       lwr_cldfmcl, lwr_ciwpmcl, lwr_clwpmcl, lwr_cswpmcl, reicmcl, relqmcl, resnmcl, lwr_taucmcl, &
                        mcica_ierr)
 #endif
 ! PHASE RRTMG: mcica_subcol_lw no longer aborts internally. Raise on the host, same fatality.
@@ -15542,9 +15603,9 @@ CONTAINS
              n2ovmr(ic0:ic1,:), o2vmr(ic0:ic1,:), &
              cfc11vmr(ic0:ic1,:), cfc12vmr(ic0:ic1,:), cfc22vmr(ic0:ic1,:), &
              ccl4vmr(ic0:ic1,:), emis(ic0:ic1,:), &
-             inflglw ,iceflglw,liqflglw, cldfmcl(:,ic0:ic1,:), &
-             taucmcl(:,ic0:ic1,:), ciwpmcl(:,ic0:ic1,:), clwpmcl(:,ic0:ic1,:), &
-             cswpmcl(:,ic0:ic1,:), reicmcl(ic0:ic1,:), relqmcl(ic0:ic1,:), resnmcl(ic0:ic1,:), &
+             inflglw ,iceflglw,liqflglw, lwr_cldfmcl(:,ic0:ic1,:), &
+             lwr_taucmcl(:,ic0:ic1,:), lwr_ciwpmcl(:,ic0:ic1,:), lwr_clwpmcl(:,ic0:ic1,:), &
+             lwr_cswpmcl(:,ic0:ic1,:), reicmcl(ic0:ic1,:), relqmcl(ic0:ic1,:), resnmcl(ic0:ic1,:), &
              tauaer(ic0:ic1,:,:), &
              uflx, dflx, hr, uflxc, dflxc, hrc, &
              uflxcln, dflxcln, calc_clean_atm_diag, rrtmg_lw_ierr, ic0 )

@@ -1,0 +1,61 @@
+#!/bin/bash
+#PBS -N p20_b10_7d
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_whole_fix_20260929/gpu7day_5km_b10/logs/run.pbs.log
+#
+# Phase 20 (W4): 5 km 4xA100 7-day run on track B10 (persistent per-call scratch); expected byte-identical to the COMB2 7-day run
+# (phase19 gpu7day_5km_comb2; OVH is byte identical to COMB2). (Header of the COMB2 script follows.)
+# Phase 19: 5 km 4xA100 7-day run on COMB2 (IPC+NMHOST+YSU2+RADCP+HALO); expected byte-identical to gpu7day_5km_final3 (production source).
+# Why: N16 verification before staging; expected byte-identical wrfout to gpu7day_5km_head (HEAD) and
+# the same RMSE ratios against ref480_7day.  (Original header of the HEAD script follows.)
+# Why: HEAD verification against the pristine WRF 4.8.0 CPU 7-day reference (ref480_7day) and against
+# the S2 GPU 7-day run (gpu7day_5km), before HEAD is staged into the production arms.
+# (Original header of the S2 script follows.)
+# Why: the 2026-09-22 run's wrfout files are gone from real_case_5km_derecho_4a100/runs/7day; this
+# run is (a) the ra_lag_opt=0 reference for R-LAG and (b) the "GPU vs CPU of the same source" cloud
+# measurement (compare with the 4.8.0 CPU 7-day reference, ref480_7day).  Same launch, namelist
+# template and substitutions as real_case_5km_derecho_4a100/run_7day.pbs segment 0, but it takes no
+# arm lock, writes nothing in the arm directory and does not touch chain/state.txt.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P18="$ROOT/diagnostics/phase18_full_optimization_20260923"
+CASE="$ROOT/real_case_5km_derecho_4a100"
+EXE="$ROOT/diagnostics/phase20_whole_fix_20260929/tracks/B10/bin/wrf.exe"
+SHA=$(awk '$2=="wrf.exe"{print $1}' "$ROOT/diagnostics/phase20_whole_fix_20260929/tracks/B10/bin/SHA256SUMS")
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+LOG="$ROOT/diagnostics/phase20_whole_fix_20260929/gpu7day_5km_b10/logs/run.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE: $(hostname)"; nvidia-smi --query-gpu=index,name --format=csv,noheader | tee "$LOG/gpus.txt"
+grep -q A100 "$LOG/gpus.txt" || exit 1
+D="$ROOT/diagnostics/phase20_whole_fix_20260929/gpu7day_5km_b10/run"; mkdir -p "$D"; cd "$D" || exit 1
+for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+cp "$EXE" wrf.exe; [[ $(sha256sum wrf.exe | cut -d' ' -f1) == "$SHA" ]] || { echo 'binary hash' >&2; exit 1; }
+sed -e 's/@SEG_HOURS@/168/' -e 's/@RESTART@/.false./' -e 's/@SY@/2020/' -e 's/@SM@/07/' -e 's/@SD@/15/' -e 's/@SH@/00/' \
+    "$CASE/namelist.input.7day" > namelist.input
+! grep -q '@' namelist.input || { echo 'placeholder left' >&2; exit 1; }
+grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda on' >&2; exit 1; }
+cp namelist.input "$LOG/"
+grep -E '^ (restart|run_hours|start_day|use_adaptive_time_step|nproc_x|nproc_y|nio_tasks_per_group) ' namelist.input
+t0=$(date +%s)
+echo "NVCOMPILER_ACC_POOL_THRESHOLD=${NVCOMPILER_ACC_POOL_THRESHOLD:-unset}"
+mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+rc=$?; echo "WRF exit $rc   wall $(( $(date +%s)-t0 )) s"
+grep -q 'SUCCESS COMPLETE WRF' rsl.out.0000 rsl.error.0000 && echo SUCCESS || { tail -40 rsl.error.0000; exit 1; }
+cp rsl.out.0000 rsl.error.0000 "$LOG/"
+ls wrfout_d01_* | wc -l | sed 's/^/wrfout files: /'
+
+# Frame-exact identity against the COMB2 7-day run (same run length, same file split).
+REF="$ROOT/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run"
+n=0; bad=0
+for f in wrfout_d01_*; do n=$((n+1)); cmp -s "$f" "$REF/$f" || { bad=$((bad+1)); echo "DIFFER $f"; }; done
+echo "IDENTITY vs COMB2 7-day: $((n-bad))/$n byte-identical"
+echo "JOB END: $(date)"
