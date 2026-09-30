@@ -20,7 +20,7 @@ import numpy as np
 from netCDF4 import Dataset
 
 P20 = '/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929'
-OPTS = ['33', '11', '22', '44', '55', '66', '77', '88i1']
+OPTS = os.environ.get('OPTS', '33,11,22,44,55,66,77,88i1').split(',')   # '33' is always the base
 # fields present in both outputs (the CPU build writes no HFX/LH/GRDFLX/SMOIS): fluxes via QFX and
 # the ACHFX/ACLHF accumulations, soil water via SH2O (layers 1 and 4)
 FIELDS = ['T2', 'Q2', 'PSFC', 'TSK', 'QFX', 'ACHFX', 'ACLHF', 'SH2O1', 'SH2O4', 'SFROFF', 'UDROFF',
@@ -67,7 +67,8 @@ def main():
         for o in OPTS:
             p = os.path.join(d, f'p48_{o}')
             if os.path.isdir(p): pert[o] = index(os.path.join(p, 'wrfout_d01_*'))
-    cpu = {o: index(f'{P20}/verify48/cpu_r{o}/wrfout_d01_*') for o in OPTS}
+    cpudir = lambda o: f'{P20}/verify48/cpu_r{o}' if os.path.isdir(f'{P20}/verify48/cpu_r{o}') else f'{P20}/verify48/cpu_{o}'
+    cpu = {o: index(f'{cpudir(o)}/wrfout_d01_*') for o in OPTS}
     try:
         cpup = index(f'{P20}/verify48/cpu_r33_pert/wrfout_d01_*') if os.environ.get('CPU_FLOOR', '1') == '1' else {}
     except OSError:

@@ -18,7 +18,7 @@ set -uo pipefail
 P20=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929
 CASE=$P20/cases/land5km_wet
 EXE=/glade/derecho/scratch/srahimi/wrf480/WRF/main/wrf.exe
-: "${ARM:?}" "${RUNSRF:?}" "${RUNSUB:?}"; INFDV=${INFDV:-0}; INPUTS=${INPUTS:-inputs}
+: "${ARM:?}" "${RUNSRF:?}" "${RUNSUB:?}"; INFDV=${INFDV:-0}; INPUTS=${INPUTS:-inputs}; RAD=${RAD:-3}
 [[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
 D=$P20/verify48/cpu_$ARM; rm -rf "$D"; mkdir -p "$D"
 exec > >(tee "$D/job.log") 2>&1
@@ -35,9 +35,9 @@ for f in "$CASE"/run/*; do
   ln -sfn "$(readlink -f "$f")" "$D/$b"
 done
 ln -sfn "$CASE/$INPUTS/wrfinput_d01" "$D/wrfinput_d01"; ln -sfn "$CASE/$INPUTS/wrflowinp_d01" "$D/wrflowinp_d01"
-python3 - "$CASE/namelist.input" "$D/namelist.input" "$RUNSRF" "$RUNSUB" "$INFDV" <<'PY' || exit 1
+python3 - "$CASE/namelist.input" "$D/namelist.input" "$RUNSRF" "$RUNSUB" "$INFDV" "$RAD" <<'PY' || exit 1
 import re, sys
-src, dst, rs, rb, inf = sys.argv[1:]
+src, dst, rs, rb, inf, rad = sys.argv[1:]
 t = open(src).read()
 def put(k, v, grp):
     global t
@@ -51,7 +51,7 @@ for k, v in [('run_hours', '48,'), ('run_minutes', '0,'), ('history_interval', '
     put(k, v, 'time_control')
 for k, v in [('nproc_x', '-1,'), ('nproc_y', '-1,'), ('nio_tasks_per_group', '0,'), ('nio_groups', '1,')]:
     put(k, v, 'domains' if k.startswith('nproc') else 'namelist_quilt')
-for k, v in [('opt_runsrf', rs + ','), ('opt_runsub', rb + ','), ('opt_infdv', inf + ',')]:
+for k, v in [('opt_runsrf', rs + ','), ('opt_runsub', rb + ','), ('opt_infdv', inf + ','), ('opt_rad', rad)]:
     put(k, v, 'noah_mp')
 open(dst, 'w').write(t)
 PY

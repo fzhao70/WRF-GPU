@@ -17,10 +17,18 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
 ! Driver layer modules
   USE module_domain
   USE module_configure
-  USE module_dm, ONLY : wrf_dm_maxval, wrf_dm_minval, wrf_dm_mintile_double, wrf_dm_tile_val_int, wrf_dm_maxtile_real
+  USE module_dm, ONLY : wrf_dm_maxval, wrf_dm_minval, wrf_dm_mintile_double, wrf_dm_tile_val_int, &
+#if defined(DM_PARALLEL) && !defined(STUBMPI)
+                       ntasks, &
+#endif
+                       wrf_dm_maxtile_real
   USE module_bc_em
 
   IMPLICIT NONE
+
+#if defined(DM_PARALLEL) && !defined(STUBMPI)
+  INCLUDE "mpif.h"
+#endif
 
   TYPE(domain) , TARGET , INTENT(INOUT)      :: grid
   TYPE (grid_config_rec_type) , INTENT(IN)   :: config_flags
@@ -247,6 +255,58 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
   dt = real_time(dtInterval)
 
 #ifdef DM_PARALLEL
+#ifndef STUBMPI
+  BLOCK
+    DOUBLE PRECISION :: local_values(6), rank_values(6,ntasks), cfl
+    INTEGER :: i, comm, ierr
+    EXTERNAL :: wrf_get_dm_communicator
+
+    CALL WRFU_TimeIntervalGet(dtInterval,Sn=dt_num,Sd=dt_den,S=dt_whole)
+    local_values(1) = dt
+    local_values(2) = DBLE(dt_num)
+    local_values(3) = DBLE(dt_den)
+    local_values(4) = DBLE(dt_whole)
+    local_values(5) = DBLE(grid%max_vert_cfl)
+    local_values(6) = DBLE(grid%max_horiz_cfl)
+    CALL wrf_get_dm_communicator ( comm )
+    CALL mpi_allgather ( local_values, 6, MPI_DOUBLE_PRECISION, &
+                        rank_values, 6, MPI_DOUBLE_PRECISION, comm, ierr )
+
+    ! Keep the wrappers' rank order and strict comparisons, including ties.
+    dt = rank_values(1,1)
+    tile = 1
+    DO i = 2, ntasks
+      IF ( rank_values(1,i) .LT. dt ) THEN
+        tile = i
+        dt = rank_values(1,i)
+      END IF
+    END DO
+    dt_num = INT(rank_values(2,tile))
+    dt_den = INT(rank_values(3,tile))
+    dt_whole = INT(rank_values(4,tile))
+    CALL WRFU_TimeIntervalSet(dtInterval, Sn = dt_whole*dt_den + dt_num, Sd = dt_den)
+
+    cfl = rank_values(5,1)
+    tile = 1
+    DO i = 2, ntasks
+      IF ( rank_values(5,i) .GT. cfl ) THEN
+        tile = i
+        cfl = rank_values(5,i)
+      END IF
+    END DO
+    grid%max_vert_cfl = REAL(cfl)
+
+    cfl = rank_values(6,1)
+    tile = 1
+    DO i = 2, ntasks
+      IF ( rank_values(6,i) .GT. cfl ) THEN
+        tile = i
+        cfl = rank_values(6,i)
+      END IF
+    END DO
+    grid%max_horiz_cfl = REAL(cfl)
+  END BLOCK
+#else
   call wrf_dm_mintile_double(dt, tile)
   CALL WRFU_TimeIntervalGet(dtInterval,Sn=dt_num,Sd=dt_den,S=dt_whole)
   call wrf_dm_tile_val_int(dt_num, tile)
@@ -256,6 +316,7 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
 
   call wrf_dm_maxtile_real(grid%max_vert_cfl, tile)
   call wrf_dm_maxtile_real(grid%max_horiz_cfl, tile)
+#endif
 #endif
 
   if ((grid%nested) .and. (grid%adapt_step_using_child)) then 

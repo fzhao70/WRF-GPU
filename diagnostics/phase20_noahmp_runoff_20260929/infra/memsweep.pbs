@@ -1,0 +1,64 @@
+#!/bin/bash
+#PBS -N p20_mem
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/logs/memsweep.pbs.log
+#
+# GPU memory / GPU count sweep for the README sizing table (phase 20).
+#   qsub -v RES=5km,GPUS="1 2 4" infra/memsweep.pbs
+#   qsub -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB -v RES=1km,GPUS=8 infra/memsweep.pbs
+# Production binary (21d319b2) and the production namelist of real_case_<RES>_derecho_4a100 (1 km 8 GPU:
+# real_case_1km_derecho_8a100); only nproc_x/nproc_y, run length and history interval change.
+# nvidia-smi samples every GPU of every node every second; the report is the peak memory.used per GPU and
+# the mean/median whole-step time (first 3 steps dropped).  Runs live under cases/memsweep/; nothing is
+# written to the production case directories.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P20=$ROOT/diagnostics/phase20_noahmp_runoff_20260929
+BIN=$ROOT/real_case_multires_derecho_build/bin
+: "${RES:?RES=5km|2.5km|1km}" "${GPUS:?GPUS=\"1 2 4\" or 8}"; MINUTES=${MINUTES:-10}
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+OUT=$P20/cases/memsweep/${RES}_${PBS_JOBID%%.*}; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+echo "NODES: $(sort -u $PBS_NODEFILE | tr '\n' ' ')  $(date)"; ( cd $BIN && sha256sum -c SHA256SUMS ) | grep wrf.exe
+declare -A DECOMP=([1]="1 1" [2]="2 1" [4]="2 2" [8]="4 2")
+for n in $GPUS; do
+  SRC=$ROOT/real_case_${RES}_derecho_4a100; [[ $n == 8 ]] && SRC=$ROOT/real_case_${RES}_derecho_8a100
+  d=$OUT/g$n; mkdir -p "$d"; cd "$d" || exit 1
+  for f in "$SRC"/run/*; do b=$(basename "$f"); case $b in namelist.*|wrf.exe|wrfout_*|wrfrst_*|rsl.*) ;; *) ln -sfn "$(readlink -f "$f")" "$b";; esac; done
+  read -r px py <<< "${DECOMP[$n]}"
+  sed -e "s/^ nproc_x .*/ nproc_x = $px,/" -e "s/^ nproc_y .*/ nproc_y = $py,/" \
+      -e "s/^ run_hours .*/ run_hours = 0,/" -e "s/^ run_minutes .*/ run_minutes = $MINUTES,/" \
+      -e "s/^ run_days .*/ run_days = 0,/" -e "s/^ history_interval .*/ history_interval = $MINUTES, 360, 360, 360,/" \
+      "$SRC/namelist.input" > namelist.input
+  nio=$(awk -F= '/^ *nio_tasks_per_group/{gsub(/[ ,]/,"",$2); print $2}' namelist.input)
+  cp "$BIN/wrf.exe" .
+  source "$SRC/environment.sh" >/dev/null 2>&1
+  NGPU_NODE=$(( n < 4 ? n : 4 )); RANKS=$(( n + (nio > 0 ? 1 : 0) ))
+  export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=$NGPU_NODE
+  export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+  export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+  for h in $(sort -u $PBS_NODEFILE); do
+    ssh -o StrictHostKeyChecking=no "$h" "nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total --format=csv,noheader,nounits -l 1" > "$d/mem_${h%%.*}.csv" 2>/dev/null &
+  done
+  sleep 2; t0=$(date +%s)
+  MAP="--map-by slot"; [[ $n == 8 ]] && MAP="--map-by ppr:4:node"
+  timeout 3000 mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -x WRF_NGPU -x ACC_DEVICE_TYPE -x NVCOMPILER_ACC_DEVICE_TYPE \
+      -x NVCOMPILER_ACC_CUDA_HEAPSIZE -x TMPDIR -x TMP -x TEMP -x CUDA_CACHE_PATH --bind-to core $MAP -n $RANKS \
+      "$SRC/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 < /dev/null
+  rc=$?; wall=$(( $(date +%s) - t0 )); sleep 2
+  for h in $(sort -u $PBS_NODEFILE); do ssh "$h" "pkill -u $USER -f 'nvidia-smi --query-gpu'" 2>/dev/null; done; wait 2>/dev/null
+  tf=rsl.error.0000; [[ $(grep -c 'Timing for main' $tf 2>/dev/null) -gt 0 ]] || tf=rsl.out.0000
+  steps=$(grep 'Timing for main' $tf | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' | tail -n +4 | sort -n | \
+          awk '{a[NR]=$1; s+=$1} END{if(NR) printf "n=%d mean=%.4f median=%.4f", NR, s/NR, a[int(NR/2)+1]}')
+  peak=$(cat mem_*.csv | awk -F', ' '{if($3>m[$2])m[$2]=$3; t=$4} END{for(i in m) printf "gpu%s=%dMiB ", i, m[i]; printf "(total %sMiB)", t}')
+  oom=$(grep -il 'out of memory' rsl.* wrf.log 2>/dev/null | head -1)
+  printf 'RESULT %s g%s decomp %sx%s ranks %s rc=%s wall=%ss success=%s steps[%s] peak[%s] oom=%s\n' \
+      "$RES" "$n" "$px" "$py" "$RANKS" "$rc" "$wall" "$(grep -c 'SUCCESS COMPLETE' $tf 2>/dev/null)" "$steps" "$peak" "${oom:-none}"
+  rm -f wrfout_* ; cd "$OUT"
+done
+echo "END $(date)"; sleep 5

@@ -1,0 +1,38 @@
+opt   field    frames         err        base       floor      cfloor      effect        bias  verdict
+33    T2           48      0.1125      0.1125      0.1133         nan           0   -0.000417  PASS
+33    Q2           48   5.594e-05   5.594e-05   5.695e-05         nan           0    1.49e-07  PASS
+33    PSFC         48      0.5407      0.5407      0.5565         nan           0     0.00313  PASS
+33    TSK          48      0.1145      0.1145      0.1129         nan           0    -0.00014  PASS
+33    QFX          48   3.271e-07   3.271e-07   3.231e-07         nan           0   -1.22e-09  PASS
+33    ACHFX        48   2.057e+04   2.057e+04   1.916e+04         nan           0         264  PASS
+33    ACLHF        48        8971        8971        8757         nan           0       -74.4  PASS
+33    SH2O1        48   7.453e-05   7.453e-05    7.42e-05         nan           0     1.4e-07  PASS
+33    SH2O4        48   1.934e-06   1.934e-06   2.101e-06         nan           0   -7.55e-10  PASS
+33    SFROFF       48     0.03051     0.03051     0.02932         nan           0   -4.09e-05  PASS
+33    UDROFF       48   0.0008087   0.0008087    0.000895         nan           0   -1.94e-06  PASS
+33    ZWT          48           0           0           0         nan           0           0  PASS
+33    SMCWTD       48           0           0           0         nan           0           0  PASS
+33    RECH         48           0           0           0         nan           0           0  PASS
+33    SNOWH        48    7.12e-05    7.12e-05   6.594e-05         nan           0     2.1e-07  PASS
+33    CANWAT       48   0.0002119   0.0002119   0.0001757         nan           0     7.9e-07  PASS
+33    RAINNC       48    0.001355    0.001355    0.001272         nan           0    1.17e-05  PASS
+
+rad2  T2           48      0.5027      0.1125      0.5074         nan       2.457    0.000518  PASS
+rad2  Q2           48   0.0001393   5.594e-05   0.0001399         nan   0.0006545   -6.23e-07  PASS
+rad2  PSFC         48       2.886      0.5407       2.863         nan       34.53     0.00453  PASS
+rad2  TSK          48      0.3605      0.1145      0.3619         nan       2.085   -3.03e-05  PASS
+rad2  QFX          48   1.223e-06   3.271e-07   1.225e-06         nan   7.243e-06   -7.85e-10  PASS
+rad2  ACHFX        48   4.485e+04   2.057e+04   4.493e+04         nan   2.883e+06        -330  PASS
+rad2  ACLHF        48   3.432e+04        8971   3.546e+04         nan    6.86e+05         369  PASS
+rad2  SH2O1        48   0.0005397   7.453e-05   0.0005634         nan    0.008128    6.91e-07  PASS
+rad2  SH2O4        48   8.726e-06   1.934e-06   9.551e-06         nan   0.0003175    -5.3e-08  PASS
+rad2  SFROFF       48      0.2028     0.03051      0.2085         nan       1.582   -0.000572  PASS
+rad2  UDROFF       48    0.003423   0.0008087    0.003632         nan      0.2919   -2.32e-06  PASS
+rad2  ZWT          48           0           0           0         nan           0           0  PASS
+rad2  SMCWTD       48           0           0           0         nan           0           0  PASS
+rad2  RECH         48           0           0           0         nan           0           0  PASS
+rad2  SNOWH        48    0.000522    7.12e-05   0.0005468         nan    0.006777    1.54e-06  PASS
+rad2  CANWAT       48   0.0002628   0.0002119   0.0002624         nan    0.001805   -2.16e-06  PASS
+rad2  RAINNC       48     0.00121    0.001355    0.001101         nan     0.01585    -8.3e-06  PASS
+
+FAILS: none

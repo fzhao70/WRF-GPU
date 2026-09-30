@@ -1,3 +1,22 @@
+<p align="center">
+  <img src="project_docs/assets/wrf_gpu_banner.svg" alt="WRF-GPU: WRF v4.8.0 on NVIDIA GPUs" width="860">
+</p>
+
+<p align="center">
+  <img alt="WRF v4.8.0" src="https://img.shields.io/badge/WRF-v4.8.0-492F24?style=for-the-badge&labelColor=2B1B14">
+  <img alt="OpenACC" src="https://img.shields.io/badge/OpenACC-NVHPC%2025.9-FFC425?style=for-the-badge&labelColor=492F24">
+  <img alt="GPUs" src="https://img.shields.io/badge/GPU-A100%20%7C%20V100-FFC425?style=for-the-badge&labelColor=492F24">
+  <img alt="5 km speed-up" src="https://img.shields.io/badge/5%20km-2.62x%20a%20CPU%20node-492F24?style=for-the-badge&labelColor=2B1B14">
+</p>
+
+<p align="center">
+  <a href="README.GPU.md"><b>Build &amp; run</b></a> ·
+  <a href="#current-state-2026-09-28-phase-19"><b>Current state</b></a> ·
+  <a href="#choosing-the-number-of-gpus-for-a-grid-a100-40-gb"><b>Choosing GPUs</b></a> ·
+  <a href="#what-is-ported"><b>What is ported</b></a> ·
+  <a href="#where-the-detail-lives"><b>Detail</b></a>
+</p>
+
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
 This is WRF v4.8.0 with an OpenACC GPU port. It was developed on NVIDIA V100s (NCAR Casper) and is
@@ -5,25 +24,29 @@ now measured on NVIDIA A100s (NCAR Derecho). The driving case since phase 13 is 
 specified lateral boundaries** at 5, 2.5 and 1 km. How to configure, build, run and verify it is in
 **[README.GPU.md](README.GPU.md)**. The upstream WRF readme is preserved at the bottom of this file.
 
-#### Current state (2026-09-28, phase 19)  ####
+#### Current state (2026-09-30, phase 20)  ####
 
 4 x A100 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. Phase 18b and phase 19
-are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401:
+are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401;
+phase 20 (production `65f32017`, source B10: per-call managed allocations made persistent, 227 -> 0
+real allocations per step at 1 km) from palindrome A/Bs 7655975, 7655974, 7655976 (threshold 100):
 
-| case | phase-18 N16 | phase 18b | **current** (phase 19) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | **0.08187 s** | **-30.1%** | 0.2143 s, 1 node | 1 GPU node **2.62x faster** |
-| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | **0.16424 s** | **-30.5%** | 0.43278 s, 2 nodes | 1 GPU node **2.64x faster** than 2 CPU nodes |
-| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | **0.6419 s** | **-19.9%** | 0.39676 s, 8 nodes | 1 GPU node 1.62x slower than 8 CPU nodes |
-| 1 km on **2 GPU nodes** (8 A100) | | | **0.32550 s** | | 0.39676 s, 8 nodes | **1.22x faster** than 8 CPU nodes |
+| case | phase-18 N16 | phase 18b | phase 19 | **current** (phase 20) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | 0.08187 s | **0.07951 s** | **-32.1%** | 0.2143 s, 1 node | 1 GPU node **2.70x faster** |
+| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | 0.16424 s | **0.16211 s** | **-31.4%** | 0.43278 s, 2 nodes | 1 GPU node **2.67x faster** than 2 CPU nodes |
+| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | 0.6419 s | **0.4233 s** | **-47.2%** | 0.39676 s, 8 nodes | 1 GPU node 1.07x slower than 8 CPU nodes |
+| 1 km on **2 GPU nodes** (8 A100) | | | 0.32550 s | **0.27958 s** | | 0.39676 s, 8 nodes | **1.42x faster** than 8 CPU nodes |
 
 CPU column: Derecho CPU nodes (128 cores, 128 MPI ranks each), same case, same dt (40 / 20 / 8 s)
 and same window as the GPU A/B (40 / 40 / 20 simulated minutes from the start, first 3 steps
 dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-day runs
 (`/glade/derecho/scratch/srahimi/GPUTesting/{2.5km,1km}/em_real`, window taken from their
 `rsl.error.0000`). The 4.7.0 5 km run in the same place gives 0.21112 s over the same window, within
-1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (job 7629344; 4 A100 same script
-0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes).
+1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (phase 19: job 7629344; 4 A100 same script
+0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes; phase 20: job 7657664 on `65f32017`).
+Phase 20 is byte identical to phase 19 at all three resolutions and over the 5 km 7-day run (43/43
+wrfout); record in `diagnostics/phase20_whole_fix_20260929/RESULTS.md`.
 
 * The phase-19 build is **byte identical to phase 18b** at all three resolutions and over the 7-day
   5 km run (43/43 wrfout, job 7624864); phase 18b is byte identical to N16, which passed the 7-day
@@ -87,13 +110,14 @@ and the 1 km chains mid-run).
 | runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | committed, not in production |
 | VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README.GPU.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
+| opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | committed, not in production |
 
 Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
 (0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
 land columns. GPU Noah-MP is gated GPU-vs-GPU like every other module: it cannot be bit-identical to
 host Noah-MP because the host and CUDA fp32 math libraries differ (details below, "Noah-MP runoff
-options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; `opt_rad = 1`
-is not yet GPU-capable. Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both are
+GPU-capable after stages 07-08 (his custom `opt_som` does not exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
 
 #### What phase 19 did  ####
 
@@ -139,7 +163,7 @@ cumulus guard, `cal_cldfra1`, four radiation-driver loops and the McICA wrappers
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–07; stage 07 committed, not yet in the production binary); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–08; stages 07–08 committed, not yet in the production binary); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to

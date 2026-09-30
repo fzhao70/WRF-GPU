@@ -1,0 +1,692 @@
+--- ovh/phys/module_pbl_driver.F	2026-09-20 13:01:54.000000000 -0600
++++ src/phys/module_pbl_driver.F	2026-09-29 19:27:12.000000000 -0600
+@@ -5,6 +5,14 @@
+   real, private, parameter :: QCLOUD_MIN = 0.0
+   real, private, parameter :: QVAPOR_MIN = 0.0
+   real, private, parameter :: QKE_MIN = 1.e-4
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqncblten
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnwfablten
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnifablten
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnbcablten
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_v_phytmp
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_u_phytmp
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_tke_windfarm
++
+ CONTAINS
+ 
+ !------------------------------------------------------------------
+@@ -731,8 +739,6 @@
+                      ,rqvblten,rqcblten,rqrblten                 &
+                      ,rqiblten,rqsblten,rqgblten,rqniblten         !rqniblten  used in CAMUWPBL
+ 
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::   & !local: added for MYNN
+-                      rqncblten,rqnwfablten,rqnifablten,rqnbcablten
+ 
+    REAL,       DIMENSION( ims:ime, jms:jme )                    , &
+                OPTIONAL                                         , &
+@@ -811,8 +817,6 @@
+ 
+ !  LOCAL  VAR
+ 
+-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::v_phytmp
+-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::u_phytmp
+ 
+    REAL,       DIMENSION( ims:ime, jms:jme )          ::  TSKOLD, &
+                                                           USTOLD, &
+@@ -859,7 +863,6 @@
+    integer iu_bep,iurb,idiff
+    real seamask,thsk,zzz,unew,vnew,tnew,qnew,umom,vmom
+    REAL :: z0,z1,z2,w1,w2
+-   REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: TKE_windfarm ! Yulong add for WLM
+    INTEGER :: ihour, jmonth, jday
+ !
+ ! FASDAS
+@@ -877,6 +880,90 @@
+ !------------------------------------------------------------------
+ !
+ !!!!!!!if using BEP set flag_bep to true
++   IF (ALLOCATED(pbl_rqncblten)) THEN
++     IF (ANY(LBOUND(pbl_rqncblten) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_rqncblten) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_rqncblten)
++       DEALLOCATE(pbl_rqncblten)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_rqncblten)) THEN
++     ALLOCATE(pbl_rqncblten(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_rqncblten)
++   END IF
++
++   IF (ALLOCATED(pbl_rqnwfablten)) THEN
++     IF (ANY(LBOUND(pbl_rqnwfablten) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_rqnwfablten) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_rqnwfablten)
++       DEALLOCATE(pbl_rqnwfablten)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_rqnwfablten)) THEN
++     ALLOCATE(pbl_rqnwfablten(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_rqnwfablten)
++   END IF
++
++   IF (ALLOCATED(pbl_rqnifablten)) THEN
++     IF (ANY(LBOUND(pbl_rqnifablten) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_rqnifablten) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_rqnifablten)
++       DEALLOCATE(pbl_rqnifablten)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_rqnifablten)) THEN
++     ALLOCATE(pbl_rqnifablten(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_rqnifablten)
++   END IF
++
++   IF (ALLOCATED(pbl_rqnbcablten)) THEN
++     IF (ANY(LBOUND(pbl_rqnbcablten) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_rqnbcablten) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_rqnbcablten)
++       DEALLOCATE(pbl_rqnbcablten)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_rqnbcablten)) THEN
++     ALLOCATE(pbl_rqnbcablten(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_rqnbcablten)
++   END IF
++
++   IF (ALLOCATED(pbl_v_phytmp)) THEN
++     IF (ANY(LBOUND(pbl_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_v_phytmp) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_v_phytmp)
++       DEALLOCATE(pbl_v_phytmp)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_v_phytmp)) THEN
++     ALLOCATE(pbl_v_phytmp(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_v_phytmp)
++   END IF
++
++   IF (ALLOCATED(pbl_u_phytmp)) THEN
++     IF (ANY(LBOUND(pbl_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_u_phytmp) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_u_phytmp)
++       DEALLOCATE(pbl_u_phytmp)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_u_phytmp)) THEN
++     ALLOCATE(pbl_u_phytmp(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_u_phytmp)
++   END IF
++
++   IF (ALLOCATED(pbl_tke_windfarm)) THEN
++     IF (ANY(LBOUND(pbl_tke_windfarm) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(pbl_tke_windfarm) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(pbl_tke_windfarm)
++       DEALLOCATE(pbl_tke_windfarm)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(pbl_tke_windfarm)) THEN
++     ALLOCATE(pbl_tke_windfarm(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(pbl_tke_windfarm)
++   END IF
++
+     SELECT CASE(sf_urban_physics)
+       CASE (BEPSCHEME)
+         flag_bep=.true.
+@@ -1049,8 +1136,8 @@
+          HPBL_HOLD(i,j)=PBLH(i,j)
+ 
+          DO k=kts,kte
+-            v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
+-            u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
++            pbl_v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
++            pbl_u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
+          ENDDO
+ 
+ ! PSFC : in Pa
+@@ -1084,8 +1171,8 @@
+            DO j=j_start(ij),j_end(ij)
+            DO i=i_start(ij),i_end(ij)
+            DO k=kms,kme
+-              u_phytmp(i,k,j)=0.
+-              v_phytmp(i,k,j)=0.
++              pbl_u_phytmp(i,k,j)=0.
++              pbl_v_phytmp(i,k,j)=0.
+            ENDDO
+            ENDDO
+            ENDDO
+@@ -1195,7 +1282,7 @@
+                 PRESENT( te_temf ) .AND. PRESENT( cfm_temf ) .AND. &
+                 PRESENT( hol      ) ) THEN
+              CALL temfpbl(                                              &
+-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy,RHO=rho               &
+               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
+@@ -1239,7 +1326,7 @@
+                 PRESENT( hol      ) ) THEN
+ !
+              CALL ysu(                                              &
+-               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
+               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
+               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
+@@ -1324,7 +1411,7 @@
+                 PRESENT( hol      ) ) THEN
+ !
+              CALL shinhong(                                         &
+-               U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
+               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+               ,P3D=p_phy,P3DI=p8w,PI3D=pi_phy                       &
+               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
+@@ -1392,7 +1479,7 @@
+ 
+              CALL wrf_debug(100,'in MRF')
+              CALL mrf(                                              &
+-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               ,QV3D=qv_curr                                         &
+               ,QC3D=qc_curr                                         &
+               ,QI3D=qi_curr                                         &
+@@ -1439,7 +1526,7 @@
+                                                         .TRUE.  ) THEN
+              CALL wrf_debug(100,'in GFS')
+              CALL bl_gfs(                                           &
+-               U3D=u_phytmp,V3D=v_phytmp                            &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp                            &
+               ,TH3D=th_phy,T3D=t_phy                                &
+               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+               ,P3D=p_phy,PI3D=pi_phy                                &
+@@ -1567,8 +1654,8 @@
+                     ,ENTR_EDKF=entr_EDKF, DETR_EDKF=detr_EDKF             & 
+                     ,THL_UP=thl_up, THV_UP=thv_up, RT_UP=rt_up            &
+                     ,RV_UP=rv_up,RC_UP=rc_up, U_UP=u_up, V_UP=v_up        &
+-                    ,FRAC_UP=frac_up, RC_MF=rc_mf,WTHV=u_phytmp           &
+-                    ,PLM_BL89=v_phytmp   ) 
++                    ,FRAC_UP=frac_up, RC_MF=rc_mf,WTHV=pbl_u_phytmp           &
++                    ,PLM_BL89=pbl_v_phytmp   ) 
+                ENDIF   
+ 
+              CALL wrf_debug(100,'in QNSEPBL')
+@@ -1584,7 +1671,7 @@
+               ,TKE=tke_pbl,EXCH_H=exch_h,EXCH_M=exch_m,USTAR=ust,ZNT=znt      &
+               ,EL_MYJ=el_pbl,PBLH=pblh,KPBL=kpbl,CT=ct              &
+               ,AKHS=akhs,AKMS=akms,ELFLX=lh                         &
+-              ,HFX=hfx,WTHV_MF=u_phytmp,LM_BL89=v_phytmp            & 
++              ,HFX=hfx,WTHV_MF=pbl_u_phytmp,LM_BL89=pbl_v_phytmp            & 
+               ,RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten    &
+               ,RQVBLTEN=rqvblten,RQCBLTEN=rqcblten                  &
+               ,IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde      &
+@@ -1626,7 +1713,7 @@
+              CALL wrf_debug(100,'in ACM PBL')
+ 
+              CALL ACMPBL(                                                        &
+-               XTIME=itimestep, DTPBL=dtbl,U3D=u_phytmp, V3D=v_phytmp          &
++               XTIME=itimestep, DTPBL=dtbl,U3D=pbl_u_phytmp, V3D=pbl_v_phytmp          &
+               ,PP3D=p_phy, DZ8W=dz8w, TH3D=th_phy, T3D=t_phy                   &
+               ,QV3D=qv_curr, QC3D=qc_curr, QI3D=qi_curr, RR3D=rho                &
+ #if (WRF_CHEM == 1)
+@@ -1715,10 +1802,10 @@
+                    &Tsq=tsq,Qsq=qsq,Cov=cov,                             &
+                    &RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten,   &
+                    &RQVBLTEN=rqvblten,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten,&
+-                   &RQNCBLTEN=rqncblten,RQNIBLTEN=rqniblten,             &
++                   &RQNCBLTEN=pbl_rqncblten,RQNIBLTEN=rqniblten,             &
+                    &RQSBLTEN=rqsblten,                                   &
+-                   &RQNWFABLTEN=rqnwfablten,RQNIFABLTEN=rqnifablten,     &
+-                   &RQNBCABLTEN=rqnbcablten,                             &
++                   &RQNWFABLTEN=pbl_rqnwfablten,RQNIFABLTEN=pbl_rqnifablten,     &
++                   &RQNBCABLTEN=pbl_rqnbcablten,                             &
+ !                   &Ro3BLTEN=ro3blten,                                   &
+                    &EXCH_H=exch_h,EXCH_M=exch_m,                         &
+                    &pblh=pblh,KPBL=KPBL,                                 &
+@@ -1828,7 +1915,7 @@
+                 DO j=j_start(ij),j_end(ij)
+                 DO k=kts,kte
+                 DO i=i_start(ij),i_end(ij)
+-                   scalar_tend(i,k,j,P_QNC)=RQNCBLTEN(i,k,j)
++                   scalar_tend(i,k,j,P_QNC)=pbl_rqncblten(i,k,j)
+                 enddo
+                 enddo
+                 enddo
+@@ -1840,7 +1927,7 @@
+                 DO j=j_start(ij),j_end(ij)
+                 DO k=kts,kte
+                 DO i=i_start(ij),i_end(ij)
+-                   scalar_tend(i,k,j,P_QNWFA)=RQNWFABLTEN(i,k,j)
++                   scalar_tend(i,k,j,P_QNWFA)=pbl_rqnwfablten(i,k,j)
+                 enddo
+                 enddo
+                 enddo
+@@ -1850,7 +1937,7 @@
+                 DO j=j_start(ij),j_end(ij)
+                 DO k=kts,kte
+                 DO i=i_start(ij),i_end(ij)
+-                   scalar_tend(i,k,j,P_QNIFA)=RQNIFABLTEN(i,k,j)
++                   scalar_tend(i,k,j,P_QNIFA)=pbl_rqnifablten(i,k,j)
+                 enddo
+                 enddo
+                 enddo
+@@ -1860,7 +1947,7 @@
+                 DO j=j_start(ij),j_end(ij)
+                 DO k=kts,kte
+                 DO i=i_start(ij),i_end(ij)
+-                   scalar_tend(i,k,j,P_QNBCA)=RQNBCABLTEN(i,k,j)
++                   scalar_tend(i,k,j,P_QNBCA)=pbl_rqnbcablten(i,k,j)
+                 enddo
+                 enddo
+                 enddo
+@@ -1879,7 +1966,7 @@
+                 CALL wrf_debug(100,'in EEPSPBL')
+ 
+                 CALL  eeps(&
+-                   U3D=u_phytmp,V3D=v_phytmp,T3D=t_phy                  &
++                   U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,T3D=t_phy                  &
+                   ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+                   ,QR3D=qr_curr,QS3D=qs_curr,QG3D=qg_curr               &
+                   ,P3D=p_phy,PI3D=pi_phy,PEK=pek,PEP=pep                &
+@@ -1920,8 +2007,8 @@
+              CALL wrf_debug(100,'in keps')
+              CALL KEPS(TSK=tsk,MOL=mol,XTIME=itimestep,FRC_URB2D=frc_urb2d            &
+               , FLAG_BEP=flag_bep  &
+-              ,DZ8W=dz8w,DT=dt,U_PHY=u_phytmp                                  &
+-              ,V_PHY=v_phytmp,TH_PHY=th_phy                                    &
++              ,DZ8W=dz8w,DT=dt,U_PHY=pbl_u_phytmp                                  &
++              ,V_PHY=pbl_v_phytmp,TH_PHY=th_phy                                    &
+               ,PI_PHY=pi_phy,RTHRATEN=RTHRATEN,P8W=p8w                         &
+               ,RHO=rho,QV_CURR=qv_curr,QC_CURR=qc_curr,HFX=hfx                 &
+               ,QFX=qfx,USTAR=ust,CP=cp,G=g                                     &
+@@ -1952,8 +2039,8 @@
+              CALL wrf_debug(100,'in boulac')
+ 
+              CALL BOULAC(FRC_URB2D=frc_urb2d,IDIFF=idiff,FLAG_BEP=flag_bep     &
+-              ,DZ8W=dz8w,DT=dt,U_PHY=u_phytmp                                  &
+-              ,V_PHY=v_phytmp,TH_PHY=th_phy                                    &
++              ,DZ8W=dz8w,DT=dt,U_PHY=pbl_u_phytmp                                  &
++              ,V_PHY=pbl_v_phytmp,TH_PHY=th_phy                                    &
+               ,RHO=rho,QV_CURR=qv_curr,QC_CURR=qc_curr,HFX=hfx                 &
+               ,QFX=qfx,USTAR=ust,CP=cp,G=g                                     &
+               ,RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten               &
+@@ -2037,7 +2124,7 @@
+                PRESENT( hol      )                           .AND. &
+                                        .TRUE.  ) THEN
+              CALL gbmpbl(                                           &
+-               U3D=u_phytmp,V3D=v_phytmp,TH3D=th_phy,T3D=t_phy      &
++               U3D=pbl_u_phytmp,V3D=pbl_v_phytmp,TH3D=th_phy,T3D=t_phy      &
+               ,QV3D=qv_curr,QC3D=qc_curr,QI3D=qi_curr               &
+               ,P3D=p_phy,PI3D=pi_phy                                &
+               ,RUBLTEN=rublten,RVBLTEN=rvblten                      &
+@@ -2138,7 +2225,7 @@
+                      &,ID=id                                             &
+                      &,Z_AT_W=z_at_w,z_at_m=z,u=u_phy,v=v_phy            &
+                      &,DX=dx,DZ=dz8w,DT=dt                               &
+-                     &,TKE=TKE_windfarm                                  &
++                     &,TKE=pbl_tke_windfarm                                  &
+                      &,DU=rublten,DV=rvblten                             &
+                      &,WINDFARM_OPT=windfarm_opt,POWER=power             &
+                      &,windfarm_wake_model=windfarm_wake_model           &
+@@ -2151,7 +2238,7 @@
+                      &)
+ 
+                      IF (bl_mynn_tkeadvect) THEN
+-                        QKE = QKE + 2.*TKE_windfarm
++                        QKE = QKE + 2.*pbl_tke_windfarm
+                         qke_adv=qke
+                      ENDIF
+ 
+--- ovh/phys/module_shallowcu_driver.F	2026-08-24 19:16:17.000000000 -0600
++++ src/phys/module_shallowcu_driver.F	2026-09-29 19:27:12.000000000 -0600
+@@ -8,6 +8,10 @@
+   real, private, parameter :: QCLOUD_MIN = 0.0
+   real, private, parameter :: QVAPOR_MIN = 0.0
+ 
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_tke_scr
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_kth_scr
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_bbls_scr
++
+ CONTAINS
+    SUBROUTINE shallowcu_driver(                                       &
+                  ! Order dependent args for domain, mem, and tile dims
+@@ -429,7 +433,6 @@
+                    INTENT(INOUT) ::                              &
+                                  ainckfsa
+ 
+-  REAL, DIMENSION( ims:ime, kms:kme, jms:jme )  :: tke_scr, kth_scr, bbls_scr
+ 
+     ! WRF-Solar EPS
+   integer, intent (in) :: multi_perturb 
+@@ -466,6 +469,42 @@
+ 
+ !-----------------------------------------------------------------
+ 
++   IF (ALLOCATED(shc_tke_scr)) THEN
++     IF (ANY(LBOUND(shc_tke_scr) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(shc_tke_scr) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(shc_tke_scr)
++       DEALLOCATE(shc_tke_scr)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(shc_tke_scr)) THEN
++     ALLOCATE(shc_tke_scr(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(shc_tke_scr)
++   END IF
++
++   IF (ALLOCATED(shc_kth_scr)) THEN
++     IF (ANY(LBOUND(shc_kth_scr) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(shc_kth_scr) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(shc_kth_scr)
++       DEALLOCATE(shc_kth_scr)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(shc_kth_scr)) THEN
++     ALLOCATE(shc_kth_scr(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(shc_kth_scr)
++   END IF
++
++   IF (ALLOCATED(shc_bbls_scr)) THEN
++     IF (ANY(LBOUND(shc_bbls_scr) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(shc_bbls_scr) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(shc_bbls_scr)
++       DEALLOCATE(shc_bbls_scr)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(shc_bbls_scr)) THEN
++     ALLOCATE(shc_bbls_scr(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(shc_bbls_scr)
++   END IF
++
+    if (.not. PRESENT(CURR_SECS)) then
+       curr_secs_pass = -1
+    else 
+@@ -606,9 +645,9 @@
+          DO j=jts,jte
+          DO i=its,ite
+          DO k=kts,kte
+-            tke_scr(I,K,J) = tke_pbl(I,K,J)
+-            kth_scr(I,K,J) = exch_h(I,K,J)
+-            bbls_scr(I,K,J) = el_pbl(I,K,J)
++            shc_tke_scr(I,K,J) = tke_pbl(I,K,J)
++            shc_kth_scr(I,K,J) = exch_h(I,K,J)
++            shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
+          ENDDO
+          ENDDO
+          ENDDO
+@@ -616,9 +655,9 @@
+          DO j=jts,jte
+          DO i=its,ite
+          DO k=kts,kte
+-            tke_scr(I,K,J) = 0.5 * qke(I,K,J)
+-            kth_scr(I,K,J) = exch_h(I,K,J)
+-            bbls_scr(I,K,J) = el_pbl(I,K,J)
++            shc_tke_scr(I,K,J) = 0.5 * qke(I,K,J)
++            shc_kth_scr(I,K,J) = exch_h(I,K,J)
++            shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
+          ENDDO
+          ENDDO
+          ENDDO
+@@ -649,7 +688,7 @@
+            ,U=u,V=v, w=w, TH=th ,T=t                                     &
+            ,QV=qv_curr, QC=qc_curr, QR=qr_curr, DZ8W=dz8w                &
+            ,PCPS=p, RHO=rho, Z_AT_W=z_at_w, PI=pi                        &
+-           ,TKE=tke_scr, kth=kth_scr, bbls=bbls_scr                      &
++           ,TKE=shc_tke_scr, kth=shc_kth_scr, bbls=shc_bbls_scr                      &
+            ,ten_radl=rthratenlw, ten_rads=rthratensw                     &
+            ,RAINSH=RAINSH, RAINSHV=RAINSHV,rainshvb=rainshvb             &
+            ,pblmax=pblmax, capesave=capesave, xtime1=xtime1              &
+--- ovh/phys/module_surface_driver.F	2026-09-26 23:08:02.000000000 -0600
++++ src/phys/module_surface_driver.F	2026-09-29 19:27:12.000000000 -0600
+@@ -2,6 +2,9 @@
+ !
+ MODULE module_surface_driver
+   real, private, parameter :: QVAPOR_MIN = 0.0, SMOIS_MIN = 0.0, SMOIS_MAX = 1.0
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp
++  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp
++
+ CONTAINS
+ 
+    SUBROUTINE surface_driver(                                         &
+@@ -1282,8 +1285,6 @@
+ 
+ !  LOCAL  VAR
+ 
+-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::v_phytmp
+-   REAL,       DIMENSION( ims:ime, kms:kme, jms:jme ) ::u_phytmp
+ 
+    REAL,       DIMENSION( ims:ime, jms:jme )          ::          &
+                                                              QGH, &
+@@ -1553,6 +1554,30 @@
+ !
+ !------------------------------------------------------------------
+ ! Initialize local variables
++   IF (ALLOCATED(sfc_v_phytmp)) THEN
++     IF (ANY(LBOUND(sfc_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(sfc_v_phytmp) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(sfc_v_phytmp)
++       DEALLOCATE(sfc_v_phytmp)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(sfc_v_phytmp)) THEN
++     ALLOCATE(sfc_v_phytmp(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(sfc_v_phytmp)
++   END IF
++
++   IF (ALLOCATED(sfc_u_phytmp)) THEN
++     IF (ANY(LBOUND(sfc_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
++         ANY(UBOUND(sfc_u_phytmp) /= (/ ime,kme,jme /))) THEN
++       !$acc exit data delete(sfc_u_phytmp)
++       DEALLOCATE(sfc_u_phytmp)
++     END IF
++   END IF
++   IF (.NOT. ALLOCATED(sfc_u_phytmp)) THEN
++     ALLOCATE(sfc_u_phytmp(ims:ime, kms:kme, jms:jme))
++     !$acc enter data create(sfc_u_phytmp)
++   END IF
++
+   q_ref2m = 0.0
+ !------------------------------------------------------------------
+ !
+@@ -1628,8 +1653,8 @@
+     DO j = j_start(ij),j_end(ij)
+       DO k = kms,kme
+         DO i = i_start(ij),i_end(ij)
+-          v_phytmp(i, k, j) = 0.
+-          u_phytmp(i, k, j) = 0.
++          sfc_v_phytmp(i, k, j) = 0.
++          sfc_u_phytmp(i, k, j) = 0.
+         ENDDO
+       ENDDO
+     ENDDO
+@@ -2353,8 +2378,8 @@
+        DO j=j_start(ij),j_end(ij)
+        DO k=kts,kte
+        DO i=i_start(ij),i_end(ij)
+-            v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
+-            u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
++            sfc_v_phytmp(i,k,j)=v_phy(i,k,j)+v_frame
++            sfc_u_phytmp(i,k,j)=u_phy(i,k,j)+u_frame
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -2362,8 +2387,8 @@
+        !$acc parallel loop collapse(2)
+        DO j=j_start(ij),j_end(ij)
+        DO i=i_start(ij),i_end(ij)
+-          u_phytmp(i,kts,j)=u_phytmp(i,kts,j)-uoce(i,j)
+-          v_phytmp(i,kts,j)=v_phytmp(i,kts,j)-voce(i,j)
++          sfc_u_phytmp(i,kts,j)=sfc_u_phytmp(i,kts,j)-uoce(i,j)
++          sfc_v_phytmp(i,kts,j)=sfc_v_phytmp(i,kts,j)-voce(i,j)
+        ENDDO
+        ENDDO
+      ENDDO
+@@ -2381,7 +2406,7 @@
+        IF(PRESENT(SCM_FORCE_FLUX))THEN
+          IF (scm_force_flux .EQ. 1) THEN
+ ! surface forcing by observed fluxes
+-         CALL scmflux(u_phytmp, v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
++         CALL scmflux(sfc_u_phytmp, sfc_v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
+                      cp, rcp, xlv, psfc, cpm, xland,                     &
+                      psim, psih, hfx, qfx, lh, tsk, flhc, flqc,          &
+                      znt, gz1oz0, wspd,                                  &
+@@ -2413,7 +2438,7 @@
+                                                       .TRUE. ) THEN
+          CALL wrf_debug( 100, 'in SFCLAY' )
+          IF ( FRACTIONAL_SEAICE == 1 ) THEN
+-            CALL SFCLAY_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr,&
++            CALL SFCLAY_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
+                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
+                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2431,7 +2456,7 @@
+                  ustm,ck,cka,cd,cda,isftcflx,iz0tlnd,scm_force_flux, &
+                  sf_surface_physics  )
+          ELSE
+-         CALL SFCLAY(u_phytmp,v_phytmp,t_phy,qv_curr,              &
++         CALL SFCLAY(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,              &
+                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
+                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2466,7 +2491,7 @@
+          CALL wrf_debug( 100, 'in SFCLAY' )
+ 
+          IF ( FRACTIONAL_SEAICE == 1 ) THEN
+-            CALL SFCLAYREV_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr,&
++            CALL SFCLAYREV_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
+                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
+                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2486,7 +2511,7 @@
+                  shalwater_z0,water_depth,                           & 
+                  scm_force_flux,sf_surface_physics,errmsg,errflg     )
+          ELSE
+-         CALL SFCLAYREV(u_phytmp,v_phytmp,t_phy,qv_curr,&
++         CALL SFCLAYREV(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,&
+                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,fm,fhh, &
+                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2521,7 +2546,7 @@
+                                                       .TRUE. ) THEN
+          CALL wrf_debug( 100, 'in PX Surface Layer scheme' )
+          IF ( FRACTIONAL_SEAICE == 1 ) THEN
+-            CALL PXSFCLAY_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,th_phy,qv_curr,&
++            CALL PXSFCLAY_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,th_phy,qv_curr,&
+                  p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                  znt,ust,pblh,mavail,zol,mol,regime,psim,psih,       &
+                  xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2535,7 +2560,7 @@
+                  ims,ime, jms,jme, kms,kme,                          &
+                  i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte    )
+          ELSE
+-         CALL PXSFCLAY(u_phytmp,v_phytmp,t_phy,th_phy,qv_curr,&
++         CALL PXSFCLAY(sfc_u_phytmp,sfc_v_phytmp,t_phy,th_phy,qv_curr,&
+                p_phy,dz8w,cp,g,rcp,r_d,xlv,psfc,chs,chs2,cqs2,cpm, &
+                znt,ust,pblh,mavail,zol,mol,regime,psim,psih,       &
+                xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol,       &
+@@ -2613,7 +2638,7 @@
+        IF(PRESENT(SCM_FORCE_FLUX))THEN
+          IF (scm_force_flux .EQ. 1) THEN
+ ! surface forcing by observed fluxes
+-         CALL scmflux(u_phytmp, v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
++         CALL scmflux(sfc_u_phytmp, sfc_v_phytmp, t_phy, qv_curr, p_phy, dz8w,   &
+                      cp, rcp, xlv, psfc, cpm, xland,                     &
+                      psim, psih, hfx, qfx, lh, tsk, flhc, flqc,          &
+                      znt, gz1oz0, wspd,                                  &
+@@ -2697,7 +2722,7 @@
+        IF (PRESENT(qv_curr) .AND. .TRUE. ) THEN
+        CALL wrf_debug( 100, 'in GFSSFC' )
+        IF (FRACTIONAL_SEAICE == 1) THEN
+-          CALL SF_GFS_SEAICE_WRAPPER(u_phytmp,v_phytmp,t_phy,qv_curr, &
++          CALL SF_GFS_SEAICE_WRAPPER(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr, &
+                p_phy,CP,RCP,R_d,XLV,PSFC,CHS,CHS2,CQS2,CPM,        &
+                ZNT,UST,PSIM,PSIH,                                  &
+                XLAND,HFX,QFX,LH,TSK,FLHC,FLQC,                     &
+@@ -2714,7 +2739,7 @@
+                ims,ime, jms,jme, kms,kme,                          &
+                i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte    )
+       ELSE
+-         CALL SF_GFS(u_phytmp,v_phytmp,t_phy,qv_curr,              &
++         CALL SF_GFS(sfc_u_phytmp,sfc_v_phytmp,t_phy,qv_curr,              &
+                p_phy,CP,RCP,R_d,XLV,PSFC,CHS,CHS2,CQS2,CPM,        &
+                ZNT,UST,PSIM,PSIH,                                  &
+                XLAND,HFX,QFX,LH,TSK,FLHC,FLQC,                     &
+@@ -2740,7 +2765,7 @@
+ 
+          IF (FRACTIONAL_SEAICE == 1) THEN
+           CALL MYNN_SEAICE_WRAPPER(                                  &
+-               u3d=u_phytmp,v3d=v_phytmp,t3d=t_phy,qv3d=qv_curr,     &
++               u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,t3d=t_phy,qv3d=qv_curr,     &
+                p3d=p_phy,dz8w=dz8w,th3d=th_phy,rho=rho,              &
+                psfc=psfc,chs=chs,chs2=chs2,cqs=cqs,cqs2=cqs2,cpm=cpm,&
+                znt=znt,ust=ust,pblh=pblh,mavail=mavail,zol=zol,      &
+@@ -2770,7 +2795,7 @@
+                flag_lsm=sf_surface_physics,restart=restart_flag,     &
+                errmsg=errmsg,errflg=errflg                           ) 
+          ELSE
+-          CALL mynnsfc_driver(u3d=u_phytmp,v3d=v_phytmp,t3d=t_phy, &
++          CALL mynnsfc_driver(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,t3d=t_phy, &
+                qv3d=qv_curr,p3d=p_phy,dz8w=dz8w,th3d=th_phy,       &
+                rho3d=rho,psfcpa=psfc,                              &
+                chs=chs,chs2=chs2,cqs=cqs,cqs2=cqs2,cpm=cpm,        &
+@@ -2812,7 +2837,7 @@
+        !    ZNT(i,j) = 0.03     ! For GABLS2
+        ! ENDDO
+        ! ENDDO
+-         CALL TEMFSFCLAY(u3d=u_phytmp,v3d=v_phytmp,th3d=th_phy,    &
++         CALL TEMFSFCLAY(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,th3d=th_phy,    &
+                qv3d=qv_curr,p3d=p_phy,pi3d=pi_phy,rho=rho,z=z,ht=ht, &
+                CP=cp,G=g,ROVCP=rcp,R=r_d,XLV=xlv,psfc=psfc,chs=chs,&
+                chs2=chs2,cqs2=cqs2,CPM=cpm,znt=znt,ust=ust,        &
+@@ -2833,7 +2858,7 @@
+      CASE (IDEALSCMSFCSCHEME)
+        IF (PRESENT(qv_curr)) THEN
+          CALL wrf_debug( 100, 'in IDEALSCMSFCLAY' )
+-         CALL IDEALSCMSFCLAY(u3d=u_phytmp,v3d=v_phytmp,th3d=th_phy,    &
++         CALL IDEALSCMSFCLAY(u3d=sfc_u_phytmp,v3d=sfc_v_phytmp,th3d=th_phy,    &
+                qv3d=qv_curr,p3d=p_phy,pi3d=pi_phy,rho=rho,z=z,ht=ht, &
+                CP=cp,G=g,ROVCP=rcp,R=r_d,XLV=xlv,psfc=psfc,chs=chs,  &
+                chs2=chs2,cqs2=cqs2,CPM=cpm,znt=znt,ust=ust,        &
+@@ -2871,12 +2896,12 @@
+         DO J=j_start(ij),j_end(ij)
+         DO I=i_start(ij),i_end(ij)
+            IF(ABS(U10(I,J)) .GT. 1.E-10) THEN
+-              uratx(I,J) = U_PHYTMP(I,1,J)/U10(I,J)
++              uratx(I,J) = sfc_u_phytmp(I,1,J)/U10(I,J)
+            ELSE
+               uratx(I,J) = 1.2
+            END IF
+            IF(ABS(V10(I,J)) .GT. 1.E-10) THEN
+-              vratx(I,J) = V_PHYTMP(I,1,J)/V10(I,J)
++              vratx(I,J) = sfc_v_phytmp(I,1,J)/V10(I,J)
+            ELSE
+               vratx(I,J) = 1.2
+            END IF
+@@ -4796,7 +4821,7 @@
+                       smois(i,1,j), smois(i,2,j), smois(i,3,j),                    &
+                       tslb(i,1,j), tslb(i,2,j), tslb(i,3,j),                       &
+                       snow(i,j), sfcrunoff(i,j), xice_save(i,j),                   &
+-                      u_phytmp(i,1,j),v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
++                      sfc_u_phytmp(i,1,j),sfc_v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
+                       p_phy(i,1,j), psfc(i,j),                                     &
+                       swdown(i,j), canwat(i,j),                                    &
+                  alswvisdir(i,j),alswvisdif(i,j),alswnirdir(i,j),alswnirdif(i,j),  &
+@@ -4817,7 +4842,7 @@
+                      smois(i,1,j), smois(i,2,j), smois(i,3,j),                    &
+                      tslb(i,1,j), tslb(i,2,j), tslb(i,3,j),                       &
+                      snow(i,j), sfcrunoff(i,j),                                   &
+-                     u_phytmp(i,1,j),v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
++                     sfc_u_phytmp(i,1,j),sfc_v_phytmp(i,1,j),qv_curr(i,1,j),t_phy(i,1,j), &
+                      p_phy(i,1,j), psfc(i,j), ivgtyp(i,j),                        &
+                      swdown(i,j), canwat(i,j),                                    &
+                 alswvisdir(i,j),alswvisdif(i,j),alswnirdir(i,j),alswnirdif(i,j),  &
+@@ -4857,8 +4882,8 @@
+          ELSE
+            snowh(i,j) = snowdepth(i,j)
+          ENDIF
+-         U10(i,j) = UV10*u_phytmp(i,1,j)/SQRT(u_phytmp(i,1,j)**2+v_phytmp(i,1,j)**2)
+-         V10(i,j) = UV10*v_phytmp(i,1,j)/SQRT(u_phytmp(i,1,j)**2+v_phytmp(i,1,j)**2)
++         U10(i,j) = UV10*sfc_u_phytmp(i,1,j)/SQRT(sfc_u_phytmp(i,1,j)**2+sfc_v_phytmp(i,1,j)**2)
++         V10(i,j) = UV10*sfc_v_phytmp(i,1,j)/SQRT(sfc_u_phytmp(i,1,j)**2+sfc_v_phytmp(i,1,j)**2)
+ !        Overwrite WSPD to remove convective velocity (wspd=wspd1 in YSU)
+ !        WSPD(I,J)=sqrt( u_phytmp(i,1,j)*u_phytmp(i,1,j) +      &
+ !                        v_phytmp(i,1,j)*v_phytmp(i,1,j) ) + 1.e-9

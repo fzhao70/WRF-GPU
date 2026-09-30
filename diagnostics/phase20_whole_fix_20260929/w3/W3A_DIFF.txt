@@ -1,0 +1,3127 @@
+--- ovh/dyn_em/module_advect_em.F	2026-09-20 13:01:54.000000000 -0600
++++ src/dyn_em/module_advect_em.F	2026-09-29 16:28:34.000000000 -0600
+@@ -119,6 +119,13 @@
+   USE module_model_constants
+   USE module_wrf_error
+ 
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqx, asp_fqy, asp_fqz, asp_fqxl
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqyl, asp_fqzl, asp_flux_out, asp_ph_low
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: as_fqy
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: au_fqy
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: av_fqy
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_fqy
++
+ CONTAINS
+ 
+ !-------------------------------------------------------------------------------
+@@ -186,7 +193,6 @@
+ 
+ 
+    REAL,  DIMENSION( its-1:ite+1, kts:kte ) :: fqx
+-   REAL,  DIMENSION( its:ite, kts:kte, jms:jme) :: fqy
+    
+    LOGICAL :: degrade_xs, degrade_ys
+    LOGICAL :: degrade_xe, degrade_ye
+@@ -227,7 +233,19 @@
+ 
+ !  begin with horizontal flux divergence
+ 
+-   !$acc data create(fqy)
++   IF (ALLOCATED(au_fqy)) THEN
++      IF (ANY(LBOUND(au_fqy) /= (/ its, kts, jms /)) .OR. &
++          ANY(UBOUND(au_fqy) /= (/ ite, kte, jme /))) THEN
++         !$acc exit data delete(au_fqy)
++         DEALLOCATE(au_fqy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(au_fqy)) THEN
++      ALLOCATE(au_fqy(its:ite, kts:kte, jms:jme))
++      !$acc enter data create(au_fqy)
++   END IF
++
++   !$acc data present(au_fqy)
+    horizontal_order_test : IF( horz_order == 6 ) THEN
+ 
+ !  determine boundary mods for flux operators
+@@ -297,7 +315,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-          fqy( i, k, jp1 ) = vel*flux6(               &
++          au_fqy( i, k, jp1 ) = vel*flux6(               &
+                   u(i,k,j-3), u(i,k,j-2), u(i,k,j-1),       &
+                   u(i,k,j  ), u(i,k,j+1), u(i,k,j+2),  vel )
+         ENDDO
+@@ -309,7 +327,7 @@
+ 
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
++              au_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
+                                      *(u(i,k,j)+u(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -319,7 +337,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-              fqy( i, k, jp1 ) = vel*flux4(      &
++              au_fqy( i, k, jp1 ) = vel*flux4(      &
+                    u(i,k,j-2),u(i,k,j-1), u(i,k,j),u(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -328,7 +346,7 @@
+ 
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
++              au_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
+                      *(u(i,k,j)+u(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -338,7 +356,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-              fqy( i, k, jp1 ) = vel*flux4(     &
++              au_fqy( i, k, jp1 ) = vel*flux4(     &
+                    u(i,k,j-2),u(i,k,j-1),    &
+                    u(i,k,j),u(i,k,j+1),vel )
+             ENDDO
+@@ -353,7 +371,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*au_fqy(i,k,jp1)
+           END DO
+           END DO
+         ! This would be seen by (j > j_start) but we need to zero out the NP tendency
+@@ -361,7 +379,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*au_fqy(i,k,jp0)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -371,7 +389,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(au_fqy(i,k,jp1)-au_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -558,7 +576,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-          fqy( i, k, j ) = vel*flux5(               &
++          au_fqy( i, k, j ) = vel*flux5(               &
+                   u(i,k,j-3), u(i,k,j-2), u(i,k,j-1),       &
+                   u(i,k,j  ), u(i,k,j+1), u(i,k,j+2),  vel )
+         ENDDO
+@@ -571,7 +589,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
++              au_fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))  &
+                                      *(u(i,k,j)+u(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -582,7 +600,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-              fqy( i, k, j ) = vel*flux3(      &
++              au_fqy( i, k, j ) = vel*flux3(      &
+                    u(i,k,j-2),u(i,k,j-1), u(i,k,j),u(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -592,7 +610,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
++              au_fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
+                      *(u(i,k,j)+u(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -603,7 +621,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-              fqy( i, k, j ) = vel*flux3(     &
++              au_fqy( i, k, j ) = vel*flux3(     &
+                    u(i,k,j-2),u(i,k,j-1),    &
+                    u(i,k,j),u(i,k,j+1),vel )
+             ENDDO
+@@ -623,7 +641,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*au_fqy(i,k,j)
+           END DO
+           END DO
+         ! This would be seen by (j > j_start) but we need to zero out the NP tendency
+@@ -632,7 +650,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*au_fqy(i,k,j-1)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -643,7 +661,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(au_fqy(i,k,j)-au_fqy(i,k,j-1))
+           ENDDO
+           ENDDO
+ 
+@@ -896,7 +914,7 @@
+      IF ( (j < j_start_f) .and. degrade_ys) THEN
+        DO k = kts, ktf
+        DO i = i_start, i_end
+-         fqy(i, k, jp1) = 0.25*(rv(i,k,j_start)+rv(i-1,k,j_start))  &
++         au_fqy(i, k, jp1) = 0.25*(rv(i,k,j_start)+rv(i-1,k,j_start))  &
+                *(u(i,k,j_start)+u(i,k,j_start-1))
+        ENDDO
+        ENDDO
+@@ -906,7 +924,7 @@
+          ! Assumes j>j_end_f is ONLY j_end+1 ...
+ !         fqy(i, k, jp1) = 0.25*(rv(i,k,j_end+1)+rv(i-1,k,j_end+1))    &
+ !                *(u(i,k,j_end+1)+u(i,k,j_end))
+-         fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
++         au_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
+                 *(u(i,k,j)+u(i,k,j-1))
+        ENDDO
+        ENDDO
+@@ -915,7 +933,7 @@
+        DO k = kts, ktf
+        DO i = i_start, i_end
+          vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-         fqy( i, k, jp1 ) = vel*flux4( u(i,k,j-2), u(i,k,j-1),  &
++         au_fqy( i, k, jp1 ) = vel*flux4( u(i,k,j-2), u(i,k,j-1),  &
+                                        u(i,k,j  ), u(i,k,j+1),  &
+                                             vel                )
+        ENDDO
+@@ -930,7 +948,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+          mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-         tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++         tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*au_fqy(i,k,jp1)
+        END DO
+        END DO
+        ! This would be seen by (j > j_start) but we need to zero out the NP tendency
+@@ -938,7 +956,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+          mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-         tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++         tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*au_fqy(i,k,jp0)
+        END DO
+        END DO
+      ELSE  ! normal code
+@@ -948,7 +966,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+           mrdy=msfux(i,j-1)*rdy ! ADT eqn 44, 2nd term on RHS
+-          tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++          tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(au_fqy(i,k,jp1)-au_fqy(i,k,jp0))
+        ENDDO
+        ENDDO
+ 
+@@ -1101,7 +1119,7 @@
+      IF ( (j < j_start_f) .and. degrade_ys) THEN
+        DO k = kts, ktf
+        DO i = i_start, i_end
+-         fqy(i, k, jp1) = 0.25*(rv(i,k,j_start)+rv(i-1,k,j_start))  &
++         au_fqy(i, k, jp1) = 0.25*(rv(i,k,j_start)+rv(i-1,k,j_start))  &
+                *(u(i,k,j_start)+u(i,k,j_start-1))
+        ENDDO
+        ENDDO
+@@ -1111,7 +1129,7 @@
+          ! Assumes j>j_end_f is ONLY j_end+1 ...
+ !         fqy(i, k, jp1) = 0.25*(rv(i,k,j_end+1)+rv(i-1,k,j_end+1))    &
+ !                *(u(i,k,j_end+1)+u(i,k,j_end))
+-         fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
++         au_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i-1,k,j))    &
+                 *(u(i,k,j)+u(i,k,j-1))
+        ENDDO
+        ENDDO
+@@ -1120,7 +1138,7 @@
+        DO k = kts, ktf
+        DO i = i_start, i_end
+          vel = 0.5*(rv(i,k,j)+rv(i-1,k,j))
+-         fqy( i, k, jp1 ) = vel*flux3( u(i,k,j-2), u(i,k,j-1),  &
++         au_fqy( i, k, jp1 ) = vel*flux3( u(i,k,j-2), u(i,k,j-1),  &
+                                        u(i,k,j  ), u(i,k,j+1),  &
+                                             vel                )
+        ENDDO
+@@ -1135,7 +1153,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+          mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-         tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++         tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*au_fqy(i,k,jp1)
+        END DO
+        END DO
+        ! This would be seen by (j > j_start) but we need to zero out the NP tendency
+@@ -1143,7 +1161,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+          mrdy=msfux(i,j-1)*rdy   ! ADT eqn 44, 2nd term on RHS
+-         tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++         tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*au_fqy(i,k,jp0)
+        END DO
+        END DO
+      ELSE  ! normal code
+@@ -1153,7 +1171,7 @@
+        DO k=kts,ktf
+        DO i = i_start, i_end
+           mrdy=msfux(i,j-1)*rdy      ! ADT eqn 44, 2nd term on RHS
+-          tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++          tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(au_fqy(i,k,jp1)-au_fqy(i,k,jp0))
+        ENDDO
+        ENDDO
+ 
+@@ -1613,7 +1631,6 @@
+ 
+ 
+    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
+-   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
+ 
+    INTEGER :: horz_order
+    INTEGER :: vert_order
+@@ -1662,7 +1679,19 @@
+ !  here is the choice of flux operators
+ 
+ 
+-   !$acc data create(fqy)
++   IF (ALLOCATED(av_fqy)) THEN
++      IF (ANY(LBOUND(av_fqy) /= (/ its, kts, jms /)) .OR. &
++          ANY(UBOUND(av_fqy) /= (/ ite, kte, jme /))) THEN
++         !$acc exit data delete(av_fqy)
++         DEALLOCATE(av_fqy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(av_fqy)) THEN
++      ALLOCATE(av_fqy(its:ite, kts:kte, jms:jme))
++      !$acc enter data create(av_fqy)
++   END IF
++
++   !$acc data present(av_fqy)
+    horizontal_order_test : IF( horz_order == 6 ) THEN
+ 
+ !  determine boundary mods for flux operators
+@@ -1725,7 +1754,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-          fqy( i, k, jp1 ) = vel*flux6(               &
++          av_fqy( i, k, jp1 ) = vel*flux6(               &
+                   v(i,k,j-3), v(i,k,j-2), v(i,k,j-1),       &
+                   v(i,k,j  ), v(i,k,j+1), v(i,k,j+2),  vel )
+         ENDDO
+@@ -1740,7 +1769,7 @@
+             DO i = i_start, i_end
+                 vb = v(i,k,j-1)
+                 IF (specified .AND. v(i,k,j) .LT. 0.)vb = v(i,k,j)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
+                                  *(v(i,k,j)+vb)
+             ENDDO
+             ENDDO
+@@ -1750,7 +1779,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-              fqy( i, k, jp1 ) = vel*flux4(      &
++              av_fqy( i, k, jp1 ) = vel*flux4(      &
+                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -1762,7 +1791,7 @@
+             DO i = i_start, i_end
+                 vb = v(i,k,j)
+                 IF (specified .AND. v(i,k,j-1) .GT. 0.)vb = v(i,k,j-1)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
+                                  *(vb+v(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -1772,7 +1801,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-              fqy( i, k, jp1 ) = vel*flux4(     &
++              av_fqy( i, k, jp1 ) = vel*flux4(     &
+                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -1808,7 +1837,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfvy(i,j-1)*rdy    ! ADT eqn 45, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(av_fqy(i,k,jp1)-av_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -1994,7 +2023,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-          fqy( i, k, j ) = vel*flux5(               &
++          av_fqy( i, k, j ) = vel*flux5(               &
+                   v(i,k,j-3), v(i,k,j-2), v(i,k,j-1),       &
+                   v(i,k,j  ), v(i,k,j+1), v(i,k,j+2),  vel )
+         ENDDO
+@@ -2010,7 +2039,7 @@
+             DO i = i_start, i_end
+                 vb = v(i,k,j-1)
+                 IF (specified .AND. v(i,k,j) .LT. 0.)vb = v(i,k,j)
+-                fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
++                av_fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
+                                  *(v(i,k,j)+vb)
+             ENDDO
+             ENDDO
+@@ -2021,7 +2050,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-              fqy( i, k, j ) = vel*flux3(      &
++              av_fqy( i, k, j ) = vel*flux3(      &
+                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -2034,7 +2063,7 @@
+             DO i = i_start, i_end
+                 vb = v(i,k,j)
+                 IF (specified .AND. v(i,k,j-1) .GT. 0.)vb = v(i,k,j-1)
+-                fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
++                av_fqy(i, k, j) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
+                                  *(vb+v(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -2045,7 +2074,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-              fqy( i, k, j ) = vel*flux3(     &
++              av_fqy( i, k, j ) = vel*flux3(     &
+                    v(i,k,j-2),v(i,k,j-1),v(i,k,j),v(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -2088,7 +2117,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msfvy(i,j-1)*rdy    ! ADT eqn 45, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(av_fqy(i,k,j)-av_fqy(i,k,j-1))
+           ENDDO
+           ENDDO
+ 
+@@ -2277,7 +2306,7 @@
+         DO i = i_start, i_end
+                 vb = v(i,k,j-1)
+                 IF (specified .AND. v(i,k,j) .LT. 0.)vb = v(i,k,j)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
+                                  *(v(i,k,j)+vb)
+         ENDDO
+         ENDDO
+@@ -2286,7 +2315,7 @@
+         DO i = i_start, i_end
+                 vb = v(i,k,j)
+                 IF (specified .AND. v(i,k,j-1) .GT. 0.)vb = v(i,k,j-1)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
+                                  *(vb+v(i,k,j-1))
+         ENDDO
+         ENDDO
+@@ -2294,7 +2323,7 @@
+         DO k = kts, ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-          fqy( i,k,jp1 ) = vel*flux4( v(i,k,j-2), v(i,k,j-1),  &
++          av_fqy( i,k,jp1 ) = vel*flux4( v(i,k,j-2), v(i,k,j-1),  &
+                                      v(i,k,j  ), v(i,k,j+1),  &
+                                       vel                        )
+         ENDDO
+@@ -2327,7 +2356,7 @@
+         DO k = kts, ktf
+         DO i = i_start, i_end
+             mrdy=msfvy(i,j-1)*rdy     ! ADT eqn 45, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(av_fqy(i,k,jp1)-av_fqy(i,k,jp0))
+         ENDDO
+         ENDDO
+ 
+@@ -2478,7 +2507,7 @@
+         DO i = i_start, i_end
+                 vb = v(i,k,j-1)
+                 IF (specified .AND. v(i,k,j) .LT. 0.)vb = v(i,k,j)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))  &
+                                  *(v(i,k,j)+vb)
+         ENDDO
+         ENDDO
+@@ -2487,7 +2516,7 @@
+         DO i = i_start, i_end
+                 vb = v(i,k,j)
+                 IF (specified .AND. v(i,k,j-1) .GT. 0.)vb = v(i,k,j-1)
+-                fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
++                av_fqy(i, k, jp1) = 0.25*(rv(i,k,j)+rv(i,k,j-1))    &
+                                  *(vb+v(i,k,j-1))
+         ENDDO
+         ENDDO
+@@ -2495,7 +2524,7 @@
+         DO k = kts, ktf
+         DO i = i_start, i_end
+           vel = 0.5*(rv(i,k,j)+rv(i,k,j-1))
+-          fqy( i,k,jp1 ) = vel*flux3( v(i,k,j-2), v(i,k,j-1),  &
++          av_fqy( i,k,jp1 ) = vel*flux3( v(i,k,j-2), v(i,k,j-1),  &
+                                      v(i,k,j  ), v(i,k,j+1),  &
+                                       vel                        )
+         ENDDO
+@@ -2528,7 +2557,7 @@
+         DO k = kts, ktf
+         DO i = i_start, i_end
+             mrdy=msfvy(i,j-1)*rdy     ! ADT eqn 45, 2nd term on RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(av_fqy(i,k,jp1)-av_fqy(i,k,jp0))
+         ENDDO
+         ENDDO
+ 
+@@ -3137,7 +3166,6 @@
+ 
+ 
+    REAL,  DIMENSION( its:ite+1, kts:kte  ) :: fqx
+-   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
+ 
+    INTEGER :: horz_order, vert_order
+    
+@@ -3184,7 +3212,19 @@
+ !  here is the choice of flux operators
+ 
+ 
+-  !$acc data create(fqy)
++  IF (ALLOCATED(as_fqy)) THEN
++     IF (ANY(LBOUND(as_fqy) /= (/ its, kts, jms /)) .OR. &
++         ANY(UBOUND(as_fqy) /= (/ ite, kte, jme /))) THEN
++        !$acc exit data delete(as_fqy)
++        DEALLOCATE(as_fqy)
++     END IF
++  END IF
++  IF (.NOT. ALLOCATED(as_fqy)) THEN
++     ALLOCATE(as_fqy(its:ite, kts:kte, jms:jme))
++     !$acc enter data create(as_fqy)
++  END IF
++
++  !$acc data present(as_fqy)
+   horizontal_order_test : IF( horz_order == 6 ) THEN
+ 
+ !  determine boundary mods for flux operators
+@@ -3250,7 +3290,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = rv(i,k,j)
+-          fqy( i, k, jp1 ) = vel*flux6(                                &
++          as_fqy( i, k, jp1 ) = vel*flux6(                                &
+                   field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
+                   field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
+         ENDDO
+@@ -3261,7 +3301,7 @@
+ 
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i,k, jp1) = 0.5*rv(i,k,j)*          &
++              as_fqy(i,k, jp1) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+             ENDDO
+@@ -3272,7 +3312,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = rv(i,k,j)
+-              fqy( i, k, jp1 ) = vel*flux4(              &
++              as_fqy( i, k, jp1 ) = vel*flux4(              &
+                    field(i,k,j-2),field(i,k,j-1),field(i,k,j),field(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -3281,7 +3321,7 @@
+ 
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.5*rv(i,k,j)*      &
++              as_fqy(i, k, jp1) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -3291,7 +3331,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = rv(i,k,j)
+-              fqy( i, k, jp1) = vel*flux4(             &
++              as_fqy( i, k, jp1) = vel*flux4(             &
+                    field(i,k,j-2),field(i,k,j-1),    &
+                    field(i,k,j),field(i,k,j+1),vel )
+             ENDDO
+@@ -3309,14 +3349,14 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*as_fqy(i,k,jp1)
+           END DO
+           END DO
+         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*as_fqy(i,k,jp0)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -3326,7 +3366,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(as_fqy(i,k,jp1)-as_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -3507,7 +3547,7 @@
+         DO k=kts,ktf
+         DO i = i_start, i_end
+           vel = rv(i,k,j)
+-          fqy( i, k, j ) = vel*flux5(                                &
++          as_fqy( i, k, j ) = vel*flux5(                                &
+                   field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
+                   field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
+         ENDDO
+@@ -3519,7 +3559,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++              as_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+             ENDDO
+@@ -3531,7 +3571,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = rv(i,k,j)
+-              fqy( i, k, j ) = vel*flux3(              &
++              as_fqy( i, k, j ) = vel*flux3(              &
+                    field(i,k,j-2),field(i,k,j-1),field(i,k,j),field(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -3541,7 +3581,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.5*rv(i,k,j)*      &
++              as_fqy(i, k, j) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -3552,7 +3592,7 @@
+             DO k=kts,ktf
+             DO i = i_start, i_end
+               vel = rv(i,k,j)
+-              fqy( i, k, j) = vel*flux3(             &
++              as_fqy( i, k, j) = vel*flux3(             &
+                    field(i,k,j-2),field(i,k,j-1),    &
+                    field(i,k,j),field(i,k,j+1),vel )
+             ENDDO
+@@ -3575,7 +3615,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*as_fqy(i,k,j)
+           END DO
+           END DO
+         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+@@ -3583,7 +3623,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*as_fqy(i,k,j-1)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -3594,7 +3634,7 @@
+           DO k=kts,ktf
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(as_fqy(i,k,j)-as_fqy(i,k,j-1))
+           ENDDO
+           ENDDO
+ 
+@@ -3836,7 +3876,7 @@
+     IF ((j < j_start_f) .and. degrade_ys) THEN
+       DO k = kts, ktf
+       DO i = i_start, i_end
+-         fqy(i,k,jp1) = 0.5*rv(i,k,j_start)             &
++         as_fqy(i,k,jp1) = 0.5*rv(i,k,j_start)             &
+                 *(field(i,k,j_start)+field(i,k,j_start-1))
+       ENDDO
+       ENDDO
+@@ -3846,7 +3886,7 @@
+          ! Assumes j>j_end_f is ONLY j_end+1 ...
+ !         fqy(i,k,jp1) = 0.5*rv(i,k,j_end+1)          &
+ !                *(field(i,k,j_end+1)+field(i,k,j_end))
+-         fqy(i,k,jp1) = 0.5*rv(i,k,j)          &
++         as_fqy(i,k,jp1) = 0.5*rv(i,k,j)          &
+                 *(field(i,k,j)+field(i,k,j-1))
+       ENDDO
+       ENDDO
+@@ -3854,7 +3894,7 @@
+ !  3rd or 4th order flux
+       DO k = kts, ktf
+       DO i = i_start, i_end
+-         fqy( i, k, jp1 ) = rv(i,k,j)*flux4( field(i,k,j-2), field(i,k,j-1),  &
++         as_fqy( i, k, jp1 ) = rv(i,k,j)*flux4( field(i,k,j-2), field(i,k,j-1),  &
+                                             field(i,k,j  ), field(i,k,j+1),  &
+                                             rv(i,k,j)                       )
+       ENDDO
+@@ -3871,14 +3911,14 @@
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*as_fqy(i,k,jp1)
+       END DO
+       END DO
+     ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++        tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*as_fqy(i,k,jp0)
+       END DO
+       END DO
+     ELSE  ! normal code
+@@ -3888,7 +3928,7 @@
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy        ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(as_fqy(i,k,jp1)-as_fqy(i,k,jp0))
+       ENDDO
+       ENDDO
+ 
+@@ -4025,7 +4065,7 @@
+     IF ((j < j_start_f) .and. degrade_ys) THEN
+       DO k = kts, ktf
+       DO i = i_start, i_end
+-         fqy(i,k,jp1) = 0.5*rv(i,k,j_start)             &
++         as_fqy(i,k,jp1) = 0.5*rv(i,k,j_start)             &
+                 *(field(i,k,j_start)+field(i,k,j_start-1))
+       ENDDO
+       ENDDO
+@@ -4035,7 +4075,7 @@
+          ! Assumes j>j_end_f is ONLY j_end+1 ...
+ !         fqy(i,k,jp1) = 0.5*rv(i,k,j_end+1)          &
+ !                *(field(i,k,j_end+1)+field(i,k,j_end))
+-         fqy(i,k,jp1) = 0.5*rv(i,k,j)          &
++         as_fqy(i,k,jp1) = 0.5*rv(i,k,j)          &
+                 *(field(i,k,j)+field(i,k,j-1))
+       ENDDO
+       ENDDO
+@@ -4043,7 +4083,7 @@
+ !  3rd or 4th order flux
+       DO k = kts, ktf
+       DO i = i_start, i_end
+-         fqy( i, k, jp1 ) = rv(i,k,j)*flux3( field(i,k,j-2), field(i,k,j-1),  &
++         as_fqy( i, k, jp1 ) = rv(i,k,j)*flux3( field(i,k,j-2), field(i,k,j-1),  &
+                                             field(i,k,j  ), field(i,k,j+1),  &
+                                             rv(i,k,j)                       )
+       ENDDO
+@@ -4060,14 +4100,14 @@
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*as_fqy(i,k,jp1)
+       END DO
+       END DO
+     ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy     ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++        tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*as_fqy(i,k,jp0)
+       END DO
+       END DO
+     ELSE  ! normal code
+@@ -4077,7 +4117,7 @@
+       DO k=kts,ktf
+       DO i = i_start, i_end
+         mrdy=msftx(i,j-1)*rdy        ! see ADT eqn 48 [rho->rho*q] dividing by my, 2nd term RHS
+-        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++        tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(as_fqy(i,k,jp1)-as_fqy(i,k,jp0))
+       ENDDO
+       ENDDO
+ 
+@@ -4498,7 +4538,6 @@
+    INTEGER :: horz_order, vert_order
+ 
+    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
+-   REAL,  DIMENSION( its:ite, kts:kte, jms:jme ) :: fqy
+    
+    LOGICAL :: degrade_xs, degrade_ys
+    LOGICAL :: degrade_xe, degrade_ye
+@@ -4542,7 +4581,19 @@
+ 
+ !  begin with horizontal flux divergence
+ 
+-  !$acc data create(fqy)
++  IF (ALLOCATED(aw_fqy)) THEN
++     IF (ANY(LBOUND(aw_fqy) /= (/ its, kts, jms /)) .OR. &
++         ANY(UBOUND(aw_fqy) /= (/ ite, kte, jme /))) THEN
++        !$acc exit data delete(aw_fqy)
++        DEALLOCATE(aw_fqy)
++     END IF
++  END IF
++  IF (.NOT. ALLOCATED(aw_fqy)) THEN
++     ALLOCATE(aw_fqy(its:ite, kts:kte, jms:jme))
++     !$acc enter data create(aw_fqy)
++  END IF
++
++  !$acc data present(aw_fqy)
+   horizontal_order_test : IF( horz_order == 6 ) THEN
+ 
+ !  determine boundary mods for flux operators
+@@ -4607,7 +4658,7 @@
+         DO k=kts+1,ktf
+         DO i = i_start, i_end
+           vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-          fqy( i, k, jp1 ) = vel*flux6(                     &
++          aw_fqy( i, k, jp1 ) = vel*flux6(                     &
+                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
+                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
+         ENDDO
+@@ -4616,7 +4667,7 @@
+         k = ktf+1
+         DO i = i_start, i_end
+           vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-          fqy( i, k, jp1 ) = vel*flux6(                     &
++          aw_fqy( i, k, jp1 ) = vel*flux6(                     &
+                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
+                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
+         ENDDO
+@@ -4625,14 +4676,14 @@
+ 
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
++              aw_fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+             ENDDO
+ 
+             k = ktf+1
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
++              aw_fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+ 
+@@ -4641,7 +4692,7 @@
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-              fqy( i, k, jp1 ) = vel*flux4(              &
++              aw_fqy( i, k, jp1 ) = vel*flux4(              &
+                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -4649,7 +4700,7 @@
+             k = ktf+1
+             DO i = i_start, i_end
+               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-              fqy( i, k, jp1 ) = vel*flux4(              &
++              aw_fqy( i, k, jp1 ) = vel*flux4(              &
+                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+ 
+@@ -4657,14 +4708,14 @@
+ 
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
++              aw_fqy(i, k, jp1) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+             ENDDO
+ 
+             k = ktf+1
+             DO i = i_start, i_end
+-              fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
++              aw_fqy(i, k, jp1) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+ 
+@@ -4673,7 +4724,7 @@
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-              fqy( i, k, jp1 ) = vel*flux4(             &
++              aw_fqy( i, k, jp1 ) = vel*flux4(             &
+                    w(i,k,j-2),w(i,k,j-1),    &
+                    w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+@@ -4682,7 +4733,7 @@
+             k = ktf+1
+             DO i = i_start, i_end
+               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-              fqy( i, k, jp1 ) = vel*flux4(             &
++              aw_fqy( i, k, jp1 ) = vel*flux4(             &
+                    w(i,k,j-2),w(i,k,j-1),    &
+                    w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+@@ -4699,14 +4750,14 @@
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*aw_fqy(i,k,jp1)
+           END DO
+           END DO
+         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*aw_fqy(i,k,jp0)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -4716,7 +4767,7 @@
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(aw_fqy(i,k,jp1)-aw_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -4921,7 +4972,7 @@
+         DO k=kts+1,ktf
+         DO i = i_start, i_end
+           vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-          fqy( i, k, j ) = vel*flux5(                     &
++          aw_fqy( i, k, j ) = vel*flux5(                     &
+                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
+                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
+         ENDDO
+@@ -4931,7 +4982,7 @@
+         !$acc loop vector
+         DO i = i_start, i_end
+           vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-          fqy( i, k, j ) = vel*flux5(                     &
++          aw_fqy( i, k, j ) = vel*flux5(                     &
+                   w(i,k,j-3), w(i,k,j-2), w(i,k,j-1),       &
+                   w(i,k,j  ), w(i,k,j+1), w(i,k,j+2),  vel )
+         ENDDO
+@@ -4941,7 +4992,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
++              aw_fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*          &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -4949,7 +5000,7 @@
+             k = ktf+1
+             !$acc loop vector
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
++              aw_fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*          &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+ 
+@@ -4959,7 +5010,7 @@
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-              fqy( i, k, j ) = vel*flux3(              &
++              aw_fqy( i, k, j ) = vel*flux3(              &
+                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+             ENDDO
+@@ -4968,7 +5019,7 @@
+             !$acc loop vector
+             DO i = i_start, i_end
+               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-              fqy( i, k, j ) = vel*flux3(              &
++              aw_fqy( i, k, j ) = vel*flux3(              &
+                    w(i,k,j-2),w(i,k,j-1),w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+ 
+@@ -4977,7 +5028,7 @@
+             !$acc loop vector collapse(2)
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
++              aw_fqy(i, k, j) = 0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))*      &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+             ENDDO
+@@ -4985,7 +5036,7 @@
+             k = ktf+1
+             !$acc loop vector
+             DO i = i_start, i_end
+-              fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
++              aw_fqy(i, k, j) = 0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))*      &
+                      (w(i,k,j)+w(i,k,j-1))
+             ENDDO
+ 
+@@ -4995,7 +5046,7 @@
+             DO k=kts+1,ktf
+             DO i = i_start, i_end
+               vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-              fqy( i, k, j ) = vel*flux3(             &
++              aw_fqy( i, k, j ) = vel*flux3(             &
+                    w(i,k,j-2),w(i,k,j-1),    &
+                    w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+@@ -5005,7 +5056,7 @@
+             !$acc loop vector
+             DO i = i_start, i_end
+               vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-              fqy( i, k, j ) = vel*flux3(             &
++              aw_fqy( i, k, j ) = vel*flux3(             &
+                    w(i,k,j-2),w(i,k,j-1),    &
+                    w(i,k,j),w(i,k,j+1),vel )
+             ENDDO
+@@ -5027,7 +5078,7 @@
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,j)
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*aw_fqy(i,k,j)
+           END DO
+           END DO
+         ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+@@ -5035,7 +5086,7 @@
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,j-1)
++            tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*aw_fqy(i,k,j-1)
+           END DO
+           END DO
+         ELSE  ! normal code
+@@ -5046,7 +5097,7 @@
+           DO k=kts+1,ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,j)-fqy(i,k,j-1))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(aw_fqy(i,k,j)-aw_fqy(i,k,j-1))
+           ENDDO
+           ENDDO
+ 
+@@ -5330,14 +5381,14 @@
+        IF ((j < j_start_f) .and. degrade_ys)  THEN
+           DO k = kts+1, ktf
+           DO i = i_start, i_end
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*(fzm(k)*rv(i,k,j_start)+fzp(k)*rv(i,k-1,j_start))   &
+                    *(w(i,k,j_start)+w(i,k,j_start-1))
+           ENDDO
+           ENDDO
+           k = ktf+1
+           DO i = i_start, i_end
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*((2.-fzm(k-1))*rv(i,k-1,j_start)-fzp(k-1)*rv(i,k-2,j_start))   &
+                    *(w(i,k,j_start)+w(i,k,j_start-1))
+           ENDDO
+@@ -5348,7 +5399,7 @@
+ !            fqy(i, k, jp1) =                             &
+ !               0.5*(fzm(k)*rv(i,k,j_end+1)+fzp(k)*rv(i,k-1,j_end+1))     &
+ !                   *(w(i,k,j_end+1)+w(i,k,j_end))
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))     &
+                    *(w(i,k,j)+w(i,k,j-1))
+           ENDDO
+@@ -5359,7 +5410,7 @@
+ !            fqy(i, k, jp1) =                                         &
+ !               0.5*((2.-fzm(k-1))*rv(i,k-1,j_end+1)-fzp(k-1)*rv(i,k-2,j_end+1))     &
+ !                   *(w(i,k,j_end+1)+w(i,k,j_end))
+-            fqy(i, k, jp1) =                                         &
++            aw_fqy(i, k, jp1) =                                         &
+                0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))     &
+                    *(w(i,k,j)+w(i,k,j-1))
+           ENDDO
+@@ -5368,7 +5419,7 @@
+           DO k = kts+1, ktf
+           DO i = i_start, i_end
+             vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-            fqy( i, k, jp1 ) = vel*flux4( w(i,k,j-2), w(i,k,j-1),  &
++            aw_fqy( i, k, jp1 ) = vel*flux4( w(i,k,j-2), w(i,k,j-1),  &
+                                     w(i,k,j  ), w(i,k,j+1),  &
+                                     vel                     )
+           ENDDO
+@@ -5376,7 +5427,7 @@
+           k = ktf+1
+           DO i = i_start, i_end
+             vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-            fqy( i, k, jp1 ) = vel*flux4( w(i,k,j-2), w(i,k,j-1),  &
++            aw_fqy( i, k, jp1 ) = vel*flux4( w(i,k,j-2), w(i,k,j-1),  &
+                                     w(i,k,j  ), w(i,k,j+1),  &
+                                     vel                     )
+           ENDDO
+@@ -5392,14 +5443,14 @@
+          DO k=kts+1,ktf+1
+          DO i = i_start, i_end
+            mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-           tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++           tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*aw_fqy(i,k,jp1)
+          END DO
+          END DO
+        ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+          DO k=kts+1,ktf+1
+          DO i = i_start, i_end
+            mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-           tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++           tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*aw_fqy(i,k,jp0)
+          END DO
+          END DO
+        ELSE  ! normal code
+@@ -5409,7 +5460,7 @@
+           DO k = kts+1, ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(aw_fqy(i,k,jp1)-aw_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -5562,14 +5613,14 @@
+        IF ((j < j_start_f) .and. degrade_ys)  THEN
+           DO k = kts+1, ktf
+           DO i = i_start, i_end
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*(fzm(k)*rv(i,k,j_start)+fzp(k)*rv(i,k-1,j_start))   &
+                    *(w(i,k,j_start)+w(i,k,j_start-1))
+           ENDDO
+           ENDDO
+           k = ktf+1
+           DO i = i_start, i_end
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*((2.-fzm(k-1))*rv(i,k-1,j_start)-fzp(k-1)*rv(i,k-2,j_start))   &
+                    *(w(i,k,j_start)+w(i,k,j_start-1))
+           ENDDO
+@@ -5580,7 +5631,7 @@
+ !            fqy(i, k, jp1) =                             &
+ !               0.5*(fzm(k)*rv(i,k,j_end+1)+fzp(k)*rv(i,k-1,j_end+1))     &
+ !                   *(w(i,k,j_end+1)+w(i,k,j_end))
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*(fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j))     &
+                    *(w(i,k,j)+w(i,k,j-1))
+           ENDDO
+@@ -5591,7 +5642,7 @@
+ !            fqy(i, k, jp1) =                             &
+ !               0.5*((2.-fzm(k-1))*rv(i,k-1,j_end+1)-fzp(k-1)*rv(i,k-2,j_end+1))     &
+ !                   *(w(i,k,j_end+1)+w(i,k,j_end))
+-            fqy(i, k, jp1) =                             &
++            aw_fqy(i, k, jp1) =                             &
+                0.5*((2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j))     &
+                    *(w(i,k,j)+w(i,k,j-1))
+           ENDDO
+@@ -5600,7 +5651,7 @@
+           DO k = kts+1, ktf
+           DO i = i_start, i_end
+             vel = fzm(k)*rv(i,k,j)+fzp(k)*rv(i,k-1,j)
+-            fqy( i, k, jp1 ) = vel*flux3( w(i,k,j-2), w(i,k,j-1),  &
++            aw_fqy( i, k, jp1 ) = vel*flux3( w(i,k,j-2), w(i,k,j-1),  &
+                                     w(i,k,j  ), w(i,k,j+1),  &
+                                     vel                     )
+           ENDDO
+@@ -5608,7 +5659,7 @@
+           k = ktf+1
+           DO i = i_start, i_end
+             vel = (2.-fzm(k-1))*rv(i,k-1,j)-fzp(k-1)*rv(i,k-2,j)
+-            fqy( i, k, jp1 ) = vel*flux3( w(i,k,j-2), w(i,k,j-1),  &
++            aw_fqy( i, k, jp1 ) = vel*flux3( w(i,k,j-2), w(i,k,j-1),  &
+                                     w(i,k,j  ), w(i,k,j+1),  &
+                                     vel                     )
+           ENDDO
+@@ -5624,14 +5675,14 @@
+          DO k=kts+1,ktf+1
+          DO i = i_start, i_end
+            mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-           tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*fqy(i,k,jp1)
++           tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*aw_fqy(i,k,jp1)
+          END DO
+          END DO
+        ELSE IF( config_flags%polar .AND. (j == jde) ) THEN
+          DO k=kts+1,ktf+1
+          DO i = i_start, i_end
+            mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-           tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*fqy(i,k,jp0)
++           tendency(i,k,j-1) = tendency(i,k,j-1) + mrdy*aw_fqy(i,k,jp0)
+          END DO
+          END DO
+        ELSE  ! normal code
+@@ -5641,7 +5692,7 @@
+           DO k = kts+1, ktf+1
+           DO i = i_start, i_end
+             mrdy=msftx(i,j-1)*rdy    ! see ADT eqn 46 dividing by my, 2nd term RHS
+-            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(fqy(i,k,jp1)-fqy(i,k,jp0))
++            tendency(i,k,j-1) = tendency(i,k,j-1) - mrdy*(aw_fqy(i,k,jp1)-aw_fqy(i,k,jp0))
+           ENDDO
+           ENDDO
+ 
+@@ -6260,9 +6311,7 @@
+ 
+ !  storage for high and low order fluxes
+ 
+-   REAL,  DIMENSION( its-1:ite+2, kts:kte, jts-1:jte+2  ) :: fqx, fqy, fqz
+ 
+-   REAL,  DIMENSION( its-1:ite+2, kts:kte, jts-1:jte+2  ) :: fqxl, fqyl, fqzl
+ 
+    INTEGER :: horz_order, vert_order
+    
+@@ -6271,7 +6320,6 @@
+ 
+    INTEGER :: jp1, jp0, jtmp
+ 
+-   REAL,DIMENSION( its-1:ite+2, kts:kte, jts-1:jte+2  ) :: flux_out, ph_low
+    REAL :: scale
+    !REAL :: flux_out, ph_low, scale
+    REAL, PARAMETER :: eps=1.e-20
+@@ -6345,17 +6393,113 @@
+ ! identical dz/mu/vel/cr/flux_upwind preamble but uses the 2nd-order fzm/fzp average instead of
+ ! flux3(), is bit-identical.
+ ! ---------------------------------------------------------------------------------------
+-   !$acc data create(fqx,fqy,fqz,fqxl,fqyl,fqzl,flux_out,ph_low)
++   IF (ALLOCATED(asp_fqx)) THEN
++      IF (ANY(LBOUND(asp_fqx) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqx) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqx)
++         DEALLOCATE(asp_fqx)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqx)) THEN
++      ALLOCATE(asp_fqx(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqx)
++   END IF
++
++   IF (ALLOCATED(asp_fqy)) THEN
++      IF (ANY(LBOUND(asp_fqy) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqy) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqy)
++         DEALLOCATE(asp_fqy)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqy)) THEN
++      ALLOCATE(asp_fqy(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqy)
++   END IF
++
++   IF (ALLOCATED(asp_fqz)) THEN
++      IF (ANY(LBOUND(asp_fqz) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqz) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqz)
++         DEALLOCATE(asp_fqz)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqz)) THEN
++      ALLOCATE(asp_fqz(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqz)
++   END IF
++
++   IF (ALLOCATED(asp_fqxl)) THEN
++      IF (ANY(LBOUND(asp_fqxl) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqxl) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqxl)
++         DEALLOCATE(asp_fqxl)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqxl)) THEN
++      ALLOCATE(asp_fqxl(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqxl)
++   END IF
++
++   IF (ALLOCATED(asp_fqyl)) THEN
++      IF (ANY(LBOUND(asp_fqyl) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqyl) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqyl)
++         DEALLOCATE(asp_fqyl)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqyl)) THEN
++      ALLOCATE(asp_fqyl(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqyl)
++   END IF
++
++   IF (ALLOCATED(asp_fqzl)) THEN
++      IF (ANY(LBOUND(asp_fqzl) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_fqzl) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_fqzl)
++         DEALLOCATE(asp_fqzl)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_fqzl)) THEN
++      ALLOCATE(asp_fqzl(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_fqzl)
++   END IF
++
++   IF (ALLOCATED(asp_flux_out)) THEN
++      IF (ANY(LBOUND(asp_flux_out) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_flux_out) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_flux_out)
++         DEALLOCATE(asp_flux_out)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_flux_out)) THEN
++      ALLOCATE(asp_flux_out(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_flux_out)
++   END IF
++
++   IF (ALLOCATED(asp_ph_low)) THEN
++      IF (ANY(LBOUND(asp_ph_low) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(asp_ph_low) /= (/ ite+2, kte, jte+2 /))) THEN
++         !$acc exit data delete(asp_ph_low)
++         DEALLOCATE(asp_ph_low)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(asp_ph_low)) THEN
++      ALLOCATE(asp_ph_low(its-1:ite+2, kts:kte, jts-1:jte+2))
++      !$acc enter data create(asp_ph_low)
++   END IF
++
++   !$acc data present(asp_fqx,asp_fqy,asp_fqz,asp_fqxl,asp_fqyl,asp_fqzl,asp_flux_out,asp_ph_low)
+ 
+     ! Empty arrays just in case:
+     IF (config_flags%polar) THEN
+-       fqx(:,:,:)  = 0.
+-       fqy(:,:,:)  = 0.
+-       fqz(:,:,:)  = 0.
+-       fqxl(:,:,:) = 0.
+-       fqyl(:,:,:) = 0.
+-       fqzl(:,:,:) = 0.
+-       !$acc update device(fqx,fqy,fqz,fqxl,fqyl,fqzl)
++       asp_fqx(:,:,:)  = 0.
++       asp_fqy(:,:,:)  = 0.
++       asp_fqz(:,:,:)  = 0.
++       asp_fqxl(:,:,:) = 0.
++       asp_fqyl(:,:,:) = 0.
++       asp_fqzl(:,:,:) = 0.
++       !$acc update device(asp_fqx,asp_fqy,asp_fqz,asp_fqxl,asp_fqyl,asp_fqzl)
+     END IF
+ 
+   ktf=MIN(kte,kde-1)
+@@ -6436,13 +6580,13 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+           vel = rv(i,k,j)
+           cr = vel*dt/dy/mu
+-          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++          asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-          fqy( i, k, j  ) = vel*flux6(                                  &
++          asp_fqy( i, k, j  ) = vel*flux6(                                  &
+                   field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
+                   field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
+ 
+-          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++          asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -6457,12 +6601,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++              asp_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6477,11 +6621,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy( i, k, j ) = vel*flux4(              &
++              asp_fqy( i, k, j ) = vel*flux4(              &
+                    field(i,k,j-2),field(i,k,j-1),field(i,k,j),field(i,k,j+1),vel )
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6496,11 +6640,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
++              asp_fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6515,12 +6659,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy( i, k, j) = vel*flux4(             &
++              asp_fqy( i, k, j) = vel*flux4(             &
+                    field(i,k,j-2),field(i,k,j-1),    &
+                    field(i,k,j),field(i,k,j+1),vel )
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6572,13 +6716,13 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+           vel = ru(i,k,j)
+           cr = vel*dt/dx/mu
+-          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++          asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-          fqx( i,k,j ) = vel*flux6( field(i-3,k,j), field(i-2,k,j),  &
++          asp_fqx( i,k,j ) = vel*flux6( field(i-3,k,j), field(i-2,k,j),  &
+                                          field(i-1,k,j), field(i  ,k,j),  &
+                                          field(i+1,k,j), field(i+2,k,j),  &
+                                          vel                             )
+-          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++          asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -6595,10 +6739,10 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)/mu
+                 cr = vel*dt/dx
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx(i,k,j) = 0.5*(ru(i,k,j)) &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx(i,k,j) = 0.5*(ru(i,k,j)) &
+                        *(field(i,k,j)+field(i-1,k,j))
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6608,11 +6752,11 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j),  &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j),  &
+                                           field(i  ,k,j), field(i+1,k,j),  &
+                                           vel                             )
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6630,10 +6774,10 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx(i,k,j) = 0.5*(ru(i,k,j))      &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx(i,k,j) = 0.5*(ru(i,k,j))      &
+                        *(field(i,k,j)+field(i-1,k,j))
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6644,11 +6788,11 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j),  &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j),  &
+                                           field(i  ,k,j), field(i+1,k,j),  &
+                                           vel                             )
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6729,12 +6873,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++              asp_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6749,11 +6893,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy( i, k, j ) = vel*flux3(              &
++              asp_fqy( i, k, j ) = vel*flux3(              &
+                    field(i,k,j-2),field(i,k,j-1),field(i,k,j),field(i,k,j+1),vel )
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6768,11 +6912,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
++              asp_fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6787,12 +6931,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy( i, k, j) = vel*flux3(             &
++              asp_fqy( i, k, j) = vel*flux3(             &
+                    field(i,k,j-2),field(i,k,j-1),    &
+                    field(i,k,j),field(i,k,j+1),vel )
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -6801,7 +6945,7 @@
+ 
+    ENDDO j_loop_y_flux_5
+ 
+-      !$acc update device(fqy,fqyl)
++      !$acc update device(asp_fqy,asp_fqyl)
+ 
+       ENDIF
+ 
+@@ -6818,13 +6962,13 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+           vel = rv(i,k,j)
+           cr = vel*dt/dy/mu
+-          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++          asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-          fqy( i, k, j  ) = vel*flux5(                                  &
++          asp_fqy( i, k, j  ) = vel*flux5(                                  &
+                   field(i,k,j-3), field(i,k,j-2), field(i,k,j-1),       &
+                   field(i,k,j  ), field(i,k,j+1), field(i,k,j+2),  vel )
+ 
+-          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++          asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -6884,10 +7028,10 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)/mu
+                 cr = vel*dt/dx
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx(i,k,j) = 0.5*(ru(i,k,j)) &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx(i,k,j) = 0.5*(ru(i,k,j)) &
+                        *(field(i,k,j)+field(i-1,k,j))
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6897,11 +7041,11 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
+                                           field(i  ,k,j), field(i+1,k,j),  &
+                                           vel                             )
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6919,10 +7063,10 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx(i,k,j) = 0.5*(ru(i,k,j))      &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx(i,k,j) = 0.5*(ru(i,k,j))      &
+                        *(field(i,k,j)+field(i-1,k,j))
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6933,11 +7077,11 @@
+                 mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+                 vel = ru(i,k,j)
+                 cr = vel*dt/dx/mu
+-                fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-                fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
++                asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++                asp_fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j),  &
+                                           field(i  ,k,j), field(i+1,k,j),  &
+                                           vel                             )
+-                fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++                asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+               ENDDO
+             ENDIF
+ 
+@@ -6947,7 +7091,7 @@
+ 
+       ENDDO  ! enddo for outer J loop
+ 
+-      !$acc update device(fqx,fqxl)
++      !$acc update device(asp_fqx,asp_fqxl)
+ 
+       ENDIF
+ 
+@@ -6962,13 +7106,13 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+           vel = ru(i,k,j)
+           cr = vel*dt/dx/mu
+-          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++          asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-          fqx( i,k,j ) = vel*flux5( field(i-3,k,j), field(i-2,k,j),  &
++          asp_fqx( i,k,j ) = vel*flux5( field(i-3,k,j), field(i-2,k,j),  &
+                                          field(i-1,k,j), field(i  ,k,j),  &
+                                          field(i+1,k,j), field(i+2,k,j),  &
+                                          vel                             )
+-          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++          asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7032,12 +7176,12 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+           vel = rv(i,k,j)
+           cr = vel*dt/dy/mu
+-          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++          asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-          fqy( i, k, j  ) = vel*flux4(  field(i,k,j-2), field(i,k,j-1),       &
++          asp_fqy( i, k, j  ) = vel*flux4(  field(i,k,j-2), field(i,k,j-1),       &
+                                         field(i,k,j  ), field(i,k,j+1), vel )
+ 
+-          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++          asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7052,12 +7196,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++              asp_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -7072,11 +7216,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
++              asp_fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -7126,11 +7270,11 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+           vel = ru(i,k,j)
+           cr = vel*dt/dx/mu
+-          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++          asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-          fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j), &
++          asp_fqx( i,k,j ) = vel*flux4( field(i-2,k,j), field(i-1,k,j), &
+                                     field(i  ,k,j), field(i+1,k,j), vel )
+-          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++          asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7146,12 +7290,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+               vel = ru(i,k,j)/mu
+               cr = vel*dt/dx
+-              fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++              asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-              fqx(i,k,j) = 0.5*(ru(i,k,j)) &
++              asp_fqx(i,k,j) = 0.5*(ru(i,k,j)) &
+                      *(field(i,k,j)+field(i-1,k,j))
+ 
+-              fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++              asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+             ENDDO
+           ENDIF
+@@ -7165,10 +7309,10 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+               vel = ru(i,k,j)
+               cr = vel*dt/dx/mu
+-              fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-              fqx(i,k,j) = 0.5*(ru(i,k,j))      &
++              asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++              asp_fqx(i,k,j) = 0.5*(ru(i,k,j))      &
+                      *(field(i,k,j)+field(i-1,k,j))
+-              fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++              asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+             ENDDO
+           ENDIF
+@@ -7234,12 +7378,12 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+           vel = rv(i,k,j)
+           cr = vel*dt/dy/mu
+-          fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++          asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-          fqy( i, k, j  ) = vel*flux3(  field(i,k,j-2), field(i,k,j-1),       &
++          asp_fqy( i, k, j  ) = vel*flux3(  field(i,k,j-2), field(i,k,j-1),       &
+                                         field(i,k,j  ), field(i,k,j+1), vel )
+ 
+-          fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++          asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7254,12 +7398,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++              asp_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                      (field(i,k,j)+field(i,k,j-1))
+ 
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -7274,11 +7418,11 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+               vel = rv(i,k,j)
+               cr = vel*dt/dy/mu
+-              fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++              asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-              fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
++              asp_fqy(i, k, j ) = 0.5*rv(i,k,j)*      &
+                      (field(i,k,j)+field(i,k,j-1))
+-              fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++              asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+ 
+             ENDDO
+             ENDDO
+@@ -7328,11 +7472,11 @@
+           mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+           vel = ru(i,k,j)
+           cr = vel*dt/dx/mu
+-          fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++          asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-          fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j), &
++          asp_fqx( i,k,j ) = vel*flux3( field(i-2,k,j), field(i-1,k,j), &
+                                     field(i  ,k,j), field(i+1,k,j), vel )
+-          fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++          asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7349,12 +7493,12 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+               vel = ru(i,k,j)/mu
+               cr = vel*dt/dx
+-              fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++              asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+ 
+-              fqx(i,k,j) = 0.5*(ru(i,k,j)) &
++              asp_fqx(i,k,j) = 0.5*(ru(i,k,j)) &
+                      *(field(i,k,j)+field(i-1,k,j))
+ 
+-              fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++              asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+             ENDDO
+           ENDIF
+@@ -7368,10 +7512,10 @@
+               mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+               vel = ru(i,k,j)
+               cr = vel*dt/dx/mu
+-              fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-              fqx(i,k,j) = 0.5*(ru(i,k,j))      &
++              asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++              asp_fqx(i,k,j) = 0.5*(ru(i,k,j))      &
+                      *(field(i,k,j)+field(i-1,k,j))
+-              fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++              asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+ 
+             ENDDO
+           ENDIF
+@@ -7422,12 +7566,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j-1)+c2(k)))
+            vel = rv(i,k,j)
+            cr = vel*dt/dy/mu
+-           fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
++           asp_fqyl(i,k,j) = mu*(dy/dt)*flux_upwind(field_old(i,k,j-1), field_old(i,k,j  ), cr)
+ 
+-           fqy(i,k, j) = 0.5*rv(i,k,j)*          &
++           asp_fqy(i,k, j) = 0.5*rv(i,k,j)*          &
+                   (field(i,k,j)+field(i,k,j-1))
+ 
+-           fqy(i,k,j) = fqy(i,k,j) - fqyl(i,k,j)
++           asp_fqy(i,k,j) = asp_fqy(i,k,j) - asp_fqyl(i,k,j)
+         ENDDO
+         ENDDO
+       ENDDO
+@@ -7442,11 +7586,11 @@
+             mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i-1,j)+c2(k)))
+             vel = ru(i,k,j)
+             cr = vel*dt/dx/mu
+-            fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
+-            fqx( i,k,j ) = 0.5*ru(i,k,j)*          &
++            asp_fqxl(i,k,j) = mu*(dx/dt)*flux_upwind(field_old(i-1,k,j), field_old(i,k,j  ), cr)
++            asp_fqx( i,k,j ) = 0.5*ru(i,k,j)*          &
+                   (field(i,k,j)+field(i-1,k,j))
+ 
+-            fqx(i,k,j) = fqx(i,k,j) - fqxl(i,k,j)
++            asp_fqx(i,k,j) = asp_fqx(i,k,j) - asp_fqxl(i,k,j)
+         ENDDO
+         ENDDO
+       ENDDO
+@@ -7463,7 +7607,7 @@
+ !  Horizontal orders other than 5 are still computed on the host; publish their fluxes to the
+ !  device copies of fqx/fqy/fqxl/fqyl before any GPU nest below reads them.
+    IF ( horz_order /= 5 ) THEN
+-     !$acc update device(fqx,fqy,fqxl,fqyl)
++     !$acc update device(asp_fqx,asp_fqy,asp_fqxl,asp_fqyl)
+    ENDIF
+ 
+ !  pick up the rest of the horizontal radiation boundary conditions.
+@@ -7603,10 +7747,10 @@
+       DO j = j_start, j_end
+ 
+          DO i = i_start, i_end
+-           fqz(i,1,j)  = 0.
+-           fqzl(i,1,j) = 0.
+-           fqz(i,kde,j)  = 0.
+-           fqzl(i,kde,j) = 0.
++           asp_fqz(i,1,j)  = 0.
++           asp_fqzl(i,1,j) = 0.
++           asp_fqz(i,kde,j)  = 0.
++           asp_fqzl(i,kde,j) = 0.
+          ENDDO
+ 
+          DO k=kts+3,ktf-2
+@@ -7615,11 +7759,11 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux6( field(i,k-3,j), field(i,k-2,j), field(i,k-1,j),      &
++           asp_fqz(i,k,j) = vel*flux6( field(i,k-3,j), field(i,k-2,j), field(i,k-1,j),      &
+                                    field(i,k  ,j), field(i,k+1,j), field(i,k+2,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+          ENDDO
+ 
+@@ -7630,9 +7774,9 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7642,12 +7786,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux4(                      &
++           asp_fqz(i,k,j) = vel*flux4(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7657,12 +7801,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux4(                      &
++           asp_fqz(i,k,j) = vel*flux4(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7672,9 +7816,9 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+          ENDDO
+ 
+@@ -7686,10 +7830,10 @@
+       DO j = j_start, j_end
+ 
+          DO i = i_start, i_end
+-           fqz(i,1,j)  = 0.
+-           fqzl(i,1,j) = 0.
+-           fqz(i,kde,j)  = 0.
+-           fqzl(i,kde,j) = 0.
++           asp_fqz(i,1,j)  = 0.
++           asp_fqzl(i,1,j) = 0.
++           asp_fqz(i,kde,j)  = 0.
++           asp_fqzl(i,kde,j) = 0.
+          ENDDO
+ 
+          DO k=kts+3,ktf-2
+@@ -7698,11 +7842,11 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux5( field(i,k-3,j), field(i,k-2,j), field(i,k-1,j),      &
++           asp_fqz(i,k,j) = vel*flux5( field(i,k-3,j), field(i,k-2,j), field(i,k-1,j),      &
+                                    field(i,k  ,j), field(i,k+1,j), field(i,k+2,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+          ENDDO
+ 
+@@ -7713,9 +7857,9 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7725,12 +7869,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux3(                      &
++           asp_fqz(i,k,j) = vel*flux3(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7740,12 +7884,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux3(                      &
++           asp_fqz(i,k,j) = vel*flux3(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+ 
+          DO i = i_start, i_end
+@@ -7755,9 +7899,9 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+          ENDDO
+ 
+@@ -7769,10 +7913,10 @@
+       DO j = j_start, j_end
+ 
+          DO i = i_start, i_end
+-           fqz(i,1,j)  = 0.
+-           fqzl(i,1,j) = 0.
+-           fqz(i,kde,j)  = 0.
+-           fqzl(i,kde,j) = 0.
++           asp_fqz(i,1,j)  = 0.
++           asp_fqzl(i,1,j) = 0.
++           asp_fqz(i,kde,j)  = 0.
++           asp_fqzl(i,kde,j) = 0.
+          ENDDO
+ 
+          DO k=kts+2,ktf-1
+@@ -7782,12 +7926,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux4(                      &
++           asp_fqz(i,k,j) = vel*flux4(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+          ENDDO
+ 
+@@ -7798,18 +7942,18 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+            k=ktf
+            dz = 2./(rdzw(k)+rdzw(k-1))
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+          ENDDO
+ 
+@@ -7820,10 +7964,10 @@
+       !$acc parallel loop collapse(2) async(1)
+       DO j = j_start, j_end
+          DO i = i_start, i_end
+-           fqz(i,1,j)  = 0.
+-           fqzl(i,1,j) = 0.
+-           fqz(i,kde,j)  = 0.
+-           fqzl(i,kde,j) = 0.
++           asp_fqz(i,1,j)  = 0.
++           asp_fqzl(i,1,j) = 0.
++           asp_fqz(i,kde,j)  = 0.
++           asp_fqzl(i,kde,j) = 0.
+          ENDDO
+       ENDDO
+ 
+@@ -7836,12 +7980,12 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+ 
+-           fqz(i,k,j) = vel*flux3(                      &
++           asp_fqz(i,k,j) = vel*flux3(                      &
+                    field(i,k-2,j), field(i,k-1,j),      &
+                    field(i,k  ,j), field(i,k+1,j),  -vel )
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+          ENDDO
+          ENDDO
+       ENDDO
+@@ -7855,18 +7999,18 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+            k=ktf
+            dz = 2./(rdzw(k)+rdzw(k-1))
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+          ENDDO
+       ENDDO
+@@ -7877,10 +8021,10 @@
+       DO j = j_start, j_end
+ 
+          DO i = i_start, i_end
+-           fqz(i,1,j)  = 0.
+-           fqzl(i,1,j) = 0.
+-           fqz(i,kde,j)  = 0.
+-           fqzl(i,kde,j) = 0.
++           asp_fqz(i,1,j)  = 0.
++           asp_fqzl(i,1,j) = 0.
++           asp_fqz(i,kde,j)  = 0.
++           asp_fqzl(i,kde,j) = 0.
+          ENDDO
+ 
+          DO k=kts+1,ktf
+@@ -7890,9 +8034,9 @@
+            mu = 0.5*((c1(k)*mut(i,j)+c2(k))+(c1(k)*mut(i,j)+c2(k)))
+            vel = rom(i,k,j)
+            cr = vel*dt/dz/mu
+-           fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
+-           fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+-           fqz(i,k,j) = fqz(i,k,j) - fqzl(i,k,j)
++           asp_fqzl(i,k,j) = mu*(dz/dt)*flux_upwind(field_old(i,k-1,j), field_old(i,k,j  ), cr)
++           asp_fqz(i,k,j)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
++           asp_fqz(i,k,j) = asp_fqz(i,k,j) - asp_fqzl(i,k,j)
+ 
+         ENDDO
+         ENDDO
+@@ -7909,7 +8053,7 @@
+ !  Vertical orders other than 3 are still computed on the host; publish their fluxes to the
+ !  device copy of fqz/fqzl before the GPU limiter below reads them.
+    IF ( vert_order /= 3 ) THEN
+-     !$acc update device(fqz,fqzl)
++     !$acc update device(asp_fqz,asp_fqzl)
+    ENDIF
+ 
+    IF (pd_limit) THEN
+@@ -7965,11 +8109,11 @@
+ #endif
+    DO i=i_start, i_end
+ 
+-     ph_low(i,k,j) = ((c1(k)*mub(i,j)+c2(k))+(c1(k)*mu_old(i,j)))*field_old(i,k,j) &
++     asp_ph_low(i,k,j) = ((c1(k)*mub(i,j)+c2(k))+(c1(k)*mu_old(i,j)))*field_old(i,k,j) &
+                 - dt*( msftx(i,j)*msfty(i,j)*(               &
+-                       rdx*(fqxl(i+1,k,j)-fqxl(i,k,j)) +     &
+-                       rdy*(fqyl(i,k,j+1)-fqyl(i,k,j))  )    &
+-                      +msfty(i,j)*rdzw(k)*(fqzl(i,k+1,j)-fqzl(i,k,j)) )
++                       rdx*(asp_fqxl(i+1,k,j)-asp_fqxl(i,k,j)) +     &
++                       rdy*(asp_fqyl(i,k,j+1)-asp_fqyl(i,k,j))  )    &
++                      +msfty(i,j)*rdzw(k)*(asp_fqzl(i,k+1,j)-asp_fqzl(i,k,j)) )
+ 
+    ENDDO
+    ENDDO
+@@ -7981,13 +8125,13 @@
+ !DIR$ vector always
+    DO i=i_start, i_end
+ 
+-     flux_out(i,k,j) = dt*( (msftx(i,j)*msfty(i,j))*( &
+-                                rdx*(  max(0.,fqx (i+1,k,j))      &
+-                                      -min(0.,fqx (i  ,k,j)) )    &
+-                               +rdy*(  max(0.,fqy (i,k,j+1))      &
+-                                      -min(0.,fqy (i,k,j  )) ) )  &
+-                +msfty(i,j)*rdzw(k)*(  min(0.,fqz (i,k+1,j))      &
+-                                      -max(0.,fqz (i,k  ,j)) )   )
++     asp_flux_out(i,k,j) = dt*( (msftx(i,j)*msfty(i,j))*( &
++                                rdx*(  max(0.,asp_fqx (i+1,k,j))      &
++                                      -min(0.,asp_fqx (i  ,k,j)) )    &
++                               +rdy*(  max(0.,asp_fqy (i,k,j+1))      &
++                                      -min(0.,asp_fqy (i,k,j  )) ) )  &
++                +msfty(i,j)*rdzw(k)*(  min(0.,asp_fqz (i,k+1,j))      &
++                                      -max(0.,asp_fqz (i,k  ,j)) )   )
+ 
+    ENDDO
+    ENDDO
+@@ -8005,16 +8149,16 @@
+    DO k=kts, ktf
+ !DIR$ vector always
+    DO i=i_start, i_end
+-     IF( flux_out(i,k,j) .gt. ph_low(i,k,j) ) THEN
+-       scale = max(0.,ph_low(i,k,j)/(flux_out(i,k,j)+eps))
+-       IF( fqx (i+1,k,j) .gt. 0.) fqx(i+1,k,j) = scale*fqx(i+1,k,j)
+-       IF( fqx (i  ,k,j) .lt. 0.) fqx(i  ,k,j) = scale*fqx(i  ,k,j)
+-       IF( fqy (i,k,j+1) .gt. 0.) fqy(i,k,j+1) = scale*fqy(i,k,j+1)
+-       IF( fqy (i,k,j  ) .lt. 0.) fqy(i,k,j  ) = scale*fqy(i,k,j  )
++     IF( asp_flux_out(i,k,j) .gt. asp_ph_low(i,k,j) ) THEN
++       scale = max(0.,asp_ph_low(i,k,j)/(asp_flux_out(i,k,j)+eps))
++       IF( asp_fqx (i+1,k,j) .gt. 0.) asp_fqx(i+1,k,j) = scale*asp_fqx(i+1,k,j)
++       IF( asp_fqx (i  ,k,j) .lt. 0.) asp_fqx(i  ,k,j) = scale*asp_fqx(i  ,k,j)
++       IF( asp_fqy (i,k,j+1) .gt. 0.) asp_fqy(i,k,j+1) = scale*asp_fqy(i,k,j+1)
++       IF( asp_fqy (i,k,j  ) .lt. 0.) asp_fqy(i,k,j  ) = scale*asp_fqy(i,k,j  )
+ !  note: z flux is opposite sign in mass coordinate because
+ !  vertical coordinate decreases with increasing k
+-       IF( fqz (i,k+1,j) .lt. 0.) fqz(i,k+1,j) = scale*fqz(i,k+1,j)
+-       IF( fqz (i,k  ,j) .gt. 0.) fqz(i,k  ,j) = scale*fqz(i,k  ,j)
++       IF( asp_fqz (i,k+1,j) .lt. 0.) asp_fqz(i,k+1,j) = scale*asp_fqz(i,k+1,j)
++       IF( asp_fqz (i,k  ,j) .gt. 0.) asp_fqz(i,k  ,j) = scale*asp_fqz(i,k  ,j)
+ 
+      END IF
+ 
+@@ -8038,8 +8182,8 @@
+   DO i = i_start, i_end
+ 
+      tendency (i,k,j) = tendency(i,k,j)                           &
+-                            -rdzw(k)*( fqz (i,k+1,j)-fqz (i,k,j)  &
+-                                      +fqzl(i,k+1,j)-fqzl(i,k,j))
++                            -rdzw(k)*( asp_fqz (i,k+1,j)-asp_fqz (i,k,j)  &
++                                      +asp_fqzl(i,k+1,j)-asp_fqzl(i,k,j))
+ 
+   ENDDO
+   ENDDO
+@@ -8051,8 +8195,8 @@
+   DO k = kts, ktf
+   DO i = i_start, i_end
+ 
+-     z_tendency (i,k,j) = 0. -rdzw(k)*( fqz (i,k+1,j)-fqz (i,k,j)  &
+-                                      +fqzl(i,k+1,j)-fqzl(i,k,j))
++     z_tendency (i,k,j) = 0. -rdzw(k)*( asp_fqz (i,k+1,j)-asp_fqz (i,k,j)  &
++                                      +asp_fqzl(i,k+1,j)-asp_fqzl(i,k,j))
+ 
+   ENDDO
+   ENDDO
+@@ -8072,8 +8216,8 @@
+ 
+      ! Un-"canceled" map scale factor, ADT Eq. 48
+      tendency (i,k,j) = tendency(i,k,j)                           &
+-               - msftx(i,j)*( rdx*( fqx (i+1,k,j)-fqx (i,k,j)     &
+-                                   +fqxl(i+1,k,j)-fqxl(i,k,j))   )
++               - msftx(i,j)*( rdx*( asp_fqx (i+1,k,j)-asp_fqx (i,k,j)     &
++                                   +asp_fqxl(i+1,k,j)-asp_fqxl(i,k,j))   )
+ 
+   ENDDO
+   ENDDO
+@@ -8086,8 +8230,8 @@
+   DO i = i_start, i_end
+ 
+      h_tendency (i,k,j) = 0.                                      &
+-               - msftx(i,j)*( rdx*( fqx (i+1,k,j)-fqx (i,k,j)     &
+-                                   +fqxl(i+1,k,j)-fqxl(i,k,j))   )
++               - msftx(i,j)*( rdx*( asp_fqx (i+1,k,j)-asp_fqx (i,k,j)     &
++                                   +asp_fqxl(i+1,k,j)-asp_fqxl(i,k,j))   )
+ 
+   ENDDO
+   ENDDO
+@@ -8110,8 +8254,8 @@
+      ! Un-"canceled" map scale factor, ADT Eq. 48
+      ! It is correct to use msftx (and not msfty), per W. Skamarock, 20080606
+      tendency (i,k,j) = tendency(i,k,j)                           &
+-               - msftx(i,j)*( rdy*( fqy (i,k,j+1)-fqy (i,k,j)     &
+-                                   +fqyl(i,k,j+1)-fqyl(i,k,j))   )
++               - msftx(i,j)*( rdy*( asp_fqy (i,k,j+1)-asp_fqy (i,k,j)     &
++                                   +asp_fqyl(i,k,j+1)-asp_fqyl(i,k,j))   )
+ 
+   ENDDO
+   ENDDO
+@@ -8124,8 +8268,8 @@
+   DO i = i_start, i_end
+ 
+      h_tendency (i,k,j) = h_tendency (i,k,j)                      &
+-               - msftx(i,j)*( rdy*( fqy (i,k,j+1)-fqy (i,k,j)     &
+-                                   +fqyl(i,k,j+1)-fqyl(i,k,j))   )
++               - msftx(i,j)*( rdy*( asp_fqy (i,k,j+1)-asp_fqy (i,k,j)     &
++                                   +asp_fqyl(i,k,j+1)-asp_fqyl(i,k,j))   )
+ 
+   ENDDO
+   ENDDO
+--- ovh/dyn_em/module_big_step_utilities_em.F	2026-09-27 14:37:39.000000000 -0600
++++ src/dyn_em/module_big_step_utilities_em.F	2026-09-29 16:28:34.000000000 -0600
+@@ -20,6 +20,8 @@
+    USE module_wrf_error
+    USE module_bc, ONLY : ser_skip_exit_drain
+ 
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cv_vxgm
++
+ CONTAINS
+ 
+ !-------------------------------------------------------------------------------
+@@ -4502,7 +4504,6 @@
+    INTEGER :: i_start, i_end, j_start, j_end
+ !   INTEGER :: irmin, irmax, jrmin, jrmax
+ 
+-   REAL , DIMENSION( its-1:ite , kts:kte, jts-1:jte ) :: vxgm
+ 
+    LOGICAL :: specified
+ 
+@@ -4547,7 +4548,19 @@
+       IF ( config_flags%periodic_x ) i_start = its-1
+       IF ( config_flags%periodic_x ) i_end = ite
+ 
+-   !$acc data create(vxgm)
++   IF (ALLOCATED(cv_vxgm)) THEN
++      IF (ANY(LBOUND(cv_vxgm) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(cv_vxgm) /= (/ ite, kte, jte /))) THEN
++         !$acc exit data delete(cv_vxgm)
++         DEALLOCATE(cv_vxgm)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(cv_vxgm)) THEN
++      ALLOCATE(cv_vxgm(its-1:ite, kts:kte, jts-1:jte))
++      !$acc enter data create(cv_vxgm)
++   END IF
++
++   !$acc data present(cv_vxgm)
+    !$acc parallel loop collapse(3) async(1)
+    DO j=j_start, j_end
+    DO k=kts,ktf
+@@ -4558,7 +4571,7 @@
+ !     But we know that this is not = 0 for cylindrical,
+ !     therefore use msfvX in 1st line
+ !     which => by symmetry use msfuY in 2nd line - ???  
+-      vxgm(i,k,j)=0.5*(u(i,k,j)+u(i+1,k,j))*(msfvx(i,j+1)-msfvx(i,j))*rdy - &
++      cv_vxgm(i,k,j)=0.5*(u(i,k,j)+u(i+1,k,j))*(msfvx(i,j+1)-msfvx(i,j))*rdy - &
+                   0.5*(v(i,k,j)+v(i,k,j+1))*(msfuy(i+1,j)-msfuy(i,j))*rdx
+    ENDDO
+    ENDDO
+@@ -4574,7 +4587,7 @@
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO j = jts, jte-1
+      DO k = kts, ktf
+-       vxgm(its-1,k,j) =  vxgm(its,k,j)
++       cv_vxgm(its-1,k,j) =  cv_vxgm(its,k,j)
+      ENDDO
+      ENDDO
+ 
+@@ -4586,7 +4599,7 @@
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO j = jts, jte-1
+      DO k = kts, ktf
+-       vxgm(ite,k,j) =  vxgm(ite-1,k,j)
++       cv_vxgm(ite,k,j) =  cv_vxgm(ite-1,k,j)
+      ENDDO
+      ENDDO
+ 
+@@ -4601,7 +4614,7 @@
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO k = kts, ktf
+      DO i = its-1, ite
+-       vxgm(i,k,jts-1) =  vxgm(i,k,jts)
++       cv_vxgm(i,k,jts-1) =  cv_vxgm(i,k,jts)
+      ENDDO
+      ENDDO
+ 
+@@ -4616,7 +4629,7 @@
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO k = kts, ktf
+      DO i = its-1, ite
+-       vxgm(i,k,jte) =  vxgm(i,k,jte-1)
++       cv_vxgm(i,k,jte) =  cv_vxgm(i,k,jte-1)
+      ENDDO
+      ENDDO
+ 
+@@ -4666,7 +4679,7 @@
+       DO k=kts,ktf
+       DO i=i_start,i_end
+ 
+-         ru_tend(i,k,j)=ru_tend(i,k,j) + 0.5*(vxgm(i,k,j)+vxgm(i-1,k,j)) &
++         ru_tend(i,k,j)=ru_tend(i,k,j) + 0.5*(cv_vxgm(i,k,j)+cv_vxgm(i-1,k,j)) &
+                  *0.25*(rv(i-1,k,j+1)+rv(i,k,j+1)+rv(i-1,k,j)+rv(i,k,j)) &
+                   - u(i,k,j)*reradius &
+                  *0.25*(rw(i-1,k+1,j)+rw(i-1,k,j)+rw(i,k+1,j)+rw(i,k,j))
+@@ -4721,7 +4734,7 @@
+       DO k=kts,ktf
+       DO i=its,MIN(ite,ide-1)
+ 
+-         rv_tend(i,k,j)=rv_tend(i,k,j) - 0.5*(vxgm(i,k,j)+vxgm(i,k,j-1)) &
++         rv_tend(i,k,j)=rv_tend(i,k,j) - 0.5*(cv_vxgm(i,k,j)+cv_vxgm(i,k,j-1)) &
+                  *0.25*(ru(i,k,j)+ru(i+1,k,j)+ru(i,k,j-1)+ru(i+1,k,j-1)) &
+                        - (msfvy(i,j)/msfvx(i,j))*v(i,k,j)*reradius       &
+                  *0.25*(rw(i,k+1,j-1)+rw(i,k,j-1)+rw(i,k+1,j)+rw(i,k,j))
+--- ovh/dyn_em/module_diffusion_em.F	2026-09-26 20:07:43.000000000 -0600
++++ src/dyn_em/module_diffusion_em.F	2026-09-29 16:28:34.000000000 -0600
+@@ -9,6 +9,10 @@
+     USE module_big_step_utilities_em, only: grid_config_rec_type, param_first_scalar, p_qv, p_qi, p_qc
+     USE module_model_constants
+ 
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_H1avg, hds_H2avg, hds_H1, hds_H2
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf
++    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct12_xkxavg, ct12_rhoavg
++
+     CONTAINS
+ 
+ !=======================================================================
+@@ -3919,15 +3923,7 @@
+ 
+    INTEGER :: i_start, i_end, j_start, j_end
+ 
+-   REAL , DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1)    ::     H1avg, &
+-                                                                  H2avg, &
+-                                                                     H1, &
+-                                                                     H2, &
+-                                                                 xkxavg, &
+-                                                                zx_at_m, &
+-                                                                zy_at_m
+ 
+-   REAL , DIMENSION( its:ite, kts:kte, jts:jte)            ::  tmptendf
+ 
+    REAL    :: mrdx, mrdy, rcoup
+    REAL    :: tmpzx, tmpzy, tmpzeta_z, rdzu, rdzv
+@@ -3936,7 +3932,103 @@
+ ! End declarations.
+ !-----------------------------------------------------------------------
+ 
+-!$acc data create( H1, H2, H1avg, H2avg, xkxavg, zx_at_m, zy_at_m, tmptendf )
++   IF (ALLOCATED(hds_H1avg)) THEN
++      IF (ANY(LBOUND(hds_H1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_H1avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_H1avg)
++         DEALLOCATE(hds_H1avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_H1avg)) THEN
++      ALLOCATE(hds_H1avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_H1avg)
++   END IF
++
++   IF (ALLOCATED(hds_H2avg)) THEN
++      IF (ANY(LBOUND(hds_H2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_H2avg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_H2avg)
++         DEALLOCATE(hds_H2avg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_H2avg)) THEN
++      ALLOCATE(hds_H2avg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_H2avg)
++   END IF
++
++   IF (ALLOCATED(hds_H1)) THEN
++      IF (ANY(LBOUND(hds_H1) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_H1) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_H1)
++         DEALLOCATE(hds_H1)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_H1)) THEN
++      ALLOCATE(hds_H1(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_H1)
++   END IF
++
++   IF (ALLOCATED(hds_H2)) THEN
++      IF (ANY(LBOUND(hds_H2) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_H2) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_H2)
++         DEALLOCATE(hds_H2)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_H2)) THEN
++      ALLOCATE(hds_H2(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_H2)
++   END IF
++
++   IF (ALLOCATED(hds_xkxavg)) THEN
++      IF (ANY(LBOUND(hds_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_xkxavg)
++         DEALLOCATE(hds_xkxavg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_xkxavg)) THEN
++      ALLOCATE(hds_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_xkxavg)
++   END IF
++
++   IF (ALLOCATED(hds_zx_at_m)) THEN
++      IF (ANY(LBOUND(hds_zx_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_zx_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_zx_at_m)
++         DEALLOCATE(hds_zx_at_m)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_zx_at_m)) THEN
++      ALLOCATE(hds_zx_at_m(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_zx_at_m)
++   END IF
++
++   IF (ALLOCATED(hds_zy_at_m)) THEN
++      IF (ANY(LBOUND(hds_zy_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(hds_zy_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(hds_zy_at_m)
++         DEALLOCATE(hds_zy_at_m)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_zy_at_m)) THEN
++      ALLOCATE(hds_zy_at_m(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(hds_zy_at_m)
++   END IF
++
++   IF (ALLOCATED(hds_tmptendf)) THEN
++      IF (ANY(LBOUND(hds_tmptendf) /= (/ its, kts, jts /)) .OR. &
++          ANY(UBOUND(hds_tmptendf) /= (/ ite, kte, jte /))) THEN
++         !$acc exit data delete(hds_tmptendf)
++         DEALLOCATE(hds_tmptendf)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(hds_tmptendf)) THEN
++      ALLOCATE(hds_tmptendf(its:ite, kts:kte, jts:jte))
++      !$acc enter data create(hds_tmptendf)
++   END IF
++
++!$acc data present( hds_H1, hds_H2, hds_H1avg, hds_H2avg, hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf )
+    ktf=MIN(kte,kde-1)
+ 
+ !-----------------------------------------------------------------------
+@@ -3983,7 +4075,7 @@
+       DO j = j_start, j_end
+       DO k = kts,ktf
+       DO i = i_start, i_end
+-         tmptendf(i,k,j)=tendency(i,k,j)
++         hds_tmptendf(i,k,j)=tendency(i,k,j)
+       ENDDO
+       ENDDO
+       ENDDO
+@@ -3995,7 +4087,7 @@
+    DO j = j_start, j_end
+    DO k = kts, ktf
+    DO i = i_start, i_end + 1
+-      xkxavg(i,k,j)=0.5*(xkhh(i-1,k,j)+xkhh(i,k,j))*0.5*(rho(i-1,k,j)+rho(i,k,j))
++      hds_xkxavg(i,k,j)=0.5*(xkhh(i-1,k,j)+xkhh(i,k,j))*0.5*(rho(i-1,k,j)+rho(i,k,j))
+    ENDDO
+    ENDDO
+    ENDDO
+@@ -4004,7 +4096,7 @@
+    DO j = j_start, j_end
+    DO k = kts+1, ktf
+    DO i = i_start, i_end + 1
+-      H1avg(i,k,j)=0.5*(fnm(k)*(var(i-1,k  ,j)+var(i,k  ,j))+  &
++      hds_H1avg(i,k,j)=0.5*(fnm(k)*(var(i-1,k  ,j)+var(i,k  ,j))+  &
+                         fnp(k)*(var(i-1,k-1,j)+var(i,k-1,j)))
+    ENDDO
+    ENDDO
+@@ -4013,10 +4105,10 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end
+    DO i = i_start, i_end + 1
+-      H1avg(i,kts  ,j)=0.5*(cf1*var(i  ,1,j)+cf2*var(i  ,2,j)+ &
++      hds_H1avg(i,kts  ,j)=0.5*(cf1*var(i  ,1,j)+cf2*var(i  ,2,j)+ &
+                             cf3*var(i  ,3,j)+cf1*var(i-1,1,j)+  &
+                             cf2*var(i-1,2,j)+cf3*var(i-1,3,j))
+-      H1avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
++      hds_H1avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
+                             var(i,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1)+ &
+                             var(i-1,ktes1,j)+(var(i-1,ktes1,j)- &
+                             var(i-1,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1))
+@@ -4030,9 +4122,9 @@
+ ! new
+       tmpzx = 0.5*( zx(i,k,j)+ zx(i,k+1,j))
+       rdzu = 2./(1./rdzw(i,k,j) + 1./rdzw(i-1,k,j))
+-      H1(i,k,j)=-msfux(i,j)*xkxavg(i,k,j)*(                      &
++      hds_H1(i,k,j)=-msfux(i,j)*hds_xkxavg(i,k,j)*(                      &
+                  rdx*(var(i,k,j)-var(i-1,k,j)) - tmpzx*         &
+-                     (H1avg(i,k+1,j)-H1avg(i,k,j))*rdzu )
++                     (hds_H1avg(i,k+1,j)-hds_H1avg(i,k,j))*rdzu )
+ 
+ !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i-1,j))
+ !      H1(i,k,j)=-msfuy(i,j)*xkxavg(i,k,j)*(                         &
+@@ -4048,7 +4140,7 @@
+    DO j = j_start, j_end + 1
+    DO k = kts, ktf
+    DO i = i_start, i_end
+-      xkxavg(i,k,j)=0.5*(xkhh(i,k,j-1)+xkhh(i,k,j))*0.5*(rho(i,k,j-1)+rho(i,k,j))
++      hds_xkxavg(i,k,j)=0.5*(xkhh(i,k,j-1)+xkhh(i,k,j))*0.5*(rho(i,k,j-1)+rho(i,k,j))
+    ENDDO
+    ENDDO
+    ENDDO
+@@ -4057,7 +4149,7 @@
+    DO j = j_start, j_end + 1
+    DO k = kts+1,   ktf
+    DO i = i_start, i_end
+-      H2avg(i,k,j)=0.5*(fnm(k)*(var(i,k  ,j-1)+var(i,k  ,j))+  &
++      hds_H2avg(i,k,j)=0.5*(fnm(k)*(var(i,k  ,j-1)+var(i,k  ,j))+  &
+                         fnp(k)*(var(i,k-1,j-1)+var(i,k-1,j)))
+    ENDDO
+    ENDDO
+@@ -4066,10 +4158,10 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end + 1
+    DO i = i_start, i_end
+-      H2avg(i,kts  ,j)=0.5*(cf1*var(i,1,j  )+cf2*var(i  ,2,j)+ &
++      hds_H2avg(i,kts  ,j)=0.5*(cf1*var(i,1,j  )+cf2*var(i  ,2,j)+ &
+                             cf3*var(i,3,j  )+cf1*var(i,1,j-1)+  &
+                             cf2*var(i,2,j-1)+cf3*var(i,3,j-1))
+-      H2avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
++      hds_H2avg(i,ktf+1,j)=0.5*(var(i,ktes1,j)+(var(i,ktes1,j)- &
+                             var(i,ktes2,j))*0.5*dnw(ktes1)/dn(ktes1)+ &
+                             var(i,ktes1,j-1)+(var(i,ktes1,j-1)- &
+                             var(i,ktes2,j-1))*0.5*dnw(ktes1)/dn(ktes1))
+@@ -4083,9 +4175,9 @@
+ ! new
+       tmpzy = 0.5*( zy(i,k,j)+ zy(i,k+1,j))
+       rdzv = 2./(1./rdzw(i,k,j) + 1./rdzw(i,k,j-1))
+-      H2(i,k,j)=-msfvy(i,j)*xkxavg(i,k,j)*(                       &
++      hds_H2(i,k,j)=-msfvy(i,j)*hds_xkxavg(i,k,j)*(                       &
+                  rdy*(var(i,k,j)-var(i,k,j-1)) - tmpzy*          &
+-                     (H2avg(i ,k+1,j)-H2avg(i,k,j))*rdzv)
++                     (hds_H2avg(i ,k+1,j)-hds_H2avg(i,k,j))*rdzv)
+ 
+ !      tmpzeta_z = 0.5*(zeta_z(i,j)+zeta_z(i,j-1))
+ !      H2(i,k,j)=-msfvy(i,j)*xkxavg(i,k,j)*(                         &
+@@ -4099,10 +4191,10 @@
+    DO j = j_start, j_end
+    DO k = kts+1, ktf
+    DO i = i_start, i_end
+-      H1avg(i,k,j)=0.5*(fnm(k)*(H1(i+1,k  ,j)+H1(i,k  ,j))+  &
+-                        fnp(k)*(H1(i+1,k-1,j)+H1(i,k-1,j)))
+-      H2avg(i,k,j)=0.5*(fnm(k)*(H2(i,k  ,j+1)+H2(i,k  ,j))+  &
+-                        fnp(k)*(H2(i,k-1,j+1)+H2(i,k-1,j)))
++      hds_H1avg(i,k,j)=0.5*(fnm(k)*(hds_H1(i+1,k  ,j)+hds_H1(i,k  ,j))+  &
++                        fnp(k)*(hds_H1(i+1,k-1,j)+hds_H1(i,k-1,j)))
++      hds_H2avg(i,k,j)=0.5*(fnm(k)*(hds_H2(i,k  ,j+1)+hds_H2(i,k  ,j))+  &
++                        fnp(k)*(hds_H2(i,k-1,j+1)+hds_H2(i,k-1,j)))
+ ! new
+ !     zxavg(i,k,j)=fnm(k)*zx(i,k,j)+fnp(k)*zx(i,k-1,j)
+ !     zyavg(i,k,j)=fnm(k)*zy(i,k,j)+fnp(k)*zy(i,k-1,j)
+@@ -4110,8 +4202,8 @@
+ ! H1avg(i,k,j)=zx*H1avg*zeta_z
+ ! H2avg(i,k,j)=zy*H2avg*zeta_z
+ 
+-      zx_at_m(i, k, j) = 0.25*(zx(i,k,j)+ zx(i+1,k,j) + zx(i,k+1,j)+ zx(i+1,k+1,j))
+-      zy_at_m(i, k, j) = 0.25*(zy(i,k,j)+ zy(i,k,j+1) + zy(i,k+1,j)+ zy(i,k+1,j+1))
++      hds_zx_at_m(i, k, j) = 0.25*(zx(i,k,j)+ zx(i+1,k,j) + zx(i,k+1,j)+ zx(i+1,k+1,j))
++      hds_zy_at_m(i, k, j) = 0.25*(zy(i,k,j)+ zy(i,k,j+1) + zy(i,k+1,j)+ zy(i,k+1,j+1))
+ 
+ !      H1avg(i,k,j)=H1avg(i,k,j)*tmpzx*zeta_z(i,j)
+ !      H2avg(i,k,j)=H2avg(i,k,j)*tmpzy*zeta_z(i,j)
+@@ -4122,12 +4214,12 @@
+ !$acc parallel loop gang vector collapse(2) async(1)
+    DO j = j_start, j_end
+    DO i = i_start, i_end
+-      H1avg(i,kts  ,j)=0.
+-      H1avg(i,ktf+1,j)=0.
+-      H2avg(i,kts  ,j)=0.
+-      H2avg(i,ktf+1,j)=0.
+-      zx_at_m(i, kts, j) = 0.25*(zx(i,kts,j)+ zx(i+1,kts,j) + zx(i,kts+1,j)+ zx(i+1,kts+1,j))
+-      zy_at_m(i, kts, j) = 0.25*(zy(i,kts,j)+ zy(i,kts,j+1) + zy(i,kts+1,j)+ zy(i,kts+1,j+1))
++      hds_H1avg(i,kts  ,j)=0.
++      hds_H1avg(i,ktf+1,j)=0.
++      hds_H2avg(i,kts  ,j)=0.
++      hds_H2avg(i,ktf+1,j)=0.
++      hds_zx_at_m(i, kts, j) = 0.25*(zx(i,kts,j)+ zx(i+1,kts,j) + zx(i,kts+1,j)+ zx(i+1,kts+1,j))
++      hds_zy_at_m(i, kts, j) = 0.25*(zy(i,kts,j)+ zy(i,kts,j+1) + zy(i,kts+1,j)+ zy(i,kts+1,j+1))
+ 
+    ENDDO
+    ENDDO
+@@ -4141,10 +4233,10 @@
+       mrdy=msfty(i,j)*rdy
+ 
+       tendency(i,k,j)=tendency(i,k,j) +   g/(dnw(k)*rdzw(i,k,j)) * &
+-           (mrdx*(H1(i+1,k,j)-H1(i  ,k,j)) +                       &
+-            mrdy*(H2(i,k,j+1)-H2(i,k,j  )) -                       &
+-            msftx(i,j)*zx_at_m(i, k, j)*(H1avg(i,k+1,j)-H1avg(i,k,j))*rdzw(i,k,j) - &
+-            msfty(i,j)*zy_at_m(i, k, j)*(H2avg(i,k+1,j)-H2avg(i,k,j))*rdzw(i,k,j)   &
++           (mrdx*(hds_H1(i+1,k,j)-hds_H1(i  ,k,j)) +                       &
++            mrdy*(hds_H2(i,k,j+1)-hds_H2(i,k,j  )) -                       &
++            msftx(i,j)*hds_zx_at_m(i, k, j)*(hds_H1avg(i,k+1,j)-hds_H1avg(i,k,j))*rdzw(i,k,j) - &
++            msfty(i,j)*hds_zy_at_m(i, k, j)*(hds_H2avg(i,k+1,j)-hds_H2avg(i,k,j))*rdzw(i,k,j)   &
+            )
+    ENDDO
+    ENDDO
+@@ -4155,8 +4247,8 @@
+       DO j = j_start, j_end
+       DO k = kts,ktf
+       DO i = i_start, i_end
+-          tendency(i,k,j)=tmptendf(i,k,j)+2.* &
+-                          (tendency(i,k,j)-tmptendf(i,k,j))
++          tendency(i,k,j)=hds_tmptendf(i,k,j)+2.* &
++                          (tendency(i,k,j)-hds_tmptendf(i,k,j))
+       ENDDO
+       ENDDO
+       ENDDO
+@@ -5744,13 +5836,35 @@
+     INTEGER  &
+     :: i, j, k, ktf, i_start, i_end, j_start, j_end
+ 
+-    REAL, DIMENSION( its-1:ite+1, kts:kte, jts-1:jte+1 )  &
+-    :: xkxavg, rhoavg
+ 
+ ! End declarations.
+ !-----------------------------------------------------------------------
+ 
+-!$acc data create( xkxavg, rhoavg )
++   IF (ALLOCATED(ct12_xkxavg)) THEN
++      IF (ANY(LBOUND(ct12_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(ct12_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(ct12_xkxavg)
++         DEALLOCATE(ct12_xkxavg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(ct12_xkxavg)) THEN
++      ALLOCATE(ct12_xkxavg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(ct12_xkxavg)
++   END IF
++
++   IF (ALLOCATED(ct12_rhoavg)) THEN
++      IF (ANY(LBOUND(ct12_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
++          ANY(UBOUND(ct12_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
++         !$acc exit data delete(ct12_rhoavg)
++         DEALLOCATE(ct12_rhoavg)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(ct12_rhoavg)) THEN
++      ALLOCATE(ct12_rhoavg(its-1:ite+1, kts:kte, jts-1:jte+1))
++      !$acc enter data create(ct12_rhoavg)
++   END IF
++
++!$acc data present( ct12_xkxavg, ct12_rhoavg )
+     ktf = MIN( kte, kde-1 )
+ 
+ ! Needs one more point in the x and y directions.
+@@ -5780,9 +5894,9 @@
+     DO j = j_start, j_end
+     DO k = kts, ktf
+     DO i = i_start, i_end
+-      rhoavg(i,k,j) = 0.25 * ( rho(i-1,k,j  ) + rho(i,k,j  ) +  &
++      ct12_rhoavg(i,k,j) = 0.25 * ( rho(i-1,k,j  ) + rho(i,k,j  ) +  &
+                                rho(i-1,k,j-1) + rho(i,k,j-1) )
+-      xkxavg(i,k,j) = rhoavg(i,k,j) *                           &
++      ct12_xkxavg(i,k,j) = ct12_rhoavg(i,k,j) *                           &
+                       0.25 * ( xkx(i-1,k,j  ) + xkx(i,k,j  ) +  &
+                                xkx(i-1,k,j-1) + xkx(i,k,j-1) )
+     END DO
+@@ -5798,7 +5912,7 @@
+       DO k = kts, ktf
+       DO i = i_start, i_end
+ 
+-        titau(i,k,j) = rhoavg(i,k,j) * mtau(i,k,j)
++        titau(i,k,j) = ct12_rhoavg(i,k,j) * mtau(i,k,j)
+ 
+       END DO
+       END DO
+@@ -5812,8 +5926,8 @@
+         DO j = j_start, j_end
+         DO k = kts, ktf
+         DO i = i_start, i_end
+-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
+-          mtau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)  / rhoavg(i,k,j)
++          titau(i,k,j) = - ct12_xkxavg(i,k,j) * defor(i,k,j)
++          mtau(i,k,j) = - ct12_xkxavg(i,k,j) * defor(i,k,j)  / ct12_rhoavg(i,k,j)
+ 
+         END DO
+         END DO
+@@ -5826,7 +5940,7 @@
+         DO k = kts, ktf
+         DO i = i_start, i_end
+ 
+-          titau(i,k,j) = - xkxavg(i,k,j) * defor(i,k,j)
++          titau(i,k,j) = - ct12_xkxavg(i,k,j) * defor(i,k,j)
+ 
+         END DO
+         END DO
+--- ovh/dyn_em/module_em.F	2026-09-28 15:13:01.000000000 -0600
++++ src/dyn_em/module_em.F	2026-09-29 16:28:34.000000000 -0600
+@@ -31,6 +31,9 @@
+    USE module_configure, ONLY: grid_config_rec_type, model_config_rec, model_to_grid_config_rec
+    USE module_bc, ONLY : ser_skip_exit_drain
+ 
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rus_tendency
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rusp_tendency
++
+ CONTAINS
+ 
+ !------------------------------------------------------------------------
+@@ -1617,7 +1620,6 @@
+    REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
+    REAL, DIMENSION(its:ite) :: muold, munew
+ 
+-   REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
+ 
+    INTEGER :: i_start,i_end,j_start,j_end,k_start,k_end
+    INTEGER :: i_start_spc,i_end_spc,j_start_spc,j_end_spc,k_start_spc,k_end_spc
+@@ -1673,14 +1675,26 @@
+       !  replace t-dt values (in scalar_1) with t values scalar_2,
+       !  then compute new values by adding tendency to values at t
+ 
+-      !$acc data create(tendency)
++      IF (ALLOCATED(rus_tendency)) THEN
++         IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
++             ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
++            !$acc exit data delete(rus_tendency)
++            DEALLOCATE(rus_tendency)
++         END IF
++      END IF
++      IF (.NOT. ALLOCATED(rus_tendency)) THEN
++         ALLOCATE(rus_tendency(its:ite, kts:kte, jts:jte))
++         !$acc enter data create(rus_tendency)
++      END IF
++
++      !$acc data present(rus_tendency)
+       DO  im = scs,sce
+ 
+        !$acc parallel loop collapse(3) async(1)
+        DO  j = jts, min(jte,jde-1)
+        DO  k = kts, min(kte,kde-1)
+        DO  i = its, min(ite,ide-1)
+-           tendency(i,k,j) = 0.
++           rus_tendency(i,k,j) = 0.
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1690,7 +1704,7 @@
+        DO  k = k_start,k_end
+        DO  i = i_start,i_end
+           ! scalar was coupled with my
+-           tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
++           rus_tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1699,7 +1713,7 @@
+        DO  j = j_start_spc,j_end_spc
+        DO  k = k_start_spc,k_end_spc
+        DO  i = i_start_spc,i_end_spc
+-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
++           rus_tendency(i,k,j) = rus_tendency(i,k,j) + sc_tend(i,k,j,im)
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1714,7 +1728,7 @@
+ 
+         scalar_1(i,k,j,im) = scalar_2(i,k,j,im)
+         scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
+-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
++                             + dt*rus_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+ 
+       ENDDO
+       ENDDO
+@@ -1728,14 +1742,26 @@
+ 
+       !  just compute new values, scalar_1 already at time t.
+ 
+-      !$acc data create(tendency)
++      IF (ALLOCATED(rus_tendency)) THEN
++         IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
++             ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
++            !$acc exit data delete(rus_tendency)
++            DEALLOCATE(rus_tendency)
++         END IF
++      END IF
++      IF (.NOT. ALLOCATED(rus_tendency)) THEN
++         ALLOCATE(rus_tendency(its:ite, kts:kte, jts:jte))
++         !$acc enter data create(rus_tendency)
++      END IF
++
++      !$acc data present(rus_tendency)
+       DO  im = scs, sce
+ 
+        !$acc parallel loop collapse(3) async(1)
+        DO  j = jts, min(jte,jde-1)
+        DO  k = kts, min(kte,kde-1)
+        DO  i = its, min(ite,ide-1)
+-           tendency(i,k,j) = 0.
++           rus_tendency(i,k,j) = 0.
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1745,7 +1771,7 @@
+        DO  k = k_start,k_end
+        DO  i = i_start,i_end
+            ! scalar was coupled with my
+-           tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
++           rus_tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1754,7 +1780,7 @@
+        DO  j = j_start_spc,j_end_spc
+        DO  k = k_start_spc,k_end_spc
+        DO  i = i_start_spc,i_end_spc
+-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
++           rus_tendency(i,k,j) = rus_tendency(i,k,j) + sc_tend(i,k,j,im)
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1768,7 +1794,7 @@
+         munew_i = MU_NEW(i,j) + MU_BASE(i,j)
+ 
+         scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
+-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
++                             + dt*rus_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+ 
+       ENDDO
+       ENDDO
+@@ -1841,7 +1867,6 @@
+    REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
+    REAL, DIMENSION(its:ite) :: muold, munew
+ 
+-   REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
+ 
+    INTEGER :: i_start,i_end,j_start,j_end,k_start,k_end
+    INTEGER :: i_start_spc,i_end_spc,j_start_spc,j_end_spc,k_start_spc,k_end_spc
+@@ -1897,14 +1922,26 @@
+ ! two expressions inlined at the point of use -- identical single-precision arithmetic, and it
+ ! lets the (j,k,i) nest collapse fully instead of splitting at the j level.
+ ! ---------------------------------------------------------------------------------------
+-      !$acc data create(tendency)
++      IF (ALLOCATED(rusp_tendency)) THEN
++         IF (ANY(LBOUND(rusp_tendency) /= (/ its, kts, jts /)) .OR. &
++             ANY(UBOUND(rusp_tendency) /= (/ ite, kte, jte /))) THEN
++            !$acc exit data delete(rusp_tendency)
++            DEALLOCATE(rusp_tendency)
++         END IF
++      END IF
++      IF (.NOT. ALLOCATED(rusp_tendency)) THEN
++         ALLOCATE(rusp_tendency(its:ite, kts:kte, jts:jte))
++         !$acc enter data create(rusp_tendency)
++      END IF
++
++      !$acc data present(rusp_tendency)
+       DO  im = scs, sce
+ 
+        !$acc parallel loop collapse(3) async(1)
+        DO  j = jts, min(jte,jde-1)
+        DO  k = kts, min(kte,kde-1)
+        DO  i = its, min(ite,ide-1)
+-           tendency(i,k,j) = 0.
++           rusp_tendency(i,k,j) = 0.
+        ENDDO
+        ENDDO
+        ENDDO
+@@ -1913,7 +1950,7 @@
+        DO  j = j_start_spc,j_end_spc
+        DO  k = k_start_spc,k_end_spc
+        DO  i = i_start_spc,i_end_spc
+-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
++           rusp_tendency(i,k,j) = rusp_tendency(i,k,j) + sc_tend(i,k,j,im)
+            sc_tend(i,k,j,im) = 0.
+        ENDDO
+        ENDDO
+@@ -1928,7 +1965,7 @@
+         munew_i = MU_NEW(i,j) + MU_BASE(i,j)
+ 
+         scalar(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar(i,k,j,im)   &
+-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
++                             + dt*rusp_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+       ENDDO
+       ENDDO
+       ENDDO
+--- ovh/dyn_em/module_small_step_em.F	2026-09-27 14:37:39.000000000 -0600
++++ src/dyn_em/module_small_step_em.F	2026-09-29 16:28:34.000000000 -0600
+@@ -12,6 +12,8 @@
+    USE module_model_constants
+    USE module_bc, ONLY : ser_skip_exit_drain
+ 
++   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_rhs3
++
+ CONTAINS
+ 
+ SUBROUTINE small_step_prep( u_1, u_2, v_1, v_2, w_1, w_2, &
+@@ -1334,7 +1336,6 @@
+       REAL, DIMENSION( its:ite ) :: mut_inv
+ !     msft_inv and wdwn are gone (inlined per thread); rhs is promoted to 3-D because it is
+ !     accumulated across nests and read at k-1,k,k+1 through to the final ph update.
+-      REAL, DIMENSION( its:ite, kts:kte, jts:jte ) :: rhs3
+       REAL :: wdwn_k, wdwn_kp1, dampwt_l
+       INTEGER :: i,j,k, i_start, i_end, j_start, j_end, k_start, k_end
+       REAL, DIMENSION (kts:kte) :: dampwt
+@@ -1418,10 +1419,22 @@
+ ! value.  That is a race in the original OpenACC port.  It is dead code here (damp_opt/=3) and
+ ! is now a thread-local scalar, which removes the race and is what the serial code computes.
+ ! ---------------------------------------------------------------------------------------
++   IF (ALLOCATED(aw_rhs3)) THEN
++      IF (ANY(LBOUND(aw_rhs3) /= (/ its, kts, jts /)) .OR. &
++          ANY(UBOUND(aw_rhs3) /= (/ ite, kte, jte /))) THEN
++         !$acc exit data delete(aw_rhs3)
++         DEALLOCATE(aw_rhs3)
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(aw_rhs3)) THEN
++      ALLOCATE(aw_rhs3(its:ite, kts:kte, jts:jte))
++      !$acc enter data create(aw_rhs3)
++   END IF
++
+   !$acc parallel loop gang vector collapse(2) async(1)
+   DO j = j_start, j_end
+   DO i = i_start, i_end
+-    rhs3(i,1,j) = 0.
++    aw_rhs3(i,1,j) = 0.
+   ENDDO
+   ENDDO
+ 
+@@ -1433,7 +1446,7 @@
+                   +(1.-epssm)*t_2ave(i,k,j))
+     t_2ave(i,k,j)=(t_2ave(i,k,j) + (c1h(k)*Muave(i,j))*t0) &
+                   /((c1h(k)*Muts(i,j)+c2h(k))*(t0+t_1(i,k,j)))
+-    rhs3(i,k+1,j) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
++    aw_rhs3(i,k+1,j) = dts*(ph_tend(i,k+1,j) + .5*g*(1.-epssm)*w(i,k+1,j))
+   ENDDO
+   ENDDO
+   ENDDO
+@@ -1445,7 +1458,7 @@
+     DO i = i_start, i_end
+        wdwn_k   = rdnw(k-1)*(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
+        wdwn_kp1 = rdnw(k+1-1)*(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
+-       rhs3(i,k,j) = rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
++       aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
+                                                 +fnp(k)*wdwn_k )
+     ENDDO
+     ENDDO
+@@ -1459,7 +1472,7 @@
+                  *(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
+        wdwn_kp1 = .5*(ww(i,k+1,j)+ww(i,k+1-1,j))*rdnw(k+1-1)   &
+                  *(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
+-       rhs3(i,k,j) = rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
++       aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
+                                       +fnp(k)*wdwn_k )
+     ENDDO
+     ENDDO
+@@ -1470,8 +1483,8 @@
+   DO j = j_start, j_end
+   DO k = 2, k_end+1
+   DO i = i_start, i_end
+-    rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
+-    if(top_lid .and. k.eq.k_end+1)rhs3(i,k,j)=0.
++    aw_rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*aw_rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
++    if(top_lid .and. k.eq.k_end+1)aw_rhs3(i,k,j)=0.
+   ENDDO
+   ENDDO
+   ENDDO
+@@ -1501,10 +1514,10 @@
+                + (1./msfty(i,j))*cqw(i,k,j)*(                    &
+           +.5*dts*g*rdn(k)*                                      &
+            (c2a(i,k  ,j)*rdnw(k  )/(c1h(k)*MUT(i,j)+c2h(k))                         &
+-      *((1.+epssm)*(rhs3(i,k+1,j)-rhs3(i,k  ,j))                 &
++      *((1.+epssm)*(aw_rhs3(i,k+1,j)-aw_rhs3(i,k  ,j))                 &
+        +(1.-epssm)*(ph(i,k+1,j)-ph(i,k  ,j)))                    &
+            -c2a(i,k-1,j)*rdnw(k-1)/(c1h(k-1)*MUT(i,j)+c2h(k-1))                       &
+-      *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))                 &
++      *((1.+epssm)*(aw_rhs3(i,k  ,j)-aw_rhs3(i,k-1,j))                 &
+        +(1.-epssm)*(ph(i,k  ,j)-ph(i,k-1,j)))))                  &
+               +dts*g*(1./msfty(i,j))*(rdn(k)*                    &
+            (c2a(i,k  ,j)*alt(i,k  ,j)*t_2ave(i,k  ,j)            &
+@@ -1521,7 +1534,7 @@
+      w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
+          +(1./msfty(i,j))*(                                    &
+        -.5*dts*g/(c1h(k-1)*MUT(i,j)+c2h(k-1))*rdnw(k-1)**2*2.*c2a(i,k-1,j)            &
+-           *((1.+epssm)*(rhs3(i,k  ,j)-rhs3(i,k-1,j))               &
++           *((1.+epssm)*(aw_rhs3(i,k  ,j)-aw_rhs3(i,k-1,j))               &
+             +(1.-epssm)*(ph(i,k,j)-ph(i,k-1,j)))                  &
+        -dts*g*(2.*rdnw(k-1)*                                      &
+                  c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j)        &
+@@ -1566,7 +1579,7 @@
+   DO j = j_start, j_end
+   DO k = k_end+1,2,-1
+   DO i = i_start, i_end
+-     ph(i,k,j) = rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
++     ph(i,k,j) = aw_rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
+                     *w(i,k,j)/(c1f(k)*muts(i,j)+c2f(k))
+   ENDDO
+   ENDDO

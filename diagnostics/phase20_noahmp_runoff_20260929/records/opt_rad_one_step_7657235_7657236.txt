@@ -1,0 +1,70 @@
+# opt_rad one-step gates (RAD binary d5c1a4c7), restart 2020-07-15_01, identical inputs
+opt_rad 3, RAD vs RUNOFF binary      : BYTE IDENTICAL
+opt_rad 1 GPU repeat                 : BYTE IDENTICAL
+Stefan (opt_rad 1 + 5/5) GPU repeat  : BYTE IDENTICAL
+
+arm      field     ndiff       maxULP   max|g-h|
+rad3     ALBEDO    19585         4685   6.98e-05
+rad3     FSA       12398          798     0.0487
+rad3     SAV       15645         2743     0.0837
+rad3     SAG       12999         2296      0.035
+rad3     TSK       17600          264    0.00806
+rad3     HFX       45276      4608000      0.682
+rad3     LH        44242        62042      0.415
+rad3     TV        18062          276    0.00842
+rad3     TG         5150           94    0.00287
+rad3     EAH       39603       248556       3.79
+rad3     T2        22254          220    0.00671
+rad3     SMOIS        36            4   5.96e-08
+rad3     SFROFF     7244    753557504   1.79e-09
+rad3     ZWT           0            0          0
+rad3     RECH          0            0          0
+
+rad1     ALBEDO    29537         5727   8.53e-05
+rad1     FSA       18650          979     0.0598
+rad1     SAV       18987         3134     0.0956
+rad1     SAG       35708         6677     0.0509
+rad1     TSK       20752          251    0.00766
+rad1     HFX       48370      6193152       1.01
+rad1     LH        48249        84175      0.642
+rad1     TV        22365          264    0.00806
+rad1     TG         5404           73    0.00223
+rad1     EAH       45519        52094       3.18
+rad1     T2        26792          182    0.00555
+rad1     SMOIS        34            4   8.94e-08
+rad1     SFROFF     7164         5000   1.85e-09
+rad1     ZWT           0            0          0
+rad1     RECH          0            0          0
+
+rad2     ALBEDO    26536         5826   8.68e-05
+rad2     FSA       15521          993     0.0606
+rad2     SAV       15195         3414      0.104
+rad2     SAG       33509        10030     0.0513
+rad2     TSK       21190          250    0.00763
+rad2     HFX       48251   1973780480      0.751
+rad2     LH        48627        27427      0.419
+rad2     TV        22890          272     0.0083
+rad2     TG         5398           99    0.00302
+rad2     EAH       45979        30645       1.87
+rad2     T2        27349          191    0.00583
+rad2     SMOIS        33            4   8.94e-08
+rad2     SFROFF     7210    778723328   1.78e-09
+rad2     ZWT           0            0          0
+rad2     RECH          0            0          0
+
+stefan   ALBEDO    29561         5728   8.54e-05
+stefan   FSA       18463          979     0.0598
+stefan   SAV       18969         1688     0.0515
+stefan   SAG       35629         6621     0.0505
+stefan   TSK       20918          250    0.00763
+stefan   HFX       48524      2457600      0.729
+stefan   LH        48372        12642      0.172
+stefan   TV        22492          259     0.0079
+stefan   TG         5313           98    0.00299
+stefan   EAH       45613        14534      0.363
+stefan   T2        26883          132    0.00403
+stefan   SMOIS        34            3   8.94e-08
+stefan   SFROFF      537         1420   2.33e-10
+stefan   ZWT         610            6   1.43e-06
+stefan   RECH        610         3333   9.93e-05
+

@@ -161,3 +161,19 @@ live files), tracked `phys/Makefile` dependency line. Installed on the GPU: opt_
 5, 7, 8 (opt_infdv 0-3); VIC (opt_runsrf = 6) on the CPU path. Production rebuild deferred by the user
 until the separate uncommitted dyn_em work (phase20_whole_fix) is settled and the 1 km chain arms carry
 HOLD_BINARY; then check byte identity on the 5 / 2.5 / 1 km water cases.
+
+## opt_rad 1, 2, 3 on the GPU (carrier stage 08, committed 2026-09-30)
+
+Track RAD (d5c1a4c7) = RUNOFF + one line in NoahmpGpuCapable. The device two-stream routine already held the
+opt_rad 1/2 branches and all their parameters. Gates (records/opt_rad_*.txt):
+* water 5 km byte-identical to production (7657237); opt_rad 3 byte-identical to RUNOFF e02e3bb6; opt_rad 1 and
+  Stefan's configuration (opt_rad 1 + 5/5) repeats byte-identical (7657235/36);
+* one step from the wet restart, GPU vs forced host (max ULP): TSK 264 / 251 / 250, ALBEDO 4685 / 5727 / 5826,
+  FSA max |diff| 0.049 / 0.060 / 0.061 W m-2 for opt_rad 3 / 1 / 2, against an option effect of 141-172 W m-2;
+* 48 h against the CPU reference (cpu_rad1/rad2/stefan, develop jobs 7657964/65/66; GPU 7657238, chaos floors
+  7657239; verify48/verify48_{rad1,rad2,stefan}.txt): every atmosphere/flux field passes for all three.
+  opt_rad 2 passes every field (worst 1.01x). opt_rad 1: UDROFF 1.38x, SH2O1 1.15x, SFROFF 1.14x, SH2O4 1.13x,
+  SNOWH 1.12x (UDROFF error = 0.9% of the option effect). Stefan (opt_rad 1 + 5/5): RECH 1.47x, SMCWTD 1.42x,
+  UDROFF 1.37x, SH2O4 1.11x - errors 4e-5, 4e-6 and 1.5e-4 of the option effect. These exceed the runoff
+  options' 1.11-1.26x band; the floor is a single realization. Accepted (GPU-vs-GPU gate passed, no
+  mechanism like VIC's); a second chaos realization would tighten the bound.

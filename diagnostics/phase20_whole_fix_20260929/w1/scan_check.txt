@@ -1,0 +1,49 @@
+a. Routine coverage
+Missing routines: none
+Expected: 27; found: 27; unexpected: none
+b. Independent declaration re-parse (raw branches + actual cpp active build)
+horizontal_diffusion_s: declared=8, excluded=0, CSV=8, active=8; differences: none
+horizontal_diffusion_u_2: declared=8, excluded=0, CSV=8, active=8; differences: none
+horizontal_diffusion_v_2: declared=8, excluded=0, CSV=8, active=8; differences: none
+horizontal_diffusion_w_2: declared=8, excluded=0, CSV=8, active=8; differences: none
+cal_titau_12_21: declared=2, excluded=0, CSV=2, active=2; differences: none
+cal_titau_13_31: declared=2, excluded=0, CSV=2, active=2; differences: none
+cal_titau_23_32: declared=2, excluded=0, CSV=2, active=2; differences: none
+calculate_n2: declared=5, excluded=0, CSV=5, active=5; differences: none
+cal_deform_and_div: declared=6, excluded=0, CSV=6, active=6; differences: none
+smag2d_km: declared=1, excluded=0, CSV=1, active=1; differences: none
+compute_diff_metrics: declared=1, excluded=0, CSV=1, active=1; differences: none
+advect_scalar_pd: declared=8, excluded=0, CSV=8, active=8; differences: none
+advect_scalar: declared=3, excluded=0, CSV=3, active=3; differences: none
+advect_u: declared=3, excluded=0, CSV=3, active=3; differences: none
+advect_v: declared=3, excluded=0, CSV=3, active=3; differences: none
+advect_w: declared=3, excluded=0, CSV=3, active=3; differences: none
+rk_update_scalar: declared=3, excluded=0, CSV=3, active=3; differences: none
+rk_update_scalar_pd: declared=3, excluded=0, CSV=3, active=3; differences: none
+advance_w: declared=3, excluded=0, CSV=3, active=3; differences: none
+curvature: declared=1, excluded=0, CSV=1, active=1; differences: none
+relax_bdy_dry: declared=1, excluded=0, CSV=1, active=1; differences: none
+relax_bdy_scalar: declared=1, excluded=0, CSV=1, active=1; differences: none
+solve_em: declared=60, excluded=0, CSV=60, active=59; differences: none
+radiation_driver: declared=38, excluded=4, CSV=34, active=33; differences: none
+pbl_driver: declared=23, excluded=0, CSV=23, active=23; differences: none
+surface_driver: declared=44, excluded=0, CSV=44, active=43; differences: none
+shallowcu_driver: declared=4, excluded=0, CSV=4, active=4; differences: none
+Explained exclusion: radiation_driver.tauaer_sw: local POINTER allocated at runtime; not automatic or ALLOCATABLE.
+Explained exclusion: radiation_driver.ssaaer_sw: local POINTER allocated at runtime; not automatic or ALLOCATABLE.
+Explained exclusion: radiation_driver.asyaer_sw: local POINTER allocated at runtime; not automatic or ALLOCATABLE.
+Explained exclusion: radiation_driver.frac: PARAMETER constant array; not an automatic workspace or ALLOCATABLE.
+c. Totals
+Arrays active: 245
+Arrays >= 1 MB: 158 (active arrays with known sizes)
+Total MB at 1 km: 6201.40 (known-size active subtotal)
+Active arrays with dynamic sizes: 65; inactive arrays: 3.
+ROUTINE_TOTALS size columns exclude dynamic arrays; 0.00 for solve_em is a known-size subtotal, not zero memory use.
+MB totals are rounded after summing exact byte counts; summing displayed rounded rows can differ.
+Sizes are declaration/allocation capacities, not runtime peak memory; CPP-active conditional allocations and unused declarations are retained.
+Eight fqx/vflux rows retain the requested managed-implicit enum with explicit notes that their actual ACC storage is private.
+Inactive arrays describe references in their inactive source branches; active-array usage is measured in the active build.
+CPP: DM_PARALLEL, WRF_OPENACC, WRF_USE_CLM defined; EM_CORE=1; RWORDSIZE=4; WRF_CHEM and WRF_HYDRO undefined.
+Other configured defaults: NOAHMP_PROFILE=0 (macro undefined), BUILD_RRTMG_FAST=0, BUILD_RRTMK=0, WRFPLUS=0; ADVECT_KERNEL, NO_I1_OLD and BENCH undefined.
+Source integrity: 88 files read; hashes unchanged during verification.
+PASS

@@ -165,7 +165,14 @@ SUBROUTINE solve_em ( grid , config_flags  &
 
 ! storage for tendencies and decoupled state (generated from Registry)
 
+! moist_tend and moist_old are kept across calls instead (allocated below): as automatic
+! arrays they were a real managed allocation of num_moist 3-D fields each, every step.
+#define I1_PERSIST_moist
 #include "i1_decl.inc"
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_tend
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_old
+#endif
 ! Previous time level of tracer arrays now defined as i1 variables;
 ! the state 4d arrays now redefined as 1-time level arrays in Registry.
 ! Benefit: save memory in nested runs, since only 1 domain is active at a
@@ -270,6 +277,22 @@ SUBROUTINE solve_em ( grid , config_flags  &
 
 ! Initialize timers if compiled with -DBENCH
 #include "bench_solve_em_init.h"
+
+   IF (ALLOCATED(moist_tend)) THEN
+      IF (ANY(LBOUND(moist_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
+          ANY(UBOUND(moist_tend) /= (/ grid%em31, grid%em32, grid%em33, num_moist /))) THEN
+         DEALLOCATE(moist_tend)
+#ifndef NO_I1_OLD
+         DEALLOCATE(moist_old)
+#endif
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(moist_tend)) THEN
+      ALLOCATE(moist_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_moist))
+#ifndef NO_I1_OLD
+      ALLOCATE(moist_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_moist))
+#endif
+   END IF
 
 #if (WRF_CMAQ == 1)
    if (firstime) then

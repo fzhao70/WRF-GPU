@@ -31,6 +31,9 @@ MODULE module_em
    USE module_configure, ONLY: grid_config_rec_type, model_config_rec, model_to_grid_config_rec
    USE module_bc, ONLY : ser_skip_exit_drain
 
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rus_tendency
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rusp_tendency
+
 CONTAINS
 
 !------------------------------------------------------------------------
@@ -369,55 +372,23 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 !</DESCRIPTION>
 
    ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
-   CALL zero_tend ( ru_tend,                      &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( rv_tend,                      &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( rw_tend,                      &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( t_tend,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( ph_tend,                      &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( u_save,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( v_save,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( w_save,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( ph_save,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
-
-   CALL zero_tend ( t_save,                       &
-                    ids, ide, jds, jde, kds, kde, &
-                    ims, ime, jms, jme, kms, kme, &
-                    its, ite, jts, jte, kts, kte )
+   !$acc parallel loop collapse(3) async(1)
+   DO j = jts, jte
+   DO k = kts, kte
+   DO i = its, ite
+      ru_tend(i,k,j) = 0.
+      rv_tend(i,k,j) = 0.
+      rw_tend(i,k,j) = 0.
+      t_tend(i,k,j) = 0.
+      ph_tend(i,k,j) = 0.
+      u_save(i,k,j) = 0.
+      v_save(i,k,j) = 0.
+      w_save(i,k,j) = 0.
+      ph_save(i,k,j) = 0.
+      t_save(i,k,j) = 0.
+   ENDDO
+   ENDDO
+   ENDDO
    !$acc wait(1)
    ser_skip_exit_drain = .FALSE.   ! SER batch end
 
@@ -1257,20 +1228,16 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
    scalar_loop : DO im = scs, sce
 
      ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
-     CALL zero_tend ( advect_tend(ims,kms,jms),     &
-                      ids, ide, jds, jde, kds, kde, &
-                      ims, ime, jms, jme, kms, kme, &
-                      its, ite, jts, jte, kts, kte )
-
-     CALL zero_tend ( h_tendency(ims,kms,jms),      &
-                      ids, ide, jds, jde, kds, kde, &
-                      ims, ime, jms, jme, kms, kme, &
-                      its, ite, jts, jte, kts, kte )
-
-     CALL zero_tend ( z_tendency(ims,kms,jms),      &
-                      ids, ide, jds, jde, kds, kde, &
-                      ims, ime, jms, jme, kms, kme, &
-                      its, ite, jts, jte, kts, kte )
+     !$acc parallel loop collapse(3) async(1)
+     DO j = jts, jte
+     DO k = kts, kte
+     DO i = its, ite
+        advect_tend(i,k,j) = 0.
+        h_tendency(i,k,j) = 0.
+        z_tendency(i,k,j) = 0.
+     ENDDO
+     ENDDO
+     ENDDO
      !$acc wait(1)
      ser_skip_exit_drain = .FALSE.   ! SER batch end
 
@@ -1653,7 +1620,6 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
    REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
    REAL, DIMENSION(its:ite) :: muold, munew
 
-   REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
 
    INTEGER :: i_start,i_end,j_start,j_end,k_start,k_end
    INTEGER :: i_start_spc,i_end_spc,j_start_spc,j_end_spc,k_start_spc,k_end_spc
@@ -1709,14 +1675,26 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       !  replace t-dt values (in scalar_1) with t values scalar_2,
       !  then compute new values by adding tendency to values at t
 
-      !$acc data create(tendency)
+      IF (ALLOCATED(rus_tendency)) THEN
+         IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
+             ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc exit data delete(rus_tendency)
+            DEALLOCATE(rus_tendency)
+         END IF
+      END IF
+      IF (.NOT. ALLOCATED(rus_tendency)) THEN
+         ALLOCATE(rus_tendency(its:ite, kts:kte, jts:jte))
+         !$acc enter data create(rus_tendency)
+      END IF
+
+      !$acc data present(rus_tendency)
       DO  im = scs,sce
 
        !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
-           tendency(i,k,j) = 0.
+           rus_tendency(i,k,j) = 0.
        ENDDO
        ENDDO
        ENDDO
@@ -1726,7 +1704,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        DO  k = k_start,k_end
        DO  i = i_start,i_end
           ! scalar was coupled with my
-           tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
+           rus_tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
        ENDDO
        ENDDO
        ENDDO
@@ -1735,7 +1713,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
+           rus_tendency(i,k,j) = rus_tendency(i,k,j) + sc_tend(i,k,j,im)
        ENDDO
        ENDDO
        ENDDO
@@ -1750,7 +1728,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
 
         scalar_1(i,k,j,im) = scalar_2(i,k,j,im)
         scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+                             + dt*rus_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
 
       ENDDO
       ENDDO
@@ -1764,14 +1742,26 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
 
       !  just compute new values, scalar_1 already at time t.
 
-      !$acc data create(tendency)
+      IF (ALLOCATED(rus_tendency)) THEN
+         IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
+             ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc exit data delete(rus_tendency)
+            DEALLOCATE(rus_tendency)
+         END IF
+      END IF
+      IF (.NOT. ALLOCATED(rus_tendency)) THEN
+         ALLOCATE(rus_tendency(its:ite, kts:kte, jts:jte))
+         !$acc enter data create(rus_tendency)
+      END IF
+
+      !$acc data present(rus_tendency)
       DO  im = scs, sce
 
        !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
-           tendency(i,k,j) = 0.
+           rus_tendency(i,k,j) = 0.
        ENDDO
        ENDDO
        ENDDO
@@ -1781,7 +1771,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        DO  k = k_start,k_end
        DO  i = i_start,i_end
            ! scalar was coupled with my
-           tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
+           rus_tendency(i,k,j) = advect_tend(i,k,j) * msfty(i,j)
        ENDDO
        ENDDO
        ENDDO
@@ -1790,7 +1780,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
+           rus_tendency(i,k,j) = rus_tendency(i,k,j) + sc_tend(i,k,j,im)
        ENDDO
        ENDDO
        ENDDO
@@ -1804,7 +1794,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
         munew_i = MU_NEW(i,j) + MU_BASE(i,j)
 
         scalar_2(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar_1(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+                             + dt*rus_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
 
       ENDDO
       ENDDO
@@ -1877,7 +1867,6 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
    REAL    :: muold_i, munew_i   ! inlined replacements for the muold/munew staging arrays
    REAL, DIMENSION(its:ite) :: muold, munew
 
-   REAL, DIMENSION(its:ite, kts:kte, jts:jte  ) :: tendency
 
    INTEGER :: i_start,i_end,j_start,j_end,k_start,k_end
    INTEGER :: i_start_spc,i_end_spc,j_start_spc,j_end_spc,k_start_spc,k_end_spc
@@ -1933,14 +1922,26 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
 ! two expressions inlined at the point of use -- identical single-precision arithmetic, and it
 ! lets the (j,k,i) nest collapse fully instead of splitting at the j level.
 ! ---------------------------------------------------------------------------------------
-      !$acc data create(tendency)
+      IF (ALLOCATED(rusp_tendency)) THEN
+         IF (ANY(LBOUND(rusp_tendency) /= (/ its, kts, jts /)) .OR. &
+             ANY(UBOUND(rusp_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc exit data delete(rusp_tendency)
+            DEALLOCATE(rusp_tendency)
+         END IF
+      END IF
+      IF (.NOT. ALLOCATED(rusp_tendency)) THEN
+         ALLOCATE(rusp_tendency(its:ite, kts:kte, jts:jte))
+         !$acc enter data create(rusp_tendency)
+      END IF
+
+      !$acc data present(rusp_tendency)
       DO  im = scs, sce
 
        !$acc parallel loop collapse(3) async(1)
        DO  j = jts, min(jte,jde-1)
        DO  k = kts, min(kte,kde-1)
        DO  i = its, min(ite,ide-1)
-           tendency(i,k,j) = 0.
+           rusp_tendency(i,k,j) = 0.
        ENDDO
        ENDDO
        ENDDO
@@ -1949,7 +1950,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
        DO  j = j_start_spc,j_end_spc
        DO  k = k_start_spc,k_end_spc
        DO  i = i_start_spc,i_end_spc
-           tendency(i,k,j) = tendency(i,k,j) + sc_tend(i,k,j,im)
+           rusp_tendency(i,k,j) = rusp_tendency(i,k,j) + sc_tend(i,k,j,im)
            sc_tend(i,k,j,im) = 0.
        ENDDO
        ENDDO
@@ -1964,7 +1965,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
         munew_i = MU_NEW(i,j) + MU_BASE(i,j)
 
         scalar(i,k,j,im) = ((c1(k)*muold_i+c2(k))*scalar(i,k,j,im)   &
-                             + dt*tendency(i,k,j))/(c1(k)*munew_i+c2(k))
+                             + dt*rusp_tendency(i,k,j))/(c1(k)*munew_i+c2(k))
       ENDDO
       ENDDO
       ENDDO
@@ -2019,7 +2020,7 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
 
 ! LOCAL VARS
 
-   INTEGER :: im, ic, is
+   INTEGER :: im, ic, is, i, j, k
 
 !<DESCRIPTION>
 !
@@ -2030,35 +2031,19 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
 
 
    ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
-   CALL zero_tend ( ru_tendf,                        &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
-
-   CALL zero_tend ( rv_tendf,                        &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
-
-   CALL zero_tend ( rw_tendf,                        &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
-
-   CALL zero_tend ( ph_tendf,                        &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
-
-   CALL zero_tend ( t_tendf,                         &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
-
-   CALL zero_tend ( tke_tendf,                       &
-                    ids, ide, jds, jde, kds, kde,    &
-                    ims, ime, jms, jme, kms, kme,    &
-                    its, ite, jts, jte, kts, kte     )
+   !$acc parallel loop collapse(3) async(1)
+   DO j = jts, jte
+   DO k = kts, kte
+   DO i = its, ite
+      ru_tendf(i,k,j) = 0.
+      rv_tendf(i,k,j) = 0.
+      rw_tendf(i,k,j) = 0.
+      ph_tendf(i,k,j) = 0.
+      t_tendf(i,k,j) = 0.
+      tke_tendf(i,k,j) = 0.
+   ENDDO
+   ENDDO
+   ENDDO
    !$acc wait(1)
    ser_skip_exit_drain = .FALSE.   ! SER batch end
 
@@ -2069,36 +2054,60 @@ SUBROUTINE init_zero_tendency(ru_tendf, rv_tendf, rw_tendf, ph_tendf,  &
 
    ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
 !   DO im=PARAM_FIRST_SCALAR,n_moist
-   DO im=1,n_moist                      ! make sure first one is zero too
-      CALL zero_tend ( moist_tendf(ims,kms,jms,im),  &
-                       ids, ide, jds, jde, kds, kde, &
-                       ims, ime, jms, jme, kms, kme, &
-                       its, ite, jts, jte, kts, kte  )
-   ENDDO
+   IF ( n_moist >= 1 ) THEN
+      !$acc parallel loop collapse(4) async(1)
+      DO im=1,n_moist                      ! make sure first one is zero too
+      DO j = jts, jte
+      DO k = kts, kte
+      DO i = its, ite
+         moist_tendf(i,k,j,im) = 0.
+      ENDDO
+      ENDDO
+      ENDDO
+      ENDDO
+   ENDIF
 
 !   DO ic=PARAM_FIRST_SCALAR,n_chem
-   DO ic=1,n_chem                       ! make sure first one is zero too
-      CALL zero_tend ( chem_tendf(ims,kms,jms,ic),   &
-                       ids, ide, jds, jde, kds, kde, &
-                       ims, ime, jms, jme, kms, kme, &
-                       its, ite, jts, jte, kts, kte  )
-   ENDDO
+   IF ( n_chem >= 1 ) THEN
+      !$acc parallel loop collapse(4) async(1)
+      DO ic=1,n_chem                       ! make sure first one is zero too
+      DO j = jts, jte
+      DO k = kts, kte
+      DO i = its, ite
+         chem_tendf(i,k,j,ic) = 0.
+      ENDDO
+      ENDDO
+      ENDDO
+      ENDDO
+   ENDIF
 
 !   DO ic=PARAM_FIRST_SCALAR,n_tracer
-   DO ic=1,n_tracer                     ! make sure first one is zero too
-      CALL zero_tend ( tracer_tendf(ims,kms,jms,ic), &
-                       ids, ide, jds, jde, kds, kde, &
-                       ims, ime, jms, jme, kms, kme, &
-                       its, ite, jts, jte, kts, kte  )
-   ENDDO
+   IF ( n_tracer >= 1 ) THEN
+      !$acc parallel loop collapse(4) async(1)
+      DO ic=1,n_tracer                     ! make sure first one is zero too
+      DO j = jts, jte
+      DO k = kts, kte
+      DO i = its, ite
+         tracer_tendf(i,k,j,ic) = 0.
+      ENDDO
+      ENDDO
+      ENDDO
+      ENDDO
+   ENDIF
 
 !   DO ic=PARAM_FIRST_SCALAR,n_scalar
-   DO ic=1,n_scalar                       ! make sure first one is zero too
-      CALL zero_tend ( scalar_tendf(ims,kms,jms,ic),   &
-                       ids, ide, jds, jde, kds, kde, &
-                       ims, ime, jms, jme, kms, kme, &
-                       its, ite, jts, jte, kts, kte  )
-   ENDDO
+   IF ( n_scalar >= 1 ) THEN
+      !$acc parallel loop collapse(4) async(1)
+      DO ic=1,n_scalar                       ! make sure first one is zero too
+      DO j = jts, jte
+      DO k = kts, kte
+      DO i = its, ite
+         scalar_tendf(i,k,j,ic) = 0.
+      ENDDO
+      ENDDO
+      ENDDO
+      ENDDO
+   ENDIF
    !$acc wait(1)
    ser_skip_exit_drain = .FALSE.   ! SER batch end
 
