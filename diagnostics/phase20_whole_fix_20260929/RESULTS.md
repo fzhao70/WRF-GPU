@@ -181,5 +181,11 @@ production stays 21d319b2 in all arms; bin/build.ok restored from bin.21d319b2.
   relative 2e-5; it reaches GSW one call later and the other ranks through halos.
 * Ruled out: async race (the staging kernel and solver are synchronous), slot/band mapping mismatch, stale inputs,
   out-of-range layer index (all sg_cf_ reads in ikl = 1..klev, klev = nlayers). Expressions are unchanged.
-* Pending: B11L (B10 + RAD4 pool arrays and staging kernel, solver unchanged) separates a memory-layout effect (latent
-  out-of-bounds read in the unchanged code) from a code-generation effect in RAD4's solver loads (job 7662272).
+* B11L (B10 + RAD4 pool arrays and staging kernel, solver unchanged; job 7662272): **byte identical to B10** along the
+  same trajectory (5/5 files). Memory layout is NOT the cause (no latent out-of-bounds read in B10); the divergence
+  comes from RAD4's solver reading the same values from the column-first sg_cf_ arrays, i.e. different compiled code
+  (FMA contraction / evaluation order) for unchanged Fortran expressions.
+* Size of the first difference (2e-5 relative, one column, one call) is far above rounding noise: the working
+  explanation is a last-bit difference flipping a threshold branch in one layer (`ze1 .le. od_lo`, `cldfmc > repclc`),
+  the same class as the phase-18 YSU FMA case. Not pinned to an instruction (would need the SASS of spcvmc_sw_gpt in
+  both builds). RAD4's gain on B10 is 0.1-0.6%, so it stays out of production.
