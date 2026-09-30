@@ -214,3 +214,19 @@ land byte-identical to production; GPU repeats byte-identical. 48 h on an all-la
 pristine WRF 4.8.0 on 128 CPU ranks: every option within 1.26x of max(3/3 distance, its own 1-ULP chaos
 floor) except VIC (UDROFF 2.27x). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
 Not yet built into production (pending: other uncommitted work in `dyn_em/`, 1 km chains mid-run).
+
+## 08 - opt_rad 1, 2, 3 on the device (phase 20)
+
+`08_opt_rad_1_2_3.patch`. Applies on top of 07 with `--fuzz=0 -p0`; one line in `NoahmpGpuCapable`
+(`IOPT_RAD /= 3` -> `IOPT_RAD < 1 .or. IOPT_RAD > 3`). The device two-stream routine
+(`GpuCanopyRadiationTwoStreamMod`) already carried the opt_rad 1 and 2 branches and every parameter they read
+(RC, HVT, HVB, DEN tables) was already in the payload; only the capability envelope excluded them.
+Track `diagnostics/phase20_noahmp_runoff_20260929/tracks/RAD`, binary `d5c1a4c7`.
+
+Gates: all-water 5 km byte-identical to production (279 variables, job 7657237); opt_rad = 3 byte-identical to
+the stage-07 build; opt_rad = 1 and Stefan's configuration (opt_rad = 1 + MMF 5/5) GPU repeats byte-identical;
+opt_rad 1 / 2 run on the device (they differ from the forced-host path) with the same one-step GPU-vs-host
+level as the accepted opt_rad = 3 (TSK <= 251 vs 264 ULP; FSA <= 0.06 W m-2 against a 141-172 W m-2 option
+effect) (job 7657235/7657236). 48 h against pristine WRF 4.8.0 on 128 CPU ranks: every atmosphere/flux
+field passes; opt_rad 2 passes every field; opt_rad 1 worst UDROFF 1.38x its chaos floor, Stefan's configuration
+worst RECH 1.47x (4e-5 of the option effect). Record: phase-20 RESULTS.md.

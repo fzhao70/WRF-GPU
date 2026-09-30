@@ -1,0 +1,11 @@
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -160,7 +160,7 @@
+     if (NoahmpIO%IOPT_SFC /= 1) return ! envelope: noah_mp.opt_sfc
+     if (NoahmpIO%IOPT_FRZ /= 1) return ! envelope: noah_mp.opt_frz
+     if (NoahmpIO%IOPT_INF /= 1) return ! envelope: noah_mp.opt_inf
+-    if (NoahmpIO%IOPT_RAD /= 3) return ! envelope: noah_mp.opt_rad
++    if (NoahmpIO%IOPT_RAD < 1 .or. NoahmpIO%IOPT_RAD > 3) return ! envelope: noah_mp.opt_rad (1, 2, 3 on the device, phase 20)
+     if (NoahmpIO%IOPT_ALB /= 2) return ! envelope: noah_mp.opt_alb
+     if (NoahmpIO%IOPT_SNF /= 1) return ! envelope: noah_mp.opt_snf
+     if (NoahmpIO%IOPT_TBOT /= 2) return ! envelope: noah_mp.opt_tbot
