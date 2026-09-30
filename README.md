@@ -1,3 +1,22 @@
+<p align="center">
+  <img src="project_docs/assets/wrf_gpu_banner.svg" alt="WRF-GPU: WRF v4.8.0 on NVIDIA GPUs" width="860">
+</p>
+
+<p align="center">
+  <img alt="WRF v4.8.0" src="https://img.shields.io/badge/WRF-v4.8.0-492F24?style=for-the-badge&labelColor=2B1B14">
+  <img alt="OpenACC" src="https://img.shields.io/badge/OpenACC-NVHPC%2025.9-FFC425?style=for-the-badge&labelColor=492F24">
+  <img alt="GPUs" src="https://img.shields.io/badge/GPU-A100%20%7C%20V100-FFC425?style=for-the-badge&labelColor=492F24">
+  <img alt="5 km speed-up" src="https://img.shields.io/badge/5%20km-2.62x%20a%20CPU%20node-492F24?style=for-the-badge&labelColor=2B1B14">
+</p>
+
+<p align="center">
+  <a href="README.GPU.md"><b>Build &amp; run</b></a> ·
+  <a href="#current-state-2026-09-28-phase-19"><b>Current state</b></a> ·
+  <a href="#choosing-the-number-of-gpus-for-a-grid-a100-40-gb"><b>Choosing GPUs</b></a> ·
+  <a href="#what-is-ported"><b>What is ported</b></a> ·
+  <a href="#where-the-detail-lives"><b>Detail</b></a>
+</p>
+
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
 This is WRF v4.8.0 with an OpenACC GPU port. It was developed on NVIDIA V100s (NCAR Casper) and is
