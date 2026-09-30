@@ -188,3 +188,29 @@ These host touches migrated 3.7 MB (input map) and 2.2 MB (tile reset) of manage
 A/B (phase 19, vs IPC): 5 km mean -5.5%, 2.5 km -4.3%, wrfout byte identical (jobs 7624240/41).
 Installed as part of COMB2 (5 km -30.1%, 2.5 km -30.5%, 1 km -19.9% vs d548df21; 7-day 43/43
 byte identical, job 7624864). Record: `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md`.
+
+## 07 - runoff options on the device, VIC excluded (phase 20)
+
+`07_runoff_options.patch`. Applies on top of 06 with `--fuzz=0 -p0`; 23 files. Built and gated as track
+`diagnostics/phase20_noahmp_runoff_20260929/tracks/RUNOFF` (binary `37ca457d` + the VIC exclusion).
+
+* `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (and `opt_infdv` 0-3) now run on the GPU; before, only 3/3
+  did and everything else fell back to host Noah-MP. The generated Gpu clones already existed; the S4/S4c
+  generators had pruned their calls and parameter copies. Restored: the runoff calls in
+  `GpuSoilWaterMainMod` (host order), `!$acc routine seq` on 19 routines (fixed-size locals in
+  `GpuGroundWaterTopModelMod`, `GpuShallowWaterTableMmfMod`), 13 parameter tables in the payload
+  (BVIC/AXAJ/BXAJ/XXAJ/BBVIC/GDVIC/BDVIC/KLAT_FAC, TIMEAN/FSATMX/ROUS/CMIC, DRAIN_LAYER_OPT) and their
+  copies in `GpuWaterVarInTransferMod`; capability envelope 1..8 in `NoahmpGpuCapable`.
+* **VIC surface runoff (`opt_runsrf = 6`) stays on the CPU path** (new control in `NoahmpGpuCapable`): its
+  upstream fp32 formula cancels ~10^6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10-100%
+  runoff difference. Full reason: README.GPU.md section 5a.
+* `NOAHMP_GPU_FORCE_HOST=1` (environment) forces the host path; used as the in-binary reference.
+* Upstream fix, `NoahmpInitMainMod.F90`: `STEPWTD` was set only on cold start, so any restarted
+  `opt_runsub = 5` (MMF) run divided by zero in `module_first_rk_step_part1`; now set outside the guard.
+* Also needs the tracked `phys/Makefile` dependency line for `noahmp/src/GpuSoilWaterMainMod.o`.
+
+Gates: all-water 5 km production case byte-identical to COMB2 in all 279 variables (job 7646129); 3/3 on
+land byte-identical to production; GPU repeats byte-identical. 48 h on an all-land 5 km case against
+pristine WRF 4.8.0 on 128 CPU ranks: every option within 1.26x of max(3/3 distance, its own 1-ULP chaos
+floor) except VIC (UDROFF 2.27x). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+Not yet built into production (pending: other uncommitted work in `dyn_em/`, 1 km chains mid-run).

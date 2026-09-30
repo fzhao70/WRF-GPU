@@ -1,0 +1,12 @@
+var                  n     ndiff       maxULP   p99.9ULP      maxabs
+SMOIS           248004        41            2        0.0    5.96e-08
+TSK              62001     17665          273      177.0    0.008331
+SFROFF           62001       571         3355        2.0   4.657e-10
+UDROFF           62001        59           10        0.0   1.192e-07
+ZWT              62001       610            6        5.0   1.431e-06
+WA               62001         0            0        0.0           0
+SMCWTD           62001         0            0        0.0           0
+RECH             62001       610         3333     2778.0   9.933e-05
+QRFS             62001         0            0        0.0           0
+QSLAT            62001         0            0        0.0           0
+variables compared: 221; differing: 81

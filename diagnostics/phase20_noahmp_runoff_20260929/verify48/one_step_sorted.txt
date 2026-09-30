@@ -1,0 +1,9 @@
+option   max ULP, runoff fields, all cells    max ULP where upstream inputs agree
+44                3747 (SFROFF)                            1 (UDROFF)
+11                3292 (SFROFF)                            3 (SFROFF)
+22                3671 (SFROFF)                            3 (SFROFF)
+77                2073 (SFROFF)                           17 (SFROFF)
+55                3355 (SFROFF)                         3333 (RECH  )
+33           753557504 (SFROFF)                        80000 (SFROFF)
+88i1           2282713 (SFROFF)                      1486848 (SFROFF)
+66           949322294 (SFROFF)                    944004843 (SFROFF)

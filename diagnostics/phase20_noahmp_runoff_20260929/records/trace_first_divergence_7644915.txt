@@ -1,0 +1,32 @@
+1093 1093
+  339 CanopyRadiationTwoStreamEXITRadSwDifTranGrdDir               idx ['1', '0', '1'] host 0.0025903095956891775 gpu 0.00259030913002789 ulp 2
+  355 CanopyRadiationTwoStreamEXITUpscatCoeffCanDir                idx ['1', '0', '0'] host 0.45417457818984985 gpu 0.45417463779449463 ulp 2
+  356 CanopyRadiationTwoStreamEXITUpscatCoeffLeafDir               idx ['1', '0', '0'] host 0.45417457818984985 gpu 0.45417463779449463 ulp 2
+  360 CanopyRadiationTwoStreamEXITSingleScatAlb                    idx ['1', '0', '0'] host 0.024623356759548187 gpu 0.024623360484838486 ulp 2
+  363 CanopyRadiationTwoStreamEXITRadSwTransDif                    idx ['1', '0', '0'] host 0.0025903095956891775 gpu 0.00259030913002789 ulp 2
+  365 CanopyRadiationTwoStreamEXITVegDensity                       idx ['1', '0', '0'] host              0.0 gpu 5.605193857299268e-45 ulp 4
+  368 CanopyRadiationTwoStreamEXITCrownDepth                       idx ['1', '0', '0'] host 2.802596928649634e-45 gpu 4.0576377111445504e+18 ulp 1583431294
+  370 CanopyRadiationTwoStreamEXITSolarAngleTmp                    idx ['1', '0', '0'] host 2.802596928649634e-45 gpu              0.0 ulp 2
+  371 CanopyRadiationTwoStreamEXITFoliageDensity                   idx ['1', '0', '0'] host              0.0 gpu 7.446500039422078e-42 ulp 5314
+  372 CanopyRadiationTwoStreamEXITVegAreaIndTmp                    idx ['1', '0', '0'] host 2.802596928649634e-45 gpu 4.295659988325499e+18 ulp 1584297214
+  379 CanopyRadiationTwoStreamEXITTmp6                             idx ['1', '0', '0'] host -0.021399859338998795 gpu -0.021399863064289093 ulp 2
+  394 CanopyRadiationTwoStreamEXITD                                idx ['1', '0', '0'] host 0.04360220208764076 gpu 0.04360220581293106 ulp 1
+  397 CanopyRadiationTwoStreamEXITF                                idx ['1', '0', '0'] host 0.052400972694158554 gpu 0.052400968968868256 ulp 1
+  399 CanopyRadiationTwoStreamEXITH1                               idx ['1', '0', '0'] host -0.010976973921060562 gpu -0.010976974852383137 ulp 1
+  400 CanopyRadiationTwoStreamEXITH2                               idx ['1', '0', '0'] host -0.011370181106030941 gpu -0.01137018483132124 ulp 4
+  402 CanopyRadiationTwoStreamEXITH4                               idx ['1', '0', '0'] host -0.09267578274011612 gpu -0.09267577528953552 ulp 1
+  452 CanopyRadiationTwoStreamENTRYRadSwDifTranGrdDir              idx ['1', '1', '1'] host 0.0025903095956891775 gpu 0.00259030913002789 ulp 2
+  504 CanopyRadiationTwoStreamEXITRadSwDifTranGrdDir               idx ['1', '1', '1'] host 0.0025903095956891775 gpu 0.00259030913002789 ulp 2
+  520 CanopyRadiationTwoStreamEXITUpscatCoeffCanDir                idx ['1', '1', '0'] host 0.45417457818984985 gpu 0.45417463779449463 ulp 2
+  521 CanopyRadiationTwoStreamEXITUpscatCoeffLeafDir               idx ['1', '1', '0'] host 0.45417457818984985 gpu 0.45417463779449463 ulp 2
+  525 CanopyRadiationTwoStreamEXITSingleScatAlb                    idx ['1', '1', '0'] host 0.024623356759548187 gpu 0.024623360484838486 ulp 2
+  530 CanopyRadiationTwoStreamEXITVegDensity                       idx ['1', '1', '0'] host              0.0 gpu 5.605193857299268e-45 ulp 4
+  533 CanopyRadiationTwoStreamEXITCrownDepth                       idx ['1', '1', '0'] host 2.802596928649634e-45 gpu 4.0576377111445504e+18 ulp 1583431294
+  534 CanopyRadiationTwoStreamEXITCrownRadiusVert                  idx ['1', '1', '0'] host              0.0 gpu 1.401298464324817e-45 ulp 1
+  535 CanopyRadiationTwoStreamEXITSolarAngleTmp                    idx ['1', '1', '0'] host 2.802596928649634e-45 gpu              0.0 ulp 2
+  536 CanopyRadiationTwoStreamEXITFoliageDensity                   idx ['1', '1', '0'] host              0.0 gpu 7.446500039422078e-42 ulp 5314
+  537 CanopyRadiationTwoStreamEXITVegAreaIndTmp                    idx ['1', '1', '0'] host 2.802596928649634e-45 gpu 4.295659988325499e+18 ulp 1584297214
+  544 CanopyRadiationTwoStreamEXITTmp6                             idx ['1', '1', '0'] host -0.021399859338998795 gpu -0.021399863064289093 ulp 2
+  559 CanopyRadiationTwoStreamEXITD                                idx ['1', '1', '0'] host 0.04360220208764076 gpu 0.04360220581293106 ulp 1
+  562 CanopyRadiationTwoStreamEXITF                                idx ['1', '1', '0'] host 0.052400972694158554 gpu 0.052400968968868256 ulp 1
+differing records 97 of 1093

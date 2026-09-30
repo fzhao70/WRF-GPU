@@ -539,6 +539,35 @@ launch-shape bugs that need ncol≈200 pass the gates and crash at 400³ — **s
 launch-shape change at 400³**; and RAINNC is identically zero in some cases, so those paths are
 simply not exercised.
 
+### 5a. Noah-MP options that must stay on the CPU path
+
+**VIC surface runoff (`opt_runsrf = 6`) does not work on the GPU and must stay on the CPU path.**
+`NoahmpGpuCapable` returns false for it, so every tile with `opt_runsrf = 6` runs host Noah-MP.
+
+Reason: the upstream VIC formula (`RunoffSurfaceVicMod.F90`) is ill-conditioned in single precision.
+
+    RunoffSurface = Inflow*dt - SoilMoistTopMax + SoilMoistTop + SoilMoistTopMax * X**(1+b)
+    X = 1 - (WaterDepthInit + Inflow*dt) / WaterDepthMax
+
+`SoilMoistTopMax` and `SoilMoistTop` (water held in the top two soil layers) are ~0.1-0.2 m, while the
+runoff they produce is ~4e-8 m per step: the result is the difference of numbers ~10^6 times larger than
+itself. One fp32 ULP of a 0.1 m term is 7.45e-9 m, i.e. ~20% of the answer, so any 1-ULP difference in
+`X**(1+b)` becomes a 10-100% difference in the runoff. The GPU's `powf` (CUDA) and the host's (nvfortran
+x86) differ by 1 ULP in ~6% of inputs, so the GPU cannot reproduce the host VIC runoff, and the port
+cannot fix this without changing the science formula (an algebraic rewrite or fp64 for this expression).
+
+Measured (land5km_wet, phase 20):
+* one step from identical inputs: GPU-host surface-runoff difference = 33% of the VIC option's own
+  effect (median 10% per cell, max 944,004,843 ULP); soil moisture differs in 8,279 columns (121 ULP);
+* the differences are unbiased (50.7% GPU > host, mean ~0), occur only in columns with water reaching
+  the soil, and are spread over all 12 soil types - the signature of rounding, not of a wrong
+  parameter;
+* 48 h against the ifort CPU reference: VIC subsurface runoff (UDROFF) error is 2.27x its own 1-ULP
+  chaos floor, the only field of any option above 1.26x.
+
+Detail and all other runoff options: README.md "Noah-MP runoff options on land" and
+`diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+
 ## 6. Measuring performance
 
 Protocol that survives this cluster's variability:

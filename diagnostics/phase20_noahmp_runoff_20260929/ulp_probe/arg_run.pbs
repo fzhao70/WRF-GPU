@@ -1,0 +1,16 @@
+#!/bin/bash
+#PBS -N p20_arg
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=4:mpiprocs=1:ngpus=1:mem=40GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:20:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/ulp_probe/arg.log
+cd /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/ulp_probe
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh >/dev/null 2>&1
+FL="-O2 -tp=zen3 -acc=gpu -gpu=cuda12.9,cc80,lineinfo,mem:managed -w -Mfree -r4 -i4 -Mnofma -gpu=nofma"
+for v in default; do
+  X=""; [[ $v == kieee ]] && X="-Kieee"
+  nvfortran $FL $X -c arg_funcs.F90 -o argf_$v.o && nvfortran $FL $X arg_main.F90 argf_$v.o -o arg_$v && echo "=== $v (nofma host+device)" && ./arg_$v
+done

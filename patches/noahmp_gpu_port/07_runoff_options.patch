@@ -1,0 +1,1337 @@
+--- phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90
++++ phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90
+@@ -4,10 +4,10 @@
+   implicit none
+   private
+ 
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_FIELDS = 109
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_ELEMENTS = 2296
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_REAL_ELEMENTS = 2291
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_INTEGER_ELEMENTS = 5
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_FIELDS = 122
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_ELEMENTS = 2453
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_REAL_ELEMENTS = 2447
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_INTEGER_ELEMENTS = 6
+   integer, parameter, public :: NOAHMP_C4_VEGETATION = 27
+   integer, parameter, public :: NOAHMP_C4_SOIL = 19
+   integer, parameter, public :: NOAHMP_C4_SLOPE = 9
+@@ -125,6 +125,19 @@
+     real(kind=kind_noahmp) :: z0sno_table
+     real(kind=kind_noahmp) :: z0soil_table
+     real(kind=kind_noahmp) :: zbot_table
++    integer :: drain_layer_opt_table
++    real(kind=kind_noahmp) :: timean_table
++    real(kind=kind_noahmp) :: fsatmx_table
++    real(kind=kind_noahmp) :: rous_table
++    real(kind=kind_noahmp) :: cmic_table
++    real(kind=kind_noahmp) :: bvic_table(1:19)
++    real(kind=kind_noahmp) :: axaj_table(1:19)
++    real(kind=kind_noahmp) :: bxaj_table(1:19)
++    real(kind=kind_noahmp) :: xxaj_table(1:19)
++    real(kind=kind_noahmp) :: bbvic_table(1:19)
++    real(kind=kind_noahmp) :: gdvic_table(1:19)
++    real(kind=kind_noahmp) :: bdvic_table(1:19)
++    real(kind=kind_noahmp) :: klat_fac_table(1:19)
+   end type noahmp_c4_parameter_payload_type
+ 
+   public :: NoahmpC4PayloadEqual
+@@ -357,6 +370,31 @@
+             transfer(right%z0soil_table, 0_int32, 1))) return
+     if (any(transfer(left%zbot_table, 0_int32, 1) /= &
+             transfer(right%zbot_table, 0_int32, 1))) return
++    if (left%drain_layer_opt_table /= right%drain_layer_opt_table) return
++    if (any(transfer(left%timean_table, 0_int32, 1) /= &
++            transfer(right%timean_table, 0_int32, 1))) return
++    if (any(transfer(left%fsatmx_table, 0_int32, 1) /= &
++            transfer(right%fsatmx_table, 0_int32, 1))) return
++    if (any(transfer(left%rous_table, 0_int32, 1) /= &
++            transfer(right%rous_table, 0_int32, 1))) return
++    if (any(transfer(left%cmic_table, 0_int32, 1) /= &
++            transfer(right%cmic_table, 0_int32, 1))) return
++    if (any(transfer(left%bvic_table, 0_int32, 19) /= &
++            transfer(right%bvic_table, 0_int32, 19))) return
++    if (any(transfer(left%axaj_table, 0_int32, 19) /= &
++            transfer(right%axaj_table, 0_int32, 19))) return
++    if (any(transfer(left%bxaj_table, 0_int32, 19) /= &
++            transfer(right%bxaj_table, 0_int32, 19))) return
++    if (any(transfer(left%xxaj_table, 0_int32, 19) /= &
++            transfer(right%xxaj_table, 0_int32, 19))) return
++    if (any(transfer(left%bbvic_table, 0_int32, 19) /= &
++            transfer(right%bbvic_table, 0_int32, 19))) return
++    if (any(transfer(left%gdvic_table, 0_int32, 19) /= &
++            transfer(right%gdvic_table, 0_int32, 19))) return
++    if (any(transfer(left%bdvic_table, 0_int32, 19) /= &
++            transfer(right%bdvic_table, 0_int32, 19))) return
++    if (any(transfer(left%klat_fac_table, 0_int32, 19) /= &
++            transfer(right%klat_fac_table, 0_int32, 19))) return
+     NoahmpC4PayloadEqual = .true.
+   end function NoahmpC4PayloadEqual
+ 
+@@ -472,6 +510,19 @@
+     checksum = checksum + 107.0_kind_noahmp * payload%z0sno_table
+     checksum = checksum + 108.0_kind_noahmp * payload%z0soil_table
+     checksum = checksum + 109.0_kind_noahmp * payload%zbot_table
++    checksum = checksum + 110.0_kind_noahmp * real(payload%drain_layer_opt_table, kind_noahmp)
++    checksum = checksum + 111.0_kind_noahmp * payload%timean_table
++    checksum = checksum + 112.0_kind_noahmp * payload%fsatmx_table
++    checksum = checksum + 113.0_kind_noahmp * payload%rous_table
++    checksum = checksum + 114.0_kind_noahmp * payload%cmic_table
++    checksum = checksum + 115.0_kind_noahmp * sum(payload%bvic_table)
++    checksum = checksum + 116.0_kind_noahmp * sum(payload%axaj_table)
++    checksum = checksum + 117.0_kind_noahmp * sum(payload%bxaj_table)
++    checksum = checksum + 118.0_kind_noahmp * sum(payload%xxaj_table)
++    checksum = checksum + 119.0_kind_noahmp * sum(payload%bbvic_table)
++    checksum = checksum + 120.0_kind_noahmp * sum(payload%gdvic_table)
++    checksum = checksum + 121.0_kind_noahmp * sum(payload%bdvic_table)
++    checksum = checksum + 122.0_kind_noahmp * sum(payload%klat_fac_table)
+   end function NoahmpC4PayloadChecksum
+ 
+   subroutine NoahmpC4PayloadMutationSelfTest(baseline, fields_tested, failures)
+@@ -916,6 +967,58 @@
+     candidate%zbot_table = NoahmpC4FlipReal(candidate%zbot_table)
+     fields_tested = fields_tested + 1
+     if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%drain_layer_opt_table = ieor(candidate%drain_layer_opt_table, 1)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%timean_table = NoahmpC4FlipReal(candidate%timean_table)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%fsatmx_table = NoahmpC4FlipReal(candidate%fsatmx_table)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%rous_table = NoahmpC4FlipReal(candidate%rous_table)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%cmic_table = NoahmpC4FlipReal(candidate%cmic_table)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%bvic_table(1) = NoahmpC4FlipReal(candidate%bvic_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%axaj_table(1) = NoahmpC4FlipReal(candidate%axaj_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%bxaj_table(1) = NoahmpC4FlipReal(candidate%bxaj_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%xxaj_table(1) = NoahmpC4FlipReal(candidate%xxaj_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%bbvic_table(1) = NoahmpC4FlipReal(candidate%bbvic_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%gdvic_table(1) = NoahmpC4FlipReal(candidate%gdvic_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%bdvic_table(1) = NoahmpC4FlipReal(candidate%bdvic_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%klat_fac_table(1) = NoahmpC4FlipReal(candidate%klat_fac_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
+   end subroutine NoahmpC4PayloadMutationSelfTest
+ 
+ end module NoahmpC4ParameterTypeMod
+--- phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
+@@ -1,6 +1,6 @@
+ module NoahmpGpuWaterVarInTransferMod
+ 
+-! S4c GENERATED TRANSFER CLONE: capability-false branches and dead parameter copies are absent.
++! S4c TRANSFER CLONE: runoff parameter copies restored; other excluded branches remain absent.
+ ! Source file: WaterVarInTransferMod.F90; regenerate with generate_s4c_specialized.py.
+ 
+ !!! Transfer input 2-D NoahmpIO Water variables to 1-D column variable
+@@ -101,6 +101,7 @@
+ 
+ 
+     ! water parameter variables
++    water_soa%param%DrainSoilLayerInd(soa_icol_)                  = parameters%drain_layer_opt_table
+     water_soa%param%CanopyLiqHoldCap(soa_icol_)                   = parameters%ch2op_table(VegType)
+     water_soa%param%SnowCompactAgingFac1(soa_icol_)               = parameters%c3_snowcompact_table
+     water_soa%param%SnowCompactAgingFac2(soa_icol_)               = parameters%c4_snowcompact_table
+@@ -119,6 +120,10 @@
+     water_soa%param%SoilConductivityRef(soa_icol_)                = parameters%refdk_table
+     water_soa%param%SoilInfilFacRef(soa_icol_)                    = parameters%refkdt_table
+     water_soa%param%GroundFrzCoeff(soa_icol_)                     = parameters%frzk_table
++    water_soa%param%GridTopoIndex(soa_icol_)                      = parameters%timean_table
++    water_soa%param%SoilSfcSatFracMax(soa_icol_)                  = parameters%fsatmx_table
++    water_soa%param%SpecYieldGw(soa_icol_)                        = parameters%rous_table
++    water_soa%param%MicroPoreContent(soa_icol_)                   = parameters%cmic_table
+     water_soa%param%WaterStorageLakeMax(soa_icol_)                = parameters%wslmax_table
+     water_soa%param%SnoWatEqvMaxGlacier(soa_icol_)                = parameters%swemaxgla_table
+     water_soa%param%IrriFracThreshold(soa_icol_)                  = parameters%irr_frac_table
+@@ -127,6 +132,14 @@
+     water_soa%param%SoilMatPotentialWilt(soa_icol_)               = parameters%psiwlt_table
+     water_soa%param%SnowMeltFac(soa_icol_)                        = parameters%mfsno_table(VegType)
+     water_soa%param%SnowCoverFac(soa_icol_)                       = parameters%scffac_table(VegType)
++    water_soa%param%InfilFacVic(soa_icol_)                        = parameters%bvic_table(SoilType(soa_icol_, 1))
++    water_soa%param%TensionWatDistrInfl(soa_icol_)                = parameters%axaj_table(SoilType(soa_icol_, 1))
++    water_soa%param%TensionWatDistrShp(soa_icol_)                 = parameters%bxaj_table(SoilType(soa_icol_, 1))
++    water_soa%param%FreeWatDistrShp(soa_icol_)                    = parameters%xxaj_table(SoilType(soa_icol_, 1))
++    water_soa%param%InfilHeteroDynVic(soa_icol_)                  = parameters%bbvic_table(SoilType(soa_icol_, 1))
++    water_soa%param%InfilCapillaryDynVic(soa_icol_)               = parameters%gdvic_table(SoilType(soa_icol_, 1))
++    water_soa%param%InfilFacDynVic(soa_icol_)                     = parameters%bdvic_table(SoilType(soa_icol_, 1))
++    water_soa%param%LateralWatCondFac(soa_icol_)                  = parameters%klat_fac_table(SoilType(soa_icol_, 1))
+     water_soa%param%NumSoilLayerRoot(soa_icol_)                   = parameters%nroot_table(VegType)
+     water_soa%param%SoilDrainSlope(soa_icol_)                     = parameters%slope_table(RunoffSlopeType)
+ 
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -11,6 +11,7 @@
+   ! host-side callers below can choose the device path without a USE cycle.
+   integer, parameter :: max_resident_domains = 64
+   logical, save :: resident_flag(max_resident_domains) = .false.
++  logical, save :: force_host_checked = .false., force_host = .false.
+ contains
+ 
+   logical function NoahmpGpuResident(NoahmpIO)
+@@ -31,11 +32,20 @@
+   logical function NoahmpGpuCapable(NoahmpIO)
+     type(NoahmpIO_type), intent(in) :: NoahmpIO
+     integer :: I, J, domain_id, d
++    integer :: force_host_status, force_host_length
++    character(len=1) :: force_host_value
+     integer :: sf_surface_physics
+     real :: noahmp_acc_dt
+     logical :: has_urban, has_glacier, has_seaice, compiled_wrf_hydro
+ 
+     NoahmpGpuCapable = .false.
++    if (.not. force_host_checked) then
++      call get_environment_variable('NOAHMP_GPU_FORCE_HOST', force_host_value, &
++                                    length=force_host_length, status=force_host_status)
++      force_host = force_host_status == 0 .and. force_host_length == 1 .and. force_host_value == '1'
++      force_host_checked = .true.
++    end if
++    if (force_host) return
+     ! IO has no domain ID or surface-scheme/accumulation-interval members.
+     ! WRF calls with NoahmpIOdom(inest). Resolve that live allocation identity;
+     ! an unrecognized IO instance is rejected instead of assuming domain one.
+@@ -99,17 +109,13 @@
+       end do
+     end if
+ 
+-    ! Explicit positive fallback controls from the S4 contract (all 27).
++    ! Explicit positive fallback controls from the S4 contract (runoff now supported).
+     if (NoahmpIO%IOPT_ALB == 3) return ! control: snicar
+     if (NoahmpIO%IOPT_CROP == 1) return ! control: crop
+     if (NoahmpIO%IOPT_DVEG == 2) return ! control: dynamic_vegetation
+-    if (NoahmpIO%IOPT_RUNSRF == 5) return ! control: mmf_runoff
++    ! VIC surface runoff stays on the CPU path: its upstream fp32 formula cancels ~1e6-fold, so the
++    ! 1-ULP CUDA/host powf difference becomes a 10-100% runoff difference (phase 20, README.GPU.md 5a).
+     if (NoahmpIO%IOPT_RUNSRF == 6) return ! control: vic_runoff
+-    if (NoahmpIO%IOPT_RUNSRF == 7) return ! control: xinanjiang_runoff
+-    if (NoahmpIO%IOPT_RUNSRF == 8) return ! control: dynamic_vic_runoff
+-    if (NoahmpIO%IOPT_RUNSUB == 1) return ! control: groundwater_topmodel
+-    if (NoahmpIO%IOPT_RUNSUB == 2) return ! control: equilibrium_water_table
+-    if (NoahmpIO%IOPT_RUNSUB == 5) return ! control: mmf_groundwater
+     if (NoahmpIO%IOPT_WETLAND == 1) return ! control: wetland
+     if (NoahmpIO%IOPT_TDRN == 1) return ! control: tile_drainage
+     if (NoahmpIO%IOPT_IRR == 1) return ! control: irrigation
+@@ -145,8 +151,8 @@
+     if (NoahmpIO%IOPT_DVEG /= 4) return ! envelope: noah_mp.dveg
+     if (NoahmpIO%IOPT_CRS /= 1) return ! envelope: noah_mp.opt_crs
+     if (NoahmpIO%IOPT_BTR /= 1) return ! envelope: noah_mp.opt_btr
+-    if (NoahmpIO%IOPT_RUNSRF /= 3) return ! envelope: noah_mp.opt_runsrf
+-    if (NoahmpIO%IOPT_RUNSUB /= 3) return ! envelope: noah_mp.opt_runsub
++    if (NoahmpIO%IOPT_RUNSRF < 1 .or. NoahmpIO%IOPT_RUNSRF > 8) return ! envelope: noah_mp.opt_runsrf
++    if (NoahmpIO%IOPT_RUNSUB < 1 .or. NoahmpIO%IOPT_RUNSUB > 8) return ! envelope: noah_mp.opt_runsub
+     if (NoahmpIO%IOPT_COMPACT /= 2) return ! envelope: noah_mp.opt_compact
+     if (NoahmpIO%IOPT_TKSNO /= 1) return ! envelope: noah_mp.opt_tksno
+     if (NoahmpIO%IOPT_SCF /= 1) return ! envelope: noah_mp.opt_scf
+@@ -166,7 +172,7 @@
+     if (NoahmpIO%IOPT_CROP /= 0) return ! envelope: noah_mp.opt_crop
+     if (NoahmpIO%IOPT_IRR /= 0) return ! envelope: noah_mp.opt_irr
+     if (NoahmpIO%IOPT_IRRM /= 0) return ! envelope: noah_mp.opt_irrm
+-    if (NoahmpIO%IOPT_INFDV /= 0) return ! envelope: noah_mp.opt_infdv
++    if (NoahmpIO%IOPT_INFDV < 0 .or. NoahmpIO%IOPT_INFDV > 3) return ! envelope: noah_mp.opt_infdv
+     if (NoahmpIO%IOPT_TDRN /= 0) return ! envelope: noah_mp.opt_tdrn
+     if (NoahmpIO%SOILTSTEP /= 0.0) return ! envelope: noah_mp.soiltstep
+     if (noahmp_acc_dt /= 0.0) return ! envelope: noah_mp.noahmp_acc_dt
+@@ -768,6 +774,70 @@
+       status = 2106
+       return
+     end if
++    if (.not. allocated(io%bvic_table)) then
++      status = 1115
++      return
++    end if
++    if (size(io%bvic_table, 1) < 19) then
++      status = 2115
++      return
++    end if
++    if (.not. allocated(io%axaj_table)) then
++      status = 1116
++      return
++    end if
++    if (size(io%axaj_table, 1) < 19) then
++      status = 2116
++      return
++    end if
++    if (.not. allocated(io%bxaj_table)) then
++      status = 1117
++      return
++    end if
++    if (size(io%bxaj_table, 1) < 19) then
++      status = 2117
++      return
++    end if
++    if (.not. allocated(io%xxaj_table)) then
++      status = 1118
++      return
++    end if
++    if (size(io%xxaj_table, 1) < 19) then
++      status = 2118
++      return
++    end if
++    if (.not. allocated(io%bbvic_table)) then
++      status = 1119
++      return
++    end if
++    if (size(io%bbvic_table, 1) < 19) then
++      status = 2119
++      return
++    end if
++    if (.not. allocated(io%gdvic_table)) then
++      status = 1120
++      return
++    end if
++    if (size(io%gdvic_table, 1) < 19) then
++      status = 2120
++      return
++    end if
++    if (.not. allocated(io%bdvic_table)) then
++      status = 1121
++      return
++    end if
++    if (size(io%bdvic_table, 1) < 19) then
++      status = 2121
++      return
++    end if
++    if (.not. allocated(io%klat_fac_table)) then
++      status = 1122
++      return
++    end if
++    if (size(io%klat_fac_table, 1) < 19) then
++      status = 2122
++      return
++    end if
+     payload%akc_table = io%akc_table(1:27)
+     payload%ako_table = io%ako_table(1:27)
+     payload%albdry_table = io%albdry_table(1:8,1:2)
+@@ -877,6 +947,19 @@
+     payload%z0sno_table = io%z0sno_table
+     payload%z0soil_table = io%z0soil_table
+     payload%zbot_table = io%zbot_table
++    payload%drain_layer_opt_table = io%drain_layer_opt_table
++    payload%timean_table = io%timean_table
++    payload%fsatmx_table = io%fsatmx_table
++    payload%rous_table = io%rous_table
++    payload%cmic_table = io%cmic_table
++    payload%bvic_table = io%bvic_table(1:19)
++    payload%axaj_table = io%axaj_table(1:19)
++    payload%bxaj_table = io%bxaj_table(1:19)
++    payload%xxaj_table = io%xxaj_table(1:19)
++    payload%bbvic_table = io%bbvic_table(1:19)
++    payload%gdvic_table = io%gdvic_table(1:19)
++    payload%bdvic_table = io%bdvic_table(1:19)
++    payload%klat_fac_table = io%klat_fac_table(1:19)
+   end subroutine NoahmpGpuPackParameters
+ 
+ end module NoahmpGpuParameterPackMod
+--- phys/noahmp/drivers/wrf/NoahmpInitMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpInitMainMod.F90
+@@ -1,311 +1,313 @@
+-module NoahmpInitMainMod
+-
+-!!!  Module to initialize Noah-MP 2-D variables
+-
+-  use Machine
+-  use NoahmpIOVarType, only : NoahmpIO_type
+-  use NoahmpSnowInitMod
+- 
+-  implicit none
+-  
+-contains
+-
+-  subroutine NoahmpInitMain(NoahmpIO)
+-
+-! ------------------------ Code history -------------------------------------
+-! Original Noah-MP subroutine: NOAHMP_INIT
+-! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+-! Refactered code: C. He, P. Valayamkunnath, & refactor team (He et al. 2023)
+-! ---------------------------------------------------------------------------
+-
+-    implicit none 
+-   
+-    type(NoahmpIO_type), intent(inout) :: NoahmpIO
+-
+-    ! local variables
+-    integer                                     :: ide,jde,its,jts,itf,jtf
+-    integer                                     :: I,J,errflag,NS,IZ
+-    logical                                     :: urbanpt_flag
+-    real(kind=kind_noahmp)                      :: BEXP, SMCMAX, PSISAT, FK
+-    real(kind=kind_noahmp), parameter           :: BLIM  = 5.5
+-    real(kind=kind_noahmp), parameter           :: HLICE = 3.335E5
+-    real(kind=kind_noahmp), parameter           :: GRAV0 = 9.81
+-    real(kind=kind_noahmp), parameter           :: T0    = 273.15
+-! --------------------------------------------------------------------------- 
+-
+-    ! initialize
+-    ide = NoahmpIO%ide 
+-    jde = NoahmpIO%jde 
+-    its = NoahmpIO%its
+-    jts = NoahmpIO%jts
+-    itf = min0(NoahmpIO%ite, ide-1)
+-    jtf = min0(NoahmpIO%jte, jde-1)
+-
+-    ! only initialize for non-restart case
+-    if ( .not. NoahmpIO%restart_flag ) then
+-
+-       ! initialize physical snow height SNOWH
+-       if ( .not. NoahmpIO%FNDSNOWH ) then
+-          ! If no SNOWH do the following
+-          print*, 'SNOW HEIGHT NOT FOUND - VALUE DEFINED IN LSMINIT'
+-          do J = jts, jtf
+-             do I = its, itf
+-                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005  ! SNOW in mm and SNOWH in m
+-             enddo
+-          enddo
+-       endif
+-   
+-       ! Check if snow/snowh are consistent and cap SWE at 2000mm
+-       ! the Noah-MP code does it internally but if we don't do it here, problems ensue
+-       do J = jts, jtf
+-          do I = its, itf
+-             if ( NoahmpIO%SNOW(I,J)  < 0.0 ) NoahmpIO%SNOW(I,J)  = 0.0 
+-             if ( NoahmpIO%SNOWH(I,J) < 0.0 ) NoahmpIO%SNOWH(I,J) = 0.0
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%SNOWH(I,J) == 0.0) ) &
+-                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005
+-             if ( (NoahmpIO%SNOWH(I,J) > 0.0) .and. (NoahmpIO%SNOW(I,J) == 0.0) ) &
+-                NoahmpIO%SNOW(I,J)  = NoahmpIO%SNOWH(I,J) / 0.005
+-             if ( NoahmpIO%SNOW(I,J) > 2000.0 ) then
+-                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOWH(I,J) * 2000.0 / NoahmpIO%SNOW(I,J)      ! SNOW in mm and SNOWH in m
+-                NoahmpIO%SNOW (I,J) = 2000.0                                                 ! cap SNOW at 2000, maintain density
+-             endif
+-          enddo
+-       enddo
+-
+-       ! Given the soil layer thicknesses (in DZS), initialize the soil layer
+-       ! depths from the surface.
+-       NoahmpIO%ZSOIL(1) = -NoahmpIO%DZS(1)          ! negative
+-       do NS = 2, NoahmpIO%NSOIL
+-          NoahmpIO%ZSOIL(NS) = NoahmpIO%ZSOIL(NS-1) - NoahmpIO%DZS(NS)
+-       enddo
+-
+-       ! check soil type
+-       errflag = 0
+-       do J = jts, jtf
+-          do I = its, itf
+-             if ( NoahmpIO%ISLTYP(I,J) < 1 ) then
+-                errflag = 1
+-                write(*,*) "lsminit: out of range ISLTYP ",I,J,NoahmpIO%ISLTYP(I,J)
+-                stop
+-             endif
+-          enddo
+-       enddo
+-
+-       ! initialize soil liquid water content SH2O
+-       do J = jts , jtf
+-          do I = its , itf
+-             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) .and. &
+-                  (NoahmpIO%XICE(I,J) <= 0.0) ) then
+-                do NS = 1, NoahmpIO%NSOIL
+-                   NoahmpIO%SMOIS(I,NS,J) = 1.0  ! glacier starts all frozen
+-                   NoahmpIO%SH2O(I,NS,J)  = 0.0
+-                   NoahmpIO%TSLB(I,NS,J)  = min(NoahmpIO%TSLB(I,NS,J), 263.15) ! set glacier temp to at most -10C
+-                enddo
+-                ! NoahmpIO%TMN(I,J) = min(NoahmpIO%TMN(I,J), 263.15)           ! set deep temp to at most -10C
+-                NoahmpIO%SNOW(I,J)  = max(NoahmpIO%SNOW(I,J), 10.0)            ! set SWE to at least 10mm
+-                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005               ! SNOW in mm and SNOWH in m
+-             else
+-                BEXP   = NoahmpIO%BEXP_TABLE  (NoahmpIO%ISLTYP(I,J))
+-                SMCMAX = NoahmpIO%SMCMAX_TABLE(NoahmpIO%ISLTYP(I,J))
+-                PSISAT = NoahmpIO%PSISAT_TABLE(NoahmpIO%ISLTYP(I,J))
+-                do NS = 1, NoahmpIO%NSOIL
+-                  if ( NoahmpIO%SMOIS(I,NS,J) > SMCMAX ) NoahmpIO%SMOIS(I,NS,J) = SMCMAX
+-                enddo
+-                if ( (BEXP > 0.0) .and. (SMCMAX > 0.0) .and. (PSISAT > 0.0) ) then
+-                   do NS = 1, NoahmpIO%NSOIL
+-                      if ( NoahmpIO%TSLB(I,NS,J) < 273.149 ) then
+-                         FK = (((HLICE / (GRAV0*(-PSISAT))) * &
+-                                ((NoahmpIO%TSLB(I,NS,J)-T0) / NoahmpIO%TSLB(I,NS,J)))**(-1/BEXP))*SMCMAX
+-                         FK = max(FK, 0.02)
+-                         NoahmpIO%SH2O(I,NS,J) = min(FK, NoahmpIO%SMOIS(I,NS,J))
+-                      else
+-                         NoahmpIO%SH2O(I,NS,J) = NoahmpIO%SMOIS(I,NS,J)
+-                      endif
+-                   enddo
+-                else
+-                   do NS = 1, NoahmpIO%NSOIL
+-                      NoahmpIO%SH2O(I,NS,J) = NoahmpIO%SMOIS(I,NS,J)
+-                   enddo
+-                endif
+-             endif
+-          enddo ! I
+-       enddo    ! J
+-
+-       ! initilize other quantities
+-       do J = jts, jtf
+-          do I = its, itf
+-             NoahmpIO%QTDRAIN(I,J)  = 0.0
+-             NoahmpIO%TVXY(I,J)     = NoahmpIO%TSK(I,J)
+-             NoahmpIO%TGXY(I,J)     = NoahmpIO%TSK(I,J)
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(i,j) > 273.15) ) NoahmpIO%TVXY(I,J) = 273.15
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%TGXY(I,J) = 273.15
+-             NoahmpIO%CANWAT(I,J)   = 0.0
+-             NoahmpIO%CANLIQXY(I,J) = NoahmpIO%CANWAT(I,J)
+-             NoahmpIO%CANICEXY(I,J) = 0.0
+-             NoahmpIO%EAHXY(I,J)    = 2000.0
+-             NoahmpIO%TAHXY(I,J)    = NoahmpIO%TSK(I,J)
+-             NoahmpIO%T2MVXY(I,J)   = NoahmpIO%TSK(I,J)
+-             NoahmpIO%T2MBXY(I,J)   = NoahmpIO%TSK(I,J)
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%TAHXY(I,J)  = 273.15
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%T2MVXY(I,J) = 273.15
+-             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%T2MBXY(I,J) = 273.15
+-             NoahmpIO%CMXY(I,J)     = 0.0
+-             NoahmpIO%CHXY(I,J)     = 0.0
+-             NoahmpIO%FWETXY(I,J)   = 0.0
+-             NoahmpIO%SNEQVOXY(I,J) = 0.0
+-             NoahmpIO%ALBOLDXY(I,J) = 0.65
+-             NoahmpIO%QSNOWXY(I,J)  = 0.0
+-             NoahmpIO%QRAINXY(I,J)  = 0.0
+-             NoahmpIO%WSLAKEXY(I,J) = 0.0
+-             if ( NoahmpIO%IOPT_WETLAND > 0 ) then
+-                NoahmpIO%FSATXY(I,J)   = 0.0
+-                NoahmpIO%WSURFXY(I,J)  = 0.0
+-             endif
+-             if ( NoahmpIO%IOPT_RUNSUB /= 5 ) then 
+-                NoahmpIO%WAXY(I,J)   = 4900.0 
+-                NoahmpIO%WTXY(I,J)   = NoahmpIO%WAXY(i,j) 
+-                NoahmpIO%ZWTXY(I,J)  = (25.0 - NoahmpIO%ZSOIL(NoahmpIO%NSOIL)) - NoahmpIO%WAXY(i,j)/1000/0.2
+-             else
+-                NoahmpIO%WAXY(I,J)   = 0.0
+-                NoahmpIO%WTXY(I,J)   = 0.0
+-                NoahmpIO%AREAXY(I,J) = (max(10.0,NoahmpIO%DX) * max(10.0,NoahmpIO%DY)) / &
+-                                       (NoahmpIO%MSFTX(I,J) * NoahmpIO%MSFTY(I,J))
+-             endif
+-
+-             urbanpt_flag = .false.
+-             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISURBAN_TABLE) .or. &
+-                  (NoahmpIO%IVGTYP(I,J) > NoahmpIO%URBTYPE_beg) ) then
+-                urbanpt_flag = .true.
+-             endif
+-
+-             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISBARREN_TABLE) .or. &
+-                  (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) .or. &
+-                  ((NoahmpIO%SF_URBAN_PHYSICS == 0) .and. (urbanpt_flag .eqv. .true.)) .or. &
+-                  (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISWATER_TABLE) ) then
+-                NoahmpIO%LAI(I,J)      = 0.0
+-                NoahmpIO%XSAIXY(I,J)   = 0.0
+-                NoahmpIO%LFMASSXY(I,J) = 0.0
+-                NoahmpIO%STMASSXY(I,J) = 0.0
+-                NoahmpIO%RTMASSXY(I,J) = 0.0
+-                NoahmpIO%WOODXY(I,J)   = 0.0
+-                NoahmpIO%STBLCPXY(I,J) = 0.0
+-                NoahmpIO%FASTCPXY(I,J) = 0.0
+-                NoahmpIO%GRAINXY(I,J)  = 1.0e-10
+-                NoahmpIO%GDDXY(I,J)    = 0
+-                NoahmpIO%CROPCAT(I,J)  = 0
+-             else
+-                if ( (NoahmpIO%LAI(I,J) > 100) .or. (NoahmpIO%LAI(I,J) < 0) ) &
+-                NoahmpIO%LAI(I,J)      = 0.0
+-                NoahmpIO%LAI(I,J)      = max(NoahmpIO%LAI(I,J), 0.05)                       ! at least start with 0.05 for arbitrary initialization (v3.7)
+-                NoahmpIO%XSAIXY(I,J)   = max(0.1*NoahmpIO%LAI(I,J), 0.05)                   ! MB: arbitrarily initialize SAI using input LAI (v3.7)
+-                if ( urbanpt_flag .eqv. .true. ) then
+-                   NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) * 1000.0 / &
+-                                            max(NoahmpIO%SLA_TABLE(NoahmpIO%NATURAL_TABLE),1.0)! use LAI to initialize (v3.7)
+-                else
+-                   NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) * 1000.0 / &
+-                                            max(NoahmpIO%SLA_TABLE(NoahmpIO%IVGTYP(I,J)),1.0)  ! use LAI to initialize (v3.7)
+-                endif
+-                NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) * 1000.0 / 3.0                ! use SAI to initialize (v3.7)
+-                NoahmpIO%RTMASSXY(I,J) = 500.0                                              ! these are all arbitrary and probably should be
+-                NoahmpIO%WOODXY(I,J)   = 500.0                                              ! in the table or read from initialization
+-                NoahmpIO%STBLCPXY(I,J) = 1000.0
+-                NoahmpIO%FASTCPXY(I,J) = 1000.0
+-                NoahmpIO%GRAINXY(I,J)  = 1.0e-10
+-                NoahmpIO%GDDXY(I,J)    = 0    
+-
+-                ! Initialize crop for crop model
+-                if ( NoahmpIO%IOPT_CROP == 1 ) then
+-                   NoahmpIO%CROPCAT(I,J) = NoahmpIO%default_crop_table
+-                   if ( NoahmpIO%CROPTYPE(I,5,J) >= 0.5 ) then
+-                      NoahmpIO%RTMASSXY(I,J) = 0.0
+-                      NoahmpIO%WOODXY  (I,J) = 0.0
+-                      if ( (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,2,J)) .and. &
+-                           (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,3,J)) .and. &
+-                           (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,4,J)) ) then      ! choose corn
+-                         NoahmpIO%CROPCAT(I,J)  = 1
+-                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.015                  ! Initialize lfmass Zhe Zhang 2020-07-13
+-                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
+-                      elseif ( (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,1,J)) .and. &
+-                               (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,3,J)) .and. &
+-                               (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,4,J)) ) then  ! choose soybean
+-                         NoahmpIO%CROPCAT(I,J)  = 2
+-                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.030                  ! Initialize lfmass Zhe Zhang 2020-07-13
+-                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
+-                      else
+-                         NoahmpIO%CROPCAT(I,J)  = NoahmpIO%default_crop_table
+-                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.035
+-                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
+-                      endif
+-                   endif
+-                endif
+-
+-                ! Noah-MP irrigation scheme
+-                if ( (NoahmpIO%IOPT_IRR >= 1) .and. (NoahmpIO%IOPT_IRR <= 3) ) then
+-                   if ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM ==1) ) then       ! sprinkler
+-                      NoahmpIO%IRNUMSI(I,J) = 0
+-                      NoahmpIO%IRWATSI(I,J) = 0.0
+-                      NoahmpIO%IRELOSS(I,J) = 0.0
+-                      NoahmpIO%IRRSPLH(I,J) = 0.0    
+-                   elseif ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM == 2) ) then  ! micro or drip
+-                      NoahmpIO%IRNUMMI(I,J) = 0
+-                      NoahmpIO%IRWATMI(I,J) = 0.0
+-                      NoahmpIO%IRMIVOL(I,J) = 0.0
+-                   elseif ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM == 3) ) then  ! flood 
+-                      NoahmpIO%IRNUMFI(I,J) = 0
+-                      NoahmpIO%IRWATFI(I,J) = 0.0
+-                      NoahmpIO%IRFIVOL(I,J) = 0.0
+-                   endif
+-                endif
+-             endif
+-             
+-             ! initialize soil albedo
+-             NoahmpIO%ALBSOILDIRXY(I,:,J) = 0.0
+-             NoahmpIO%ALBSOILDIFXY(I,:,J) = 0.0
+-
+-          enddo ! I
+-       enddo    ! J
+-       
+-       ! Initialize Noah-MP Snow
+-       call NoahmpSnowinitMain(NoahmpIO)
+- 
+-       ! initialize arrays for groundwater dynamics iopt_runsub=5 
+-       if ( NoahmpIO%IOPT_RUNSUB == 5 ) then
+-          NoahmpIO%STEPWTD = nint(NoahmpIO%WTDDT * 60.0 / NoahmpIO%DTBL)
+-          NoahmpIO%STEPWTD = max(NoahmpIO%STEPWTD,1)
+-       endif
+-
+-    endif ! NoahmpIO%restart_flag
+-
+-    if ( NoahmpIO%IOPT_ALB == 3 ) then ! initialize SNICAR aerosol content in snow
+-       do J = jts, jtf
+-          do I = its, itf
+-             do IZ = -NoahmpIO%NSNOW+1, 0
+-                if ( (NoahmpIO%SNLIQXY(I,IZ,J)+NoahmpIO%SNICEXY(I,IZ,J)) > 0.0 ) then
+-                   NoahmpIO%MassConcBCPHIXY(I,IZ,J) = NoahmpIO%BCPHIXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcBCPHOXY(I,IZ,J) = NoahmpIO%BCPHOXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcOCPHIXY(I,IZ,J) = NoahmpIO%OCPHIXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcOCPHOXY(I,IZ,J) = NoahmpIO%OCPHOXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcDUST1XY(I,IZ,J) = NoahmpIO%DUST1XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcDUST2XY(I,IZ,J) = NoahmpIO%DUST2XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcDUST3XY(I,IZ,J) = NoahmpIO%DUST3XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcDUST4XY(I,IZ,J) = NoahmpIO%DUST4XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                   NoahmpIO%MassConcDUST5XY(I,IZ,J) = NoahmpIO%DUST5XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
+-                else
+-                   NoahmpIO%MassConcBCPHIXY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcBCPHOXY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcOCPHIXY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcOCPHOXY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcDUST1XY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcDUST2XY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcDUST3XY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcDUST4XY(I,IZ,J) = 0.0
+-                   NoahmpIO%MassConcDUST5XY(I,IZ,J) = 0.0
+-                endif
+-             enddo
+-          enddo
+-       enddo            
+-    endif
+-
+-  end subroutine NoahmpInitMain    
+-
+-end module NoahmpInitMainMod
++module NoahmpInitMainMod
++
++!!!  Module to initialize Noah-MP 2-D variables
++
++  use Machine
++  use NoahmpIOVarType, only : NoahmpIO_type
++  use NoahmpSnowInitMod
++ 
++  implicit none
++  
++contains
++
++  subroutine NoahmpInitMain(NoahmpIO)
++
++! ------------------------ Code history -------------------------------------
++! Original Noah-MP subroutine: NOAHMP_INIT
++! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
++! Refactered code: C. He, P. Valayamkunnath, & refactor team (He et al. 2023)
++! ---------------------------------------------------------------------------
++
++    implicit none 
++   
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++
++    ! local variables
++    integer                                     :: ide,jde,its,jts,itf,jtf
++    integer                                     :: I,J,errflag,NS,IZ
++    logical                                     :: urbanpt_flag
++    real(kind=kind_noahmp)                      :: BEXP, SMCMAX, PSISAT, FK
++    real(kind=kind_noahmp), parameter           :: BLIM  = 5.5
++    real(kind=kind_noahmp), parameter           :: HLICE = 3.335E5
++    real(kind=kind_noahmp), parameter           :: GRAV0 = 9.81
++    real(kind=kind_noahmp), parameter           :: T0    = 273.15
++! --------------------------------------------------------------------------- 
++
++    ! initialize
++    ide = NoahmpIO%ide 
++    jde = NoahmpIO%jde 
++    its = NoahmpIO%its
++    jts = NoahmpIO%jts
++    itf = min0(NoahmpIO%ite, ide-1)
++    jtf = min0(NoahmpIO%jte, jde-1)
++
++    ! only initialize for non-restart case
++    if ( .not. NoahmpIO%restart_flag ) then
++
++       ! initialize physical snow height SNOWH
++       if ( .not. NoahmpIO%FNDSNOWH ) then
++          ! If no SNOWH do the following
++          print*, 'SNOW HEIGHT NOT FOUND - VALUE DEFINED IN LSMINIT'
++          do J = jts, jtf
++             do I = its, itf
++                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005  ! SNOW in mm and SNOWH in m
++             enddo
++          enddo
++       endif
++   
++       ! Check if snow/snowh are consistent and cap SWE at 2000mm
++       ! the Noah-MP code does it internally but if we don't do it here, problems ensue
++       do J = jts, jtf
++          do I = its, itf
++             if ( NoahmpIO%SNOW(I,J)  < 0.0 ) NoahmpIO%SNOW(I,J)  = 0.0 
++             if ( NoahmpIO%SNOWH(I,J) < 0.0 ) NoahmpIO%SNOWH(I,J) = 0.0
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%SNOWH(I,J) == 0.0) ) &
++                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005
++             if ( (NoahmpIO%SNOWH(I,J) > 0.0) .and. (NoahmpIO%SNOW(I,J) == 0.0) ) &
++                NoahmpIO%SNOW(I,J)  = NoahmpIO%SNOWH(I,J) / 0.005
++             if ( NoahmpIO%SNOW(I,J) > 2000.0 ) then
++                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOWH(I,J) * 2000.0 / NoahmpIO%SNOW(I,J)      ! SNOW in mm and SNOWH in m
++                NoahmpIO%SNOW (I,J) = 2000.0                                                 ! cap SNOW at 2000, maintain density
++             endif
++          enddo
++       enddo
++
++       ! Given the soil layer thicknesses (in DZS), initialize the soil layer
++       ! depths from the surface.
++       NoahmpIO%ZSOIL(1) = -NoahmpIO%DZS(1)          ! negative
++       do NS = 2, NoahmpIO%NSOIL
++          NoahmpIO%ZSOIL(NS) = NoahmpIO%ZSOIL(NS-1) - NoahmpIO%DZS(NS)
++       enddo
++
++       ! check soil type
++       errflag = 0
++       do J = jts, jtf
++          do I = its, itf
++             if ( NoahmpIO%ISLTYP(I,J) < 1 ) then
++                errflag = 1
++                write(*,*) "lsminit: out of range ISLTYP ",I,J,NoahmpIO%ISLTYP(I,J)
++                stop
++             endif
++          enddo
++       enddo
++
++       ! initialize soil liquid water content SH2O
++       do J = jts , jtf
++          do I = its , itf
++             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) .and. &
++                  (NoahmpIO%XICE(I,J) <= 0.0) ) then
++                do NS = 1, NoahmpIO%NSOIL
++                   NoahmpIO%SMOIS(I,NS,J) = 1.0  ! glacier starts all frozen
++                   NoahmpIO%SH2O(I,NS,J)  = 0.0
++                   NoahmpIO%TSLB(I,NS,J)  = min(NoahmpIO%TSLB(I,NS,J), 263.15) ! set glacier temp to at most -10C
++                enddo
++                ! NoahmpIO%TMN(I,J) = min(NoahmpIO%TMN(I,J), 263.15)           ! set deep temp to at most -10C
++                NoahmpIO%SNOW(I,J)  = max(NoahmpIO%SNOW(I,J), 10.0)            ! set SWE to at least 10mm
++                NoahmpIO%SNOWH(I,J) = NoahmpIO%SNOW(I,J) * 0.005               ! SNOW in mm and SNOWH in m
++             else
++                BEXP   = NoahmpIO%BEXP_TABLE  (NoahmpIO%ISLTYP(I,J))
++                SMCMAX = NoahmpIO%SMCMAX_TABLE(NoahmpIO%ISLTYP(I,J))
++                PSISAT = NoahmpIO%PSISAT_TABLE(NoahmpIO%ISLTYP(I,J))
++                do NS = 1, NoahmpIO%NSOIL
++                  if ( NoahmpIO%SMOIS(I,NS,J) > SMCMAX ) NoahmpIO%SMOIS(I,NS,J) = SMCMAX
++                enddo
++                if ( (BEXP > 0.0) .and. (SMCMAX > 0.0) .and. (PSISAT > 0.0) ) then
++                   do NS = 1, NoahmpIO%NSOIL
++                      if ( NoahmpIO%TSLB(I,NS,J) < 273.149 ) then
++                         FK = (((HLICE / (GRAV0*(-PSISAT))) * &
++                                ((NoahmpIO%TSLB(I,NS,J)-T0) / NoahmpIO%TSLB(I,NS,J)))**(-1/BEXP))*SMCMAX
++                         FK = max(FK, 0.02)
++                         NoahmpIO%SH2O(I,NS,J) = min(FK, NoahmpIO%SMOIS(I,NS,J))
++                      else
++                         NoahmpIO%SH2O(I,NS,J) = NoahmpIO%SMOIS(I,NS,J)
++                      endif
++                   enddo
++                else
++                   do NS = 1, NoahmpIO%NSOIL
++                      NoahmpIO%SH2O(I,NS,J) = NoahmpIO%SMOIS(I,NS,J)
++                   enddo
++                endif
++             endif
++          enddo ! I
++       enddo    ! J
++
++       ! initilize other quantities
++       do J = jts, jtf
++          do I = its, itf
++             NoahmpIO%QTDRAIN(I,J)  = 0.0
++             NoahmpIO%TVXY(I,J)     = NoahmpIO%TSK(I,J)
++             NoahmpIO%TGXY(I,J)     = NoahmpIO%TSK(I,J)
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(i,j) > 273.15) ) NoahmpIO%TVXY(I,J) = 273.15
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%TGXY(I,J) = 273.15
++             NoahmpIO%CANWAT(I,J)   = 0.0
++             NoahmpIO%CANLIQXY(I,J) = NoahmpIO%CANWAT(I,J)
++             NoahmpIO%CANICEXY(I,J) = 0.0
++             NoahmpIO%EAHXY(I,J)    = 2000.0
++             NoahmpIO%TAHXY(I,J)    = NoahmpIO%TSK(I,J)
++             NoahmpIO%T2MVXY(I,J)   = NoahmpIO%TSK(I,J)
++             NoahmpIO%T2MBXY(I,J)   = NoahmpIO%TSK(I,J)
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%TAHXY(I,J)  = 273.15
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%T2MVXY(I,J) = 273.15
++             if ( (NoahmpIO%SNOW(I,J) > 0.0) .and. (NoahmpIO%TSK(I,J) > 273.15) ) NoahmpIO%T2MBXY(I,J) = 273.15
++             NoahmpIO%CMXY(I,J)     = 0.0
++             NoahmpIO%CHXY(I,J)     = 0.0
++             NoahmpIO%FWETXY(I,J)   = 0.0
++             NoahmpIO%SNEQVOXY(I,J) = 0.0
++             NoahmpIO%ALBOLDXY(I,J) = 0.65
++             NoahmpIO%QSNOWXY(I,J)  = 0.0
++             NoahmpIO%QRAINXY(I,J)  = 0.0
++             NoahmpIO%WSLAKEXY(I,J) = 0.0
++             if ( NoahmpIO%IOPT_WETLAND > 0 ) then
++                NoahmpIO%FSATXY(I,J)   = 0.0
++                NoahmpIO%WSURFXY(I,J)  = 0.0
++             endif
++             if ( NoahmpIO%IOPT_RUNSUB /= 5 ) then 
++                NoahmpIO%WAXY(I,J)   = 4900.0 
++                NoahmpIO%WTXY(I,J)   = NoahmpIO%WAXY(i,j) 
++                NoahmpIO%ZWTXY(I,J)  = (25.0 - NoahmpIO%ZSOIL(NoahmpIO%NSOIL)) - NoahmpIO%WAXY(i,j)/1000/0.2
++             else
++                NoahmpIO%WAXY(I,J)   = 0.0
++                NoahmpIO%WTXY(I,J)   = 0.0
++                NoahmpIO%AREAXY(I,J) = (max(10.0,NoahmpIO%DX) * max(10.0,NoahmpIO%DY)) / &
++                                       (NoahmpIO%MSFTX(I,J) * NoahmpIO%MSFTY(I,J))
++             endif
++
++             urbanpt_flag = .false.
++             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISURBAN_TABLE) .or. &
++                  (NoahmpIO%IVGTYP(I,J) > NoahmpIO%URBTYPE_beg) ) then
++                urbanpt_flag = .true.
++             endif
++
++             if ( (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISBARREN_TABLE) .or. &
++                  (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISICE_TABLE) .or. &
++                  ((NoahmpIO%SF_URBAN_PHYSICS == 0) .and. (urbanpt_flag .eqv. .true.)) .or. &
++                  (NoahmpIO%IVGTYP(I,J) == NoahmpIO%ISWATER_TABLE) ) then
++                NoahmpIO%LAI(I,J)      = 0.0
++                NoahmpIO%XSAIXY(I,J)   = 0.0
++                NoahmpIO%LFMASSXY(I,J) = 0.0
++                NoahmpIO%STMASSXY(I,J) = 0.0
++                NoahmpIO%RTMASSXY(I,J) = 0.0
++                NoahmpIO%WOODXY(I,J)   = 0.0
++                NoahmpIO%STBLCPXY(I,J) = 0.0
++                NoahmpIO%FASTCPXY(I,J) = 0.0
++                NoahmpIO%GRAINXY(I,J)  = 1.0e-10
++                NoahmpIO%GDDXY(I,J)    = 0
++                NoahmpIO%CROPCAT(I,J)  = 0
++             else
++                if ( (NoahmpIO%LAI(I,J) > 100) .or. (NoahmpIO%LAI(I,J) < 0) ) &
++                NoahmpIO%LAI(I,J)      = 0.0
++                NoahmpIO%LAI(I,J)      = max(NoahmpIO%LAI(I,J), 0.05)                       ! at least start with 0.05 for arbitrary initialization (v3.7)
++                NoahmpIO%XSAIXY(I,J)   = max(0.1*NoahmpIO%LAI(I,J), 0.05)                   ! MB: arbitrarily initialize SAI using input LAI (v3.7)
++                if ( urbanpt_flag .eqv. .true. ) then
++                   NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) * 1000.0 / &
++                                            max(NoahmpIO%SLA_TABLE(NoahmpIO%NATURAL_TABLE),1.0)! use LAI to initialize (v3.7)
++                else
++                   NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) * 1000.0 / &
++                                            max(NoahmpIO%SLA_TABLE(NoahmpIO%IVGTYP(I,J)),1.0)  ! use LAI to initialize (v3.7)
++                endif
++                NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) * 1000.0 / 3.0                ! use SAI to initialize (v3.7)
++                NoahmpIO%RTMASSXY(I,J) = 500.0                                              ! these are all arbitrary and probably should be
++                NoahmpIO%WOODXY(I,J)   = 500.0                                              ! in the table or read from initialization
++                NoahmpIO%STBLCPXY(I,J) = 1000.0
++                NoahmpIO%FASTCPXY(I,J) = 1000.0
++                NoahmpIO%GRAINXY(I,J)  = 1.0e-10
++                NoahmpIO%GDDXY(I,J)    = 0    
++
++                ! Initialize crop for crop model
++                if ( NoahmpIO%IOPT_CROP == 1 ) then
++                   NoahmpIO%CROPCAT(I,J) = NoahmpIO%default_crop_table
++                   if ( NoahmpIO%CROPTYPE(I,5,J) >= 0.5 ) then
++                      NoahmpIO%RTMASSXY(I,J) = 0.0
++                      NoahmpIO%WOODXY  (I,J) = 0.0
++                      if ( (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,2,J)) .and. &
++                           (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,3,J)) .and. &
++                           (NoahmpIO%CROPTYPE(I,1,J) > NoahmpIO%CROPTYPE(I,4,J)) ) then      ! choose corn
++                         NoahmpIO%CROPCAT(I,J)  = 1
++                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.015                  ! Initialize lfmass Zhe Zhang 2020-07-13
++                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
++                      elseif ( (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,1,J)) .and. &
++                               (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,3,J)) .and. &
++                               (NoahmpIO%CROPTYPE(I,2,J) > NoahmpIO%CROPTYPE(I,4,J)) ) then  ! choose soybean
++                         NoahmpIO%CROPCAT(I,J)  = 2
++                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.030                  ! Initialize lfmass Zhe Zhang 2020-07-13
++                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
++                      else
++                         NoahmpIO%CROPCAT(I,J)  = NoahmpIO%default_crop_table
++                         NoahmpIO%LFMASSXY(I,J) = NoahmpIO%LAI(I,J) / 0.035
++                         NoahmpIO%STMASSXY(I,J) = NoahmpIO%XSAIXY(I,J) / 0.003
++                      endif
++                   endif
++                endif
++
++                ! Noah-MP irrigation scheme
++                if ( (NoahmpIO%IOPT_IRR >= 1) .and. (NoahmpIO%IOPT_IRR <= 3) ) then
++                   if ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM ==1) ) then       ! sprinkler
++                      NoahmpIO%IRNUMSI(I,J) = 0
++                      NoahmpIO%IRWATSI(I,J) = 0.0
++                      NoahmpIO%IRELOSS(I,J) = 0.0
++                      NoahmpIO%IRRSPLH(I,J) = 0.0    
++                   elseif ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM == 2) ) then  ! micro or drip
++                      NoahmpIO%IRNUMMI(I,J) = 0
++                      NoahmpIO%IRWATMI(I,J) = 0.0
++                      NoahmpIO%IRMIVOL(I,J) = 0.0
++                   elseif ( (NoahmpIO%IOPT_IRRM == 0) .or. (NoahmpIO%IOPT_IRRM == 3) ) then  ! flood 
++                      NoahmpIO%IRNUMFI(I,J) = 0
++                      NoahmpIO%IRWATFI(I,J) = 0.0
++                      NoahmpIO%IRFIVOL(I,J) = 0.0
++                   endif
++                endif
++             endif
++             
++             ! initialize soil albedo
++             NoahmpIO%ALBSOILDIRXY(I,:,J) = 0.0
++             NoahmpIO%ALBSOILDIFXY(I,:,J) = 0.0
++
++          enddo ! I
++       enddo    ! J
++       
++       ! Initialize Noah-MP Snow
++       call NoahmpSnowinitMain(NoahmpIO)
++ 
++    endif ! NoahmpIO%restart_flag
++
++    ! initialize arrays for groundwater dynamics iopt_runsub=5
++    ! (phase 20: moved out of the cold-start branch; STEPWTD is not in the restart file, and a
++    !  restarted MMF run otherwise divides by zero in mod(itimestep,STEPWTD))
++    if ( NoahmpIO%IOPT_RUNSUB == 5 ) then
++       NoahmpIO%STEPWTD = nint(NoahmpIO%WTDDT * 60.0 / NoahmpIO%DTBL)
++       NoahmpIO%STEPWTD = max(NoahmpIO%STEPWTD,1)
++    endif
++
++    if ( NoahmpIO%IOPT_ALB == 3 ) then ! initialize SNICAR aerosol content in snow
++       do J = jts, jtf
++          do I = its, itf
++             do IZ = -NoahmpIO%NSNOW+1, 0
++                if ( (NoahmpIO%SNLIQXY(I,IZ,J)+NoahmpIO%SNICEXY(I,IZ,J)) > 0.0 ) then
++                   NoahmpIO%MassConcBCPHIXY(I,IZ,J) = NoahmpIO%BCPHIXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcBCPHOXY(I,IZ,J) = NoahmpIO%BCPHOXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcOCPHIXY(I,IZ,J) = NoahmpIO%OCPHIXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcOCPHOXY(I,IZ,J) = NoahmpIO%OCPHOXY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcDUST1XY(I,IZ,J) = NoahmpIO%DUST1XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcDUST2XY(I,IZ,J) = NoahmpIO%DUST2XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcDUST3XY(I,IZ,J) = NoahmpIO%DUST3XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcDUST4XY(I,IZ,J) = NoahmpIO%DUST4XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                   NoahmpIO%MassConcDUST5XY(I,IZ,J) = NoahmpIO%DUST5XY(I,IZ,J) / (NoahmpIO%SNLIQXY(I,IZ,J) + NoahmpIO%SNICEXY(I,IZ,J))
++                else
++                   NoahmpIO%MassConcBCPHIXY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcBCPHOXY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcOCPHIXY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcOCPHOXY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcDUST1XY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcDUST2XY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcDUST3XY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcDUST4XY(I,IZ,J) = 0.0
++                   NoahmpIO%MassConcDUST5XY(I,IZ,J) = 0.0
++                endif
++             enddo
++          enddo
++       enddo            
++    endif
++
++  end subroutine NoahmpInitMain    
++
++end module NoahmpInitMainMod
+--- phys/noahmp/src/GpuGroundWaterTopModelMod.F90
++++ phys/noahmp/src/GpuGroundWaterTopModelMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine GroundWaterTopModel(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: GROUNDWATER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -36,12 +38,12 @@
+     real(kind=kind_noahmp) :: WatConductAcc                                  ! sum of SoilWatConductTmp*ThicknessSoil
+     real(kind=kind_noahmp) :: SoilMoistureMin                                ! minimum soil moisture [m3/m3]
+     real(kind=kind_noahmp) :: WaterExcessSat                                 ! excessive water above saturation [mm]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: ThicknessSoil       ! layer thickness [mm]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: DepthSoilMid        ! node depth [m]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilLiqTmp          ! liquid water mass [kg/m2 or mm]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilEffPorosity     ! soil effective porosity
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilWatConductTmp   ! hydraulic conductivity [mm/s]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilMoisture        ! total soil water  content [m3/m3]
++    real(kind=kind_noahmp), dimension(1:4) :: ThicknessSoil       ! layer thickness [mm]
++    real(kind=kind_noahmp), dimension(1:4) :: DepthSoilMid        ! node depth [m]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilLiqTmp          ! liquid water mass [kg/m2 or mm]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilEffPorosity     ! soil effective porosity
++    real(kind=kind_noahmp), dimension(1:4) :: SoilWatConductTmp   ! hydraulic conductivity [mm/s]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilMoisture        ! total soil water  content [m3/m3]
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -72,12 +74,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization
+-    if (.not. allocated(DepthSoilMid)     ) allocate(DepthSoilMid     (1:NumSoilLayer))
+-    if (.not. allocated(ThicknessSoil)    ) allocate(ThicknessSoil    (1:NumSoilLayer))
+-    if (.not. allocated(SoilLiqTmp)       ) allocate(SoilLiqTmp       (1:NumSoilLayer))
+-    if (.not. allocated(SoilEffPorosity)  ) allocate(SoilEffPorosity  (1:NumSoilLayer))
+-    if (.not. allocated(SoilWatConductTmp)) allocate(SoilWatConductTmp(1:NumSoilLayer))
+-    if (.not. allocated(SoilMoisture)     ) allocate(SoilMoisture     (1:NumSoilLayer))
+     DepthSoilMid      = 0.0
+     ThicknessSoil     = 0.0
+     SoilLiqTmp        = 0.0
+@@ -206,13 +202,6 @@
+         SoilLiqWater(soa_icol_, LoopInd) = SoilLiqTmp(LoopInd) / ThicknessSoil(LoopInd)
+     enddo
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(DepthSoilMid     )
+-    deallocate(ThicknessSoil    )
+-    deallocate(SoilLiqTmp       )
+-    deallocate(SoilEffPorosity  )
+-    deallocate(SoilWatConductTmp)
+-    deallocate(SoilMoisture     )
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.F90
++++ phys/noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine RunoffSubSurfaceEquiWaterTable(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in SOILWATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSubSurfaceGroundWaterMod.F90
++++ phys/noahmp/src/GpuRunoffSubSurfaceGroundWaterMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine RunoffSubSurfaceGroundWater(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in WATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSubSurfaceShallowMmfMod.F90
++++ phys/noahmp/src/GpuRunoffSubSurfaceShallowMmfMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine RunoffSubSurfaceShallowWaterMMF(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in WATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSurfaceBatsMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceBatsMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine RunoffSurfaceBATS(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in SOILWATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSurfaceDynamicVicMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceDynamicVicMod.F90
+@@ -20,6 +20,8 @@
+ 
+   subroutine RunoffSurfaceDynamicVic(noahmp, TimeStep, InfilRateAcc)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: DYNAMIC_VIC
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine RunoffSatExcessDynamicVic(noahmp, WaterDepthInit, WaterDepthMax, DepthYTmp, RunoffSatExcess)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: RR1 for saturation excess runoff
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+@@ -57,6 +59,8 @@
+   subroutine RunoffInfilExcessDynamicVic(DepthYTmp, DepthYInit, RunoffSatExcess, InfilRateMax, &
+                                          InfilRateSfc, TimeStep, WaterInSoilSfc, InfilExpB, RunoffInfilExcess)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: RRunoffInfilExcess for infiltration excess runoff
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuRunoffSurfaceTopModelEquiMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceTopModelEquiMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine RunoffSurfaceTopModelEqui(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in SOILWATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSurfaceTopModelGrdMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceTopModelGrdMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine RunoffSurfaceTopModelGrd(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in SOILWATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSurfaceTopModelMmfMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceTopModelMmfMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine RunoffSurfaceTopModelMMF(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Originally embeded in SOILWATER subroutine instead of as a separate subroutine
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuRunoffSurfaceVicMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceVicMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine RunoffSurfaceVIC(noahmp, TimeStep)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: COMPUTE_VIC_SURFRUNOFF
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuRunoffSurfaceXinAnJiangMod.F90
++++ phys/noahmp/src/GpuRunoffSurfaceXinAnJiangMod.F90
+@@ -17,6 +17,8 @@
+ 
+   subroutine RunoffSurfaceXinAnJiang(noahmp, TimeStep)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: COMPUTE_XAJ_SURFRUNOFF
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuShallowWaterTableMmfMod.F90
++++ phys/noahmp/src/GpuShallowWaterTableMmfMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine ShallowWaterTableMMF(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: SHALLOWWATERTABLE
+ ! Original code: Miguez-Macho&Fan (Miguez-Macho et al 2007, Fan et al 2007)
+@@ -32,7 +34,7 @@
+     real(kind=kind_noahmp)           :: WatTblDepthOld                     ! old water table depth
+     real(kind=kind_noahmp)           :: ThicknessUpLy                      ! upper layer thickness
+     real(kind=kind_noahmp)           :: SoilMoistDeep                      ! deep layer soil moisture
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: DepthSoilLayer0   ! temporary soil depth
++    real(kind=kind_noahmp), dimension(0:4) :: DepthSoilLayer0   ! temporary soil depth
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -55,7 +57,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization
+-    if (.not. allocated(DepthSoilLayer0)) allocate(DepthSoilLayer0(0:NumSoilLayer))
+     DepthSoilLayer0(1:NumSoilLayer) = DepthSoilLayer(soa_icol_, 1:NumSoilLayer)
+     DepthSoilLayer0(0)              = 0.0
+ 
+@@ -170,8 +171,6 @@
+        SoilMoistureToWT = SoilMoistureSat(soa_icol_, 1)
+     endif
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(DepthSoilLayer0)
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuSoilWaterInfilGreenAmptMod.F90
++++ phys/noahmp/src/GpuSoilWaterInfilGreenAmptMod.F90
+@@ -17,6 +17,8 @@
+ 
+   subroutine SoilWaterInfilGreenAmpt(noahmp, IndInfilMax, InfilSfcAcc, InfilSfcTmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: GREEN_AMPT_INFIL
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuSoilWaterInfilPhilipMod.F90
++++ phys/noahmp/src/GpuSoilWaterInfilPhilipMod.F90
+@@ -16,6 +16,8 @@
+ 
+   subroutine SoilWaterInfilPhilip(noahmp, TimeStep, IndInfilMax, InfilSfcAcc, InfilSfcTmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: PHILIP_INFIL
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuSoilWaterInfilSmithParlangeMod.F90
++++ phys/noahmp/src/GpuSoilWaterInfilSmithParlangeMod.F90
+@@ -16,6 +16,8 @@
+ 
+   subroutine SoilWaterInfilSmithParlange(noahmp, IndInfilMax, InfilSfcAcc, InfilSfcTmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: SMITH_PARLANGE_INFIL
+ ! Original code: Prasanth Valayamkunnath <prasanth@ucar.edu>
+--- phys/noahmp/src/GpuSoilWaterMainMod.F90
++++ phys/noahmp/src/GpuSoilWaterMainMod.F90
+@@ -1,6 +1,6 @@
+ module NoahmpGpuSoilWaterMainMod
+ 
+-! S4 GENERATED DEFAULT-DISPATCH CLONE: unsupported callees are physically absent.
++! S4 DEFAULT-DISPATCH CLONE: runoff options 1:8 restored; other excluded callees remain absent.
+ ! Source file: SoilWaterMainMod.F90; regenerate with generate_s4_specialized.py.
+ 
+ !!! Main soil water module including all soil water processes & update soil moisture
+@@ -9,8 +9,18 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
++  use NoahmpGpuRunoffSurfaceTopModelGrdMod,       only : RunoffSurfaceTopModelGrd
++  use NoahmpGpuRunoffSurfaceTopModelEquiMod,      only : RunoffSurfaceTopModelEqui
+   use NoahmpGpuRunoffSurfaceFreeDrainMod,         only : RunoffSurfaceFreeDrain
++  use NoahmpGpuRunoffSurfaceBatsMod,              only : RunoffSurfaceBATS
++  use NoahmpGpuRunoffSurfaceTopModelMmfMod,       only : RunoffSurfaceTopModelMMF
++  use NoahmpGpuRunoffSurfaceVicMod,               only : RunoffSurfaceVIC
++  use NoahmpGpuRunoffSurfaceXinAnJiangMod,        only : RunoffSurfaceXinAnJiang
++  use NoahmpGpuRunoffSurfaceDynamicVicMod,        only : RunoffSurfaceDynamicVic
++  use NoahmpGpuRunoffSubSurfaceEquiWaterTableMod, only : RunoffSubSurfaceEquiWaterTable
++  use NoahmpGpuRunoffSubSurfaceGroundWaterMod,    only : RunoffSubSurfaceGroundWater
+   use NoahmpGpuRunoffSubSurfaceDrainageMod,       only : RunoffSubSurfaceDrainage
++  use NoahmpGpuRunoffSubSurfaceShallowMmfMod,     only : RunoffSubSurfaceShallowWaterMMF
+   use NoahmpGpuSoilWaterDiffusionRichardsMod,     only : SoilWaterDiffusionRichards
+   use NoahmpGpuSoilMoistureSolverMod,             only : SoilMoistureSolver
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+@@ -128,12 +138,20 @@
+     enddo
+ 
+     ! subsurface runoff for runoff scheme option 2
++    if ( OptRunoffSubsurface == 2 ) call RunoffSubSurfaceEquiWaterTable(noahmp)
+ 
+     ! jref impermable surface at urban
+     if ( FlagUrban .eqv. .true. ) SoilImpervFrac(soa_icol_, 1) = 0.95
+ 
+     ! surface runoff and infiltration rate using different schemes
++    if ( OptRunoffSurface == 1 ) call RunoffSurfaceTopModelGrd(noahmp)
++    if ( OptRunoffSurface == 2 ) call RunoffSurfaceTopModelEqui(noahmp)
+     if ( OptRunoffSurface == 3 ) call RunoffSurfaceFreeDrain(noahmp,SoilTimeStep)
++    if ( OptRunoffSurface == 4 ) call RunoffSurfaceBATS(noahmp)
++    if ( OptRunoffSurface == 5 ) call RunoffSurfaceTopModelMMF(noahmp)
++    if ( OptRunoffSurface == 6 ) call RunoffSurfaceVIC(noahmp,SoilTimeStep)
++    if ( OptRunoffSurface == 7 ) call RunoffSurfaceXinAnJiang(noahmp,SoilTimeStep)
++    if ( OptRunoffSurface == 8 ) call RunoffSurfaceDynamicVic(noahmp,SoilTimeStep,InfilSfcAcc)
+ 
+     ! special treatment for wetland points (due to subgrid wetland treatment, currently no flag control)
+     !if ( (FlagWetland .eqv. .true.) .and. (OptWetlandModel > 0) ) call RunoffSurfaceWetland(noahmp)
+@@ -153,6 +171,9 @@
+     do IndIter = 1, NumIterSoilWat
+        if ( SoilSfcInflowMean > 0.0 ) then
+           if ( OptRunoffSurface == 3 ) call RunoffSurfaceFreeDrain(noahmp,TimeStepFine)
++          if ( OptRunoffSurface == 6 ) call RunoffSurfaceVIC(noahmp,TimeStepFine)
++          if ( OptRunoffSurface == 7 ) call RunoffSurfaceXinAnJiang(noahmp,TimeStepFine)
++          if ( OptRunoffSurface == 8 ) call RunoffSurfaceDynamicVic(noahmp,TimeStepFine,InfilSfcAcc)
+        endif
+        call SoilWaterDiffusionRichards(noahmp, MatLeft1, MatLeft2, MatLeft3, MatRight)
+        call SoilMoistureSolver(noahmp, TimeStepFine, MatLeft1, MatLeft2, MatLeft3, MatRight)
+@@ -219,6 +240,7 @@
+     endif ! OptRunoffSubsurface /= 1
+ 
+     ! compute groundwater and subsurface runoff
++    if ( OptRunoffSubsurface == 1 ) call RunoffSubSurfaceGroundWater(noahmp)
+ 
+     ! compute subsurface runoff based on drainage rate
+     if ( (OptRunoffSubsurface == 3) .or. (OptRunoffSubsurface == 4) .or. (OptRunoffSubsurface == 6) .or. &
+@@ -232,6 +254,7 @@
+     enddo
+ 
+     ! compute subsurface runoff and shallow water table for MMF scheme
++    if ( OptRunoffSubsurface == 5 ) call RunoffSubSurfaceShallowWaterMMF(noahmp)
+ 
+     ! accumulated water flux over soil timestep [mm]
+     RunoffSurface    = RunoffSurface    * SoilTimeStep
+--- phys/noahmp/src/GpuWaterTableDepthSearchMod.F90
++++ phys/noahmp/src/GpuWaterTableDepthSearchMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine WaterTableDepthSearch(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: TD_FINDZWAT
+ ! Original code: P. Valayamkunnath (NCAR)
+--- phys/noahmp/src/GpuWaterTableEquilibriumMod.F90
++++ phys/noahmp/src/GpuWaterTableEquilibriumMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine WaterTableEquilibrium(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: ZWTEQ
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
