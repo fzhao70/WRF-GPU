@@ -36,6 +36,40 @@ dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-d
   the per-call scratch of `advect_scalar_pd` / `horizontal_diffusion_s` falls out of the runtime
   pool and the step is ~2.9x slower. Values above 100 are silently ignored.
 
+#### Choosing the number of GPUs for a grid (A100 40 GB)  ####
+
+Measured on Derecho (4 x A100-SXM4-40GB per node), 60 levels, radiation on, whole-step mean. Memory is
+the peak `nvidia-smi memory.used` per GPU (phase-19 scaling jobs 7624132/7624133, phase-18 1 km job
+7582619); step times are the phase-19 scaling runs (1/2 GPU) and the current production table (4/8 GPU).
+Rows marked *estimate* were not run.
+
+| grid (x × y × 60) | columns | GPUs | columns per GPU | peak memory per GPU | mean step | note |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250 × 250 | 62,000 | 1 | 62,000 | 21.6 GB | 0.224 s | fits easily |
+| | | 2 | 31,000 | 19.5 GB | 0.134 s | |
+| | | 4 | 15,500 | 17.0 GB | 0.082 s | only 60% efficient: too few columns per GPU |
+| 2.5 km, 500 × 500 | 249,000 | 1 | 249,000 | 34.5 GB | 0.816 s | fits, near the 40 GB limit |
+| | | 2 | 124,500 | 35.0 GB | 0.342 s | |
+| | | 4 | 62,250 | 22.7 GB | 0.164 s | recommended |
+| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 29.9 GB | 0.642 s | fits (1 node) |
+| | | 8 (2 nodes) | 124,750 | ~20–35 GB *estimate* | 0.326 s | recommended; 1.98x from 4 GPUs |
+| | | 1 or 2 | 998,000 / 499,000 | > 40 GB *estimate* | – | does not fit a 40 GB A100 |
+
+How to read it:
+* **Memory limit: about 250,000 columns x 60 levels (~15 M grid points) per 40 GB A100** — the largest
+  per-GPU load measured (2.5 km on 1 GPU, 1 km on 4 GPUs), using 30–35 GB. Above that, use more GPUs (or
+  an 80 GB GPU; *estimate*). Beyond the limit the managed-memory build does not fail cleanly: it pages
+  to host memory and runs many times slower.
+* `memory.used` is an **upper bound**: the NVHPC runtime pool keeps freed memory
+  (`NVCOMPILER_ACC_POOL_THRESHOLD=100`), so it grows toward the available memory (2.5 km reads ~35 GB on
+  1 and on 2 GPUs). A small grid still uses ~16 GB (CUDA context, lookup tables, pool).
+* **Speed:** aim for roughly **60,000–250,000 columns per GPU**. Below ~30,000 per GPU, extra GPUs add
+  little (5 km: 1 -> 4 GPUs is only 2.4x); between the measured points scaling is near-linear or better
+  (2.5 km: 1 -> 4 GPUs 4.3x, because 1 GPU sits at its memory limit; 1 km: 4 -> 8 GPUs 1.98x).
+* Scale the column count by `levels / 60` for other vertical grids (*estimate*). All three measured
+  domains are open water; land costs more time (Noah-MP: +37 ms per step for 62,000 land columns on
+  4 GPUs), and its memory cost was not measured.
+
 **Acceptance rule (from 2026-09-27).** A change may differ from the build before it by **at most
 1 ULP at first order** — the same inputs through one call, every output the call hands back to
 WRF — plus same-binary repeat identity and a 7-day PASS against the CPU reference. "Identical with
