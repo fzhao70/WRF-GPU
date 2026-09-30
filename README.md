@@ -42,6 +42,25 @@ WRF — plus same-binary repeat identity and a 7-day PASS against the CPU refere
 FMA contraction off" plus a 7-day PASS is not enough: two such candidates (below) failed the
 per-call test by thousands of ULP.
 
+#### What phase 20 did (Noah-MP runoff options, 2026-09-29)  ####
+
+Production is still the phase-19 binary `21d319b2`; phase 20 is committed as Noah-MP carrier stage
+07 and is **not yet built into production** (pending: the uncommitted `dyn_em` work on this branch
+and the 1 km chains mid-run).
+
+| step | change | gate | status |
+| --- | --- | --- | --- |
+| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | committed, not in production |
+| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README.GPU.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
+| STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
+
+Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
+(0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
+land columns. GPU Noah-MP is gated GPU-vs-GPU like every other module: it cannot be bit-identical to
+host Noah-MP because the host and CUDA fp32 math libraries differ (details below, "Noah-MP runoff
+options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; `opt_rad = 1`
+is not yet GPU-capable. Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+
 #### What phase 19 did  ####
 
 Every item byte identical; each A/B'd alone (5 km / 2.5 km mean step), then combined (COMB2).
