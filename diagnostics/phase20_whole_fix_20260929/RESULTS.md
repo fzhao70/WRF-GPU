@@ -162,3 +162,24 @@ fields including clear-sky ones (SWUPTC/SWDNBC max 0.29 / 1.69 W m-2 at ~2% of c
 the RAD4 SW path computes a different result for some columns at a radiation call between 12 and 16 h that the
 40-min A/Bs never reach. The production build 7657477 (B11 sources, HEAD 0a21299ed) was killed before staging;
 production stays 21d319b2 in all arms; bin/build.ok restored from bin.21d319b2.
+
+## Production install (2026-09-30): B10
+* Commits: 0a21299ed (B11 sources), 6f67c2257 (RAD4 backed out -> B10). Production tree refreshed from HEAD 6f67c2257
+  (`refresh_sources.sh`, now also refreshing tools/*.c), submodule files applied (noahmp stages 01-06, bl_ysu.F90 from
+  build.21d319b2; physics_mmm/mp_wsm6.F90 from patches/phase20_whole_fix/mp_wsm6_physics_mmm.patch); 1 of 995 sources
+  differs from tracks/B10 (frame/module_dm.F, generated). Build job 7657663: wrf.exe **65f32017**, staged in all 7 arms.
+  Previous production kept in real_case_multires_derecho_build/{bin,build}.21d319b2.
+* Production vs tracks/B10, 5 km palindrome (job 7657665): byte identical, controls identical; mean 0.07979 vs 0.07945 s.
+* README table (phase 20 column, commit 441e3873d): 5 km 0.07951, 2.5 km 0.16211, 1 km 0.4233 s (A/Bs 7655975/74/76);
+  1 km 8 A100 0.27958 s (job 7657664, arm run_a100.pbs; phase 19 0.32550 s) = 1.42x faster than 8 CPU nodes.
+
+## RAD4 debug (in progress)
+* B11 is deterministic (two runs identical) and diverges from B10 along the 7-day trajectory (hourly history, 4 frames per
+  file: adaptive dt aligns to history times, so other output settings follow another trajectory where B11 == B10).
+* First difference (instrumented tracks B10D/B11D, per-call bit hashes): rank 1, radiation call #213, step 1697
+  (~18:51 UTC day 1), RTHRATENSW only (GSW identical), a single column (i=138, j=15; coszr 0.90, cloudy), 20 levels,
+  relative 2e-5; it reaches GSW one call later and the other ranks through halos.
+* Ruled out: async race (the staging kernel and solver are synchronous), slot/band mapping mismatch, stale inputs,
+  out-of-range layer index (all sg_cf_ reads in ikl = 1..klev, klev = nlayers). Expressions are unchanged.
+* Pending: B11L (B10 + RAD4 pool arrays and staging kernel, solver unchanged) separates a memory-layout effect (latent
+  out-of-bounds read in the unchanged code) from a code-generation effect in RAD4's solver loads (job 7662272).
