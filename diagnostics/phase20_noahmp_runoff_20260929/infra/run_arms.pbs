@@ -1,0 +1,70 @@
+#!/bin/bash
+#PBS -N p20_land
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/logs/run_arms.pbs.log
+#
+# Run arms of the phase-20 all-land 5 km case, one after another on one node.
+#   qsub -v ARMS_FILE=/abs/arms.txt infra/run_arms.pbs
+# arms.txt: one arm per line, fields separated by '|':
+#   label | /abs/bin_dir (wrf.exe) | overrides 'group:key=value;...' | env 'KEY=VAL;...'
+# Overrides replace an existing ' key =' line, or are inserted after '&group' if absent.
+# Runs and logs stay below the phase-20 folder; case inputs and binaries are read only.
+set -uo pipefail
+P20=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929
+CASE=${CASE:-$P20/cases/land5km}
+: "${ARMS_FILE:?qsub -v ARMS_FILE=/abs/arms.txt}"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+NGPU=4; RANKS=5
+OUT="$CASE/runs/${PBS_JOBID%%.*}"; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+cp "$ARMS_FILE" "$OUT/arms.txt"
+source "$CASE/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=$NGPU
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-1073741824}
+export TMPDIR="$OUT/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE $(hostname)  $(date)"; nvidia-smi --query-gpu=index,name --format=csv,noheader
+
+while IFS='|' read -r label bin ovr envs; do
+    label=$(echo "$label" | xargs); bin=$(echo "$bin" | xargs)
+    [[ -z $label || $label == \#* ]] && continue
+    d="$OUT/$label"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1
+    for f in "$CASE"/run/*; do
+        n=$(basename "$f")
+        case $n in namelist.input|wrf.exe) ;; namelist.output) cp "$f" . ;; *) ln -sfn "$(readlink -f "$f")" "$n" ;; esac
+    done
+    cp "$CASE/namelist.input" namelist.input
+    python3 - "$ovr" <<'PY' || { echo "$label: override failed"; continue; }
+import re, sys, pathlib
+p = pathlib.Path('namelist.input'); t = p.read_text()
+for item in [s.strip() for s in sys.argv[1].split(';') if s.strip()]:
+    grp, kv = item.split(':', 1); key, val = [s.strip() for s in kv.split('=', 1)]
+    pat = re.compile(r'^ ' + re.escape(key) + r'[ \t]*=[^\n]*$', re.M)
+    if pat.search(t):
+        t = pat.sub(' ' + key + ' = ' + val, t)
+    else:
+        g = re.compile(r'^ *&' + re.escape(grp) + r'[ \t]*$', re.M).search(t)
+        if not g: sys.exit(f'group {grp} not found')
+        t = t[:g.end()] + '\n ' + key + ' = ' + val + t[g.end():]
+p.write_text(t)
+PY
+    diff "$CASE/namelist.input" namelist.input > namelist.diff
+    cp --remove-destination "$bin/wrf.exe" ./wrf.exe
+    sha256sum wrf.exe > wrf.sha256
+    envkv=(); envx=()
+    IFS=';' read -r -a envkv <<< "$(echo "$envs" | xargs)"
+    for kv in "${envkv[@]}"; do [[ -n $kv ]] && envx+=(-x "${kv%%=*}"); done
+    printf '%s\n' "${envkv[@]}" > env.txt
+    t0=$(date +%s)
+    env "${envkv[@]}" mpiexec "${envx[@]}" --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1 < /dev/null
+    rc=$?
+    ok=$(grep -c 'SUCCESS COMPLETE WRF' rsl.error.0000 2>/dev/null)
+    printf '%-24s rc=%s success=%s wall=%ss steps=%s\n' "$label" "$rc" "${ok:-0}" "$(( $(date +%s)-t0 ))" \
+        "$(grep -c 'Timing for main' rsl.error.0000 2>/dev/null)"
+    [[ $rc -eq 0 ]] || tail -20 rsl.error.0000
+done < "$OUT/arms.txt"
+echo "END $(date)  outputs: $OUT"; sleep 5

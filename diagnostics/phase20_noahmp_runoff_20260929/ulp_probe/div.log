@@ -1,0 +1,10 @@
+div_main.F90:
+=== default (nofma host+device)
+case 1  device/=host:         0 of   4194304  max ULP      0
+case 2  device/=host:         0 of   4194304  max ULP      0
+case 3  device/=host:         0 of   4194304  max ULP      0
+div_main.F90:
+=== kieee (nofma host+device)
+case 1  device/=host:         0 of   4194304  max ULP      0
+case 2  device/=host:         0 of   4194304  max ULP      0
+case 3  device/=host:         0 of   4194304  max ULP      0

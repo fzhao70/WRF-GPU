@@ -1,0 +1,64 @@
+#!/bin/bash
+#PBS -N p20_cpuref
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=128:mpiprocs=128:mem=235GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/logs/cpu_ref.pbs.log
+#
+# Phase-20 CPU reference: pristine WRF 4.8.0 (ifort, srahimi/wrf480, the same executable as
+# ref480_7day), 128 ranks, on the all-land wet 5 km case.
+#   qsub -v ARM=<label>,RUNSRF=<n>,RUNSUB=<n>[,INFDV=<n>][,INPUTS=inputs_pert] infra/run_cpu_ref.pbs
+# Namelist = cases/land5km_wet/namelist.input with the GPU-only I/O settings replaced (io_form 2,
+# no quilting, automatic decomposition) and a 48 h run with hourly history.  Physics identical to
+# the GPU arms.  Output: verify48/cpu_<ARM>/.
+set -uo pipefail
+P20=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929
+CASE=$P20/cases/land5km_wet
+EXE=/glade/derecho/scratch/srahimi/wrf480/WRF/main/wrf.exe
+: "${ARM:?}" "${RUNSRF:?}" "${RUNSUB:?}"; INFDV=${INFDV:-0}; INPUTS=${INPUTS:-inputs}
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+D=$P20/verify48/cpu_$ARM; rm -rf "$D"; mkdir -p "$D"
+exec > >(tee "$D/job.log") 2>&1
+echo "NODE $(hostname) $(date)"; sha256sum "$EXE"
+module --force purge
+module load ncarenv/23.06 intel-classic/2023.0.0 hdf5/1.12.2 cray-mpich/8.1.25 \
+            craype/2.7.20 netcdf/4.9.2 ncarcompilers/1.0.0
+export WRFIO_NCD_LARGE_FILE_SUPPORT=1 OMP_NUM_THREADS=1
+export TMPDIR="$D/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+ulimit -s unlimited
+for f in "$CASE"/run/*; do
+  b=$(basename "$f")
+  case $b in wrfinput_d01|wrflowinp_d01|namelist.*|wrf.exe|wrfrst_*) continue;; esac
+  ln -sfn "$(readlink -f "$f")" "$D/$b"
+done
+ln -sfn "$CASE/$INPUTS/wrfinput_d01" "$D/wrfinput_d01"; ln -sfn "$CASE/$INPUTS/wrflowinp_d01" "$D/wrflowinp_d01"
+python3 - "$CASE/namelist.input" "$D/namelist.input" "$RUNSRF" "$RUNSUB" "$INFDV" <<'PY' || exit 1
+import re, sys
+src, dst, rs, rb, inf = sys.argv[1:]
+t = open(src).read()
+def put(k, v, grp):
+    global t
+    p = re.compile(r'^ ' + k + r'[ \t]*=[^\n]*$', re.M)
+    if p.search(t): t = p.sub(' ' + k + ' = ' + v, t)
+    else:
+        g = re.compile(r'^ *&' + grp + r'[ \t]*$', re.M).search(t); t = t[:g.end()] + '\n ' + k + ' = ' + v + t[g.end():]
+for k, v in [('run_hours', '48,'), ('run_minutes', '0,'), ('history_interval', '60, 360, 360, 360,'),
+             ('frames_per_outfile', '24, 1, 1, 1,'), ('restart_interval', '144000,'),
+             ('io_form_history', '2'), ('io_form_restart', '2')]:
+    put(k, v, 'time_control')
+for k, v in [('nproc_x', '-1,'), ('nproc_y', '-1,'), ('nio_tasks_per_group', '0,'), ('nio_groups', '1,')]:
+    put(k, v, 'domains' if k.startswith('nproc') else 'namelist_quilt')
+for k, v in [('opt_runsrf', rs + ','), ('opt_runsub', rb + ','), ('opt_infdv', inf + ',')]:
+    put(k, v, 'noah_mp')
+open(dst, 'w').write(t)
+PY
+diff "$CASE/namelist.input" "$D/namelist.input"
+cp "$EXE" "$D/wrf.exe"; cd "$D" || exit 1
+t0=$SECONDS
+mpiexec -n 128 -ppn 128 ./wrf.exe
+echo "exit $? after $((SECONDS-t0)) s; steps $(grep -c 'Timing for main' rsl.out.0000 2>/dev/null)"
+grep -i 'SUCCESS COMPLETE' rsl.out.0000 | tail -1
+echo "END $(date)"; sleep 5

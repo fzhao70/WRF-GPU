@@ -1,0 +1,66 @@
+f:
+     13, Generating acc routine seq
+         Generating NVIDIA GPU code
+probe_main.F90:
+probe:
+     27, Generating copyout(d(:)) [if not already present]
+         Generating copyin(y(:),x(:)) [if not already present]
+         Generating NVIDIA GPU code
+         28, !$acc loop gang, vector(128) ! blockidx%x threadidx%x
+     28, Generating implicit firstprivate(k)
+=== fma
+exp               device/=host:   1300262 of   4194304   max ULP      2
+exp_dbl           device/=host:         0 of   4194304   max ULP      0
+log               device/=host:      6752 of   4194304   max ULP      1
+log_dbl           device/=host:         0 of   4194304   max ULP      0
+log10             device/=host:   1887904 of   4194304   max ULP      3
+log10_dbl         device/=host:         0 of   4194304   max ULP      0
+sqrt              device/=host:         0 of   4194304   max ULP      0
+atan              device/=host:   1624932 of   4194304   max ULP      2
+atan_dbl          device/=host:         0 of   4194304   max ULP      0
+tanh              device/=host:    245837 of   4194304   max ULP      2
+tanh_dbl          device/=host:         0 of   4194304   max ULP      0
+cos               device/=host:   1282463 of   4194304   max ULP      2
+acos              device/=host:   1602932 of   4194304   max ULP      2
+pow_real          device/=host:    244348 of   4194304   max ULP      1
+pow_dbl           device/=host:         0 of   4194304   max ULP      0
+pow_0.25          device/=host:         0 of   4194304   max ULP      0
+pow_0.25_dbl      device/=host:         0 of   4194304   max ULP      0
+ipow4             device/=host:         0 of   4194304   max ULP      0
+ipow4_dbl         device/=host:         0 of   4194304   max ULP      0
+ipow3             device/=host:         0 of   4194304   max ULP      0
+ipow2             device/=host:         0 of   4194304   max ULP      0
+rpow2.0           device/=host:         0 of   4194304   max ULP      0
+f:
+     13, Generating acc routine seq
+         Generating NVIDIA GPU code
+probe_main.F90:
+probe:
+     27, Generating copyout(d(:)) [if not already present]
+         Generating copyin(y(:),x(:)) [if not already present]
+         Generating NVIDIA GPU code
+         28, !$acc loop gang, vector(128) ! blockidx%x threadidx%x
+     28, Generating implicit firstprivate(k)
+=== nofma
+exp               device/=host:   1300361 of   4194304   max ULP      2
+exp_dbl           device/=host:         0 of   4194304   max ULP      0
+log               device/=host:      6762 of   4194304   max ULP      1
+log_dbl           device/=host:         0 of   4194304   max ULP      0
+log10             device/=host:   1887795 of   4194304   max ULP      3
+log10_dbl         device/=host:         0 of   4194304   max ULP      0
+sqrt              device/=host:         0 of   4194304   max ULP      0
+atan              device/=host:   1626001 of   4194304   max ULP      2
+atan_dbl          device/=host:         0 of   4194304   max ULP      0
+tanh              device/=host:    246000 of   4194304   max ULP      2
+tanh_dbl          device/=host:         0 of   4194304   max ULP      0
+cos               device/=host:   1282463 of   4194304   max ULP      2
+acos              device/=host:   1602932 of   4194304   max ULP      2
+pow_real          device/=host:    244236 of   4194304   max ULP      1
+pow_dbl           device/=host:         0 of   4194304   max ULP      0
+pow_0.25          device/=host:         0 of   4194304   max ULP      0
+pow_0.25_dbl      device/=host:         0 of   4194304   max ULP      0
+ipow4             device/=host:         0 of   4194304   max ULP      0
+ipow4_dbl         device/=host:         0 of   4194304   max ULP      0
+ipow3             device/=host:         0 of   4194304   max ULP      0
+ipow2             device/=host:         0 of   4194304   max ULP      0
+rpow2.0           device/=host:         0 of   4194304   max ULP      0
