@@ -154,3 +154,11 @@ Jobs 7655974 (2.5 km), 7655975 (5 km), 7655976 (1 km); arms OVH, B10, B11; palin
 
 All B10/B11 arms byte identical to OVH; all controls identical. On B10 the RAD4 2.5 km regression (+4.4% on OVH,
 phase 19) is gone; B11 is inside the noise at 5 and 2.5 km and slightly faster than B10 at 1 km (radiation -1.7%).
+
+## B11 7-day gate FAILED (job 7657419)
+5 km 7-day on tracks/B11: **4/43 wrfout byte identical** to the COMB2 7-day run (B10: 43/43). Files through
+2020-07-15_12 are identical; the first differing file is 2020-07-15_16. There 53 of 279 variables differ, led by SW
+fields including clear-sky ones (SWUPTC/SWDNBC max 0.29 / 1.69 W m-2 at ~2% of columns) plus W, P, QVAPOR (spread):
+the RAD4 SW path computes a different result for some columns at a radiation call between 12 and 16 h that the
+40-min A/Bs never reach. The production build 7657477 (B11 sources, HEAD 0a21299ed) was killed before staging;
+production stays 21d319b2 in all arms; bin/build.ok restored from bin.21d319b2.
