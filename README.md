@@ -24,25 +24,29 @@ now measured on NVIDIA A100s (NCAR Derecho). The driving case since phase 13 is 
 specified lateral boundaries** at 5, 2.5 and 1 km. How to configure, build, run and verify it is in
 **[README.GPU.md](README.GPU.md)**. The upstream WRF readme is preserved at the bottom of this file.
 
-#### Current state (2026-09-28, phase 19)  ####
+#### Current state (2026-09-30, phase 20)  ####
 
 4 x A100 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. Phase 18b and phase 19
-are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401:
+are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401;
+phase 20 (production `65f32017`, source B10: per-call managed allocations made persistent, 227 -> 0
+real allocations per step at 1 km) from palindrome A/Bs 7655975, 7655974, 7655976 (threshold 100):
 
-| case | phase-18 N16 | phase 18b | **current** (phase 19) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | **0.08187 s** | **-30.1%** | 0.2143 s, 1 node | 1 GPU node **2.62x faster** |
-| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | **0.16424 s** | **-30.5%** | 0.43278 s, 2 nodes | 1 GPU node **2.64x faster** than 2 CPU nodes |
-| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | **0.6419 s** | **-19.9%** | 0.39676 s, 8 nodes | 1 GPU node 1.62x slower than 8 CPU nodes |
-| 1 km on **2 GPU nodes** (8 A100) | | | **0.32550 s** | | 0.39676 s, 8 nodes | **1.22x faster** than 8 CPU nodes |
+| case | phase-18 N16 | phase 18b | phase 19 | **current** (phase 20) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | 0.08187 s | **0.07951 s** | **-32.1%** | 0.2143 s, 1 node | 1 GPU node **2.70x faster** |
+| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | 0.16424 s | **0.16211 s** | **-31.4%** | 0.43278 s, 2 nodes | 1 GPU node **2.67x faster** than 2 CPU nodes |
+| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | 0.6419 s | **0.4233 s** | **-47.2%** | 0.39676 s, 8 nodes | 1 GPU node 1.07x slower than 8 CPU nodes |
+| 1 km on **2 GPU nodes** (8 A100) | | | 0.32550 s | **0.27958 s** | | 0.39676 s, 8 nodes | **1.42x faster** than 8 CPU nodes |
 
 CPU column: Derecho CPU nodes (128 cores, 128 MPI ranks each), same case, same dt (40 / 20 / 8 s)
 and same window as the GPU A/B (40 / 40 / 20 simulated minutes from the start, first 3 steps
 dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-day runs
 (`/glade/derecho/scratch/srahimi/GPUTesting/{2.5km,1km}/em_real`, window taken from their
 `rsl.error.0000`). The 4.7.0 5 km run in the same place gives 0.21112 s over the same window, within
-1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (job 7629344; 4 A100 same script
-0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes).
+1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (phase 19: job 7629344; 4 A100 same script
+0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes; phase 20: job 7657664 on `65f32017`).
+Phase 20 is byte identical to phase 19 at all three resolutions and over the 5 km 7-day run (43/43
+wrfout); record in `diagnostics/phase20_whole_fix_20260929/RESULTS.md`.
 
 * The phase-19 build is **byte identical to phase 18b** at all three resolutions and over the 7-day
   5 km run (43/43 wrfout, job 7624864); phase 18b is byte identical to N16, which passed the 7-day
