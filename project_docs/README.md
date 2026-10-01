@@ -1,14 +1,12 @@
-# project_docs — GPU port documentation
+# project_docs
 
-Named `project_docs/` and not `docs/` because upstream WRF already ships a `doc/` directory.
-Everything here is project-added; nothing upstream was moved.
-
-| folder | holds |
+| file | contents |
 | --- | --- |
-| `plans/` | phase and porting plans written before the work (`PHASE_*_PLAN.md`, `PLAN_*.md`, `*_IMPLEMENTATION_PLAN.md`, `GPU_PERFORMANCE_CORRECTNESS_TEST_PLAN.md`) |
-| `results/` | measured outcomes (`*_PORT_RESULTS.md`, `PHASE10_TRACK_*_RESULTS.md`, `ysu_build_tc_report.md`) |
-| `reviews/` | audits, gates and diagnoses (`UNIVERSAL_PORT_GATE.md`, `GPU_OPTIMIZATION_REVIEW_*.md`, `RRTMG_GPU_DIAGNOSIS.md`, `PROFILING_AND_PIPELINE.md`) |
-| here | `PROJECT_LOG.md`, `gpu_implement.md`, `BENCHMARKS.md` |
+| `DEVELOPMENT_HISTORY.md` | the whole OpenACC port in date order: what was done, why, and what it measured |
+| `reviews/UNIVERSAL_PORT_GATE.md` | the acceptance procedure every port must pass |
+| `assets/` | images used by the top-level README |
 
-Per-experiment records live under `diagnostics/<experiment>/RESULTS.md`, not here.
-`README.md` and `README.GPU.md` stay at the repository root as entry points.
+Production state is in `../README_Current_States.md`; build, run and verify in `../README_Build_Run.md`;
+standing rules and reference notes in `../README.GPU.md`. Detailed per-test records stay under
+`../diagnostics/<experiment>/`. Phase summaries, handoffs and plans that used to be here were folded into
+`DEVELOPMENT_HISTORY.md` on 2026-10-01 (see its header for the git commit that still holds them).

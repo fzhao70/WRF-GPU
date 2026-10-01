@@ -31,7 +31,7 @@ already-recorded casper29 baseline the reductions are 60.06% and 21.46%.
 Candidate step spread: 0.266%; retained casper29 baseline step spread: 1.718%.
 Two PBS submissions; none on casper25. No baseline rerun or main executable rebuild.
 
-Detailed evidence: [Stage A A/B report](../../diagnostics/noahmp_forcing_ab_20260911/RESULTS.md).
+Detailed evidence: `project_docs/DEVELOPMENT_HISTORY.md` (2026-09-11 Noah-MP forcing steps) and the scripts in `diagnostics/noahmp_forcing_ab_20260911/`.
 The checksum file pins this patch and its expected live result. The existing
 GPU-port patch and its manifest retain their original meanings and bytes.
 
@@ -141,7 +141,7 @@ whole-wrfout **byte-identical** to HEAD at 5, 2.5 and 1 km; same-arm repeats ide
 | 2.5 km 500x500x60 (job 7610759) | 0.38521 s | 0.32684 s | **-15.15%** |
 | 1 km 1000x1000x60 (job 7610888) | 1.2798 s | 1.0635 s | **-16.90%** |
 
-Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §12.7 and §12.9.
+Record: `project_docs/DEVELOPMENT_HISTORY.md` (phase 18 Noah-MP map steps).
 
 ## 05 - host readers on the device (phase 18b, HRD)
 
@@ -173,7 +173,7 @@ byte-identical at 5, 2.5 and 1 km and over the 7-day 5 km run (43/43 files, job 
 | 2.5 km (7614399 / 7614513) | 0.32777 s | 0.26503 s (-19.1%) | 0.26023 s (-20.8%) |
 | 1 km (7614514) | 1.0651 s | - | 0.8313 s (-21.9%) |
 
-Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` §13.
+Record: `project_docs/DEVELOPMENT_HISTORY.md` (phase 18b steps).
 
 ## 06 - host touches on the device (phase 19, NMHOST)
 

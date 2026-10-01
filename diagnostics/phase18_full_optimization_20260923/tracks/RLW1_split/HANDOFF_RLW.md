@@ -7,7 +7,6 @@ N8 committed and pushed). Everything below is on disk under
 ## Read first, in this order
 
 1. `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`
-   * §4.4 — LW is 3.18x off RRTMGP.jl per (column·layer·g-point); SW 1.75x.
    * §5.2 — R-LW: port **option 4** (`phys/module_ra_rrtmg_lw.F`, `ra_lw_physics = 4`). Option 24
      (`module_ra_rrtmg_lwf.F`, RRTMG-fast) is a **reading reference only** for kernel boundaries
      and launch geometry: its GPU mode was never tested upstream, it is not bit-for-bit with option 4,
@@ -59,5 +58,4 @@ N8 committed and pushed). Everything below is on disk under
 ## Baseline numbers to beat (5 km, 4xA100, S2, job 7582620)
 
 radiation step 1.31390 s; ordinary 0.15268 s; mean 0.29528 s. RRTMG per column per call: 20.6 µs
-day / 14.3 µs LW-only night (flat across resolutions). Ceiling if LW reached RRTMGP.jl density:
-~4.5 µs/column (−69% of LW).
+day / 14.3 µs LW-only night (flat across resolutions)..
