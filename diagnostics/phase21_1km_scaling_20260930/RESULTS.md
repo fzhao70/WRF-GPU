@@ -249,6 +249,9 @@ Long runs on the ADVF2 source:
 * 5 km 7-day, Cray MPICH (job 7670277): 43/43 wrfout byte identical to the COMB2 reference; wall 1465 s.
 * 1 km 72 h on 8 A100 (chain segment 0): Open MPI (job 7670274, `cbbeee3a`) 9,768 s; Cray MPICH (job 7670278,
   `8fa7d6d9`) 8,290 s (-15.1%); **19/19 wrfout byte identical** between the two. Phase-19 Open MPI reference: 11,427 s.
+* Kept output (2026-10-01): only the Cray MPICH copy, `advf2/runs/long_M_real_case_1km_derecho_8a100.7670278.desched1/`
+  (19 wrfout + wrfrst, 358 GB). The Open MPI copy (`long_O_...7670274.desched1`, 19 wrfout + 1 wrfrst, 358 GB) was
+  deleted after the 19/19 identity check; its logs, rsl files and namelist remain.
 
 ## 13. Production install: Cray MPICH default (2026-10-01)
 
