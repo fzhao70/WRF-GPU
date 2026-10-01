@@ -21,19 +21,39 @@ such as "README.GPU.md §4e" or "§5a" point to the same section here.
 
 ## 1. Environment
 
-**Derecho, A100 — the machine the current numbers come from.**
+**Derecho, A100 — the machine the current numbers come from.** Source the shared file rather than
+typing the modules:
 
 ```bash
-module purge
-module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3
-export NETCDF_classic=1
-export WRFIO_NCD_LARGE_FILE_SUPPORT=1
-export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
-export WRF_GPU_ARCH=a100        # selects cc80 / -tp=zen3 in arch/configure.defaults
-export OMP_NUM_THREADS=1
-export NVCOMPILER_ACC_POOL_THRESHOLD=100   # required at 1 km, neutral elsewhere; see 4e
-ulimit -s unlimited
+source real_case_multires_derecho_build/environment.sh     # every arm's environment.sh links to it
+echo $WRF_MPI                                              # cray-mpich (default) or openmpi
 ```
+
+**MPI stack: Cray MPICH by default, Open MPI only as the fallback** (since 2026-10-01).
+`environment.sh` loads Cray MPICH 8.1.32 when the `cray-mpich/8.1.32` module exists and Open MPI 5.0.9
+otherwise; set `WRF_MPI=openmpi` (or `cray-mpich`) before sourcing it to force one. It loads:
+
+| `WRF_MPI` | modules | run-time additions |
+| --- | --- | --- |
+| `cray-mpich` | `ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 netcdf/4.9.3 parallel-netcdf/1.14.1` | `MPICH_GPU_SUPPORT_ENABLED=1`; `/opt/cray/pe/mpich/8.1.32/gtl/lib` on `LD_LIBRARY_PATH` |
+| `openmpi` | `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3 parallel-netcdf/1.14.1` | — |
+
+Both then set `PNETCDF_QUILT=1 NETCDF_classic=1 WRFIO_NCD_LARGE_FILE_SUPPORT=1 WRF_GPU_ARCH=a100
+OMP_NUM_THREADS=1 NVCOMPILER_ACC_POOL_THRESHOLD=100` (4e), the netcdf/PnetCDF library paths (4a) and
+`ulimit -s unlimited`.
+
+Why Cray MPICH: Derecho's `openmpi/5.0.9` module sets `FI_PROVIDER=cxi+shm:lnx`, a libfabric provider
+its libfabric 2.3.0 does not contain, so Open MPI silently falls back to TCP between nodes (2.4 GB/s
+between two GPUs); with `FI_PROVIDER=cxi` it reaches the Slingshot NIC but aborts on WRF's
+managed-memory scatter/gather (`cxil_map: write error`). Cray MPICH with its GPU transport layer (GTL)
+moves GPU buffers at 22.4 GB/s between nodes and 88 GB/s within a node, and handles managed memory.
+Measured on the ADVF2 source, wrfout byte identical in every case: 1 km on 8 A100 (2 nodes) −15.6%,
+5 / 2.5 / 1 km on one node −1.1 / −0.6 / −0.2%
+(`diagnostics/phase21_1km_scaling_20260930/RESULTS.md` §7–12).
+
+**A binary links one MPI.** A Cray MPICH build cannot be launched with Open MPI or the reverse.
+`wrf_mpiexec` (4b) checks the binary's `ldd` against `$WRF_MPI` and refuses a mismatch; if
+`cray-mpich` is unavailable the production binary must be rebuilt with `WRF_MPI=openmpi` (3).
 
 **Casper, V100 — the machine the port was developed on.**
 
@@ -45,10 +65,9 @@ export WRF_GPU_ARCH=v100        # selects cc70 flags in arch/configure.defaults
 ulimit -s unlimited
 ```
 
-The full Derecho environment, including the `unset`s that stop a stray profiling variable from
-silently changing a timing run, is `real_case_multires_derecho_build/environment.sh`; every arm's
-`environment.sh` is a **symlink** to it (edit the target; `sed -i` on a link replaces it with a
-copy). Source that file rather than retyping it.
+`real_case_multires_derecho_build/environment.sh` also carries the `unset`s that stop a stray
+profiling variable from silently changing a timing run. Every arm's `environment.sh` is a
+**symlink** to it (edit the target; `sed -i` on a link replaces it with a copy).
 
 **GPU architecture and the CUDA pin.** Both targets must pin the CUDA version:
 `-gpu=cuda12.9,cc80,lineinfo,mem:managed` on A100, `-gpu=cuda12.9,cc70,lineinfo,mem:managed` on
@@ -60,6 +79,14 @@ Derecho Milan hosts, `skylake` for the Casper V100 nodes.
 
 `nvhpc/25.9` is the same physical install on both machines (shared GLADE path), so the compiler
 is not a variable between them. The MPI and netcdf builds are machine-native and are.
+
+**H100 (compile support only — never run or validated).** `export WRF_GPU_ARCH=h100` selects
+`-gpu=cuda12.9,cc90,lineinfo,mem:managed` and `-tp=x86-64-v3` (AVX2), which runs on any current
+Intel or AMD host. For a host-tuned build add `GPU_TP_H100=<value>` to the make line or environment
+(for example `sapphirerapids` or `znver4`; `nvfortran -help -tp` lists them). nvhpc 25.9 accepts these
+flags (checked on a test file); WRF itself has not been built or run for H100. Grace-Hopper hosts are
+aarch64 and need an aarch64 nvhpc and a different `-tp`. On an 80 GB card re-measure
+`NVCOMPILER_ACC_POOL_THRESHOLD` (4e): it is a share of device memory.
 
 For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
 This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU
@@ -85,8 +112,18 @@ between kernels: that creates a *second*, separate device copy and the kernel re
 
 The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) emits a GPU TARGET
 SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at build time
-(`a100` | `v100` | `l40` | `portable`, **default `v100`**). The menu label lists
-A100/V100/L40; choose the GPU with the environment variable. The `portable` option
+(`a100` | `v100` | `l40` | `h100` | `portable`, **default `v100`**). The menu label lists
+A100/V100/L40/H100; choose the GPU with the environment variable (`h100` is compile-only, see 1).
+`./configure` takes the MPI compiler wrappers (`mpif90`, `mpicc`) from the loaded MPI module. For a
+Cray MPICH build, after `./configure` point `PNETCDFPATH` at the cray-mpich PnetCDF and add the GTL to
+the link line, exactly as the frozen Derecho file does:
+
+```
+PNETCDFPATH     =    /glade/u/apps/derecho/25.10/spack/opt/spack/parallel-netcdf/1.14.1/cray-mpich/8.1.32/nvhpc/25.9/3ox7
+LDFLAGS_LOCAL   =    -L/opt/cray/pe/mpich/8.1.32/gtl/lib -lmpi_gtl_cuda -Wl,-rpath,/opt/cray/pe/mpich/8.1.32/gtl/lib
+```
+
+The `portable` option
 retains its generic CPU target and combined cc70/cc80 device code for V100/A100.
 
 Since the commit that added this section, everything that used to need hand-patching after
@@ -112,6 +149,25 @@ If either check fails on a future WRF version bump, the reference is
 **`-j 1` is mandatory for a full build.** WRF's build races on `.mod` files at `-j > 1`
 (`NVFORTRAN-F-0004-Unable to open MODULE file ...`). Incremental single-file rebuilds are safe
 to run in parallel with nothing.
+
+**Derecho production build.** `real_case_multires_derecho_build/build_a100.pbs` (CPU node, `develop`
+queue, about 75 min) does `./clean -a`, copies the frozen configuration for the loaded MPI, compiles
+`em_real` with `-j 1`, runs the checks of 3a plus an `ldd` check of the linked MPI, and stages the one
+binary into all 7 arms (`stage_bins.sh`; an arm holding `HOLD_BINARY` is skipped):
+
+```bash
+qsub real_case_multires_derecho_build/build_a100.pbs                  # Cray MPICH (default)
+qsub -v WRF_MPI=openmpi real_case_multires_derecho_build/build_a100.pbs   # Open MPI fallback
+```
+
+| `WRF_MPI` | frozen `configure.wrf` | linked MPI |
+| --- | --- | --- |
+| `cray-mpich` | `provenance/configure.wrf.a100_derecho_craympich` | `libmpi_nvidia` + `libmpi_gtl_cuda` |
+| `openmpi` | `provenance/configure.wrf.a100_derecho` | Open MPI `libmpi` |
+
+The two frozen files differ only in `PNETCDFPATH` and `LDFLAGS_LOCAL` (2). `bin/build.ok` records
+`WRF_MPI`. The source tree is `build/WRFV4.8.0`, and `provenance/SOURCE_REFRESH.txt` must assert that
+every tracked model source is byte identical to the repository HEAD before a build.
 
 ### 3a. VERIFYING the build — rc=0 is NOT a build check
 
@@ -147,7 +203,28 @@ export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
 
 Without `lib64` the exe dies at load with **exit code 127** and no error text in rsl.
 
-### 4b. EVERY multi-rank run must go through `gpu_bind.sh`
+### 4b. EVERY multi-rank run must go through a GPU binder
+
+On Derecho launch with `wrf_mpiexec`, defined by `environment.sh`, and the arm's `gpu_bind_pbs.sh`:
+
+```bash
+source <case>/environment.sh
+wrf_mpiexec <total ranks> <ranks per node> <case>/gpu_bind_pbs.sh ./wrf.exe > wrf.log 2>&1
+```
+
+| `WRF_MPI` | what `wrf_mpiexec` runs |
+| --- | --- |
+| `cray-mpich` | PALS `mpiexec -n N --ppn P --cpu-bind core <binder> ./wrf.exe` (the environment propagates to every rank) |
+| `openmpi` | `mpiexec -x <run-time variables> --bind-to core --map-by slot` (one node) or `ppr:P:node` (several) `-n N <binder> ./wrf.exe` |
+
+It also exports `WRF_PPN=P` and refuses to start a binary linked against the other MPI.
+`gpu_bind_pbs.sh` gives local rank r of `WRF_NGPU` compute ranks GPU r; an extra last local rank is
+the quilt server and shares GPU 0. It takes the local rank from `OMPI_COMM_WORLD_LOCAL_RANK` (Open
+MPI) or `PALS_LOCAL_RANKID` (Cray MPICH). Under PALS it reads the GPU list from the node's own
+`nvidia-smi`: PALS forwards the launch node's `CUDA_VISIBLE_DEVICES` (GPU UUIDs) to every node, and on
+the second node those name GPUs that do not exist ("no CUDA-capable device is detected", job 7665781).
+
+On Casper (Open MPI) the binder is `phase0/gpu_bind.sh`:
 
 ```bash
 mpiexec -n 4 /path/to/phase0/gpu_bind.sh ./wrf.exe
@@ -166,17 +243,22 @@ any long run: all GPUs should show similar memory.
 **Derecho, 4 x A100.** A Derecho GPU job is allocated a **whole 4-GPU node whatever it asks
 for**, so any GPU job there holds the node privately — which is why the phase-14/15/16 A/B
 measurements are trustworthy without a separate exclusivity check. The working scripts are
-`real_case_5km_derecho_4a100/build_a100.pbs` (build, on a CPU node in `cpudev` — nvfortran
-emits cc80 without a GPU present) and `run_a100.pbs` (run, in `gpu`). Use them; the sketch is:
+`real_case_multires_derecho_build/build_a100.pbs` (build, on a CPU node in `cpudev` — nvfortran
+emits cc80 without a GPU present) and each arm's `run_a100.pbs` / `run_7day.pbs` (run, in `gpu`).
+Use them; the sketch is:
 
 ```bash
 #PBS -A <GPU project code>
 #PBS -q gpu
 #PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4
 source <case>/environment.sh
+export WRF_NGPU=4
 cd <rundir>
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -n 5 <case>/gpu_bind_pbs.sh ./wrf.exe   # 4 compute (2x2) + 1 quilting rank
+wrf_mpiexec 5 5 <case>/gpu_bind_pbs.sh ./wrf.exe   # 4 compute (2x2) + 1 quilting rank
 ```
+
+Two nodes (8 A100, 1 km, unquilted 4x2): `#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4` and
+`wrf_mpiexec 8 4 <case>/gpu_bind_pbs.sh ./wrf.exe` (`real_case_1km_derecho_8a100/run_a100.pbs`).
 
 On Derecho add `#PBS -l job_priority=premium` (charge factor 1.5) to shorten queue waits; it cannot
 be changed with `qalter` once a job is queued.
@@ -202,78 +284,17 @@ Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the 
 code. RRTMG runs need `ozone_plev.formatted`, `CAMtr_volume_mixing_ratio*` etc. linked into the
 run directory or WRF aborts with `FIO-F-209` before step 1.
 
-### 4d. YSU device malloc heap — SUPERSEDED 2026-09-16 by the YSU scratch pool
+### 4d. YSU device malloc heap — no longer needed
 
-**This requirement is gone for binaries built after commit `7e0c0d89f`.** `bl_ysu_col`'s
-automatic arrays now live in a pre-allocated, device-resident pool
-(`phys/module_ysu_gpu_workspace.F`), so the routine performs **no device allocation at all**:
-62/62 reachable `malloc`/`free` sites -> 0/0, verified by disassembling the linked executable.
-`NVCOMPILER_ACC_CUDA_HEAPSIZE` no longer needs raising for YSU. Setting it anyway is harmless.
-
-Measured on the 250x250x60 real case, 4xV100, 30 steps, fixed dt=40 s, same node, comparing a
-binary WITHOUT the pool against one WITH it and nothing else changed:
-
-| | mean s/step | median | min |
-|---|---:|---:|---:|
-| before (automatic arrays) | 18.784 | 18.206 | 17.918 |
-| after (pooled scratch) | **1.155** | **0.577** | **0.568** |
-| | **16.3x** | **31.6x** | **31.5x** |
-
-History (kept because the failure mode is still worth recognising if the pool is ever
-bypassed): before the pool, YSU carried ~56 automatic `(kts:kte)` arrays into an
-`!$acc routine seq` call chain. NVHPC allocated those from the device malloc heap, default
-8 MiB, and exceeding it aborted with
-
-```
-Accelerator Fatal Error: cuStreamSynchronize returned error 719
-(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
-```
-
-which names neither YSU nor the heap; the real message appeared only under CUDA-GDB as
-`DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`. Raising the CUDA
-thread stack did not help. If you ever see error 719 from a PBL kernel again, that is the
-mechanism. The old workaround was:
-
-```bash
-export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
-```
-
-Two limits of the pool, stated because neither is fixed:
-- the host/BEP path passes `islot=1`. That is safe only while OpenMP is disabled
-  (`configure.wrf` lines 129-131 commented out). Enabling OMP needs thread-local slots.
-- `phys/physics_mmm` is an UNINITIALISED submodule, so the `bl_ysu.F90` half of this change is
-  invisible to the root repo and is destroyed by any submodule init/update. The durable copy
-  is `patches/ysu_gpu_workspace/` — re-apply it after any submodule operation.
-
-### 4d-old. (the original text, retained above)
-
-Any run of a binary containing an UNPOOLED YSU build MUST set:
-
-```bash
-export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
-```
-
-`bl_ysu_col` carries ~56 automatic `(kts:kte)` arrays into an `!$acc routine seq`
-call chain, and the wrapper privatises ~28 more per column. NVHPC allocates those
-through the **device malloc heap**, whose default is 8 MiB. Exceeding it aborts with:
-
-```
-Accelerator Fatal Error: cuStreamSynchronize returned error 719
-(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
-```
-
-which names neither YSU nor the heap. The real message only appears under CUDA-GDB:
-`FATAL ERROR: DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`.
-Raising the CUDA **thread stack** does not help — 16 KB, 32 KB and 128 KB all failed.
-
-256 MiB was verified sufficient at 201x201x21 on a V100-32GB (`em_tropical_cyclone`,
-job 5899848); 64 and 128 MiB failed. It is **one heap per device context, not per
-thread**, so the cost is small. The requirement scales with resident threads x
-per-thread automatics, so **256 MiB is not established for larger domains** —
-if a bigger case dies with error 719, raise this before suspecting the port.
-
-No previously ported scheme needed this: sfclayrev and the others pass scalars into
-their per-column routines and carry almost no automatic storage.
+Binaries built after commit `7e0c0d89f` keep `bl_ysu_col`'s automatic arrays in a pre-allocated
+device pool (`phys/module_ysu_gpu_workspace.F`), so YSU makes no device allocation and
+`NVCOMPILER_ACC_CUDA_HEAPSIZE` needs no raising for it (the run scripts still set 1-4 GiB; harmless).
+Before the pool, exceeding the 8 MiB default device heap aborted with
+`cuStreamSynchronize returned error 719 (CUDA_ERROR_LAUNCH_FAILED)`, which names neither YSU nor the
+heap (CUDA-GDB shows `DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`).
+If a PBL kernel ever fails with error 719 again, that is the mechanism. The pool's `bl_ysu.F90`
+half lives in the `phys/physics_mmm` submodule: re-apply `patches/ysu_gpu_workspace/` after any
+submodule operation. History and measurements: README.GPU.md.
 
 ### 4e. `NVCOMPILER_ACC_POOL_THRESHOLD` — required at 1 km
 
@@ -289,7 +310,7 @@ kernel first-touches fresh pages. On the phase-18 HEAD binary (job 7602402):
 | peak GPU memory, GB of 40 | 31.3 | 31.4 | 31.4 | 31.5 | 32.7 | 31.3 |
 
 Output is byte-identical for every value, 200 is silently ignored, 2.5 km gains -0.82% and 5 km
-nothing. Production sets **100** in the shared `environment.sh` and forwards it with `mpiexec -x`.
+nothing. Production sets **100** in the shared `environment.sh`; `wrf_mpiexec` forwards it to every rank.
 The variable is undocumented; the threshold is a share of device memory, so re-measure on any
 other GPU (`real_case_multires_derecho_build/README.md`, "GPU memory pool").
 

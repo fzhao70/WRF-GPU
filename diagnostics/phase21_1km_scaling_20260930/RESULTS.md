@@ -113,3 +113,157 @@ which exposed the inter-node cost. Scaling did not get worse; the 4-GPU baseline
 
 Unchanged: production binaries, environment.sh, chain/ directories. The t=0 wrfout of every pass was
 deleted after the pass. No compile.
+
+## 7. OSU 2-node transport test (job 7664196, 2026-09-30)
+
+`osu/osu_2node.pbs`, OSU 7.5.1 on the same libmpi/libfabric as wrf.exe, 1 rank per node (deg0037, deg0043).
+Logs: `osu/logs/run.7664196.desched1/`.
+
+**Root cause (measured):** the module's `FI_PROVIDER=cxi+shm:lnx` names the libfabric `lnx` (linkx) provider,
+which this libfabric 2.3.0 build does not have: `fi_info` and every rank print
+`provider cxi+shm:lnx is unknown, misspelled or DL provider?` and `fi_getinfo: -61 (No data available)`.
+So mtl ofi and btl ofi find no provider and ob1 falls back to btl tcp. With `FI_PROVIDER=cxi` OFI starts
+(`mtl:ofi:provider: cxi`, domain cxi0, pml cm selected).
+
+| arm | setting | buffers | transport | 8 B latency | 4 MB bandwidth |
+| --- | --- | --- | --- | ---: | ---: |
+| A | module default `cxi+shm:lnx` | device | ob1 + tcp | 35.8 us | 2.44 GB/s |
+| B | module default | host | ob1 + tcp | 19.1 us | 5.36 GB/s |
+| C | `FI_PROVIDER=cxi` | device | cm + mtl ofi (cxi) | 5.97 us | **23.33 GB/s** |
+| D | `FI_PROVIDER=cxi FI_HMEM=cuda` | device | cm + mtl ofi (cxi) | 5.85 us | 23.33 GB/s |
+
+C = D: FI_HMEM=cuda is not needed. 23.3 GB/s is ~93% of the 25 GB/s Slingshot NIC, 9.6x the default.
+libfabric warns `Using unrestricted service ID 1 for cxi0` (no job VNI under Open MPI's launcher); it runs.
+
+Open question before changing `environment.sh`: with `FI_PROVIDER=cxi` Open MPI selects **pml cm**, which
+does not use btls, so same-node traffic would leave `smcuda` (CUDA IPC/NVLink, 84 GB/s) for the NIC path.
+Next: WRF 1 km on 8 A100 (and 4 A100 on 1 node) with (1) default, (2) `FI_PROVIDER=cxi`,
+(3) `FI_PROVIDER=cxi --mca pml ob1 --mca btl ofi,smcuda,sm,self`; gate on step time and wrfout byte identity.
+
+## 8. WRF transport A/B (jobs 7664629/7664630, rerun 7664688/7664689, 2026-09-30)
+
+`tx/`, production wrf.exe 65f32017, 1 km, 20 simulated minutes, history at 0/20 min, identity = `cmp` of the
+wrfout against the first pass of the same job.
+
+| arm | 2 nodes, 8 A100, 4x2 | 1 node, 4 A100, 2x2 |
+| --- | --- | --- |
+| default (`cxi+shm:lnx` -> ob1 + tcp) | ordinary 0.24865 / 0.24844 s, repeat byte identical | 0.36694 / 0.36685 s, repeat byte identical |
+| `FI_PROVIDER=cxi` (pml cm + mtl ofi) | **aborts** in `MPI_Scatterv`, `cxil_map: write error` | **aborts** in `MPI_Scatterv`, same |
+| `FI_PROVIDER=cxi FI_CXI_ODP=1` (cm) | **aborts** in `MPI_Scatterv` | **aborts** in `MPI_Gatherv` |
+| `FI_PROVIDER=cxi`, `--mca pml ob1 --mca btl ofi,smcuda,sm,self` | **segfault** (x2) in `mca_pml_ob1_send` at address 0xc8 inside the first `MPI_Bcast` | 0.36699 / 0.36689 s, byte identical (no inter-node traffic, smcuda only) |
+
+* cm + cxi: the NIC cannot register the buffers WRF passes to its scatter/gather collectives (managed memory
+  under `-gpu=mem:managed`); OSU passed because it used `cudaMalloc` buffers. ODP does not change it.
+* ob1 + btl ofi: btl ofi initialises but gives no endpoint to the remote peers (tcp excluded), so the first
+  inter-node send dereferences a null endpoint. Inferred; not confirmed with btl_ofi verbose output.
+* The killed first-round jobs left their reference wrfout; deleted (2 x 9.85 GB).
+
+## 9. ob1 + btl ofi + tcp diagnostic (job 7664850, 2026-09-30)
+
+`tx/tx_2node_c.pbs`, 2 nodes, 4x2, palindrome default / `FI_PROVIDER=cxi --mca pml ob1 --mca btl ofi,tcp,smcuda,sm,self`
+(x2) / default, btl_ofi + bml verbose.
+
+| pass | ordinary mean | identity vs p1 |
+| --- | ---: | --- |
+| p1 default | 0.25067 s | reference |
+| p2 cxi ob1 + ofi + tcp | 0.24924 s | byte identical |
+| p3 cxi ob1 + ofi + tcp | 0.24850 s | byte identical |
+| p4 default | 0.24977 s | byte identical |
+
+btl ofi initialises (`init of component ofi returned success`) but prints only its provider include/exclude lists
+and never a provider or module: it builds **no** btl module on cxi, so bml assigns smcuda to the 3 same-node
+peers and tcp (40 tcp exchange lines) to the remote ones. Without tcp (job 7664688) remote peers had no btl,
+hence the null-endpoint segfault. **ob1 + btl ofi is not a path on this Open MPI 5.0.9 / libfabric 2.3.0
+build.** Remaining routes: pml cm + mtl ofi (needs WRF's I/O scatter/gather buffers, `frame/module_io.F`
+`globbuf` -> `frame/collect_on_comm.c`, out of CUDA managed memory), or Cray MPICH.
+
+## 10. Open MPI vs Cray MPICH, OSU (job 7665375, 2026-09-30)
+
+`osu/osu_mpich.pbs`, OSU 7.5.1 (site builds, nvhpc 25.9), deg0040 + deg0068. Cray MPICH runs under PALS
+`mpiexec` with `MPICH_GPU_SUPPORT_ENABLED=1` and `libmpi_gtl_cuda.so` preloaded (the OSU builds do not link GTL).
+Logs: `osu/logs/run.7665375.desched1/`.
+
+| arm | MPI / setting | buffers | layout | 8 B latency | 4 MB bandwidth |
+| --- | --- | --- | --- | ---: | ---: |
+| O1 | Open MPI 5.0.9, `FI_PROVIDER=cxi` | managed | 2 nodes | **abort** (`MPI_Send`, `cxil_map: write error`) | **abort** |
+| O2 | Open MPI 5.0.9, module default (tcp) | managed | 2 nodes | 59.1 us | 0.79 GB/s |
+| M8132a | Cray MPICH 8.1.32 | device | 2 nodes | 14.3 us | **22.39 GB/s** |
+| M8132b | Cray MPICH 8.1.32 | managed | 2 nodes | 6.1 us | 2.36 GB/s |
+| M8132c | Cray MPICH 8.1.32, masked (WRF binding) | device | 1 node, 2 ranks | 16.1 us | **88.04 GB/s** |
+| M8132d | Cray MPICH 8.1.32, rotated | device | 1 node, 2 ranks | 15.4 us | 88.04 GB/s |
+| M8132e | Cray MPICH 8.1.32, masked | managed | 1 node, 2 ranks | 6.1 us | 2.80 GB/s |
+| M900a-e | Cray MPICH 9.0.0 | as above | as above | 14.6 / 6.4 / 19.6 / 19.0 / 2.5 us | 22.42 / 2.50 / 87.92 / 87.94 / 2.74 GB/s |
+
+* O1 reproduces the WRF failure without WRF: Open MPI + cxi cannot send managed memory (confirms §8).
+* Cray MPICH passes every arm: device buffers at Slingshot rate between nodes (22.4 GB/s) and at NVLink rate
+  within a node under WRF's masked binding (88 GB/s, as fast as Open MPI smcuda's 84 GB/s in job 7602641),
+  and managed buffers work (staged, 2.4-2.8 GB/s; WRF's managed buffers are the I/O scatter/gather, not halos).
+* Small device messages are slower than Open MPI cxi (14 vs 6 us at 8 B); WRF halo bytes are almost all >= 16 KB.
+* Site builds exist for a WRF rebuild on Cray MPICH 8.1.32 + nvhpc 25.9: `netcdf/4.9.3` and
+  `parallel-netcdf/1.14.1` under `cray-mpich/8.1.32/nvhpc/25.9`.
+
+## 11. WRF on Cray MPICH 8.1.32 (build 7665768, A/Bs 7665780 / 7666518, 2026-10-01)
+
+`mpich/`: FULL build of the B10 tree (production source) against Cray MPICH 8.1.32 + nvhpc 25.9
+(`environment_mpich.sh`; configure.wrf: PnetCDF built against cray-mpich, `-lmpi_gtl_cuda`), wrf.exe `e43d8a08`.
+Launch: PALS `mpiexec -n N --ppn P --cpu-bind core gpu_bind_pals.sh ./wrf.exe`, `MPICH_GPU_SUPPORT_ENABLED=1`.
+Palindrome O (Open MPI, production 65f32017) / M / M / O; history at the end of the window; identity = `cmp` vs p1_O.
+
+| case | O mean (p1 / p4) | M mean (p2 / p3) | M vs O | ordinary O -> M (median) | identity |
+| --- | ---: | ---: | ---: | --- | --- |
+| 5 km, 1 node, 40 min | 0.07946 / 0.07983 | 0.07870 / 0.07873 | -1.2% | 0.0575/0.0579 -> 0.0568 | 3/3 byte identical |
+| 2.5 km, 1 node, 40 min | 0.16189 / 0.16195 | 0.16122 / 0.16083 | -0.5% | 0.1212/0.1209 -> 0.1202/0.1200 | 3/3 byte identical |
+| 1 km, 1 node, 20 min | 0.42793 / 0.42314 | 0.43942 / 0.42274 | noise (p2 caught 4 radiation steps) | 0.3668/0.3666 -> 0.3658/0.3660 | 3/3 byte identical |
+| **1 km, 2 nodes, 8 A100, 20 min** | 0.27830 / 0.27829 | **0.23564 / 0.23603** | **-15.3%** | 0.2483/0.2473 -> **0.2053/0.2056 (-17%)** | 3/3 byte identical |
+
+* First 2-node attempt (7665781) crashed: PALS forwards the launch node's `CUDA_VISIBLE_DEVICES` (UUIDs) to every
+  node; `gpu_bind_pals.sh` now takes each node's own list from `nvidia-smi`.
+* 1 km 4 -> 8 A100 ordinary step now 0.366 -> 0.2055 s = 1.78x (89%), was 73% on Open MPI/tcp. Mean step 0.2358 s
+  = 1.68x faster than 8 CPU nodes (0.39676 s), was 1.42x.
+* **5 km 7-day (job 7665782): 43/43 wrfout byte identical to the COMB2 7-day run** (the reference B10 matched 43/43);
+  wall 1526 s (B10 on Open MPI, job 7654987: 1414 s; whole job including I/O, single run each).
+* 1 km 72 h (job 7666519, 2 nodes): ran at 0.205 s/step (4,644 steps, to 2020-07-15_10:19) and then rank 0 exited
+  with code 127 and no message: `/glade/derecho/scratch/fzhao` was at **30.00 / 30.00 TiB (100%)**. Not an MPICH
+  result; needs a rerun once there is space. The first attempt (7665783) hit the binder bug above.
+* Space freed by this session: the failed 1 km run's partial output (51 GB) and the 5 km 7-day copies (50 GB,
+  byte identical to the COMB2 reference).
+
+## 12. ADVF2 source on Open MPI vs Cray MPICH (2026-10-01)
+
+Source = git HEAD 5d72a3256 (production build tree of 7f5b7c88, i.e. Noah-MP stages 01-09, + ADVF2
+`dyn_em/module_advect_em.F` sha256 700515b1). The staged production binary 7f5b7c88 does not contain ADVF2.
+Builds in `advf2/`: O = Open MPI, incremental (job 7670272, wrf.exe `cbbeee3a`); M = Cray MPICH, clean
+(job 7670273, `8fa7d6d9`). A/Bs 7670275 (1 node) and 7670276 (2 nodes), palindrome O M M O.
+
+| case | O mean (p1 / p4) | M mean (p2 / p3) | M vs O | identity | M vs CPU |
+| --- | ---: | ---: | ---: | --- | --- |
+| 5 km, 4 A100 | 0.07592 / 0.07597 | 0.07513 / 0.07516 | -1.1% | 3/3 byte identical | 2.85x faster (0.2143, 1 node) |
+| 2.5 km, 4 A100 | 0.15506 / 0.15530 | 0.15438 / 0.15418 | -0.6% | 3/3 byte identical | 2.81x faster (0.43278, 2 nodes) |
+| 1 km, 4 A100 | 0.40996 / 0.41011 | 0.40901 / 0.40912 | -0.2% | 3/3 byte identical | 1.03x slower (0.39676, 8 nodes) |
+| 1 km, 8 A100 (2 nodes) | 0.27016 / 0.27121 | **0.22868 / 0.22844** | **-15.6%** | 3/3 byte identical | **1.74x faster** (0.39676, 8 nodes) |
+
+Against the production numbers on 65f32017 (0.07951 / 0.16211 / 0.4233 / 0.27958 s), ADVF2 + Cray MPICH is
+-5.5% / -4.8% / -3.4% / -18.2%.
+
+Long runs on the ADVF2 source:
+* 5 km 7-day, Cray MPICH (job 7670277): 43/43 wrfout byte identical to the COMB2 reference; wall 1465 s.
+* 1 km 72 h on 8 A100 (chain segment 0): Open MPI (job 7670274, `cbbeee3a`) 9,768 s; Cray MPICH (job 7670278,
+  `8fa7d6d9`) 8,290 s (-15.1%); **19/19 wrfout byte identical** between the two. Phase-19 Open MPI reference: 11,427 s.
+* Kept output (2026-10-01): only the Cray MPICH copy, `advf2/runs/long_M_real_case_1km_derecho_8a100.7670278.desched1/`
+  (19 wrfout + wrfrst, 358 GB). The Open MPI copy (`long_O_...7670274.desched1`, 19 wrfout + 1 wrfrst, 358 GB) was
+  deleted after the 19/19 identity check; its logs, rsl files and namelist remain.
+
+## 13. Production install: Cray MPICH default (2026-10-01)
+
+* `real_case_multires_derecho_build/environment.sh` loads Cray MPICH 8.1.32 when the module exists and
+  Open MPI 5.0.9 otherwise (`WRF_MPI=openmpi|cray-mpich` overrides) and defines `wrf_mpiexec`, which every
+  arm's `run_a100.pbs` / `run_7day.pbs` now uses; it refuses a binary linked against the other MPI.
+* `gpu_bind_pbs.sh` (all arms) takes the local rank from Open MPI or PALS; under PALS it reads the node's
+  own GPU list.
+* `build_a100.pbs` picks `provenance/configure.wrf.a100_derecho_craympich` or `configure.wrf.a100_derecho`
+  by MPI and checks the linked MPI. Build 7672234: wrf.exe `8a877747`, staged in all 7 arms.
+* Gate 7672241 (1 node): installed binary byte identical to the tested advf2/M build at 5 / 2.5 / 1 km
+  (3/3 each); mean 0.07502 / 0.15408 / 0.40934 s. The 2-node gate (7672242) and the arms' own
+  `run_a100.pbs` checks (7672244/7672245) were cancelled by the user before they finished.
+* `arch/configure.defaults`: `WRF_GPU_ARCH=h100` (cc90, `-tp=x86-64-v3`, `GPU_TP_H100` override);
+  compile support only, not run.

@@ -66,7 +66,7 @@ grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda is on but wrff
 printf 'Launching %s compute rank(s) (%s) (unquilted) on %s A100(s); heap=%s bytes\n' \
        "$RANKS" "4x2 over 2 nodes" "$RANKS" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
 t0=$(date +%s)
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -x WRF_NGPU -x ACC_DEVICE_TYPE -x NVCOMPILER_ACC_DEVICE_TYPE -x NVCOMPILER_ACC_CUDA_HEAPSIZE -x TMPDIR -x TMP -x TEMP -x CUDA_CACHE_PATH --bind-to core --map-by ppr:4:node -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+wrf_mpiexec $RANKS 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   wall: $((t1-t0)) s"

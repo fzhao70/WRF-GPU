@@ -1,72 +1,12 @@
 multi-resolution A100 build tree
-generated  : 2026-09-30T19:23:39Z
-base tree  : /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/build/WRFV4.8.0   (commit 0f8242fcc)
-refreshed  : repository HEAD 6f67c22578ed3ce8cef66f59b33d626c1a1e8f49
+generated  : 2026-10-01T18:17:37Z
+base tree  : real_case_multires_derecho_build/build.7f5b7c88/WRFV4.8.0   (build tree of production 7f5b7c88: Noah-MP carrier stages 01-09 and physics_mmm files applied)
+refreshed  : repository HEAD 92d904b8b3571038d255b419f08b34c18dccdd7a
+
+made by    : diagnostics/phase21_1km_scaling_20260930/advf2 (copy of the 7f5b7c88 tree + git show HEAD:dyn_em/module_advect_em.F)
 
 path                                                 sha256(base)     sha256(HEAD)    
-dyn_em/adapt_timestep_em.F                           1c8dc3784b052f2c bfee3a434d80cdc4
-dyn_em/module_advect_em.F                            03327df5462d135c 6695940ae8037635
-dyn_em/module_bc_em.F                                eb400ac610cba22a 9b1d322f9360359f
-dyn_em/module_big_step_utilities_em.F                68cdbcf920b0e2b8 14104e125107a437
-dyn_em/module_diffusion_em.F                         a87d436ecce31d1c 2197bd65489dd9c5
-dyn_em/module_em.F                                   72daf60e39faa24a 25eb424092ab32fa
-dyn_em/module_first_rk_step_part1.F                  9bd301692d439ebb f870e2a01acd2146
-dyn_em/module_ieva_em.F                              253dae0c98c020ff a957022c6fc1acb5
-dyn_em/module_small_step_em.F                        ee234c7aecc1e582 eb23485342efa31e
-dyn_em/solve_em.F                                    40ce21b4330a4b4a 98dd07508522345f
-external/RSL_LITE/c_code.c                           197ac39057be864e f40947d440840b04
-external/RSL_LITE/f_pack.F90                         0875008af9552667 60ebcc1806414530
-external/RSL_LITE/module_dm.F                        04292281429ce22b bbf63dc2e8b44c50
-external/RSL_LITE/rsl_lite.h                         8f1a1b9296a31a21 7a39c1070d31d994
-main/module_wrf_top.F                                3a6645ae7e4c64b8 c5597b6398401e17
-phys/module_bl_ysu.F                                 6a2a50b719a2b159 be4e3c24fbcaa6dd
-phys/module_mp_wsm6.F                                92c2f64375f1b425 805ac228bb7ca4cf
-phys/module_pbl_driver.F                             a4e15dbe0f3b39de 4e9f80cc4e7224b2
-phys/module_physics_addtendc.F                       51f0b8f84c2ea7c4 98cfef8a65f9c2bd
-phys/module_ra_rrtmg_lw.F                            b95fba0406425938 5bff9b03355c7cba
-phys/module_ra_rrtmg_sw.F                            4281d3206047e840 1ebe46f13b451dac
-phys/module_radiation_driver.F                       abfcd5db97d97fe2 5c85ea826c8040f9
-phys/module_shallowcu_driver.F                       068cf22b8c93cfac b37c3a3e8e37ca4f
-phys/module_surface_driver.F                         818fc23eb993c26e 597c21aeb633e756
-phys/module_ysu_gpu_workspace.F                      70c95fc96e52cb89 7dc3f2355e265e09
-share/module_bc.F                                    6566a25f30b9581d 342b36e416320013
-tools/gen_defs.c                                     dcfcfe85cbd5b7d9 22f734d3ddead31b
+dyn_em/module_advect_em.F                            6695940ae8037635 700515b18452aa60
 
-refreshed 27 file(s)
-all tracked model sources byte-identical to HEAD 6f67c22578ed3ce8cef66f59b33d626c1a1e8f49
-
-phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90 (submodule, not tracked): 77036ecbfceb0b1f -> 4fa57fdb960bff96 from the previous production tree build.21d319b2 (phase 19 COMB2; == tracks/B10)
-phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 (submodule, not tracked): 8a48240eeb2b0dd6 -> ff601252e0b28b8b from the previous production tree build.21d319b2 (phase 19 COMB2; == tracks/B10)
-phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90 (submodule, not tracked): 85b5eb0cc76abf4d -> edcfc7224317127b from the previous production tree build.21d319b2 (phase 19 COMB2; == tracks/B10)
-phys/physics_mmm/bl_ysu.F90 (submodule, not tracked): 1c9e136281624df4 -> e6c6a44bcd1b738f from the previous production tree build.21d319b2 (phase 19 COMB2; == tracks/B10)
-phys/physics_mmm/mp_wsm6.F90 (submodule, not tracked): 1c32aece2a88a46a -> 18b58d00a7c65482 from patches/phase20_whole_fix/mp_wsm6_physics_mmm.patch (phase 20)
-sources differing from tracks/B10 tree (wrf.exe 6286c4bc; frame/module_dm.F is generated): 1 of 995
-
-stage-09 install (2026-09-30): tree = build.65f32017 (B10) + Noah-MP carrier stages 07-09 + HEAD phys/Makefile; HEAD d87664cfd15e97fa982ac978bbc34493760a64c0
-phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90 (submodule, not tracked): ff601252e0b28b8b -> 54fdeb99dd9113b0 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90 (submodule, not tracked): e94f8ed1bed1dc93 -> 0745505b073e532f from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90 (submodule, not tracked): 37588a0f95e14505 -> bd3b06da976d13b7 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/drivers/wrf/NoahmpInitMainMod.F90 (submodule, not tracked): e4c1406914f7ae0a -> fbef42e275f02f23 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuGroundWaterTopModelMod.F90 (submodule, not tracked): 01fe431a70b7bbd1 -> cb0f6ba1dde9f6cc from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.F90 (submodule, not tracked): 800f30e55d776368 -> 9d0e7d06fcaecabd from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSubSurfaceGroundWaterMod.F90 (submodule, not tracked): c03ce55b534e4105 -> 9191baab5ebfe8cc from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSubSurfaceShallowMmfMod.F90 (submodule, not tracked): cfbb3a571bd3e876 -> 4e35b941ab02fc8c from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceBatsMod.F90 (submodule, not tracked): 4832bd3cce3653d4 -> 8e7a27a7e1a5a505 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceDynamicVicMod.F90 (submodule, not tracked): 3a9459f74af1607d -> 8d7df60eb4a7a51e from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceExcessDynamicVicMod.F90 (submodule, not tracked): 6a9c05316f198255 -> 2b735c955060f285 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceTopModelEquiMod.F90 (submodule, not tracked): 217adea6d98e9c21 -> 1244ece92515c845 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceTopModelGrdMod.F90 (submodule, not tracked): effa8a230069be38 -> b866cda6ca853188 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceTopModelMmfMod.F90 (submodule, not tracked): 2c3c4560d7573528 -> 73793dc21ae73cd7 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceVicMod.F90 (submodule, not tracked): 595aa2280d7af037 -> a5f620d6b5dae7f2 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuRunoffSurfaceXinAnJiangMod.F90 (submodule, not tracked): d5b8b5ef0bba2cb4 -> 61c67ab70979e570 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuShallowWaterTableMmfMod.F90 (submodule, not tracked): 0ce5960ac3232649 -> 2be7e793545dc12c from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuSoilWaterInfilGreenAmptMod.F90 (submodule, not tracked): 83c703191588f5cf -> 21772cfbf1963c12 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuSoilWaterInfilPhilipMod.F90 (submodule, not tracked): 8d8b13835b04d89a -> 4376d7c82ff446f1 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuSoilWaterInfilSmithParlangeMod.F90 (submodule, not tracked): 082325d14f07c67d -> 3839cd3687a3b398 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuSoilWaterMainMod.F90 (submodule, not tracked): d9650e450a5740ad -> c5dd3a55c0f94aad from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuWaterTableDepthSearchMod.F90 (submodule, not tracked): 84c9b4e5b44cc494 -> eeab7ba14b3e5b21 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/noahmp/src/GpuWaterTableEquilibriumMod.F90 (submodule, not tracked): b39bd4383f249798 -> 7afcb733f05b5105 from tracks/OPTS (carrier stages 07-09, patches/noahmp_gpu_port/SHA256SUMS.txt)
-phys/Makefile (tracked, not refreshed by refresh_sources.sh): 284ecc983df55a72 -> 0ff661ea7b31bf35 from HEAD (stage-07 GpuSoilWaterMainMod.o dependency line)
-Noah-MP live sources == carrier stage 09
-all tracked model sources byte-identical to HEAD d87664cfd15e97fa982ac978bbc34493760a64c0 (stage-09 install)
-built: wrf.exe 7f5b7c88 (job 7665919); gated byte identical to 65f32017 (jobs 7665928, 7669617); staged 2026-10-01
+refreshed 1 file(s)
+all tracked model sources byte-identical to HEAD 92d904b8b3571038d255b419f08b34c18dccdd7a

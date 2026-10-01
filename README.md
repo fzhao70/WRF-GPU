@@ -11,7 +11,7 @@
 <p align="center">
   <a href="README_Build_Run.md"><b>Build &amp; run</b></a> ·
   <a href="README_Current_States.md"><b>Current state</b></a> ·
-  <a href="#performance-gpu-vs-cpu-2026-09-30-phase-20"><b>Performance</b></a> ·
+  <a href="#performance-gpu-vs-cpu-2026-10-01-cray-mpich--advf2"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
   <a href="#what-is-ported"><b>What is ported</b></a> ·
   <a href="README.GPU.md"><b>Development record</b></a>
@@ -30,18 +30,21 @@ of this file.
 | [README_Current_States.md](README_Current_States.md) | the production binary, its performance and verification, open items |
 | [README.GPU.md](README.GPU.md) | development record: every phase, acceptance rule, Noah-MP option details, upstream defects fixed, records by phase |
 
-#### Performance: GPU vs CPU (2026-09-30, phase 20)  ####
+#### Performance: GPU vs CPU (2026-10-01, Cray MPICH + ADVF2)  ####
 
-Production binary `65f32017` (timings; the installed `7f5b7c88` adds Noah-MP stages 07-09 and is byte identical to it on these cases), 4 x A100 40 GB per node, radiation on (`radt=5`), adaptive dt,
-whole-step mean. CPU: Derecho CPU nodes (128 cores, 128 MPI ranks each), pristine WRF built with
-ifort, same case, same dt and same window.
+Production binary `8a877747` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection), 4 x A100 40 GB
+per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CPU nodes (128 cores,
+128 MPI ranks each), pristine WRF built with ifort, same case, same dt and same window.
 
 | case | GPU | GPU mean step | CPU | CPU mean step | GPU vs CPU |
 | --- | --- | ---: | --- | ---: | --- |
-| 5 km, 250x250x60 | 4 A100 (1 node) | **0.07951 s** | 1 node | 0.2143 s | **2.70x faster** |
-| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.16211 s** | 2 nodes | 0.43278 s | **2.67x faster** |
-| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.4233 s** | 8 nodes | 0.39676 s | 1.07x slower |
-| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.27958 s** | 8 nodes | 0.39676 s | **1.42x faster** |
+| 5 km, 250x250x60 | 4 A100 (1 node) | **0.07502 s** | 1 node | 0.2143 s | **2.86x faster** |
+| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.15408 s** | 2 nodes | 0.43278 s | **2.81x faster** |
+| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.40934 s** | 8 nodes | 0.39676 s | 1.03x slower |
+| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.22856 s** | 8 nodes | 0.39676 s | **1.74x faster** |
+
+1-node rows: the installed binary, job 7672241 (two passes each). 2-node row: the Cray MPICH build of
+the same source, job 7670276 (byte identical to the installed binary on 1 node).
 
 Measurement details and the history by phase: [README.GPU.md](README.GPU.md#performance-by-phase-4-x-a100-per-node-whole-step-mean).
 
@@ -49,18 +52,19 @@ Measurement details and the history by phase: [README.GPU.md](README.GPU.md#perf
 
 **Measured on A100 40 GB** (Derecho, 4 per node), 60 levels, radiation on, whole-step mean. Memory is
 the peak `nvidia-smi memory.used` per GPU. 1–2 GPU rows are the phase-19 scaling runs (jobs
-7624132/7624133); 4–8 GPU rows are the phase-20 production A/Bs. Rows marked *estimate* were not run.
+7624132/7624133); 4–8 GPU step times are the current production (Cray MPICH + ADVF2, 2026-10-01) and their
+peak memory is from the phase-20 A/Bs (same arrays; not re-measured). Rows marked *estimate* were not run.
 
 | grid (x × y × 60) | columns | GPUs | columns per GPU | peak memory per GPU | mean step | note |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 5 km, 250 × 250 | 62,000 | 1 | 62,000 | 21.6 GB | 0.224 s | fits easily |
 | | | 2 | 31,000 | 19.5 GB | 0.134 s | |
-| | | 4 | 15,500 | 17.1 GB | 0.0795 s | fastest, but only ~70% efficient: too few columns per GPU |
+| | | 4 | 15,500 | 17.1 GB | 0.0750 s | fastest, but only ~75% efficient: too few columns per GPU |
 | 2.5 km, 500 × 500 | 249,000 | 1 | 249,000 | 34.5 GB | 0.816 s | fits, near the 40 GB limit |
 | | | 2 | 124,500 | 35.0 GB | 0.342 s | |
-| | | 4 | 62,250 | 22.8 GB | 0.162 s | recommended |
-| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 32.0 GB | 0.423 s | fits (1 node) |
-| | | 8 (2 nodes) | 124,750 | ~25 GB *estimate* | 0.280 s | recommended; 1.51x from 4 GPUs |
+| | | 4 | 62,250 | 22.8 GB | 0.154 s | recommended |
+| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 32.0 GB | 0.409 s | fits (1 node) |
+| | | 8 (2 nodes) | 124,750 | ~25 GB *estimate* | 0.229 s | recommended; 1.79x from 4 GPUs |
 | | | 1 or 2 | 998,000 / 499,000 | > 40 GB *estimate* | – | does not fit a 40 GB A100 |
 
 **Recommendation by GPU type** (A100 from the table above; V100 and H100 are *estimates*, not run on
@@ -84,8 +88,9 @@ How to read it:
   (`NVCOMPILER_ACC_POOL_THRESHOLD=100`), so it grows toward the available memory (2.5 km reads ~35 GB on
   1 and on 2 GPUs). A small grid still uses ~16 GB (CUDA context, lookup tables, pool).
 * **Speed on A100:** aim for roughly **60,000–250,000 columns per GPU**. Below ~30,000 per GPU, extra
-  GPUs add little (5 km: 1 -> 4 GPUs is about 2.8x). Across 2 nodes, 1 km scales 1.51x from 4 to 8 GPUs because
-  off-node halos currently go over TCP instead of Slingshot RDMA ([README_Current_States.md](README_Current_States.md#open-items)).
+  GPUs add little (5 km: 1 -> 4 GPUs is about 3.0x). Across 2 nodes, 1 km scales 1.79x from 4 to 8 GPUs with
+  Cray MPICH (halos over Slingshot); with Open MPI it was 1.51x because its halos between nodes go over TCP
+  ([README_Build_Run.md §1](README_Build_Run.md#1-environment)).
 * **V100 (*estimate*):** about 1.7–1.8x slower per GPU than A100 (HBM2 900 vs 1,555 GB/s; an earlier
   LES comparison put 10 V100 at 5–6 A100). Aim for ~40,000–150,000 columns per GPU; one 8-way Casper
   V100 node (8 x 32 GB) holds the 1 km grid at ~125,000 columns per GPU. Build with `-gpu=cc70` and
@@ -107,7 +112,7 @@ How to read it:
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `7f5b7c88`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `8a877747`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to

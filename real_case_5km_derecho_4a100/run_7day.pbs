@@ -112,7 +112,7 @@ fi
 
 df -h . | tail -1
 t0=$(date +%s)
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD --bind-to core --map-by slot -n $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
+wrf_mpiexec $RANKS $RANKS "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   segment wall: $((t1-t0)) s = $(awk "BEGIN{printf \"%.2f\", ($t1-$t0)/3600}") h"
