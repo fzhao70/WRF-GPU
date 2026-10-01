@@ -1,0 +1,29 @@
+Enabled all 17 requested values. Their branches, calls, and arithmetic were already present in the GPU clones; no physics restoration was needed. I expanded the seven capability checks and fixed configuration caching so option changes reach the device.
+
+| Values | Host routines | Already present on GPU |
+|---|---|---|
+| `opt_tksno=2,3,4,5` | `SnowThermalProperty` | 2: Anderson; 3: constant; 4: Verseghy; 5: Yen conductivity |
+| `opt_btr=2,3` | `SoilWaterTranspiration` | 2: CLM; 3: SSiB |
+| `opt_inf=2` | `SoilWaterDiffusionRichards` → `SoilDiffusivityConductivityOpt2` | Complete call, arithmetic, `seq`, and fixed-size arrays |
+| `opt_stc=2,3` | `EnergyMain`, `SoilSnowThermalDiffusion`, `SurfaceEnergyFluxBareGround`, `SurfaceEnergyFluxVegetated` | 2: matrix correction/freezing cap; 3: snow-weighted temperature correction |
+| `opt_gla=2` | `GlacierPhaseChange`, `SnowpackHydrologyGlacier`, `SurfaceEnergyFluxGlacier`, `WaterMainGlacier` | Complete branches; glacier columns remain excluded |
+| `opt_rsf=2,3,4` | `ResistanceGroundEvaporation` | 2: original Sellers; 3: adjusted Sellers; 4: snow-weighted resistance |
+| `opt_snf=2,3,4,5` | `ProcessAtmosForcing` | 2: BATS; 3: freezing threshold; 4: microphysics; 5: wet-bulb |
+
+For `opt_stc=2,3`, also audited `EnergyMainGlacier`, `GlacierThermalDiffusion`, and `SurfaceEnergyFluxGlacier`, including its `VaporPressureSaturation` call.
+
+Files changed or added:
+
+- [NoahmpGpuDriverMod.F90](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/tree/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90:153): capability ranges and seven-option cache invalidation.
+- [check_branches.py](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/tree/WRFV4.8.0/opts_audit/check_branches.py): ordered branch/call and arithmetic comparisons.
+- [check_closure.py](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/tree/WRFV4.8.0/opts_audit/check_closure.py): data, payload, predicate, and source-integrity checks.
+- [REPORT.txt](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/tree/WRFV4.8.0/opts_audit/REPORT.txt): per-value findings and saved verification evidence.
+
+Payload tables added: **none**. No new `USE`s required Makefile changes. Host sources and all other exclusions remain unchanged. No requested values remain excluded.
+
+Verified 50 branch arms and 230 fields. The final compiler log contains none of the prohibited diagnostics; 14 device routines show both required accelerator-generation messages. Verification covered source arithmetic and compilation, without a numerical WRF integration run.
+
+```text
+COMPILE OK (15 targets)
+BRANCHES OK
+```

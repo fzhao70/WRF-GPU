@@ -76,3 +76,7 @@ Branch `phase20_whole_fix` (pushed; another session's "whole fix" work shares it
   perturbing T is inert (THM is the prognostic); main CPU queue can wait hours for exclusive nodes - develop runs at
   once; the CPU build writes no HFX/LH/SMOIS (use QFX, ACHFX/ACLHF, SH2O); one-step tests on a dry case exercise no
   surface runoff; `wtddt` changes the MMF cold-start state.
+
+## 5. Update: Codex finished (2026-09-30)
+
+Its final report is saved as `tracks/OPTS/codex/codex_last_opts.txt`. Not yet verified: start at section 3 step 1.
