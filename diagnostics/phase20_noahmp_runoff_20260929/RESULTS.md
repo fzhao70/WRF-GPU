@@ -202,3 +202,9 @@ Gates (jobs 7664529 water, 7664530 land one step; `records/opts_one_step_7664530
 Not done (left for future work, README.GPU.md): the 48 h accuracy test against the CPU reference (17 CPU
 references `verify48/cpu_<opt><val>` submitted, 6 finished on 2026-09-30) and a winter case for opt_snf,
 opt_inf and opt_gla. The Noah-MP port ends here (user decision, 2026-09-30).
+
+## Production install (2026-10-01)
+
+Production `7f5b7c88` = B10 `65f32017` + Noah-MP stages 07-09 (build 7665919). Byte identical to `65f32017` on
+the 5 km water case (7665928) and on land with default options (opt_rad 3, 3/3; 7669617). Staged into all seven
+arms. Record: `records/install_7f5b7c88.txt` (includes why the first land gate, with opt_rad 1, had to differ).

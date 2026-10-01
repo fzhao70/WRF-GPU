@@ -70,18 +70,18 @@ Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09
 
 ## What phase 20 did (Noah-MP runoff options, 2026-09-29)
 
-Stages 07, 08 and 09 are committed on `phase20_whole_fix` and built into production on 2026-09-30 (B10 + stages 07-09; staged into the arms after the phase-21 jobs, gated byte-identical to `65f32017`). With stage 09 the Noah-MP port is finished:
+Stages 07, 08 and 09 are installed in production `7f5b7c88` (2026-10-01: B10 `65f32017` + stages 07-09; byte identical to `65f32017` on the 5 km water case and on land with default options). With stage 09 the Noah-MP port is finished:
 by decision (2026-09-30) nothing else in Noah-MP is ported (`opt_alb`, `opt_scf`, `opt_compact`, `opt_sfc`,
 `opt_crs`, `opt_frz`, `dveg`, crop, irrigation, tile drainage, wetland, urban, glacier and sea-ice columns
 and MODIS stay on the host Noah-MP path, which every tile outside the GPU envelope already takes).
 
 | step | change | gate | status |
 | --- | --- | --- | --- |
-| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | committed, not in production |
+| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
 | VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
-| opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | committed, not in production |
-| soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | committed |
+| opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |
+| soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | in production `7f5b7c88` |
 
 Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
 (0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
@@ -134,7 +134,7 @@ host-only boundary/tendency routines and residual host touches (ordinary step 0.
 -62%); phase 16 made the dycore and the halo unpack asynchronous (-7.5%); phase 17 ported the
 cumulus guard, `cal_cldfra1`, four radiation-driver loops and the McICA wrappers (-7.3% mean).
 
-## Noah-MP runoff options on land (carrier stage 07; not in production)
+## Noah-MP runoff options on land (carrier stage 07; in production `7f5b7c88`)
 
 Production is GPU-capable only for `opt_runsrf = opt_runsub = 3`; every other value runs host
 Noah-MP. Phase 20 ported all of `opt_runsrf`/`opt_runsub` 1–8 (and `opt_infdv` 1–3 with option 8) in

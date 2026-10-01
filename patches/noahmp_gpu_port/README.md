@@ -213,7 +213,7 @@ Gates: all-water 5 km production case byte-identical to COMB2 in all 279 variabl
 land byte-identical to production; GPU repeats byte-identical. 48 h on an all-land 5 km case against
 pristine WRF 4.8.0 on 128 CPU ranks: every option within 1.26x of max(3/3 distance, its own 1-ULP chaos
 floor) except VIC (UDROFF 2.27x). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
-Not yet built into production (pending: other uncommitted work in `dyn_em/`, 1 km chains mid-run).
+In production `7f5b7c88` since 2026-10-01.
 
 ## 08 - opt_rad 1, 2, 3 on the device (phase 20)
 
@@ -249,3 +249,6 @@ path at the default's one-step level (TSK 251-319 vs 251 ULP) (job 7664530, reco
 `records/opts_one_step_7664530.txt`). Not covered by the one-step case (July, no precipitation in the step,
 no frozen soil, no glacier columns): opt_snf 2-5 and opt_gla 2 are inert there, opt_inf 2 changes only RUNSB.
 **No 48 h accuracy test against CPU WRF was run for stage 09** (future work: README.GPU.md, "What phase 20 did (Noah-MP ...)").
+
+Stages 07-09 are in production `7f5b7c88` (2026-10-01): B10 `65f32017` + these sources, byte identical to `65f32017`
+on the 5 km water case and on land with default options (`diagnostics/phase20_noahmp_runoff_20260929/records/install_7f5b7c88.txt`).
