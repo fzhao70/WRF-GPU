@@ -1,31 +1,264 @@
-# Running the GPU (OpenACC) build of this WRF tree
+# WRF-GPU development record
 
-This tree is WRF v4.8.0 with an OpenACC port of the EM dycore, four microphysics schemes
-(Kessler, WSM5, WSM6, WSM7), the revised MM5 surface layer, the full RRTMG longwave + shortwave
-radiation chain, periodic and specified lateral boundaries, three land surface models
-(thermal-diffusion slab, Noah, Noah-MP), the YSU PBL, and — since phase 16 — asynchronous
-execution of the dycore and the halo unpack. See the port table in [README.md](README.md) for
-which of those are tracked source and which are carried as patch files.
+Every phase of the OpenACC port, what each change did and what it measured, the rules a change must
+pass, and where each record lives. For the production state see
+[README_Current_States.md](README_Current_States.md); for configure, build, run and verify see
+[README_Build_Run.md](README_Build_Run.md) (its sections 1–7 are the ones this file held before
+2026-09-30, with the same numbers). Overview and GPU sizing: [README.md](README.md).
 
-**Two machines are in use and they are not interchangeable.** The port was developed on NCAR
-**Casper** (V100, `cc70`, `-tp=skylake`) and is now measured primarily on NCAR **Derecho**
-(A100, `cc80`, `-tp=zen3`). Sections below say which one they apply to. Everything here is
-written from the failures that actually happened, so do not skip the verification steps —
-several of them exist because the obvious check silently lies.
+## Acceptance rule (from 2026-09-27)
 
-For the upstream WRF model itself — registration, user support, citation and the public
-domain notice — see [README.md](README.md).
+A change may differ from the build before it by **at most
+1 ULP at first order** — the same inputs through one call, every output the call hands back to
+WRF — plus same-binary repeat identity and a 7-day PASS against the CPU reference. "Identical with
+FMA contraction off" plus a 7-day PASS is not enough: two such candidates (below) failed the
+per-call test by thousands of ULP.
 
-Current branch: `phase18_full_optimization`. Phases 14-16 took the 4xA100 ordinary step from 0.46448
-to 0.16269 s/step (**-64.98%**, directives only, bit identical); phase 17 (S2) and phase 18 then
-took the **mean step with radiation on from 0.29569 to 0.11719 s at 5 km**.
+**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** The per-call
+1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns
+to WRF).
 
-**Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`**, and apply
-the acceptance rule of 2026-09-27: at most **1 ULP at first order** (same inputs, one call, every
-output the call returns to WRF, measured with a double-call oracle), same-binary repeat identity,
-and a 7-day PASS against the CPU reference.
+## Performance by phase (4 x A100 per node, whole-step mean)
 
-## 0. Current performance status (2026-09-27, phase 18b)
+4 x A100 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. Phase 18b and phase 19
+are from one palindrome A/B per case (jobs 7624861, 7624862, 7624863); N16 from jobs 7621399-401;
+phase 20 (production `65f32017`, source B10: per-call managed allocations made persistent, 227 -> 0
+real allocations per step at 1 km) from palindrome A/Bs 7655975, 7655974, 7655976 (threshold 100):
+
+| case | phase-18 N16 | phase 18b | phase 19 | **current** (phase 20) | vs 18b | CPU (ifort, pristine) | GPU vs CPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250x250x60 | 0.16112 s | 0.11715 s | 0.08187 s | **0.07951 s** | **-32.1%** | 0.2143 s, 1 node | 1 GPU node **2.70x faster** |
+| 2.5 km, 500x500x60 | 0.32711 s | 0.23645 s | 0.16424 s | **0.16211 s** | **-31.4%** | 0.43278 s, 2 nodes | 1 GPU node **2.67x faster** than 2 CPU nodes |
+| 1 km, 1000x1000x60 | 1.0643 s | 0.8014 s | 0.6419 s | **0.4233 s** | **-47.2%** | 0.39676 s, 8 nodes | 1 GPU node 1.07x slower than 8 CPU nodes |
+| 1 km on **2 GPU nodes** (8 A100) | | | 0.32550 s | **0.27958 s** | | 0.39676 s, 8 nodes | **1.42x faster** than 8 CPU nodes |
+
+CPU column: Derecho CPU nodes (128 cores, 128 MPI ranks each), same case, same dt (40 / 20 / 8 s)
+and same window as the GPU A/B (40 / 40 / 20 simulated minutes from the start, first 3 steps
+dropped). 5 km is pristine WRF 4.8.0; 2.5 km and 1 km are pristine WRF 4.7.0 7-day runs
+(`/glade/derecho/scratch/srahimi/GPUTesting/{2.5km,1km}/em_real`, window taken from their
+`rsl.error.0000`). The 4.7.0 5 km run in the same place gives 0.21112 s over the same window, within
+1.5% of 4.8.0. The 1 km 8-A100 row is its own 20-minute run (phase 19: job 7629344; 4 A100 same script
+0.64412 s, job 7629345: 1.98x from 4 to 8 GPUs across 2 nodes; phase 20: job 7657664 on `65f32017`).
+Phase 20 is byte identical to phase 19 at all three resolutions and over the 5 km 7-day run (43/43
+wrfout); record in `diagnostics/phase20_whole_fix_20260929/RESULTS.md`.
+
+* The phase-19 build is **byte identical to phase 18b** at all three resolutions and over the 7-day
+  5 km run (43/43 wrfout, job 7624864); phase 18b is byte identical to N16, which passed the 7-day
+  verification against the CPU reference. The 7-day 5 km run took 1,448 s (18b 2,012 s; CPU node 3,482 s).
+
+## What phase 20 did: persistent per-call scratch (B10, 2026-09-29/30)
+
+Every automatic (per-call) array that made a real `cuMemAllocManaged`/`cuMemFree` per call under
+`-gpu=mem:managed` became module-level persistent scratch (allocated once, re-allocated only on a
+bounds change, `!$acc enter data create`, `data create` -> `data present`). 1 km rank-0 census:
+**227 -> 0 real allocations per step**. Areas: diffusion, advection, small/big-step and `module_em`
+scratch, lateral-boundary relaxation, `solve_em`'s `moist_tend`/`moist_old` (440 MB each at 1 km, via the
+registry-generated `inc/i1_decl.inc`; needs a full build), WSM6 balanced padded j-chunks, the PBL /
+shallow-cumulus / surface / radiation driver locals and the five RRTMG LW McICA arrays.
+
+| case | phase 19 (OVH) | phase 20 (B10) | peak GPU memory |
+| --- | ---: | ---: | ---: |
+| 5 km | 0.07935 s | 0.07951 s (+0.2%, noise) | 17.1 GB |
+| 2.5 km | 0.16078 s | 0.16211 s (+0.8%) | 22.8 GB |
+| 1 km | 0.6318 s | 0.4233 s (**-33%**) | 32.0 GB |
+| 1 km, 8 A100 (2 nodes) | 0.32550 s | 0.27958 s (-14%) | |
+
+Byte identical to phase 19 at all three resolutions (every wrfout `cmp`), repeat controls identical,
+5 km 7-day 43/43 wrfout identical. Installed as production `65f32017`. RAD4 (column-first SW solver
+inputs) was identical for 40 minutes but failed the 7-day identity (4/43 files): closed, not installed.
+Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09-30_PHASE20_HANDOFF.md`.
+
+## What phase 20 did (Noah-MP runoff options, 2026-09-29)
+
+Stages 07 and 08 are committed on `phase20_whole_fix` but **not built into production**: production
+`65f32017` (B10) carries Noah-MP carrier stages 01–06, and the install is deferred. Stage 09
+(`opt_tksno`, `opt_btr`, `opt_inf`, `opt_stc`, `opt_gla`, `opt_rsf`, `opt_snf`) is in progress.
+
+| step | change | gate | status |
+| --- | --- | --- | --- |
+| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | committed, not in production |
+| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
+| STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
+| opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | committed, not in production |
+
+Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
+(0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
+land columns. GPU Noah-MP is gated GPU-vs-GPU like every other module: it cannot be bit-identical to
+host Noah-MP because the host and CUDA fp32 math libraries differ (details below, "Noah-MP runoff
+options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both are
+GPU-capable after stages 07-08 (his custom `opt_som` does not exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+
+## What phase 19 did
+
+Every item byte identical; each A/B'd alone (5 km / 2.5 km mean step), then combined (COMB2).
+
+| step | change | 5 km / 2.5 km | status |
+| --- | --- | ---: | --- |
+| IPC | `acc_init` before `MPI_Init` (`main/module_wrf_top.F`). Open MPI enables its CUDA-IPC (NVLink) transport only if a CUDA context exists at `MPI_Init`; every halo had been staged through pageable host memory in 32 KB chunks | -21.1% / -20.1% | installed |
+| NMHOST | Noah-MP capability scan, 11 per-step tile copies and `ACC_*` zeroing on the device (they migrated 3.7 + 2.2 MB of managed pages per step); carrier stage 06 | -5.5% / -4.3% | installed |
+| YSU2 | phase-18 staged YSU plus a rounded `5*ust3`: the old 2-ULP `delta` was one FFMA contraction; oracle 0 ULP on all outputs; carrier `patches/ysu_staged_phase19/` | -3.4% / -7.4% | installed |
+| HALO | one fused pack/unpack kernel per exchange (RSL_LITE); MPI skipped for exchanges with no fields | -2.8% / -1.3% | installed |
+| RADCP | SW cloud optics per g-point | -0.3% / -0.2% | installed |
+
+Record: `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md` (plan: `PLAN.md` there).
+
+## What phase 18 did
+
+| step | change | 5 km mean step | status |
+| --- | --- | ---: | --- |
+| R-LW / R-SW | RRTMG LW and SW spread over g-points and layers | -36.7% (vs S2) | installed |
+| N8 | YSU scratch pool column-fastest | -3.9% | installed |
+| N16 | Noah-MP state and output maps + six surface-driver loops on the device together | -8.4% | installed |
+| HRD | Noah-MP zero-land tiles stop prefetching every input to the host each step; input-map accumulator/option loops and surface diagnostics on the device | -15.3% | installed |
+| CDD | ten `cal_deform_and_div` edge loops on the device (also fixes an N16 host/device ordering race) | -3.5% | installed |
+| SER | OpenACC sync queue merged into queue 1 (fixes the stream race behind phase-16 stage 2b), then batched routine-exit drains | ~-0.5% | installed |
+| RAD13 + H2 | LW descriptor-free wrappers, McICA setup and ozone interpolation on the device; the bit-identical clear-sky part of a fused SW solver | -5.7% (RAD13 alone); H2 a further -2.5%  | installed |
+| rejected | fused cloudy-sky SW solver (up to 4,068 ULP in `RTHRATENSW`), staged YSU kernel (`delta` 2 ULP), lagged host RRTMG (host contention +28.3%) | | documented, not installed |
+
+Record: `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md` (§12–13).
+
+Earlier phases, in one line each (all bit identical, directives only): phases 14–15 ported the
+host-only boundary/tendency routines and residual host touches (ordinary step 0.46448 -> 0.17637 s,
+-62%); phase 16 made the dycore and the halo unpack asynchronous (-7.5%); phase 17 ported the
+cumulus guard, `cal_cldfra1`, four radiation-driver loops and the McICA wrappers (-7.3% mean).
+
+## Noah-MP runoff options on land (carrier stage 07; not in production)
+
+Production is GPU-capable only for `opt_runsrf = opt_runsub = 3`; every other value runs host
+Noah-MP. Phase 20 ported all of `opt_runsrf`/`opt_runsub` 1–8 (and `opt_infdv` 1–3 with option 8) in
+track `diagnostics/phase20_noahmp_runoff_20260929/tracks/RUNOFF` (patch `RUNOFF.patch`, 24 files).
+Test: the 5 km domain with all ocean turned into land (`cases/land5km*`), one step from a 1-h host
+spin-up restart so both paths get identical inputs with water reaching the soil; reference is host
+Noah-MP in the same binary (`NOAHMP_GPU_FORCE_HOST=1`). GPU repeats are byte-identical and the host
+path is byte-identical to production.
+
+| option | GPU − host after one step, as a fraction of the option's own effect (vs 3/3) | verdict |
+| --- | --- | --- |
+| 1/1, 2/2, 4/4, 7/7 | ~1e-5 (SFROFF, UDROFF); SMOIS ≤ 4 ULP | same level as the default 3/3 port |
+| 5/5 MMF groundwater | ZWT ≤ 6 ULP; UDROFF ≤ 10 ULP | same level as the default 3/3 port |
+| **6/6 VIC** | **0.33** (SFROFF); SMOIS up to 121 ULP | **does not work: stays on the CPU path** (see below) |
+| **8/8 dynamic VIC** | **0.013**; SMOIS up to 34 ULP | ill-conditioned formula; 48 h: passes every field |
+
+**VIC surface runoff (`opt_runsrf = 6`) does not work on the GPU and must stay on the CPU path.**
+`NoahmpGpuCapable` returns false for it, so every tile with `opt_runsrf = 6` runs host Noah-MP.
+
+Reason: the upstream VIC formula (`RunoffSurfaceVicMod.F90`) is ill-conditioned in single precision.
+
+    RunoffSurface = Inflow*dt - SoilMoistTopMax + SoilMoistTop + SoilMoistTopMax * X**(1+b)
+    X = 1 - (WaterDepthInit + Inflow*dt) / WaterDepthMax
+
+`SoilMoistTopMax` and `SoilMoistTop` (water held in the top two soil layers) are ~0.1-0.2 m, while the
+runoff they produce is ~4e-8 m per step: the result is the difference of numbers ~10^6 times larger than
+itself. One fp32 ULP of a 0.1 m term is 7.45e-9 m, i.e. ~20% of the answer, so any 1-ULP difference in
+`X**(1+b)` becomes a 10-100% difference in the runoff. The GPU's `powf` (CUDA) and the host's (nvfortran
+x86) differ by 1 ULP in ~6% of inputs, so the GPU cannot reproduce the host VIC runoff, and the port
+cannot fix this without changing the science formula (an algebraic rewrite or fp64 for this expression).
+
+Measured (land5km_wet, phase 20):
+* one step from identical inputs: GPU-host surface-runoff difference = 33% of the VIC option's own
+  effect (median 10% per cell, max 944,004,843 ULP); soil moisture differs in 8,279 columns (121 ULP);
+* the differences are unbiased (50.7% GPU > host, mean ~0), occur only in columns with water reaching
+  the soil, and are spread over all 12 soil types - the signature of rounding, not of a wrong
+  parameter;
+* 48 h against the ifort CPU reference: VIC subsurface runoff (UDROFF) error is 2.27x its own 1-ULP
+  chaos floor, the only field of any option above 1.26x.
+
+**Why VIC and dynamic VIC have the largest error.** Not a port defect: the error comes from fp32 cancellation in the
+upstream formulas, which the GPU only exposes. VIC (`RunoffSurfaceVicMod`) computes
+
+    RunoffSurface = Inflow*dt - SoilMoistTopMax + SoilMoistTop + SoilMoistTopMax * X**(1+b)
+
+where each term is ~0.1 m (water in the top two soil layers) and the result is ~4e-8 m per step. One
+ULP of a 0.1 m term (~7e-9 m) is then ~20% of the answer, so the 1-ULP difference between the device
+and host `powf` in `X**(1+b)` becomes a 10% median (up to 100%) difference in surface runoff. Dynamic
+VIC has the same structure (`RunoffSatExcessDynamicVic`: `DepthY − Wmax/(b+1)·[(1−W0/Wmax)**(b+1) −
+(1−W/Wmax)**(b+1)]`, a difference of two nearly equal powers). The measured differences behave
+like rounding, not like a plumbing bug: they are unbiased (50.7% GPU > host, mean ≈ 0), appear only
+in cells with surface water input, and are spread over all 12 soil types (a wrong parameter would
+bias the sign or pick out soil types). In fp32 the host answer is itself noise at this level: any
+change of compiler, FMA contraction or libm moves it by the same amount. Making these two options
+pass would need an algebraic rewrite of the upstream formula (or fp64 for it), i.e. a science-code
+change; until then keep 6 and 8 on the host path.
+
+**Why 1/1, 2/2, 4/4, 7/7 and 5/5 are not exact either.** Mostly inherited: the runoff routines get
+inputs that already differ because the default GPU Noah-MP energy/canopy part is not bit-identical
+to host (same mechanism as the 2026-09-05 G1 oracle: canopy-solver iteration count and FMA
+contraction). In the one-step test, 74–100% of the cells where a runoff field differs also differ in
+transpiration, soil evaporation, canopy evaporation or canopy/ground temperature (e.g. 5/5: 531 of 610
+ZWT cells). In the remaining cells the runoff routines' own arithmetic adds ≤ 1–3 ULP (7/7 SFROFF:
+17 ULP in 11 cells).
+
+**"Water table 6 ULP"** means the water-table depth ZWT itself (opt 5, MMF). It differs in 610 of
+62,001 columns, all with the water table 2.4–3.0 m deep (just below the 2 m soil column, where soil
+and aquifer exchange water); one ULP there is 2.4e-7 m, so the maximum difference is 1.4e-6 m
+(1.4 µm) after one step. The derived recharge RECH differs at the same cells (≤ 1e-4 mm, large ULP
+counts only because RECH is near zero).
+
+**Why the GPU Noah-MP is not bit-identical to host Noah-MP (and why other modules never showed it).**
+The host path uses nvfortran's x86 single-precision math library, the GPU path CUDA's; they differ
+(and neither is correctly rounded): exp/log/log10/atan/tanh/cos/acos differ by 1–3 ULP in 0.2–45%
+of inputs (`ulp_probe/`), with FMA on or off. A bit trace of one column shows host and GPU identical
+up to `CanopyRadiationTwoStream`, whose first `log` differs by 2 ULP; the iterative canopy energy
+solver then turns that into ~270 ULP in TSK within the same call. Other modules were gated GPU
+against GPU (same library on both sides) and verified against the CPU over 7 days, never bit-matched
+to host. Decision (2026-09-29): keep CUDA math and gate Noah-MP the same way.
+
+**Gate and verification of the runoff options** (binary `37ca457d`):
+- all-water 5 km production case byte-identical to production in all 279 variables; 3/3 on land
+  byte-identical to production; GPU repeats byte-identical;
+- 48 h on the wet land case against the pristine WRF 4.8.0 CPU reference (ifort, 128 ranks, same
+  Noah-MP source and tables): PASS if RMSE(GPU−CPU) ≤ 1.10 × max(3/3 value, the option's own
+  1-ULP chaos floor). T2, TSK, QFX, ACHFX, RAINNC, CANWAT, Q2 pass for every option and dynamic VIC
+  passes every field. 10 fields are at 1.11–1.26× a single-realization floor. The one outlier is
+  VIC subsurface runoff (UDROFF 2.27× floor, 0.8% of the option's effect), the cancellation above.
+
+Detail: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md` and `verify48/verify48_result.txt`.
+
+## Upstream WRF defects found and fixed here
+
+These are bugs in stock WRF v4.8.0, surfaced by gates built for the port. Each fix changes
+behaviour **only where upstream was undefined**.
+
+**1. The YSU wrapper writes uninitialized memory into `RQCBLTEN` / `RQIBLTEN`**
+(`phys/module_bl_ysu.F`). `qctnp`/`qitnp` are written only inside `if(f_qc)`/`if(f_qi)`, but the
+wrapper scatters its never-initialized staging arrays into the tendencies unconditionally, so any
+configuration without cloud water or cloud ice (e.g. Kessler, `em_tropical_cyclone`) receives stack
+garbage (observed `0x000000000E304230` where 0.0 was expected). Fix: zero the qc/qi staging before
+the call in both the GPU and host paths. Found by `phys/ysu_gpu_oracle/run_wrapper_oracle.sh`.
+
+**2. `get_pblh` can read past the top of the column** (`phys/physics_mmm/bl_ysu.F90`). The
+lowest-500 m search `do while (zw1d(k) .le. 500.)` has no upper bound. Fix: `if (k .ge. kte) exit`,
+which preserves every column that terminated normally before.
+
+**3. Restarted Noah-MP MMF runs divide by zero** (`phys/noahmp/drivers/wrf/NoahmpInitMainMod.F90`).
+`STEPWTD` (steps between lateral groundwater calls) is set only inside the cold-start branch and is
+not in the restart file, so any `opt_runsub = 5` run started from a restart dies at the first step in
+`module_first_rk_step_part1` (`mod(itimestep, STEPWTD)`), on host and GPU alike. Fix: set it outside
+the restart guard. Fixed in the phase-20 track only (not yet in the carrier).
+
+## Records by phase
+
+[README_Build_Run.md](README_Build_Run.md) (build, run, verify — read it before running anything),
+[UNIVERSAL_PORT_GATE.md](project_docs/reviews/UNIVERSAL_PORT_GATE.md) (what a port must prove),
+[BENCHMARKS.md](project_docs/BENCHMARKS.md) (how to measure without fooling yourself),
+`phase0/PROJECT_LOG.md` (the whole port history).
+
+| Phase | Record |
+| --- | --- |
+| 14–15 — host-only BC/tendency routines, UVM fault attribution | `diagnostics/phase14_hotspot_20260917/RESULTS.md`, `diagnostics/phase15_uvm_attrib_20260918/PORT_RESULTS.md` |
+| 16 — asynchronous execution | `diagnostics/phase16_async_overlap_20260919/RESULTS.md` |
+| 17 — three resolutions, surface-driver port | `diagnostics/phase17_surface_driver_port_20260920/SESSION_2026-09-22_PHASE17.md`, `real_case_{5km,2.5km}_derecho_4a100/VERIFICATION.md` |
+| 18 — full optimization | `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`, `SESSION_2026-09-27_PHASE18B_HANDOFF.md` |
+| 19 — idle-time optimization (IPC, NMHOST, YSU2, HALO, RADCP, OVH) | `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md`, `PLAN.md` |
+| 20 — persistent per-call scratch (B10, production `65f32017`) | `diagnostics/phase20_whole_fix_20260929/RESULTS.md`, `SESSION_2026-09-30_PHASE20_HANDOFF.md` |
+| 20 — Noah-MP runoff options on land | `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md` |
+
+Only markdown records and small result packets under `diagnostics/` are tracked; run trees,
+binaries and profiles are not (see `.gitignore`).
+
+---
+
+## 0. Performance status at phase 18b (2026-09-27, historical)
 
 Real case, specified BCs, **4 x A100 (Derecho)**, `radt=5` min, radiation on, adaptive dt (40 s cap
 at 5 km). Palindrome A/Bs in one job; record
@@ -46,7 +279,7 @@ each step; accumulator/option loops and surface diagnostics on the device), CDD 
 `cal_deform_and_div` edge loops on the device), SER (OpenACC sync queue merged into queue 1, then
 batched routine-exit drains), RAD13 (LW descriptor-free wrappers, McICA setup and ozone on the
 device) and H2 (the 0-ULP clear-sky part of a fused SW solver). The 1 km row needs
-`NVCOMPILER_ACC_POOL_THRESHOLD` (section 4e).
+`NVCOMPILER_ACC_POOL_THRESHOLD` (README_Build_Run.md §4e).
 
 **Against the CPU, 5 km, same case and window:** pristine WRF 4.8.0, ifort, 128 ranks, mean 0.2143 s.
 4 x A100 is **1.83x faster on the mean step** (it was 1.22x at phase-18 HEAD, and the CPU node was
@@ -239,408 +472,3 @@ same case, with radiation then 55.6% of a 27-step window — is superseded by se
 It remains the correct account of *that* tree on *that* machine.
 
 ---
-
-## 1. Environment
-
-**Derecho, A100 — the machine the current numbers come from.**
-
-```bash
-module purge
-module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3
-export NETCDF_classic=1
-export WRFIO_NCD_LARGE_FILE_SUPPORT=1
-export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:${LD_LIBRARY_PATH:-}"
-export WRF_GPU_ARCH=a100        # selects cc80 / -tp=zen3 in arch/configure.defaults
-export OMP_NUM_THREADS=1
-export NVCOMPILER_ACC_POOL_THRESHOLD=100   # required at 1 km, neutral elsewhere; see 4e
-ulimit -s unlimited
-```
-
-**Casper, V100 — the machine the port was developed on.**
-
-```bash
-module purge
-module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
-export NETCDF_classic=1
-export WRF_GPU_ARCH=v100        # selects cc70 flags in arch/configure.defaults
-ulimit -s unlimited
-```
-
-The full Derecho environment, including the `unset`s that stop a stray profiling variable from
-silently changing a timing run, is `real_case_multires_derecho_build/environment.sh`; every arm's
-`environment.sh` is a **symlink** to it (edit the target; `sed -i` on a link replaces it with a
-copy). Source that file rather than retyping it.
-
-**GPU architecture and the CUDA pin.** Both targets must pin the CUDA version:
-`-gpu=cuda12.9,cc80,lineinfo,mem:managed` on A100, `-gpu=cuda12.9,cc70,lineinfo,mem:managed` on
-V100. **CUDA 13 dropped cc70 support** — if the compile dies with an unsupported-arch error
-after an nvhpc upgrade, that is why. On A100 the pin exists for a different reason: nvhpc/25.9
-defaults to CUDA 13.0, which is newer than the Derecho driver is guaranteed to support and would
-also move the toolkit away from the V100 reference. `-tp` takes a single value — `zen3` for the
-Derecho Milan hosts, `skylake` for the Casper V100 nodes.
-
-`nvhpc/25.9` is the same physical install on both machines (shared GLADE path), so the compiler
-is not a variable between them. The MPI and netcdf builds are machine-native and are.
-
-For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
-This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU
-and AMD Zen 4 host CPU. OpenACC and single precision remain enabled. NVHPC can
-generate this code on a CPU node; a GPU allocation is needed for execution.
-Use a separate, clean build when changing architectures, and use `em_real` as the
-compile target for the supplied real case. The `phase13_real_case_1/` scripts
-explicitly select V100. The separate [L40 case](phase13_real_case_1_l40/README.md)
-provides `build_l40.pbs` to compile on an L40 node and `run_l40.pbs` to run with
-one L40 plus one I/O rank. L40 execution has not yet been validated for this model.
-
-**Managed memory is load-bearing.** The build uses `-gpu=mem:managed`; all WRF state lives in
-managed allocations and host↔device movement is by page fault. Unported (host) physics simply
-works — it faults pages back. Do not add `!$acc declare create` to data the host also writes
-between kernels: that creates a *second*, separate device copy and the kernel reads stale data
-(this exact bug produced `CUDA_ERROR_LAUNCH_FAILED` in the LW port).
-
-## 2. Configure
-
-```bash
-./configure          # choose 86 (NVHPC OpenACC GPU, dmpar), nesting 1
-```
-
-The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) emits a GPU TARGET
-SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at build time
-(`a100` | `v100` | `l40` | `portable`, **default `v100`**). The menu label lists
-A100/V100/L40; choose the GPU with the environment variable. The `portable` option
-retains its generic CPU target and combined cc70/cc80 device code for V100/A100.
-
-Since the commit that added this section, everything that used to need hand-patching after
-`./configure` is generated automatically (the switch block lives in `arch/configure.defaults`;
-the netcdf `lib64` path and the `-lnetcdf` detection fix live in `arch/Config.pl` and
-`configure`). After any configure, verify rather than patch:
-
-```bash
-grep -c 'WRF_GPU_ARCH' configure.wrf          # >0: switch block present
-grep 'lnetcdff -lnetcdf' configure.wrf        # BOTH libraries on the link line
-```
-
-If either check fails on a future WRF version bump, the reference is
-`phase0/configure.wrf.known-good-v100`. `external/io_netcdf/makefile` carries its own
-`-L$(NETCDFPATH)/lib64` in-tree.
-
-## 3. Build
-
-```bash
-./compile -j 1 em_les > compile.log 2>&1
-```
-
-**`-j 1` is mandatory for a full build.** WRF's build races on `.mod` files at `-j > 1`
-(`NVFORTRAN-F-0004-Unable to open MODULE file ...`). Incremental single-file rebuilds are safe
-to run in parallel with nothing.
-
-### 3a. VERIFYING the build — rc=0 is NOT a build check
-
-Three independent things have each produced a "successful" build that was broken:
-
-1. **The makefile swallows NVVM backend failures** (`Error 2 (ignored)`), so `./compile`
-   returns 0 with no object produced. An NVVM failure is neither an `NVFORTRAN-S-` nor `-F-`
-   diagnostic, so grepping severities also misses it.
-2. **The build passes `-w`**, which hides warnings that matter — e.g. `NVFORTRAN-W-1054`
-   (module variable used in an acc routine without `declare create`), which means the device
-   code reads garbage while compiling "clean".
-3. **A partial link can still produce an exe** — a wrf.exe ~6 MB smaller than usual came from
-   a `libwrflib.a` missing the entire phys directory.
-
-So after every build, check ALL of:
-
-```bash
-grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' compile.log   # MUST be 0
-ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o           # objects EXIST
-ls -l main/wrf.exe main/ideal.exe                                    # exes exist; wrf.exe ~78 MB
-```
-
-For any change to an OpenACC file, also recompile that one file by hand **without `-w`** and
-require zero `NVFORTRAN-W` (the command line is in `phase0/SESSION_2026-08-05_HANDOFF.md` §5).
-
-## 4. Running — the two things that silently void a run
-
-### 4a. `LD_LIBRARY_PATH` needs lib64 too
-
-```bash
-export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
-```
-
-Without `lib64` the exe dies at load with **exit code 127** and no error text in rsl.
-
-### 4b. EVERY multi-rank run must go through `gpu_bind.sh`
-
-```bash
-mpiexec -n 4 /path/to/phase0/gpu_bind.sh ./wrf.exe
-```
-
-`gpu_bind.sh` is two lines — it maps each MPI rank to its own GPU via
-`CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK`. **This build has no internal binding**
-(the `acc_set_device_num` block in `module_wrf_top.F` is behind `#ifdef _ACCEL`, which is not
-defined), so without the wrapper **all ranks share GPU 0**. Measured cost of forgetting it:
-2.8× slower (205.8 vs 72.3 s radiation calls), with `nvidia-smi` showing one GPU at 32 GB and
-the rest at 9 MiB. It voided a whole session of measurements once. Check `nvidia-smi` early in
-any long run: all GPUs should show similar memory.
-
-### 4c. PBS templates
-
-**Derecho, 4 x A100.** A Derecho GPU job is allocated a **whole 4-GPU node whatever it asks
-for**, so any GPU job there holds the node privately — which is why the phase-14/15/16 A/B
-measurements are trustworthy without a separate exclusivity check. The working scripts are
-`real_case_5km_derecho_4a100/build_a100.pbs` (build, on a CPU node in `cpudev` — nvfortran
-emits cc80 without a GPU present) and `run_a100.pbs` (run, in `gpu`). Use them; the sketch is:
-
-```bash
-#PBS -A <GPU project code>
-#PBS -q gpu
-#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4
-source <case>/environment.sh
-cd <rundir>
-mpiexec -x NVCOMPILER_ACC_POOL_THRESHOLD -n 5 <case>/gpu_bind_pbs.sh ./wrf.exe   # 4 compute (2x2) + 1 quilting rank
-```
-
-On Derecho add `#PBS -l job_priority=premium` (charge factor 1.5) to shorten queue waits; it cannot
-be changed with `qalter` once a job is queued.
-
-The quilting rank shares the first compute GPU — it still needs a CUDA context in this
-managed-memory build.
-
-**Casper, 4 ranks / 4 V100.**
-
-```bash
-#PBS -q casper
-#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=300GB:gpu_type=v100_8way
-module purge; module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
-export NETCDF_classic=1
-export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
-ulimit -s unlimited
-cd <rundir>
-mpiexec -n 4 <phase0>/gpu_bind.sh ./ideal.exe
-mpiexec -n 4 <phase0>/gpu_bind.sh ./wrf.exe
-```
-
-Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the GPU project
-code. RRTMG runs need `ozone_plev.formatted`, `CAMtr_volume_mixing_ratio*` etc. linked into the
-run directory or WRF aborts with `FIO-F-209` before step 1.
-
-### 4d. YSU device malloc heap — SUPERSEDED 2026-09-16 by the YSU scratch pool
-
-**This requirement is gone for binaries built after commit `7e0c0d89f`.** `bl_ysu_col`'s
-automatic arrays now live in a pre-allocated, device-resident pool
-(`phys/module_ysu_gpu_workspace.F`), so the routine performs **no device allocation at all**:
-62/62 reachable `malloc`/`free` sites -> 0/0, verified by disassembling the linked executable.
-`NVCOMPILER_ACC_CUDA_HEAPSIZE` no longer needs raising for YSU. Setting it anyway is harmless.
-
-Measured on the 250x250x60 real case, 4xV100, 30 steps, fixed dt=40 s, same node, comparing a
-binary WITHOUT the pool against one WITH it and nothing else changed:
-
-| | mean s/step | median | min |
-|---|---:|---:|---:|
-| before (automatic arrays) | 18.784 | 18.206 | 17.918 |
-| after (pooled scratch) | **1.155** | **0.577** | **0.568** |
-| | **16.3x** | **31.6x** | **31.5x** |
-
-History (kept because the failure mode is still worth recognising if the pool is ever
-bypassed): before the pool, YSU carried ~56 automatic `(kts:kte)` arrays into an
-`!$acc routine seq` call chain. NVHPC allocated those from the device malloc heap, default
-8 MiB, and exceeding it aborted with
-
-```
-Accelerator Fatal Error: cuStreamSynchronize returned error 719
-(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
-```
-
-which names neither YSU nor the heap; the real message appeared only under CUDA-GDB as
-`DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`. Raising the CUDA
-thread stack did not help. If you ever see error 719 from a PBL kernel again, that is the
-mechanism. The old workaround was:
-
-```bash
-export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
-```
-
-Two limits of the pool, stated because neither is fixed:
-- the host/BEP path passes `islot=1`. That is safe only while OpenMP is disabled
-  (`configure.wrf` lines 129-131 commented out). Enabling OMP needs thread-local slots.
-- `phys/physics_mmm` is an UNINITIALISED submodule, so the `bl_ysu.F90` half of this change is
-  invisible to the root repo and is destroyed by any submodule init/update. The durable copy
-  is `patches/ysu_gpu_workspace/` — re-apply it after any submodule operation.
-
-### 4d-old. (the original text, retained above)
-
-Any run of a binary containing an UNPOOLED YSU build MUST set:
-
-```bash
-export NVCOMPILER_ACC_CUDA_HEAPSIZE=${NVCOMPILER_ACC_CUDA_HEAPSIZE:-268435456}   # 256 MiB
-```
-
-`bl_ysu_col` carries ~56 automatic `(kts:kte)` arrays into an `!$acc routine seq`
-call chain, and the wrapper privatises ~28 more per column. NVHPC allocates those
-through the **device malloc heap**, whose default is 8 MiB. Exceeding it aborts with:
-
-```
-Accelerator Fatal Error: cuStreamSynchronize returned error 719
-(CUDA_ERROR_LAUNCH_FAILED): Launch failed (often invalid pointer dereference)
-```
-
-which names neither YSU nor the heap. The real message only appears under CUDA-GDB:
-`FATAL ERROR: DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`.
-Raising the CUDA **thread stack** does not help — 16 KB, 32 KB and 128 KB all failed.
-
-256 MiB was verified sufficient at 201x201x21 on a V100-32GB (`em_tropical_cyclone`,
-job 5899848); 64 and 128 MiB failed. It is **one heap per device context, not per
-thread**, so the cost is small. The requirement scales with resident threads x
-per-thread automatics, so **256 MiB is not established for larger domains** —
-if a bigger case dies with error 719, raise this before suspecting the port.
-
-No previously ported scheme needed this: sfclayrev and the others pass scalars into
-their per-column routines and carry almost no automatic storage.
-
-### 4e. `NVCOMPILER_ACC_POOL_THRESHOLD` — required at 1 km
-
-Under `-gpu=mem:managed`, `advect_scalar_pd` and `horizontal_diffusion_s` allocate large automatic
-scratch arrays on every call. While the NVHPC runtime's memory pool serves them their pages are
-already on the GPU; at 1 km on A100 40 GB the run's footprint (~31 GB) is above the pool's default
-threshold, so from step 4 the pool returns them to `cuMemAllocManaged`/`cuMemFree` and every
-kernel first-touches fresh pages. On the phase-18 HEAD binary (job 7602402):
-
-| threshold | default | 80 | 90 | 95 | 100 | 200 |
-|---|---:|---:|---:|---:|---:|---:|
-| 1 km ordinary s/step | 3.462 | 1.196 | 1.195 | 1.196 | 1.197 | 3.462 |
-| peak GPU memory, GB of 40 | 31.3 | 31.4 | 31.4 | 31.5 | 32.7 | 31.3 |
-
-Output is byte-identical for every value, 200 is silently ignored, 2.5 km gains -0.82% and 5 km
-nothing. Production sets **100** in the shared `environment.sh` and forwards it with `mpiexec -x`.
-The variable is undocumented; the threshold is a share of device memory, so re-measure on any
-other GPU (`real_case_multires_derecho_build/README.md`, "GPU memory pool").
-
-## 5. Correctness gates
-
-```bash
-bash phase0/harness/regress_correct.sh <label> <path/to/wrf.exe> <path/to/ideal.exe>
-```
-
-Runs six cases: `dry1step dry100 kesshort kessler radshort radcloud` (100³, 4 ranks, bound).
-How to read them — **the PASS/FAIL word is not the signal**:
-
-- The four non-radiation cases must reproduce the current reference vector EXACTLY for any
-  order-preserving change.
-- `radshort`/`radcloud` print FAIL against a stale 1e-6 tolerance regardless; judge them by
-  diffing **all ~74 per-field rows against the PREVIOUS step's own gate log**, not against a
-  remembered vector (a stale reference vector in the handoff once made a correct change look
-  like a regression for a whole step).
-- Once a change moves arithmetic onto the device, bit-identity is impossible (FMA contraction);
-  the bar becomes magnitude: ~1e-12 relative is noise, near 1e-6 on radiation fields is a
-  defect. SWDOWN's agreement with the independent host reference (~1e-5) is the anchor.
-
-**Known blind spots of the gates** (things they cannot catch, learned the hard way):
-uniform-surface cases hide per-column scalar bugs (`tbound`); 100³ gives ncol=50, so
-launch-shape bugs that need ncol≈200 pass the gates and crash at 400³ — **smoke-test any
-launch-shape change at 400³**; and RAINNC is identically zero in some cases, so those paths are
-simply not exercised.
-
-### 5a. Noah-MP options that must stay on the CPU path
-
-**VIC surface runoff (`opt_runsrf = 6`) does not work on the GPU and must stay on the CPU path.**
-`NoahmpGpuCapable` returns false for it, so every tile with `opt_runsrf = 6` runs host Noah-MP.
-
-Reason: the upstream VIC formula (`RunoffSurfaceVicMod.F90`) is ill-conditioned in single precision.
-
-    RunoffSurface = Inflow*dt - SoilMoistTopMax + SoilMoistTop + SoilMoistTopMax * X**(1+b)
-    X = 1 - (WaterDepthInit + Inflow*dt) / WaterDepthMax
-
-`SoilMoistTopMax` and `SoilMoistTop` (water held in the top two soil layers) are ~0.1-0.2 m, while the
-runoff they produce is ~4e-8 m per step: the result is the difference of numbers ~10^6 times larger than
-itself. One fp32 ULP of a 0.1 m term is 7.45e-9 m, i.e. ~20% of the answer, so any 1-ULP difference in
-`X**(1+b)` becomes a 10-100% difference in the runoff. The GPU's `powf` (CUDA) and the host's (nvfortran
-x86) differ by 1 ULP in ~6% of inputs, so the GPU cannot reproduce the host VIC runoff, and the port
-cannot fix this without changing the science formula (an algebraic rewrite or fp64 for this expression).
-
-Measured (land5km_wet, phase 20):
-* one step from identical inputs: GPU-host surface-runoff difference = 33% of the VIC option's own
-  effect (median 10% per cell, max 944,004,843 ULP); soil moisture differs in 8,279 columns (121 ULP);
-* the differences are unbiased (50.7% GPU > host, mean ~0), occur only in columns with water reaching
-  the soil, and are spread over all 12 soil types - the signature of rounding, not of a wrong
-  parameter;
-* 48 h against the ifort CPU reference: VIC subsurface runoff (UDROFF) error is 2.27x its own 1-ULP
-  chaos floor, the only field of any option above 1.26x.
-
-Detail and all other runoff options: README.md "Noah-MP runoff options on land" and
-`diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
-
-## 6. Measuring performance
-
-Protocol that survives this cluster's variability:
-
-- **Never compare timings across jobs.** Node-to-node variation once manufactured a convincing
-  +9.1% regression that did not exist. Run both binaries **A-B-B-A interleaved in ONE job on
-  ONE node**, and read A1-vs-A2 / B1-vs-B2 first — that spread is the noise floor; only a gap
-  larger than it is real. Template: `phase0/rad_ab_sw45.pbs`; the phase-18 harness is
-  `diagnostics/phase18_full_optimization_20260923/measure/ab/ab_job.pbs` (palindrome, any number of
-  `bin:` / `nml:` / `env:` arms, whole-wrfout identity check). Every phase-14/15/16 number in
-  section 0 was taken this way; phase 15 action 3's two clean passes both returned 0.17637, a
-  repeat span of zero at five decimal places, against an effect of 0.0418.
-- **A race can pass a single comparison by luck.** Since phase 16 the comparison set also
-  includes **candidate against itself**, and an A-vs-A control so that a null result cannot be
-  the test failing to detect anything. That is what caught stage 2b: two runs of the same
-  binary differed in 57 variables.
-- **`WRF_PROF_SYNC=1` before trusting any per-section timer on an async binary.** It drains the
-  device at every clock read. On a binary with zero `async` clauses, drain ON and OFF agree to
-  +0.12% on the total, which is what makes the instrumented numbers comparable across the async
-  port. `diagnostics/phase16_async_overlap_20260919/STAGE0_RESULTS.md`
-- Parse `rsl.out.0000`'s `Timing for main` lines and split ordinary from radiation steps by
-  magnitude. Record peak GPU memory per device from `nvidia-smi` — an unbalanced pattern means
-  the binding failed.
-- `radt` is in **minutes**. At `radt=5` and `dt=40` s, radiation fires every 7.5 steps, which is
-  the split used throughout section 0.
-- **Size work with time, rank causes with faults.** Phase 13 measured a group accounting for
-  55.3% of GPU page faults and got 3.6% of runtime for it. Phase 14 saw the reverse: the five
-  ported routines gave up 0.10589 s of their own cost and the step fell 0.15981 s, because the
-  host loops had been dragging pages the next kernel dragged back. Page-fault rankings predict
-  direction, not magnitude, in either direction.
-- **`-Minfo` cannot settle whether a data clause fires.** "implicit copyout(...) [if not already
-  present]" is decided at runtime. Only an `NVCOMPILER_ACC_TIME` dump, with the previous binary
-  as the control, answers it — that is how phase 14 proved the `rfield`/`rscalar` staging moved
-  zero bytes and how phase 15 proved an unbounded `copy` on three `IF(PRESENT(...))` arrays
-  never fires.
-- **Time every refactor, including "pure enabling" ones.** A bit-identical gate says nothing
-  about cost: three enabling commits once stacked into a 2.8× radiation-call regression before
-  anything was timed.
-
-Historical reference numbers (Casper, 400³/4 ranks, per radiation call): host everything 87.8 s
-→ LW ported 72.9 s → SW ported (`91d9da6`) **68.3 s**; ordinary step ~0.48 s. These predate the
-RRTMG column port and the A100 move; section 0 is the current picture.
-
-## 7. Where the detail lives
-
-**Start with phase 18:** `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`
-— the literature survey (§1-9), what was measured (§10-12), the idle-time attribution on the
-current binary (§12.5) and every lever measured away. It supersedes the ranking in the older
-records below.
-
-**If you are here to make the ordinary step faster**, the standing candidates and everything
-already measured away before phase 18 are in `diagnostics/phase16_async_overlap_20260919/` — `RESULTS.md` for
-the state, `PLAN.md` for the design, `PROBE_RESULTS.md` for what MPI idle is actually made of,
-and `STAGE2B_RESULTS.md` / `stage3/NOTES.md` for the two things not to build speculatively.
-
-**If you are here to make radiation faster**, start with
-`diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md` (the A100 profile and its two
-addenda) and `diagnostics/rrtmg_v100_port_20260917/PLAN.md` with the per-candidate
-`candidates/*/RESULTS.md`. Both record what was tried and rejected, with the measurement, so you
-do not repeat it. `project_docs/reviews/RRTMG_GPU_DIAGNOSIS.md` is the older structural audit of
-the host/device boundary and `phase0/RRTMG_OPTIMIZATION_PLAN.md` the older consolidated plan;
-both predate the column port.
-
-**If you are here to port another host routine**, the method is in
-`diagnostics/phase15_uvm_attrib_20260918/PORT_RESULTS.md`: profile with Nsight, resolve the
-unified-memory fault instruction pointers back to source lines, and port what the faults name.
-`diagnostics/phase14_hotspot_20260917/RESULTS.md` and `PORT_REPORT.md` are the same method one
-phase earlier.
-
-- `project_docs/reviews/UNIVERSAL_PORT_GATE.md` — what a port must prove before it lands.
-- `phase0/SESSION_2026-08-05_HANDOFF.md` — per-phase measurements, every trap with its
-  evidence, and §29 on the reverted 6a–6c g-point attempt.
-- `phase0/PROJECT_LOG.md` — the whole port history.
-- `git log` — each commit message carries its design rationale, its measurement, the repeat
-  span it was judged against, and the defects found. That is the primary record; these files
-  summarise it.
