@@ -1,10 +1,10 @@
-# ADVF2: in-kernel face fluxes for 5th-order advection (NOT INSTALLED)
+# ADVF2: in-kernel face fluxes for 5th-order advection (applied to dyn_em/ 2026-10-01)
 
-`module_advect_em.patch` changes `dyn_em/module_advect_em.F` (HEAD version, identical to production B10 sources).
-It is kept here as a carrier, not applied to `dyn_em/`, so a production source refresh from HEAD does not pick it up.
-Install is deferred (2026-09-30) until the Cray MPICH tests and the Noah-MP production chain finish.
+`module_advect_em.patch` was applied to `dyn_em/module_advect_em.F` on 2026-10-01 (commit after 801789522); the patch
+is kept as the record of the change against the B10 source. The production binary is NOT rebuilt here: the next
+production build picks it up from HEAD and must be A/B checked against the production binary before staging.
 
-    patch -p1 < patches/advf_inkernel_flux/module_advect_em.patch     # from the WRFV4.8.0 root
+    # already applied; to re-apply on a B10-era source: patch -p1 < patches/advf_inkernel_flux/module_advect_em.patch
     sha256sum dyn_em/module_advect_em.F                               # 700515b18452aa60...
 
 ## What it changes
