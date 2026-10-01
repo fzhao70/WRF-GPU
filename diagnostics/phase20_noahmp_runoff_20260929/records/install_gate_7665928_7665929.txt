@@ -1,0 +1,17 @@
+# stage-09 production install gate, Thu Oct  1 12:44:19 AM MDT 2026
+7f5b7c88dff9cbf6c20874fd2708180c4346102c7a9e87233dc170548b861686  wrf.exe
+01b876fd38d4fceab87324511855a4d761f76b3b508ffb71f67c710afde56aae  real.exe
+wrf.exe: OK
+real.exe: OK
+water_b10                rc=0 success=1 wall=22s steps=60
+water_new                rc=0 success=1 wall=21s steps=60
+land_b10                 rc=0 success=1 wall=20s steps=1
+land_new                 rc=0 success=1 wall=18s steps=1
+land_opts                rc=0 success=1 wall=18s steps=1
+water new vs B10:
+  1 file(s) identical
+land  new vs B10:
+  DIFFER: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/cases/land5km_wet_rst33/runs/7665929/land_new/wrfout_d01_2020-07-15_01_00_00
+land  new vs OPTS:
+  1 file(s) identical
+GATE FAILED: nothing staged; arms stay on 65f32017 with HOLD_BINARY

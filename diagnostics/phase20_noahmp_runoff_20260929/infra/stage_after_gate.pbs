@@ -1,0 +1,42 @@
+#!/bin/bash
+#PBS -N p20_stage
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=4GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/logs/stage_after_gate.pbs.log
+# Stage-09 production install, deferred: stage the new production binary into the nine arms only if
+# (1) the build finished (build.ok), (2) the install gate is byte identical (water: new == B10 65f32017;
+# land one step, defaults: new == B10 == OPTS track), and (3) it runs after the phase-21 jobs (PBS dependency).
+# Removes only the HOLD_BINARY files the Noah-MP session created (their text names it).
+#   qsub -W depend=afterany:<gate jobs>:<phase-21 jobs> -v WJOB=<water job>,LJOB=<land job> infra/stage_after_gate.pbs
+set -uo pipefail
+P20=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0; MB=$ROOT/real_case_multires_derecho_build
+: "${WJOB:?}" "${LJOB:?}"
+REC=$P20/records/install_gate_${WJOB}_${LJOB}.txt
+{
+echo "# stage-09 production install gate, $(date)"
+cat $MB/bin/SHA256SUMS
+ok=1
+[[ -s $MB/bin/build.ok ]] && (cd $MB/bin && sha256sum -c SHA256SUMS) || { echo "no successful build"; ok=0; }
+same() { local a=$1 b=$2 n=0 f; for f in "$a"/wrfout_d01_*; do [[ -f $f ]] || { echo "  no wrfout in $a"; return 1; }
+         cmp -s "$f" "$b/$(basename "$f")" || { echo "  DIFFER: $f"; return 1; }; n=$((n+1)); done; echo "  $n file(s) identical"; }
+W=$P20/cases/water5km/runs/$WJOB; L=$P20/cases/land5km_wet_rst33/runs/$LJOB
+for r in $W/job.log $L/job.log; do grep -E 'rc=' $r || { echo "missing $r"; ok=0; }; done
+echo "water new vs B10:"; same $W/water_new $W/water_b10 || ok=0
+echo "land  new vs B10:"; same $L/land_new $L/land_b10 || ok=0
+echo "land  new vs OPTS:"; same $L/land_new $L/land_opts || ok=0
+if [[ $ok -eq 1 ]]; then
+  echo "GATE PASS: staging"
+  for h in $ROOT/real_case_*_derecho_*a100/HOLD_BINARY; do
+    grep -q 'created by the Noah-MP session' "$h" && rm -f "$h" && echo "  released $h"
+  done
+  bash $MB/stage_bins.sh
+else
+  echo "GATE FAILED: nothing staged; arms stay on 65f32017 with HOLD_BINARY"
+fi
+} > "$REC" 2>&1
+cat "$REC"

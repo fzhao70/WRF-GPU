@@ -1,0 +1,17 @@
+# Production install of Noah-MP carrier stages 07-09 (2026-10-01)
+binary  wrf.exe 7f5b7c88dff9cbf6c20874fd2708180c4346102c7a9e87233dc170548b861686
+        real.exe 01b876fd38d4fceab87324511855a4d761f76b3b508ffb71f67c710afde56aae
+tree    real_case_multires_derecho_build/build = B10 (65f32017) + 23 Noah-MP files of stages 07-09
+        + HEAD phys/Makefile; provenance/SOURCE_REFRESH.txt; build job 7665919
+kept    previous production in real_case_multires_derecho_build/{bin,build}.65f32017
+
+gates (byte identity of wrfout, new vs 65f32017):
+  water 5 km, 40 min (job 7665928)                          : IDENTICAL
+  land 5 km one step, case defaults 3/3 + opt_rad 3 (7669617): IDENTICAL (and == OPTS track d219e42b)
+  first land gate (job 7665929) used opt_rad 1 and FAILED as it had to: 65f32017 runs opt_rad 1 on host
+  Noah-MP (== rad1_host of 7657235), the new binary on the GPU (== rad1_gpu); a gate-design error, not
+  a build defect (record install_gate_7665928_7665929.txt). The deferred staging job 7665930 therefore
+  staged nothing; staged by hand after the corrected gate.
+
+staged 2026-10-01 (stage_bins.sh) into: 5km 1/2/4 a100, 2.5km 2/4 a100, 1km 4/8 a100 (all 7f5b7c88);
+the seven HOLD_BINARY files this session had placed were removed first.

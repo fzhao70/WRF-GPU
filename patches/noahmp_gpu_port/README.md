@@ -213,7 +213,7 @@ Gates: all-water 5 km production case byte-identical to COMB2 in all 279 variabl
 land byte-identical to production; GPU repeats byte-identical. 48 h on an all-land 5 km case against
 pristine WRF 4.8.0 on 128 CPU ranks: every option within 1.26x of max(3/3 distance, its own 1-ULP chaos
 floor) except VIC (UDROFF 2.27x). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
-Not yet built into production (pending: other uncommitted work in `dyn_em/`, 1 km chains mid-run).
+In production `7f5b7c88` since 2026-10-01.
 
 ## 08 - opt_rad 1, 2, 3 on the device (phase 20)
 
@@ -230,3 +230,25 @@ level as the accepted opt_rad = 3 (TSK <= 251 vs 264 ULP; FSA <= 0.06 W m-2 agai
 effect) (job 7657235/7657236). 48 h against pristine WRF 4.8.0 on 128 CPU ranks: every atmosphere/flux
 field passes; opt_rad 2 passes every field; opt_rad 1 worst UDROFF 1.38x its chaos floor, Stefan's configuration
 worst RECH 1.47x (4e-5 of the option effect). Record: phase-20 RESULTS.md.
+
+## 09 - soil and snow options on the device (phase 20)
+
+`09_soil_snow_options.patch`. Applies on top of 08 with `--fuzz=0 -p0`; only `NoahmpGpuDriverMod.F90`.
+Seven capability lines in `NoahmpGpuCapable` widen to `opt_tksno` 1-5, `opt_btr` 1-3, `opt_inf` 1-2,
+`opt_stc` 1-3, `opt_gla` 1-2, `opt_rsf` 1-4, `opt_snf` 1-5 (each the full upstream range). The generated Gpu
+clones already carried every branch (50 option tests, one-for-one with host; arithmetic identical apart from
+the SoA column index), the called routines (`SoilDiffusivityConductivityOpt2` for opt_inf 2) and the forcing
+inputs (MP_SNOW/GRAUP/HAIL for opt_snf 4); the per-column option values come from the unchanged
+`GpuConfigVarInTransferMod`. The patch also adds the seven values to the column-configuration cache key
+(they are fixed for a run, so this never fires; it adds no arithmetic). Track
+`diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS`, binary `d219e42b`.
+
+Gates: all-water 5 km byte-identical to production COMB2 (job 7664529); defaults on land byte-identical to the
+stage-08 build `d5c1a4c7`; all 17 new values GPU repeats byte-identical; each differs from the forced-host
+path at the default's one-step level (TSK 251-319 vs 251 ULP) (job 7664530, record
+`records/opts_one_step_7664530.txt`). Not covered by the one-step case (July, no precipitation in the step,
+no frozen soil, no glacier columns): opt_snf 2-5 and opt_gla 2 are inert there, opt_inf 2 changes only RUNSB.
+**No 48 h accuracy test against CPU WRF was run for stage 09** (future work: README.GPU.md, "What phase 20 did (Noah-MP ...)").
+
+Stages 07-09 are in production `7f5b7c88` (2026-10-01): B10 `65f32017` + these sources, byte identical to `65f32017`
+on the 5 km water case and on land with default options (`diagnostics/phase20_noahmp_runoff_20260929/records/install_7f5b7c88.txt`).

@@ -1,0 +1,2 @@
+water_b10 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin.65f32017 | time_control:run_minutes=40,;time_control:history_interval=40, 360, 360, 360,;time_control:frames_per_outfile=10, 1, 1, 1, |
+water_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin | time_control:run_minutes=40,;time_control:history_interval=40, 360, 360, 360,;time_control:frames_per_outfile=10, 1, 1, 1, |

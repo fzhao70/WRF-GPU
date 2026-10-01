@@ -1,0 +1,70 @@
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -150,23 +150,23 @@
+     if (has_seaice .neqv. .false.) return ! envelope: domain.has_seaice
+     if (NoahmpIO%IOPT_DVEG /= 4) return ! envelope: noah_mp.dveg
+     if (NoahmpIO%IOPT_CRS /= 1) return ! envelope: noah_mp.opt_crs
+-    if (NoahmpIO%IOPT_BTR /= 1) return ! envelope: noah_mp.opt_btr
++    if (NoahmpIO%IOPT_BTR < 1 .or. NoahmpIO%IOPT_BTR > 3) return ! envelope: noah_mp.opt_btr
+     if (NoahmpIO%IOPT_RUNSRF < 1 .or. NoahmpIO%IOPT_RUNSRF > 8) return ! envelope: noah_mp.opt_runsrf
+     if (NoahmpIO%IOPT_RUNSUB < 1 .or. NoahmpIO%IOPT_RUNSUB > 8) return ! envelope: noah_mp.opt_runsub
+     if (NoahmpIO%IOPT_COMPACT /= 2) return ! envelope: noah_mp.opt_compact
+-    if (NoahmpIO%IOPT_TKSNO /= 1) return ! envelope: noah_mp.opt_tksno
++    if (NoahmpIO%IOPT_TKSNO < 1 .or. NoahmpIO%IOPT_TKSNO > 5) return ! envelope: noah_mp.opt_tksno
+     if (NoahmpIO%IOPT_SCF /= 1) return ! envelope: noah_mp.opt_scf
+     if (NoahmpIO%IOPT_WETLAND /= 0) return ! envelope: noah_mp.opt_wetland
+     if (NoahmpIO%IOPT_SFC /= 1) return ! envelope: noah_mp.opt_sfc
+     if (NoahmpIO%IOPT_FRZ /= 1) return ! envelope: noah_mp.opt_frz
+-    if (NoahmpIO%IOPT_INF /= 1) return ! envelope: noah_mp.opt_inf
++    if (NoahmpIO%IOPT_INF < 1 .or. NoahmpIO%IOPT_INF > 2) return ! envelope: noah_mp.opt_inf
+     if (NoahmpIO%IOPT_RAD < 1 .or. NoahmpIO%IOPT_RAD > 3) return ! envelope: noah_mp.opt_rad (1, 2, 3 on the device, phase 20)
+     if (NoahmpIO%IOPT_ALB /= 2) return ! envelope: noah_mp.opt_alb
+-    if (NoahmpIO%IOPT_SNF /= 1) return ! envelope: noah_mp.opt_snf
++    if (NoahmpIO%IOPT_SNF < 1 .or. NoahmpIO%IOPT_SNF > 5) return ! envelope: noah_mp.opt_snf
+     if (NoahmpIO%IOPT_TBOT /= 2) return ! envelope: noah_mp.opt_tbot
+-    if (NoahmpIO%IOPT_STC /= 1) return ! envelope: noah_mp.opt_stc
+-    if (NoahmpIO%IOPT_GLA /= 1) return ! envelope: noah_mp.opt_gla
+-    if (NoahmpIO%IOPT_RSF /= 1) return ! envelope: noah_mp.opt_rsf
++    if (NoahmpIO%IOPT_STC < 1 .or. NoahmpIO%IOPT_STC > 3) return ! envelope: noah_mp.opt_stc
++    if (NoahmpIO%IOPT_GLA < 1 .or. NoahmpIO%IOPT_GLA > 2) return ! envelope: noah_mp.opt_gla
++    if (NoahmpIO%IOPT_RSF < 1 .or. NoahmpIO%IOPT_RSF > 4) return ! envelope: noah_mp.opt_rsf
+     if (NoahmpIO%IOPT_SOIL /= 1) return ! envelope: noah_mp.opt_soil
+     if (NoahmpIO%IOPT_PEDO /= 1) return ! envelope: noah_mp.opt_pedo
+     if (NoahmpIO%IOPT_CROP /= 0) return ! envelope: noah_mp.opt_crop
+@@ -1012,6 +1012,7 @@
+   real(kind=kind_noahmp), allocatable, save :: mask_land(:,:), mask_ice(:,:), cached_lat(:)
+   integer, allocatable, save :: cached_veg(:), cached_soil(:)
+   integer, save :: bounds(4) = 0, ncol = 0, cached_slope = 0, cached_steps = 0
++  integer, save :: cached_physics_options(7) = 0
+   integer(kind=8), save :: owner = 0
+   real(kind=kind_noahmp), save :: mask_threshold, cached_geometry(7)
+   logical, save :: state_present = .false., config_valid = .false.
+@@ -1944,6 +1945,7 @@
+     type(noahmp_c4_parameter_payload_type) :: candidate
+     real(kind=kind_noahmp) :: geometry(7)
+     integer :: pack_status, c, I, J, its, ite, jts, jte, nsoil
++    integer :: physics_options(7)
+     logical :: replayed, device_inputs
+ 
+     device_inputs = .false.
+@@ -1991,7 +1993,12 @@
+       config_valid = .false.
+     end if
+     geometry = [NoahmpIO%DTBL, NoahmpIO%DX, NoahmpIO%DY, NoahmpIO%ZSOIL(1:4)]
++    ! These options now vary within the GPU envelope. Refresh their device
++    ! scalars and column SoA values whenever the host namelist values change.
++    physics_options = [NoahmpIO%IOPT_TKSNO, NoahmpIO%IOPT_BTR, NoahmpIO%IOPT_INF, &
++                       NoahmpIO%IOPT_STC, NoahmpIO%IOPT_GLA, NoahmpIO%IOPT_RSF, NoahmpIO%IOPT_SNF]
+     if (config_valid) then
++      if (any(physics_options /= cached_physics_options)) config_valid = .false.
+       if (any(geometry /= cached_geometry)) config_valid = .false.
+       if (NoahmpIO%SLOPETYP /= cached_slope) config_valid = .false.
+       if (NoahmpIO%SOIL_UPDATE_STEPS /= cached_steps) config_valid = .false.
+@@ -2004,6 +2011,7 @@
+       end do
+     end if
+     cached_geometry = geometry
++    cached_physics_options = physics_options
+     cached_slope = NoahmpIO%SLOPETYP
+     cached_steps = NoahmpIO%SOIL_UPDATE_STEPS
+     do c = 1, ncol

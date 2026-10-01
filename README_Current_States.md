@@ -8,12 +8,12 @@ Overview: [README.md](README.md).
 
 | item | state |
 | --- | --- |
-| Production binary | `wrf.exe` `65f32017` (phase 20, source track B10: per-call managed allocations made persistent, 227 -> 0 real allocations per step at 1 km) |
+| Production binary | `wrf.exe` `7f5b7c88` (installed 2026-10-01) = B10 `65f32017` (phase 20: per-call managed allocations made persistent, 227 -> 0 real allocations per step at 1 km) + Noah-MP carrier stages 07-09; with default namelists its output is byte identical to `65f32017` (water 5 km and land one step), so the `65f32017` timings stand. Previous binary kept in `real_case_multires_derecho_build/{bin,build}.65f32017` |
 | Built in | `real_case_multires_derecho_build/` (`provenance/SOURCE_REFRESH.txt` records the exact sources) |
 | Staged in | all 7 arms: 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `real_case_1km_derecho_8a100`, `nproc 4x2`, `--map-by ppr:4:node`) |
 | Previous production | `21d319b2` (phase 19), kept in `real_case_multires_derecho_build/{bin,build}.21d319b2` |
 | Source | branch `phase20_whole_fix`, merged into `gpu-porting` (`030decc3e`) |
-| Noah-MP in the binary | carrier stages 01–06. Stages 07 (runoff options) and 08 (`opt_rad` 1, 2) are committed but not installed; stage 09 is in progress (see [README.GPU.md](README.GPU.md#what-phase-20-did-noah-mp-runoff-options-2026-09-29)) |
+| Noah-MP in the binary | carrier stages 01–09: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09). The Noah-MP port is finished; stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#what-phase-20-did-noah-mp-runoff-options-2026-09-29)) |
 | Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (B10 no longer needs it, but is slightly faster with it; values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
 ## Performance (4 x A100 per node, radiation on, `radt=5`, adaptive dt, whole-step mean)

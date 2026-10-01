@@ -1,0 +1,253 @@
+# Stage-09 gates, OPTS binary d219e42b (build 7664240), 2026-09-30
+water 5 km, OPTS vs production COMB2 (run 7664529)        : BYTE IDENTICAL
+defaults (33, opt_rad 1), OPTS vs RAD d5c1a4c7 (7664530)    : BYTE IDENTICAL (also == rad1_gpu of 7657235)
+defaults OPTS repeat                                       : BYTE IDENTICAL
+all 17 values, GPU repeat                                  : BYTE IDENTICAL (17/17)
+all 17 values, GPU vs NOAHMP_GPU_FORCE_HOST=1              : differ (really on the device); level = default's
+  (default GPU vs host, record opt_rad_one_step_*: TSK 20752 cells / 251 ULP / 0.00766 K)
+inert in this one-step test (wrfout fields equal to default; only the OPT_* global attribute differs):
+  gla2 (no glacier columns; glacier tiles go to the host anyway), snf2-5 (no precipitation in the step:
+  RAINNC = SNOWNC = SR = 0 everywhere). inf2 changes only RUNSB (450 cells, <=4 ULP, same cells and size on
+  GPU and host); no frozen soil in this July case.
+
+# stage-09 one-step gates, run cases/land5km_wet_rst33/runs/7664530
+# gh = GPU vs NOAHMP_GPU_FORCE_HOST=1 ; gd = GPU vs default GPU (option effect)
+value    field    gh_ndiff   gh_maxULP  gh_max|d|  gd_ndiff  gd_max|d|
+tksno2   TSK         20797         251    0.00766     13863      0.211
+tksno2   HFX         48385     6193152       1.01     14166       1.21
+tksno2   LH          48259       86453       0.66     31001       5.55
+tksno2   T2          26827         182    0.00555     30872     0.0492
+tksno2   TG           5408          73    0.00223     13860      0.248
+tksno2   TV          22365         264    0.00806         0          0
+tksno2   EAH         45519       52094       3.18         0          0
+tksno2   SMOIS          36           4   8.94e-08      5147   1.19e-07
+tksno2   SH2O           36           4   8.94e-08      5147   1.19e-07
+tksno2   SNOW           98           2   7.63e-06     27356   5.72e-05
+tksno2   SNOWH         127           6   8.94e-08     31001   4.96e-06
+tksno2   SFROFF       7156        5000   1.85e-09     12689    3.8e-08
+tksno2   UDROFF         39           1   9.54e-07         0          0
+
+tksno3   TSK         20797         251    0.00766     13862      0.329
+tksno3   HFX         48319     6193152       1.01     14114       1.66
+tksno3   LH          48237       80075      0.611     31001       9.45
+tksno3   T2          26803         182    0.00555     30866     0.0765
+tksno3   TG           5379          73    0.00223     13863      0.385
+tksno3   TV          22365         264    0.00806         0          0
+tksno3   EAH         45519       52094       3.18         0          0
+tksno3   SMOIS          36           4   8.94e-08      6924   1.19e-07
+tksno3   SH2O           36           4   8.94e-08      6924   1.19e-07
+tksno3   SNOW           71           2   7.63e-06     28480   9.92e-05
+tksno3   SNOWH         110           7   1.04e-07     31001    7.5e-06
+tksno3   SFROFF       7108       40000   1.78e-09     12683   5.74e-07
+tksno3   UDROFF         39           1   9.54e-07         0          0
+
+tksno4   TSK         20788         251    0.00766     13859     0.0932
+tksno4   HFX         48361     6193152       1.01     14113      0.452
+tksno4   LH          48342       83098      0.634     31001       2.58
+tksno4   T2          26835         182    0.00555     30860     0.0216
+tksno4   TG           5406          73    0.00223     13858      0.109
+tksno4   TV          22365         264    0.00806         0          0
+tksno4   EAH         45519       52094       3.18         0          0
+tksno4   SMOIS          33           4   8.94e-08      2347   1.19e-07
+tksno4   SH2O           33           4   8.94e-08      2347   1.19e-07
+tksno4   SNOW           93           2   7.63e-06     23738   3.05e-05
+tksno4   SNOWH         115           7   1.04e-07     31001   1.98e-06
+tksno4   SFROFF       7179    19405824   1.78e-09     12676   1.79e-08
+tksno4   UDROFF         39           1   9.54e-07         0          0
+
+tksno5   TSK         20769         251    0.00766     13864      0.294
+tksno5   HFX         48376     6193152       1.01     14188       2.04
+tksno5   LH          48329       87262      0.666     31001       7.63
+tksno5   T2          26854         182    0.00555     30875     0.0685
+tksno5   TG           5392          73    0.00223     13861      0.345
+tksno5   TV          22365         264    0.00806         0          0
+tksno5   EAH         45519       52094       3.18         0          0
+tksno5   SMOIS          33           4   8.94e-08      6419   1.19e-07
+tksno5   SH2O           33           4   8.94e-08      6419   1.19e-07
+tksno5   SNOW           89           1   3.81e-06     28420   8.01e-05
+tksno5   SNOWH         125           7   1.04e-07     31001   6.63e-06
+tksno5   SFROFF       7145       10000   1.72e-09     12652      6e-08
+tksno5   UDROFF         39           1   9.54e-07         0          0
+
+btr2     TSK         20767         262      0.008     57466       1.06
+btr2     HFX         48317     8412480      0.774     57650       76.3
+btr2     LH          48564       66002      0.504     57650       87.8
+btr2     T2          26850         306    0.00934     56651      0.254
+btr2     TG           5465          98    0.00299     25263      0.231
+btr2     TV          22643         273    0.00833     57552       1.21
+btr2     EAH         44825       35754       2.17     57651        240
+btr2     SMOIS          34           2   5.96e-08    138032   9.24e-07
+btr2     SH2O           34           2   5.96e-08    138032   9.24e-07
+btr2     SNOW           88           1   3.81e-06     20173   4.58e-05
+btr2     SNOWH         134          14   2.09e-07     27181   5.29e-06
+btr2     SFROFF       7187   778723328   1.91e-09     12332   1.71e-08
+btr2     UDROFF         40           1   9.54e-07      3688   7.45e-09
+
+btr3     TSK         20639         286    0.00873     52659       1.06
+btr3     HFX         48341    13237504      0.718     52666       76.1
+btr3     LH          48335       84175      0.642     52667       87.8
+btr3     T2          26624         219    0.00668     52632      0.252
+btr3     TG           5505         107    0.00327     24676      0.231
+btr3     TV          22311         278    0.00848     52662       1.21
+btr3     EAH         44795       52094       3.18     52667        109
+btr3     SMOIS          36           3   5.96e-08    145135   1.25e-06
+btr3     SH2O           36           3   5.96e-08    145135   1.25e-06
+btr3     SNOW           84           2   7.63e-06     20569   4.96e-05
+btr3     SNOWH         110           7   1.04e-07     27186   4.05e-06
+btr3     SFROFF       7164        7500   1.78e-09     12274   2.33e-08
+btr3     UDROFF         42           1   9.54e-07      5269   7.45e-09
+
+inf2     TSK         20752         251    0.00766         0          0
+inf2     HFX         48370     6193152       1.01         0          0
+inf2     LH          48249       84175      0.642         0          0
+inf2     T2          26792         182    0.00555         0          0
+inf2     TG           5404          73    0.00223         0          0
+inf2     TV          22365         264    0.00806         0          0
+inf2     EAH         45519       52094       3.18         0          0
+inf2     SMOIS          34           4   8.94e-08         0          0
+inf2     SH2O           34           4   8.94e-08         0          0
+inf2     SNOW           89           2   7.63e-06         0          0
+inf2     SNOWH         110           7   1.04e-07         0          0
+inf2     SFROFF       7164        5000   1.85e-09         0          0
+inf2     UDROFF         39           1   9.54e-07         0          0
+
+stc2     TSK         22618         319    0.00974     31001       8.82
+stc2     HFX         48793    10297344       1.01     31001        152
+stc2     LH          48753       84186      0.642     25709     0.0188
+stc2     T2          27002         158    0.00482     30999       1.24
+stc2     TG           5236          73    0.00223     13865       2.29
+stc2     TV          22365         264    0.00806         0          0
+stc2     EAH         45519       52094       3.18         0          0
+stc2     SMOIS          40           4   8.94e-08     14926   3.28e-07
+stc2     SH2O           40           4   8.94e-08     14926   3.28e-07
+stc2     SNOW           46           1   3.81e-06     20959   3.05e-05
+stc2     SNOWH          71           2   2.98e-08     31001   6.73e-05
+stc2     SFROFF       7144   778723328   1.78e-09     12698   5.87e-07
+stc2     UDROFF         39           1   9.54e-07         0          0
+
+stc3     TSK         22127         313    0.00955     29605       8.18
+stc3     HFX         48820     2203648       1.01     29799        118
+stc3     LH          48249       84175      0.642         0          0
+stc3     T2          26927         160    0.00488     21775       1.17
+stc3     TG           8505         121    0.00369     30463        9.9
+stc3     TV          22365         264    0.00806         0          0
+stc3     EAH         45519       52094       3.18         0          0
+stc3     SMOIS          36           4   8.94e-08     12882   2.98e-07
+stc3     SH2O           36           4   8.94e-08     12882   2.98e-07
+stc3     SNOW           65           2   7.63e-06     16373   2.67e-05
+stc3     SNOWH         111           2   2.98e-08     21738   5.44e-05
+stc3     SFROFF       7161       30000   1.78e-09     12661   5.67e-07
+stc3     UDROFF         39           1   9.54e-07         0          0
+
+gla2     TSK         20752         251    0.00766         0          0
+gla2     HFX         48370     6193152       1.01         0          0
+gla2     LH          48249       84175      0.642         0          0
+gla2     T2          26792         182    0.00555         0          0
+gla2     TG           5404          73    0.00223         0          0
+gla2     TV          22365         264    0.00806         0          0
+gla2     EAH         45519       52094       3.18         0          0
+gla2     SMOIS          34           4   8.94e-08         0          0
+gla2     SH2O           34           4   8.94e-08         0          0
+gla2     SNOW           89           2   7.63e-06         0          0
+gla2     SNOWH         110           7   1.04e-07         0          0
+gla2     SFROFF       7164        5000   1.85e-09         0          0
+gla2     UDROFF         39           1   9.54e-07         0          0
+
+rsf2     TSK         19397         252    0.00769     60520       1.96
+rsf2     HFX         46751     5783552      0.791     61571       57.7
+rsf2     LH          45992       17666      0.137     62001        137
+rsf2     T2          26052         205    0.00626     61870      0.805
+rsf2     TG           3282          91    0.00278     47056       2.13
+rsf2     TV          22424         268    0.00818     52848      0.159
+rsf2     EAH         43849       13904      0.576     57645        278
+rsf2     SMOIS          21           4   8.94e-08     43506   1.71e-05
+rsf2     SH2O           21           4   8.94e-08     43506   1.71e-05
+rsf2     SNOW           63           2   7.63e-06     29904   0.000549
+rsf2     SNOWH          83           6   8.94e-08     30649   1.37e-05
+rsf2     SFROFF       7183   778723328   1.78e-09     12603   6.03e-08
+rsf2     UDROFF         40           1   9.54e-07        32   7.45e-09
+
+rsf3     TSK         19256         283    0.00864     61006       2.98
+rsf3     HFX         47474    12644352      0.841     61659       81.9
+rsf3     LH          46737       84274      0.643     62001        154
+rsf3     T2          26236         292    0.00891     61936      0.722
+rsf3     TG           2942         111    0.00339     47969       2.98
+rsf3     TV          22360         284    0.00867     54312      0.198
+rsf3     EAH         44246       51996       3.17     57649        221
+rsf3     SMOIS          30           4   8.94e-08     49647   1.84e-05
+rsf3     SH2O           30           4   8.94e-08     49647   1.84e-05
+rsf3     SNOW           72           1   3.81e-06     30647   0.000599
+rsf3     SNOWH          91          12   1.79e-07     30997   1.72e-05
+rsf3     SFROFF       7210    12937216   1.78e-09     12680   1.65e-07
+rsf3     UDROFF         40           1   9.54e-07        47   7.45e-09
+
+rsf4     TSK         20924         251    0.00766     29568      0.491
+rsf4     HFX         48409     4800512       1.01     31164       3.77
+rsf4     LH          48337       84356      0.644     31889       60.2
+rsf4     T2          26986         224    0.00684     30846      0.145
+rsf4     TG           5313          73    0.00223     16444      0.564
+rsf4     TV          22549         277    0.00845     26829     0.0758
+rsf4     EAH         45355       52230       3.19     31398       37.4
+rsf4     SMOIS          37           3   8.94e-08      7392   1.19e-07
+rsf4     SH2O           37           3   8.94e-08      7392   1.19e-07
+rsf4     SNOW           70           2   7.63e-06     29751   0.000633
+rsf4     SNOWH         102           8   1.19e-07     30740   1.84e-05
+rsf4     SFROFF       7104   761946112   1.85e-09     12618   1.78e-07
+rsf4     UDROFF         39           1   9.54e-07         3   3.64e-12
+
+snf2     TSK         20752         251    0.00766         0          0
+snf2     HFX         48370     6193152       1.01         0          0
+snf2     LH          48249       84175      0.642         0          0
+snf2     T2          26792         182    0.00555         0          0
+snf2     TG           5404          73    0.00223         0          0
+snf2     TV          22365         264    0.00806         0          0
+snf2     EAH         45519       52094       3.18         0          0
+snf2     SMOIS          34           4   8.94e-08         0          0
+snf2     SH2O           34           4   8.94e-08         0          0
+snf2     SNOW           89           2   7.63e-06         0          0
+snf2     SNOWH         110           7   1.04e-07         0          0
+snf2     SFROFF       7164        5000   1.85e-09         0          0
+snf2     UDROFF         39           1   9.54e-07         0          0
+
+snf3     TSK         20752         251    0.00766         0          0
+snf3     HFX         48370     6193152       1.01         0          0
+snf3     LH          48249       84175      0.642         0          0
+snf3     T2          26792         182    0.00555         0          0
+snf3     TG           5404          73    0.00223         0          0
+snf3     TV          22365         264    0.00806         0          0
+snf3     EAH         45519       52094       3.18         0          0
+snf3     SMOIS          34           4   8.94e-08         0          0
+snf3     SH2O           34           4   8.94e-08         0          0
+snf3     SNOW           89           2   7.63e-06         0          0
+snf3     SNOWH         110           7   1.04e-07         0          0
+snf3     SFROFF       7164        5000   1.85e-09         0          0
+snf3     UDROFF         39           1   9.54e-07         0          0
+
+snf4     TSK         20752         251    0.00766         0          0
+snf4     HFX         48370     6193152       1.01         0          0
+snf4     LH          48249       84175      0.642         0          0
+snf4     T2          26792         182    0.00555         0          0
+snf4     TG           5404          73    0.00223         0          0
+snf4     TV          22365         264    0.00806         0          0
+snf4     EAH         45519       52094       3.18         0          0
+snf4     SMOIS          34           4   8.94e-08         0          0
+snf4     SH2O           34           4   8.94e-08         0          0
+snf4     SNOW           89           2   7.63e-06         0          0
+snf4     SNOWH         110           7   1.04e-07         0          0
+snf4     SFROFF       7164        5000   1.85e-09         0          0
+snf4     UDROFF         39           1   9.54e-07         0          0
+
+snf5     TSK         20752         251    0.00766         0          0
+snf5     HFX         48370     6193152       1.01         0          0
+snf5     LH          48249       84175      0.642         0          0
+snf5     T2          26792         182    0.00555         0          0
+snf5     TG           5404          73    0.00223         0          0
+snf5     TV          22365         264    0.00806         0          0
+snf5     EAH         45519       52094       3.18         0          0
+snf5     SMOIS          34           4   8.94e-08         0          0
+snf5     SH2O           34           4   8.94e-08         0          0
+snf5     SNOW           89           2   7.63e-06         0          0
+snf5     SNOWH         110           7   1.04e-07         0          0
+snf5     SFROFF       7164        5000   1.85e-09         0          0
+snf5     UDROFF         39           1   9.54e-07         0          0
+

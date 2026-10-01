@@ -80,3 +80,13 @@ Branch `phase20_whole_fix` (pushed; another session's "whole fix" work shares it
 ## 5. Update: Codex finished (2026-09-30)
 
 Its final report is saved as `tracks/OPTS/codex/codex_last_opts.txt`. Not yet verified: start at section 3 step 1.
+
+## 6. Stage 09 closed (2026-09-30, later)
+
+Codex work verified (source checks, RESULTS.md "Soil and snow options"); built (`d219e42b`); one-step and water
+gates PASS; committed as carrier stage 09. The 48 h accuracy test was NOT run: the user stopped the Noah-MP work
+here and it is recorded as future work in README.GPU.md. **The Noah-MP port is finished; port nothing else.**
+
+## 7. Installed (2026-10-01)
+
+Production is `7f5b7c88` (B10 + stages 07-09), staged into all arms; record `records/install_7f5b7c88.txt`.
