@@ -28,6 +28,12 @@
 # picks up nvhpc/25.9's CUDA 13.0 default.
 #
 # The build runs on a CPU node: nvfortran generates cc80 device code without a GPU present.
+#
+# MPI (2026-10-01): environment.sh loads Cray MPICH 8.1.32 by default and Open MPI 5.0.9 only when
+# cray-mpich is unavailable or WRF_MPI=openmpi is set (qsub -v WRF_MPI=openmpi build_a100.pbs).
+# The frozen configure.wrf follows it: provenance/configure.wrf.a100_derecho (Open MPI) or
+# provenance/configure.wrf.a100_derecho_craympich (same file; PnetCDF built against cray-mpich and
+# LDFLAGS_LOCAL += -lmpi_gtl_cuda, the GPU transport layer MPICH_GPU_SUPPORT_ENABLED=1 needs).
 set -euo pipefail
 CASE=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build
 B="$CASE/build/WRFV4.8.0"
@@ -46,7 +52,12 @@ hostname
 lscpu > "$LOG/cpu.txt"
 grep -m1 'Model name' "$LOG/cpu.txt"
 nvfortran --version | head -2
-printf 'WRF_GPU_ARCH=%s  PBS_JOBID=%s\n' "$WRF_GPU_ARCH" "$PBS_JOBID"
+printf 'WRF_GPU_ARCH=%s  WRF_MPI=%s  PBS_JOBID=%s\n' "$WRF_GPU_ARCH" "$WRF_MPI" "$PBS_JOBID"
+case $WRF_MPI in
+    cray-mpich) CONF="$CASE/provenance/configure.wrf.a100_derecho_craympich" ;;
+    openmpi)    CONF="$CASE/provenance/configure.wrf.a100_derecho" ;;
+esac
+which mpif90 mpicc; mpif90 -show
 
 cd "$B"
 [[ -f .phase13_private_build ]] || { echo 'Missing private-build marker.' >&2; exit 1; }
@@ -55,10 +66,10 @@ grep -q 'all tracked model sources byte-identical to HEAD' "$CASE/provenance/SOU
     || { echo 'SOURCE_REFRESH.txt does not record a completed refresh.' >&2; exit 1; }
 cp -p "$CASE/provenance/SOURCE_REFRESH.txt" "$LOG/"
 head -5 "$CASE/provenance/SOURCE_REFRESH.txt"
-[[ -s "$CASE/provenance/configure.wrf.a100_derecho" ]] || { echo 'Missing frozen configure.wrf.' >&2; exit 1; }
+[[ -s "$CONF" ]] || { echo "Missing frozen configure.wrf: $CONF" >&2; exit 1; }
 rm -f "$CASE/bin/build.ok"
 ./clean -a > "$LOG/clean.log" 2>&1
-cp "$CASE/provenance/configure.wrf.a100_derecho" configure.wrf
+cp "$CONF" configure.wrf
 cp configure.wrf "$LOG/configure.wrf"
 sha256sum configure.wrf > "$LOG/configure.sha256"
 
@@ -111,12 +122,22 @@ nm -C main/wrf.exe | grep -c 'ext_pnc_' | xargs printf '  ext_pnc_ symbols: %s\n
 [[ $(nm -C main/wrf.exe | grep -c 'ext_pnc_') -gt 0 ]] || { echo 'no PnetCDF symbols in wrf.exe' >&2; exit 1; }
 ldd main/wrf.exe > "$LOG/ldd.wrf.txt"
 if grep -q 'not found' "$LOG/ldd.wrf.txt"; then cat "$LOG/ldd.wrf.txt"; exit 1; fi
+echo "=== MPI really linked: $WRF_MPI ==="
+grep -E 'libmpi|gtl' "$LOG/ldd.wrf.txt"
+if [[ $WRF_MPI == cray-mpich ]]; then
+    grep -q 'libmpi_nvidia' "$LOG/ldd.wrf.txt" || { echo 'not linked to Cray MPICH' >&2; exit 1; }
+    grep -q 'libmpi_gtl_cuda' "$LOG/ldd.wrf.txt" || { echo 'GTL not linked' >&2; exit 1; }
+    if grep -q 'openmpi' "$LOG/ldd.wrf.txt"; then echo 'Open MPI library in a Cray MPICH build' >&2; exit 1; fi
+else
+    grep -q 'openmpi' "$LOG/ldd.wrf.txt" || { echo 'not linked to Open MPI' >&2; exit 1; }
+    if grep -q 'libmpi_nvidia' "$LOG/ldd.wrf.txt"; then echo 'Cray MPICH library in an Open MPI build' >&2; exit 1; fi
+fi
 
 cp -p main/wrf.exe main/real.exe "$CASE/bin/"
 cd "$CASE/bin"
 sha256sum wrf.exe real.exe > SHA256SUMS
 cat SHA256SUMS
-printf 'PBS_JOBID=%s\nBUILD_LOG=%s\nWRF_GPU_ARCH=a100\n' "$PBS_JOBID" "$LOG" > build.ok
+printf 'PBS_JOBID=%s\nBUILD_LOG=%s\nWRF_GPU_ARCH=a100\nWRF_MPI=%s\n' "$PBS_JOBID" "$LOG" "$WRF_MPI" > build.ok
 
 echo "=== stage the same binary into all six resolution/GPU-count arms ==="
 bash "$CASE/stage_bins.sh"
