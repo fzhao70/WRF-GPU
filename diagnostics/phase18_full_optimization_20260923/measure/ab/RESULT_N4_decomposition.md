@@ -6,5 +6,5 @@
 | 1 x 4 | 0.17320 | 1.33893 | 0.31636 | **+6.80%** (23x noise floor) |
 | 4 x 1 | 0.16438 | 1.32022 | 0.30632 | **+3.41%** (12x noise floor) |
 
-Controls (same arm twice) bit identical in all three arms. AceCAST's "up to 15%" from
-ACECAST_NPROC_X=1 does not transfer to this code at 250x250 on 4 GPUs. Closed.
+Controls (same arm twice) bit identical in all three arms. Both 1-D decompositions are slower than
+2 x 2 at 250x250 on 4 GPUs. Closed.

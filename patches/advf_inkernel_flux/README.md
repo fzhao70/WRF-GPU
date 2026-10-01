@@ -34,6 +34,6 @@ ADVF alone: 5 km mean -3.05% (7664878), 2.5 km -2.55% (7665384), 1 km -1.49% (76
 ADVF2 7-day 5 km (job 7665908): 43/43 wrfout byte identical to COMB2, wall 1359 s (B10 7-day 1414 s, different job).
 
 The 1 km effect is 1.6x that job's floor (0.008 s, the largest span of any arm); both threshold settings agree.
-Origin: WOOF porting lesson 4 ("compute fluxes inside the tendency kernel"). Lessons 12 (local memory) and 14
-(error-only host readbacks) were measured the same day and failed their 1% gate:
+Two other candidates were measured the same day and failed their 1% gate (oversized per-thread arrays,
+error-only host readbacks):
 `diagnostics/phase20_whole_fix_20260929/lesson12_lmem/AUDIT.md`, `.../lesson14_hostsync/CENSUS.md`.

@@ -1,9 +1,0 @@
-SCOPE B — other Fortran/C++ weather & climate models on GPUs. Cover at least:
-1. MPAS-Atmosphere GPU port (NCAR/NVIDIA/IBM, OpenACC; MPAS v8 GPU release; papers/talks by Supreeth Suresh, Raghu Raj Kumar, Michael Duda, etc.) — especially how they handled physics, RRTMG/RRTMGP radiation (lagged radiation, running radiation concurrently?), data movement, single precision.
-2. ICON on GPUs (DWD/MeteoSwiss/MPI-M, OpenACC; Giorgetta et al. 2022 GMD "The ICON-A model for direct QBO simulations on GPUs"; ICON-EXCLAIM) — explicit data management, async, what stayed on CPU, radiation (they used ecRad/RTE+RRTMGP?).
-3. COSMO GPU (Fuhrer et al. 2014/2018; STELLA DSL for dynamics, OpenACC for physics; MeteoSwiss operational).
-4. E3SM / SCREAM (C++/Kokkos, YAKL; RRTMGP-cpp; "SCREAM on Frontier" Gordon Bell 2023) and E3SM MMF.
-5. RTE+RRTMGP GPU (Pincus, Mlawer, Delamere; https://github.com/earth-system-radiation/rte-rrtmgp; the OpenACC/OpenMP kernels; its reported GPU performance; RRTMGP in CESM/E3SM/ICON/MPAS/WRF).
-6. IFS/ECMWF GPU work (CLOUDSC dwarf, Loki source-to-source, ecRad on GPU, "field_api", SCC "single column coalesced" transformation) — this is especially important: describe the SCC / "k-caching" / column-blocking transformations and their measured effect.
-7. NOAA: FV3/UFS GPU (OpenACC), NIM (Govett et al., F2C-ACC/OpenACC), GFS physics on GPU (CCPP GPU), JMA ASUCA (CUDA/OpenACC), NICAM GPU, CAM-SE GPU, Energy Exascale.
-8. General lessons in those papers about CUDA managed/unified memory vs explicit data, CUDA Graphs, kernel fusion, launch overhead, and multi-GPU strong scaling.

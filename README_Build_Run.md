@@ -392,34 +392,21 @@ RRTMG column port and the A100 move; README_Current_States.md is the current pic
 
 ## 7. Where the detail lives
 
-**Start with phase 18:** `diagnostics/phase18_full_optimization_20260923/PHASE18_LESSONS_AND_PLAN.md`
-— the literature survey (§1-9), what was measured (§10-12), the idle-time attribution on the
-current binary (§12.5) and every lever measured away. It supersedes the ranking in the older
-records below.
+[project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPMENT_HISTORY.md) is the whole port in date order: what
+was done, why, and what it measured, including every lever that was measured and rejected. Each step names its
+evidence files; the detailed per-test records that remain are under `diagnostics/`, for example:
 
-**If you are here to make the ordinary step faster**, the standing candidates and everything
-already measured away before phase 18 are in `diagnostics/phase16_async_overlap_20260919/` — `RESULTS.md` for
-the state, `PLAN.md` for the design, `PROBE_RESULTS.md` for what MPI idle is actually made of,
-and `STAGE2B_RESULTS.md` / `stage3/NOTES.md` for the two things not to build speculatively.
+**Ordinary step:** `diagnostics/phase16_async_overlap_20260919/` (`PROBE_RESULTS.md` for what MPI idle is made of,
+`STAGE2B_RESULTS.md` and `stage3/NOTES.md` for the two measured dead ends).
 
-**If you are here to make radiation faster**, start with
-`diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md` (the A100 profile and its two
-addenda) and `diagnostics/rrtmg_v100_port_20260917/PLAN.md` with the per-candidate
-`candidates/*/RESULTS.md`. Both record what was tried and rejected, with the measurement, so you
-do not repeat it. `project_docs/reviews/RRTMG_GPU_DIAGNOSIS.md` is the older structural audit of
-the host/device boundary and `phase0/RRTMG_OPTIMIZATION_PLAN.md` the older consolidated plan;
-both predate the column port.
+**Radiation:** `diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md` (the A100 profile and its addenda)
+and the per-candidate `diagnostics/rrtmg_v100_port_20260917/candidates/*/RESULTS.md`.
 
-**If you are here to port another host routine**, the method is in
-`diagnostics/phase15_uvm_attrib_20260918/PORT_RESULTS.md`: profile with Nsight, resolve the
-unified-memory fault instruction pointers back to source lines, and port what the faults name.
-`diagnostics/phase14_hotspot_20260917/RESULTS.md` and `PORT_REPORT.md` are the same method one
-phase earlier.
+**Porting another host routine:** `diagnostics/phase15_uvm_attrib_20260918/PORT_RESULTS.md` (profile with Nsight,
+resolve the unified-memory fault instruction pointers to source lines, port what the faults name) and
+`diagnostics/phase14_hotspot_20260917/PORT_REPORT.md` (the same method one phase earlier).
 
 - `project_docs/reviews/UNIVERSAL_PORT_GATE.md` — what a port must prove before it lands.
-- `phase0/SESSION_2026-08-05_HANDOFF.md` — per-phase measurements, every trap with its
-  evidence, and §29 on the reverted 6a–6c g-point attempt.
-- `phase0/PROJECT_LOG.md` — the whole port history.
 - `git log` — each commit message carries its design rationale, its measurement, the repeat
   span it was judged against, and the defects found. That is the primary record; these files
   summarise it.
