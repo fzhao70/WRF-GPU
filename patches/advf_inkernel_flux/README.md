@@ -30,8 +30,8 @@ ADVF = `advect_scalar` only (wrf.exe 3b35c2a3); ADVF2 = ADVF + `advect_u/v/w` (w
 | 1 km (threshold unset) | 7665508 | 0.4260 s | 0.4127 s (-3.12%) | -3.59% | byte identical |
 
 ADVF alone: 5 km mean -3.05% (7664878), 2.5 km -2.55% (7665384), 1 km -1.49% (7664879), all byte identical;
-7-day 5 km 43/43 wrfout byte identical to COMB2 (7665383, wall 1376 s vs B10 1448 s).
-ADVF2 7-day 5 km (job 7665908): 43/43 wrfout byte identical to COMB2, wall 1359 s (B10 1448 s, -6.1%).
+7-day 5 km 43/43 wrfout byte identical to COMB2 (7665383, wall 1376 s; B10 7-day 1414 s, different job).
+ADVF2 7-day 5 km (job 7665908): 43/43 wrfout byte identical to COMB2, wall 1359 s (B10 7-day 1414 s, different job).
 
 The 1 km effect is 1.6x that job's floor (0.008 s, the largest span of any arm); both threshold settings agree.
 Origin: WOOF porting lesson 4 ("compute fluxes inside the tendency kernel"). Lessons 12 (local memory) and 14

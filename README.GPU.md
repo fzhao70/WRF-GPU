@@ -68,12 +68,105 @@ Byte identical to phase 19 at all three resolutions (every wrfout `cmp`), repeat
 inputs) was identical for 40 minutes but failed the 7-day identity (4/43 files): closed, not installed.
 Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09-30_PHASE20_HANDOFF.md`.
 
-## What phase 20 did (Noah-MP runoff options, 2026-09-29)
+## What phase 20 did: in-kernel advection face fluxes (ADVF2, 2026-09-30/10-01)
 
-Stages 07, 08 and 09 are installed in production `7f5b7c88` (2026-10-01: B10 `65f32017` + stages 07-09; byte identical to `65f32017` on the 5 km water case and on land with default options). With stage 09 the Noah-MP port is finished:
-by decision (2026-09-30) nothing else in Noah-MP is ported (`opt_alb`, `opt_scf`, `opt_compact`, `opt_sfc`,
-`opt_crs`, `opt_frz`, `dveg`, crop, irrigation, tile drainage, wetland, urban, glacier and sea-ice columns
-and MODIS stay on the host Noah-MP path, which every tile outside the GPU envelope already takes).
+The horizontal order-5 branch (`h_*_adv_order = 5`, the default) of `advect_scalar`, `advect_u`,
+`advect_v` and `advect_w` in `dyn_em/module_advect_em.F` now computes each cell's face fluxes inside the
+kernel that updates the tendency (porting lesson 4 of the WOOF GPU port of WRF):
+
+* **y direction:** the face-flux kernel (writes the 3-D `as_/au_/av_/aw_fqy` array) and the
+  flux-divergence kernel become one `collapse(3)` kernel that evaluates the fluxes at faces j and j-1 in
+  registers. The polar path keeps the original two kernels.
+* **x direction:** the kernel with a gang-private `fqx(i,k)` row and three inner loops becomes one
+  `collapse(3)` kernel that evaluates the fluxes at faces i+1 and i per thread.
+* Every face value reproduces the original assignment sequence: same expressions, same IF precedence,
+  the upstream `ub`/`vb` at specified boundaries (u, v), the fixed east-face operands of `advect_v`, and
+  the separate `k = ktf+1` statements of `advect_w`. Each face flux is computed twice (once per
+  neighbouring cell), which costs less than the memory traffic and kernel boundary it removes.
+* `advect_scalar_pd` is not changed: its positive-definite limiter rescales the outgoing fluxes from the
+  stored 3-D flux arrays.
+
+| case | B10 mean step | ADVF2 mean step | ordinary step | wrfout vs B10 | A/B job |
+| --- | ---: | ---: | ---: | --- | --- |
+| 5 km | 0.07928 s | 0.07576 s (**-4.44%**) | -6.15% | byte identical | 7665506 |
+| 2.5 km | 0.16196 s | 0.15504 s (**-4.27%**) | -5.72% | byte identical | 7665507 |
+| 1 km (pool threshold 100) | 0.4231 s | 0.4100 s (**-3.10%**) | -3.57% | byte identical | 7665508 |
+
+Same-job palindrome A/Bs against B10 (`65f32017` sources); repeat controls identical. The 1 km effect is
+1.6x that job's noise floor (0.008 s, the largest span of any arm); the threshold-unset pair in the same
+job gives the same -3.6%. `advect_scalar` alone (ADVF) gave -3.05 / -2.55 / -1.49%; the
+`advect_u/v/w` part adds the rest. 5 km 7-day: 43/43 wrfout byte identical (job 7665908, wall 1359 s;
+B10's 7-day run took 1414 s, a different job). The pre-test estimate from kernel-time share (~1% for
+ADVF at 5 km) was 3x too low: the change also removes a gang-private array and a kernel boundary, which
+a kernel-share ceiling does not count.
+
+Applied to `dyn_em/module_advect_em.F` in commit `5d72a3256` (sha256 `700515b1...`); the change against the
+B10 source is kept in `patches/advf_inkernel_flux/`. **The production binary has not been rebuilt with it
+yet**; the next production build must be A/B checked against production `7f5b7c88` before staging.
+
+Two other WOOF lessons were measured the same day and failed their 1% gate, so nothing was built:
+lesson 12 (oversized per-thread arrays: of 1054 kernels only 10 use local memory, at most 192 B in any
+kernel with GPU time; `diagnostics/phase20_whole_fix_20260929/lesson12_lmem/AUDIT.md`) and lesson 14
+(error-only host readbacks: all device-to-host readbacks are 0.28% of the traced step; the idle cost is
+the ~900 `acc wait` gaps per step, mostly host code between kernels;
+`diagnostics/phase20_whole_fix_20260929/lesson14_hostsync/CENSUS.md`).
+
+## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
+
+The Noah-MP port is finished. Production `7f5b7c88` (B10 `65f32017` + Noah-MP carrier stages 07-09) carries
+every stage. With default namelists its output is byte identical to `65f32017` on the 5 km water case and on land.
+By decision (2026-09-30) nothing else in Noah-MP will be ported; anything outside the GPU envelope below keeps
+running upstream host Noah-MP in the same binary.
+
+**How it runs.** Each Noah-MP call goes through `NoahmpGpuCapable` (`phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90`),
+once per call for each MPI rank's tile. If the tile and the namelist are inside the envelope, the whole tile runs on the
+GPU: one thread per land column, generated `Gpu*Mod` clones of the Noah-MP source in SoA layout, and the
+forcing, input, state and output maps on the device. Otherwise the whole tile runs the unchanged host Noah-MP loop,
+so a configuration outside the envelope is slower but never wrong. `NOAHMP_GPU_FORCE_HOST=1` (environment)
+forces the host path in any build; it is the in-binary reference for the gates. `phys/noahmp` is a git
+submodule, so the port is carried as `patches/noahmp_gpu_port/` (apply stages 01-09 in order;
+`sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass).
+
+**What runs where** (every WRF 4.8 namelist default is on the GPU):
+
+| setting | on the GPU | host Noah-MP only |
+| --- | --- | --- |
+| `opt_runsrf` / `opt_runsub` | `opt_runsrf` 1-5, 7, 8 and `opt_runsub` 1-8 (3/3 default, 5 = MMF); `opt_infdv` 0-3 | `opt_runsrf = 6` (VIC; fp32 cancellation, see "Noah-MP runoff options on land") |
+| `opt_rad` | 1, 2, 3 (default) | - |
+| `opt_tksno` | 1 (default) - 5 | - |
+| `opt_btr` | 1 (default) - 3 | - |
+| `opt_inf` | 1 (default), 2 | - |
+| `opt_stc` | 1 (default) - 3 | - |
+| `opt_gla` | 1 (default), 2 (glacier columns themselves run on the host) | - |
+| `opt_rsf` | 1 (default) - 4 | - |
+| `opt_snf` | 1 (default) - 5 | - |
+| `dveg` | 4 (default) | all others |
+| `opt_crs`, `opt_sfc`, `opt_frz`, `opt_scf`, `opt_soil`, `opt_pedo` | 1 (default) | all others |
+| `opt_alb`, `opt_tbot`, `opt_compact` | 2 (default) | all others (incl. SNICAR, `opt_alb = 3`) |
+| crop, irrigation, tile drainage, wetland | off (default) | on |
+| land use / soil | USGS, 4 soil + 3 snow layers | MODIS (`MODIFIED_IGBP_MODIS_NOAH`), 5 soil layers |
+| tile content | land and water | any urban, glacier or sea-ice column, or `sf_urban_physics /= 0`, sends the whole tile to the host |
+| other | `soiltstep = 0`, `noahmp_acc_dt = 0`, `noahmp_output = 1`, no WRF-Hydro, one OpenMP thread | otherwise |
+
+**Port history.**
+
+| stage | what moved to the GPU | measured |
+| --- | --- | --- |
+| port (2026-08/09) | Noah-MP column physics as one device kernel: AoS -> SoA for 784 fields, `NoahmpGpu*` module clones, residency | in-WRF cost 61.71 -> 2.07 us per column-step; 2.33x on the WRF step |
+| 01 | forcing copies cut to the levels Noah-MP reads | input map -60%, step -21.5% (casper29) |
+| 02 | input-map tile copies | step -3.8% |
+| 03 | forcing map on the device | median step -18.7% |
+| 04 (N16) | state and output maps on the device | -8.4 / -15.2 / -16.9% at 5 / 2.5 / 1 km |
+| 05 (HRD) | zero-land tiles stop prefetching inputs to the host; input-map option loops on the device | -15.3 / -19.1% at 5 / 2.5 km |
+| 06 (NMHOST) | capability scan, tile copies and `ACC_*` zeroing on the device | -5.5 / -4.3% at 5 / 2.5 km |
+| 07 | runoff options 1, 2, 4, 5, 7, 8; VIC kept on the host; upstream STEPWTD restart fix | 48 h vs CPU within 1.26x of the chaos floor (VIC 2.27x) |
+| 08 | `opt_rad` 1, 2 | 48 h: worst 1.38x (opt_rad 1), 1.47x with MMF |
+| 09 | `opt_tksno`, `opt_btr`, `opt_inf`, `opt_stc`, `opt_gla`, `opt_rsf`, `opt_snf` (all values) | one step only (see future work) |
+
+Stages 01-03 were measured on Casper (casper29) and 04-06 on Derecho 4 x A100. Detail and gates per stage:
+`patches/noahmp_gpu_port/README.md`.
+
+Phase-20 stage gates:
 
 | step | change | gate | status |
 | --- | --- | --- | --- |
@@ -83,22 +176,31 @@ and MODIS stay on the host Noah-MP path, which every tile outside the GPU envelo
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |
 | soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | in production `7f5b7c88` |
 
-Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
-(0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
-land columns. GPU Noah-MP is gated GPU-vs-GPU like every other module: it cannot be bit-identical to
-host Noah-MP because the host and CUDA fp32 math libraries differ (details below, "Noah-MP runoff
-options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both are
-GPU-capable after stages 07-08 (his custom `opt_som` does not exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+**Accuracy.** GPU Noah-MP is gated GPU-vs-GPU like every other module (byte identity to the previous GPU build,
+repeat identity) and checked against pristine WRF 4.8.0 on CPUs over 48 h. It cannot be bit-identical to host
+Noah-MP, because the host and CUDA fp32 math libraries differ by 1-3 ULP and the canopy energy solver amplifies
+that (TSK ~250 ULP after one step); see "Noah-MP runoff options on land" below.
 
-**Future work: stage 09 is gated only by the one-step test.** Before relying on any stage-09 value in a
-science run, do the 48 h accuracy test the runoff and opt_rad options passed: GPU `g48_<opt><val>` on
-`cases/land5km_wet` and its 1-ULP chaos floor `p48_<opt><val>` on `cases/land5km_wet_pert`, then
-`infra/verify48.py` against the pristine WRF 4.8.0 CPU reference `verify48/cpu_<opt><val>` (17 CPU runs
-submitted 2026-09-30, `arms/opts_cpu_jobs.txt`); limit `err <= 1.10 x max(base, floor)` (handoff
-`SESSION_2026-09-30_PHASE20_NOAHMP_HANDOFF.md` section 3 steps 4-5). The July test case also cannot
-exercise every value: there is no precipitation in the one-step test (opt_snf 2-5 inert), no frozen soil
-(opt_inf 2 changes only RUNSB) and no glacier columns (opt_gla 2 inert; glacier tiles run on the host
-anyway). A winter case with snowfall and frozen soil is needed to test those.
+**Performance.** Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
+(0.118 vs 0.202 s mean step; on water 2.57x median). Noah-MP adds ~37 ms/step on 4 A100 for 62,001 land columns.
+The production real-case domains are open water, so Noah-MP there is the zero-land path (stages 05-06). Stefan's
+WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both run on the GPU (his custom `opt_som` does not
+exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+
+**Future work.**
+1. **48 h accuracy test for stage 09.** Stage 09 has passed only the one-step test. Before relying on any stage-09
+   value in a science run, do the 48 h test the runoff and opt_rad options passed:
+   - run GPU `g48_<opt><val>` on `cases/land5km_wet`, and its 1-ULP chaos floor `p48_<opt><val>` on
+     `cases/land5km_wet_pert`;
+   - run `infra/verify48.py` against the pristine WRF 4.8.0 CPU reference `verify48/cpu_<opt><val>`
+     (17 CPU runs submitted 2026-09-30, `arms/opts_cpu_jobs.txt`);
+   - limit `err <= 1.10 x max(base, floor)` (handoff `SESSION_2026-09-30_PHASE20_NOAHMP_HANDOFF.md` section 3 steps 4-5).
+2. **A winter test case.** The July case cannot exercise every value: there is no precipitation in the one-step test
+   (opt_snf 2-5 inert), no frozen soil (opt_inf 2 changes only RUNSB) and no glacier columns (opt_gla 2 inert). A
+   case with snowfall and frozen soil is needed to test those.
+3. **The host-only items** in the table above stay on the host by decision. VIC (`opt_runsrf = 6`) would need an
+   algebraic rewrite or fp64 for its runoff expression, which is a science change. Urban, glacier and sea-ice
+   tiles, MODIS land use, crop, irrigation, wetland and tile drainage would each be a separate port.
 
 ## What phase 19 did
 
@@ -264,6 +366,7 @@ the restart guard. Fixed in the phase-20 track only (not yet in the carrier).
 | 19 — idle-time optimization (IPC, NMHOST, YSU2, HALO, RADCP, OVH) | `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md`, `PLAN.md` |
 | 20 — persistent per-call scratch (B10, production `65f32017`) | `diagnostics/phase20_whole_fix_20260929/RESULTS.md`, `SESSION_2026-09-30_PHASE20_HANDOFF.md` |
 | 20 — Noah-MP runoff options on land | `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md` |
+| 20 — in-kernel advection face fluxes (ADVF2, source applied, binary not rebuilt) | `patches/advf_inkernel_flux/README.md`, `diagnostics/phase20_whole_fix_20260929/lesson12_lmem/AUDIT.md`, `lesson14_hostsync/CENSUS.md` |
 
 Only markdown records and small result packets under `diagnostics/` are tracked; run trees,
 binaries and profiles are not (see `.gitignore`).
