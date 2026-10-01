@@ -177,3 +177,28 @@ opt_rad 1/2 branches and all their parameters. Gates (records/opt_rad_*.txt):
   UDROFF 1.37x, SH2O4 1.11x - errors 4e-5, 4e-6 and 1.5e-4 of the option effect. These exceed the runoff
   options' 1.11-1.26x band; the floor is a single realization. Accepted (GPU-vs-GPU gate passed, no
   mechanism like VIC's); a second chaos realization would tighten the bound.
+
+## Soil and snow options on the GPU (carrier stage 09, committed 2026-09-30)
+
+Track `tracks/OPTS` (Codex, verified independently), binary `d219e42b` (build 7664240). Only
+`NoahmpGpuDriverMod.F90` changes (patch `tracks/OPTS/OPTS.patch` = carrier `09_soil_snow_options.patch`):
+`NoahmpGpuCapable` admits `opt_tksno` 1-5, `opt_btr` 1-3, `opt_inf` 1-2, `opt_stc` 1-3, `opt_gla` 1-2,
+`opt_rsf` 1-4, `opt_snf` 1-5, plus the seven values in the column-configuration cache key (inert: fixed per run).
+Source check: no file deleted; host Noah-MP sources unchanged; all 50 option tests of the host code present
+one-for-one in the Gpu clones with identical arithmetic (SoA column index only); `SoilDiffusivityConductivityOpt2`
+present and called; opt_snf 4 inputs (MP_SNOW/GRAUP/HAIL) filled for every option; per-column option values from
+the unchanged `GpuConfigVarInTransferMod`.
+
+Gates (jobs 7664529 water, 7664530 land one step; `records/opts_one_step_7664530.txt`):
+- water 5 km byte-identical to production COMB2; defaults (3/3, opt_rad 1) byte-identical to the stage-08 build
+  d5c1a4c7 and to its earlier run; GPU repeats byte-identical for the default and all 17 values;
+- every value differs from the forced-host path at the default's level: TSK 251-319 ULP (default 251),
+  max |TSK| difference <= 0.0097 K; HFX <= 1.01 W m-2, LH <= 0.66 W m-2 (default 1.01 / 0.64);
+- option effect vs the default on the GPU: tksno 0.09-0.33 K TSK, btr 1.06 K, stc 8.2-8.8 K, rsf 0.49-2.98 K;
+  inf 2 changes only RUNSB (450 cells, <= 4 ULP, identical cells and size on GPU and host);
+  **opt_snf 2-5 and opt_gla 2 are inert in this test** (no precipitation in the step: RAINNC = SNOWNC = SR = 0;
+  no glacier columns).
+
+Not done (left for future work, README.GPU.md): the 48 h accuracy test against the CPU reference (17 CPU
+references `verify48/cpu_<opt><val>` submitted, 6 finished on 2026-09-30) and a winter case for opt_snf,
+opt_inf and opt_gla. The Noah-MP port ends here (user decision, 2026-09-30).

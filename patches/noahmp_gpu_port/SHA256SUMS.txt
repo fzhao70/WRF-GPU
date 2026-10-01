@@ -7,11 +7,12 @@ a996d907c2b6d9195c5bc5c9a0c29a8c767fc824c0d52b1ef406b584292a687d  patches/noahmp
 dc2e488b52a85455bcd4b2bf003af84664f785593f986c63b4d9be19ff5842aa  patches/noahmp_gpu_port/06_phase19_host_touches_on_device.patch
 d7d59e917b7792ab9620e9b6a4263250974b929ee847701c09f46a34e3c51ffb  patches/noahmp_gpu_port/07_runoff_options.patch
 4e592ccfd5b99313a1a1df8176a20c855071368859b67344c9d342d750d1c827  patches/noahmp_gpu_port/08_opt_rad_1_2_3.patch
-# Live sources after stage 08 (this is the state "sha256sum -c" checks): the three driver files of
-# stages 01-06 plus every file stages 07-08 touch.
+e4ce718e6236e6ece7d96e20047d868bd86c97759f8dd04ee721b6d05c6f7230  patches/noahmp_gpu_port/09_soil_snow_options.patch
+# Live sources after stage 09 (this is the state "sha256sum -c" checks): the three driver files of
+# stages 01-06 plus every file stages 07-09 touch.
 edcfc7224317127be560469a2824d234ec901bc7d222bfd5fd1033e736e9591e  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
 4fa57fdb960bff96d19716ce5a5fdf71ba8ece8f9588d6ca65b48d797b5a79b0  phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
-04f53c57e8fe7d9b8c5c997e14d483d1c713d56222fdab7b5ee955f672e505bd  phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+54fdeb99dd9113b02c777c859e934fd99e32529da4d24d267638d33bbe57742d  phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
 0745505b073e532f70e5fa505cd281741953c93f5ccea8e62fa5d4eee206996d  phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90
 bd3b06da976d13b7e58b1d7a083a12de05eb0c2226f34cb6512285910cdaf8f0  phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
 fbef42e275f02f235d5c509d1d6f2bab580a03e88e5add82435be45f1ebf3976  phys/noahmp/drivers/wrf/NoahmpInitMainMod.F90

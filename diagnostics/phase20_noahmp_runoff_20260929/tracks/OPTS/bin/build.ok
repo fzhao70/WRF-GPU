@@ -1,0 +1,5 @@
+TRACK=OPTS
+PBS_JOBID=7664240.desched1
+SHA=d219e42bb908acb887e1ffdb16c6d591069fae9f5a07d08053c4a8094033767e
+BASELINE_SHA=d417be8d5f956d71e4efbc956f36c10c35e940cf7ed33dba1ccbed09336d7be4
+LOG=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/logs/build.7664240.desched1

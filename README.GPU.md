@@ -70,9 +70,10 @@ Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09
 
 ## What phase 20 did (Noah-MP runoff options, 2026-09-29)
 
-Stages 07 and 08 are committed on `phase20_whole_fix` but **not built into production**: production
-`65f32017` (B10) carries Noah-MP carrier stages 01–06, and the install is deferred. Stage 09
-(`opt_tksno`, `opt_btr`, `opt_inf`, `opt_stc`, `opt_gla`, `opt_rsf`, `opt_snf`) is in progress.
+Stages 07, 08 and 09 are committed on `phase20_whole_fix`. With stage 09 the Noah-MP port is finished:
+by decision (2026-09-30) nothing else in Noah-MP is ported (`opt_alb`, `opt_scf`, `opt_compact`, `opt_sfc`,
+`opt_crs`, `opt_frz`, `dveg`, crop, irrigation, tile drainage, wetland, urban, glacier and sea-ice columns
+and MODIS stay on the host Noah-MP path, which every tile outside the GPU envelope already takes).
 
 | step | change | gate | status |
 | --- | --- | --- | --- |
@@ -80,6 +81,7 @@ Stages 07 and 08 are committed on `phase20_whole_fix` but **not built into produ
 | VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | committed, not in production |
+| soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | committed |
 
 Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
 (0.118 vs 0.202 s mean step; on water 2.57x median); Noah-MP adds ~37 ms/step on 4 A100 for 62,001
@@ -87,6 +89,16 @@ land columns. GPU Noah-MP is gated GPU-vs-GPU like every other module: it cannot
 host Noah-MP because the host and CUDA fp32 math libraries differ (details below, "Noah-MP runoff
 options on land"). Stefan's WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both are
 GPU-capable after stages 07-08 (his custom `opt_som` does not exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
+
+**Future work: stage 09 is gated only by the one-step test.** Before relying on any stage-09 value in a
+science run, do the 48 h accuracy test the runoff and opt_rad options passed: GPU `g48_<opt><val>` on
+`cases/land5km_wet` and its 1-ULP chaos floor `p48_<opt><val>` on `cases/land5km_wet_pert`, then
+`infra/verify48.py` against the pristine WRF 4.8.0 CPU reference `verify48/cpu_<opt><val>` (17 CPU runs
+submitted 2026-09-30, `arms/opts_cpu_jobs.txt`); limit `err <= 1.10 x max(base, floor)` (handoff
+`SESSION_2026-09-30_PHASE20_NOAHMP_HANDOFF.md` section 3 steps 4-5). The July test case also cannot
+exercise every value: there is no precipitation in the one-step test (opt_snf 2-5 inert), no frozen soil
+(opt_inf 2 changes only RUNSB) and no glacier columns (opt_gla 2 inert; glacier tiles run on the host
+anyway). A winter case with snowfall and frozen soil is needed to test those.
 
 ## What phase 19 did
 
