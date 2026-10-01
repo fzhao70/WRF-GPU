@@ -1,0 +1,74 @@
+CONTEXT
+TREE = /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/tracks/OPTS/tree/WRFV4.8.0
+A WRF 4.8 tree with an OpenACC GPU port of Noah-MP. Host (CPU) Noah-MP: TREE/phys/noahmp/src/<Name>Mod.F90 and
+TREE/phys/noahmp/drivers/wrf/*.F90 (non-Gpu files; the specification, never edit them). GPU clones:
+Gpu<Name>Mod.F90 in the same directories (module NoahmpGpu*), SoA layout: `water_soa%state%X(soa_icol_[,k])`,
+`energy_soa%...`, `config_soa%...`, with `soa_icol_ = noahmp%config%domain%ColumnIndex`, routines marked
+`!$acc routine seq`, fixed-size locals instead of allocatables. Parameters reach the device through the payload in
+TREE/phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90 (filled by NoahmpGpuPackParameters in NoahmpGpuDriverMod.F90)
+and are copied into SoA fields by Gpu*VarInTransferMod.F90; results return through Gpu*VarOutTransferMod.F90.
+The GPU clones were generated from the host code with every option branch outside the supported envelope REMOVED
+("S4 GENERATED" / "S4c GENERATED" headers): pruned CALLs/USEs and pruned parameter/state copies. The logical
+function NoahmpGpuCapable (NoahmpGpuDriverMod.F90) decides per call whether the GPU path runs; outside it, host
+Noah-MP runs.
+
+A previous task of this kind (runoff options) needed: restoring pruned calls, adding `!$acc routine seq`, restoring
+pruned parameter copies in GpuWaterVarInTransferMod and adding tables to the payload, then relaxing the predicate.
+Use TREE/runoff_gpu_audit/ (from that task) as the pattern if useful.
+
+TASK: make these Noah-MP namelist option values run on the GPU with arithmetic identical to the host code:
+  opt_tksno 2,3,4,5   (OptSnowThermConduct)
+  opt_btr   2,3       (OptSoilWaterTranspiration)
+  opt_inf   2         (OptSoilPermeabilityFrozen)
+  opt_stc   2,3       (OptSnowSoilTempTime)
+  opt_gla   2         (OptGlacierTreatment)
+  opt_rsf   2,3,4     (OptGroundResistanceEvap)
+  opt_snf   2,3,4,5   (OptRainSnowPartition)
+Nothing else: do NOT enable any other option (opt_alb, opt_scf, opt_compact, opt_sfc, opt_crs, opt_frz, dveg,
+crop, irrigation, tile drainage, wetland, VIC, urban, glacier/sea-ice columns stay excluded exactly as now).
+
+For EACH option value above:
+1. Find every host routine where that option selects code (branches on the Opt* variable, including branches that
+   CALL other routines). Compare with the Gpu clone: every branch and every call of the host must exist in the clone
+   in the same position with the same arithmetic. Restore any pruned branch/call/USE (with `!$acc routine seq` and
+   fixed-size locals for any newly reachable routine, same idiom as the existing clones).
+2. Closure of data: every SoA field (param/state/flux/config) READ by the newly reachable code must be initialised in
+   the GPU path exactly as the host path initialises it for the same column (compare Gpu*VarInTransferMod.F90,
+   Gpu*VarInitMod.F90 etc. against the host equivalents; restore pruned assignments; add missing tables to the
+   payload following the existing entries). Every field the new code WRITES that the host out-transfer copies back
+   must be copied back identically.
+3. NoahmpGpuCapable: replace the envelope checks
+     IOPT_TKSNO /= 1  -> IOPT_TKSNO < 1 .or. IOPT_TKSNO > 5
+     IOPT_BTR   /= 1  -> IOPT_BTR   < 1 .or. IOPT_BTR   > 3
+     IOPT_INF   /= 1  -> IOPT_INF   < 1 .or. IOPT_INF   > 2
+     IOPT_STC   /= 1  -> IOPT_STC   < 1 .or. IOPT_STC   > 3
+     IOPT_GLA   /= 1  -> IOPT_GLA   < 1 .or. IOPT_GLA   > 2
+     IOPT_RSF   /= 1  -> IOPT_RSF   < 1 .or. IOPT_RSF   > 4
+     IOPT_SNF   /= 1  -> IOPT_SNF   < 1 .or. IOPT_SNF   > 5
+   Change nothing else in the predicate. If you find that some value CANNOT be made identical to the host (e.g. it
+   depends on something that is not on the device), leave that value excluded, and explain why in the final message.
+4. phys/Makefile: add prerequisites for any USE you add (existing rule format).
+
+VERIFICATION (run yourself):
+  bash /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase20_noahmp_runoff_20260929/infra/compile_objs_opts.sh <objects>
+with, in dependency order, every object whose source you changed or that USEs a module you changed, ending with
+noahmp/drivers/wrf/NoahmpGpuDriverMod.o noahmp/drivers/wrf/GpuDriverMainMod.o noahmp/drivers/wrf/NoahmpWRFmainMod.o
+(paths relative to TREE/phys). Must print "COMPILE OK"; TREE/phys/compile_objs.log must contain no NVFORTRAN-S/-F,
+"Accelerator restriction" or "not supported" for any touched file, and every Gpu routine you touched must show
+"Generating acc routine seq" and "Generating NVIDIA GPU code".
+Also write TREE/opts_audit/check_branches.py: for each option variable above, extract from host and Gpu sources the
+ordered list of (file, condition, called routine or 'inline') for every branch on that variable, and assert the lists
+are identical; run it; it must print "BRANCHES OK".
+Run the verification yourself. If it fails, fix the cause and re-run. Repeat until it passes. Do not declare success
+unless it passes; if truly stuck after several attempts, end with FAILED: <reason> and the full error output.
+
+STANDING RULES
+Work only inside TREE. NEVER delete, rename, or move existing files - this includes 'temporary' files and files you
+consider obsolete; if a file seems to need deletion, leave it and note it in your final message. Do not create files
+outside this folder. No new dependencies. No drive-by refactors. Do not run ./compile, ./clean or configure.
+
+OUTPUT CONTRACT (final message)
+1. Per option value: the host routines involved, what was already present on the GPU, what you restored.
+2. Files changed with a one-line summary each; payload tables added.
+3. Values left excluded (if any) and why.
+4. Last line of compile_objs_opts.sh and the output of check_branches.py.
