@@ -107,7 +107,7 @@ How to read it:
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09; stages 07–09 committed, not yet in the production binary); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09; stages 07–09 in the production rebuild of 2026-09-30, staged after the phase-21 jobs — see README_Current_States.md); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to

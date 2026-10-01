@@ -70,7 +70,7 @@ Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09
 
 ## What phase 20 did (Noah-MP runoff options, 2026-09-29)
 
-Stages 07, 08 and 09 are committed on `phase20_whole_fix`. With stage 09 the Noah-MP port is finished:
+Stages 07, 08 and 09 are committed on `phase20_whole_fix` and built into production on 2026-09-30 (B10 + stages 07-09; staged into the arms after the phase-21 jobs, gated byte-identical to `65f32017`). With stage 09 the Noah-MP port is finished:
 by decision (2026-09-30) nothing else in Noah-MP is ported (`opt_alb`, `opt_scf`, `opt_compact`, `opt_sfc`,
 `opt_crs`, `opt_frz`, `dveg`, crop, irrigation, tile drainage, wetland, urban, glacier and sea-ice columns
 and MODIS stay on the host Noah-MP path, which every tile outside the GPU envelope already takes).

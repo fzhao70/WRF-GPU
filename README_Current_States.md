@@ -13,7 +13,7 @@ Overview: [README.md](README.md).
 | Staged in | all 7 arms: 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `real_case_1km_derecho_8a100`, `nproc 4x2`, `--map-by ppr:4:node`) |
 | Previous production | `21d319b2` (phase 19), kept in `real_case_multires_derecho_build/{bin,build}.21d319b2` |
 | Source | branch `phase20_whole_fix`, merged into `gpu-porting` (`030decc3e`) |
-| Noah-MP in the binary | carrier stages 01–06. Stages 07 (runoff options), 08 (`opt_rad` 1, 2) and 09 (soil/snow options) are committed but not installed; the Noah-MP port is finished (see [README.GPU.md](README.GPU.md#what-phase-20-did-noah-mp-runoff-options-2026-09-29)) |
+| Noah-MP in the binary | carrier stages 01–06. Stages 07 (runoff options), 08 (`opt_rad` 1, 2) and 09 (soil/snow options) are committed; the production rebuild with them (B10 + stages 07-09, build job 7665919) is staged into the arms automatically after the phase-21 jobs if its byte-identity gate against 65f32017 passes (job 7665930, record `diagnostics/phase20_noahmp_runoff_20260929/records/install_gate_*.txt`); B10 is kept in `real_case_multires_derecho_build/{bin,build}.65f32017`. The Noah-MP port is finished (see [README.GPU.md](README.GPU.md#what-phase-20-did-noah-mp-runoff-options-2026-09-29)) |
 | Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (B10 no longer needs it, but is slightly faster with it; values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
 ## Performance (4 x A100 per node, radiation on, `radt=5`, adaptive dt, whole-step mean)
