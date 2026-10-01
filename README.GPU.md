@@ -68,6 +68,49 @@ Byte identical to phase 19 at all three resolutions (every wrfout `cmp`), repeat
 inputs) was identical for 40 minutes but failed the 7-day identity (4/43 files): closed, not installed.
 Record: `diagnostics/phase20_whole_fix_20260929/RESULTS.md` and `SESSION_2026-09-30_PHASE20_HANDOFF.md`.
 
+## What phase 20 did: in-kernel advection face fluxes (ADVF2, 2026-09-30/10-01)
+
+The horizontal order-5 branch (`h_*_adv_order = 5`, the default) of `advect_scalar`, `advect_u`,
+`advect_v` and `advect_w` in `dyn_em/module_advect_em.F` now computes each cell's face fluxes inside the
+kernel that updates the tendency (porting lesson 4 of the WOOF GPU port of WRF):
+
+* **y direction:** the face-flux kernel (writes the 3-D `as_/au_/av_/aw_fqy` array) and the
+  flux-divergence kernel become one `collapse(3)` kernel that evaluates the fluxes at faces j and j-1 in
+  registers. The polar path keeps the original two kernels.
+* **x direction:** the kernel with a gang-private `fqx(i,k)` row and three inner loops becomes one
+  `collapse(3)` kernel that evaluates the fluxes at faces i+1 and i per thread.
+* Every face value reproduces the original assignment sequence: same expressions, same IF precedence,
+  the upstream `ub`/`vb` at specified boundaries (u, v), the fixed east-face operands of `advect_v`, and
+  the separate `k = ktf+1` statements of `advect_w`. Each face flux is computed twice (once per
+  neighbouring cell), which costs less than the memory traffic and kernel boundary it removes.
+* `advect_scalar_pd` is not changed: its positive-definite limiter rescales the outgoing fluxes from the
+  stored 3-D flux arrays.
+
+| case | B10 mean step | ADVF2 mean step | ordinary step | wrfout vs B10 | A/B job |
+| --- | ---: | ---: | ---: | --- | --- |
+| 5 km | 0.07928 s | 0.07576 s (**-4.44%**) | -6.15% | byte identical | 7665506 |
+| 2.5 km | 0.16196 s | 0.15504 s (**-4.27%**) | -5.72% | byte identical | 7665507 |
+| 1 km (pool threshold 100) | 0.4231 s | 0.4100 s (**-3.10%**) | -3.57% | byte identical | 7665508 |
+
+Same-job palindrome A/Bs against B10 (`65f32017` sources); repeat controls identical. The 1 km effect is
+1.6x that job's noise floor (0.008 s, the largest span of any arm); the threshold-unset pair in the same
+job gives the same -3.6%. `advect_scalar` alone (ADVF) gave -3.05 / -2.55 / -1.49%; the
+`advect_u/v/w` part adds the rest. 5 km 7-day: 43/43 wrfout byte identical (job 7665908, wall 1359 s;
+B10's 7-day run took 1414 s, a different job). The pre-test estimate from kernel-time share (~1% for
+ADVF at 5 km) was 3x too low: the change also removes a gang-private array and a kernel boundary, which
+a kernel-share ceiling does not count.
+
+Applied to `dyn_em/module_advect_em.F` in commit `5d72a3256` (sha256 `700515b1...`); the change against the
+B10 source is kept in `patches/advf_inkernel_flux/`. **The production binary has not been rebuilt with it
+yet**; the next production build must be A/B checked against production `7f5b7c88` before staging.
+
+Two other WOOF lessons were measured the same day and failed their 1% gate, so nothing was built:
+lesson 12 (oversized per-thread arrays: of 1054 kernels only 10 use local memory, at most 192 B in any
+kernel with GPU time; `diagnostics/phase20_whole_fix_20260929/lesson12_lmem/AUDIT.md`) and lesson 14
+(error-only host readbacks: all device-to-host readbacks are 0.28% of the traced step; the idle cost is
+the ~900 `acc wait` gaps per step, mostly host code between kernels;
+`diagnostics/phase20_whole_fix_20260929/lesson14_hostsync/CENSUS.md`).
+
 ## What phase 20 did (Noah-MP runoff options, 2026-09-29)
 
 Stages 07, 08 and 09 are installed in production `7f5b7c88` (2026-10-01: B10 `65f32017` + stages 07-09; byte identical to `65f32017` on the 5 km water case and on land with default options). With stage 09 the Noah-MP port is finished:
@@ -264,6 +307,7 @@ the restart guard. Fixed in the phase-20 track only (not yet in the carrier).
 | 19 — idle-time optimization (IPC, NMHOST, YSU2, HALO, RADCP, OVH) | `diagnostics/phase19_idle_optimization_II_20260927/RESULTS.md`, `PLAN.md` |
 | 20 — persistent per-call scratch (B10, production `65f32017`) | `diagnostics/phase20_whole_fix_20260929/RESULTS.md`, `SESSION_2026-09-30_PHASE20_HANDOFF.md` |
 | 20 — Noah-MP runoff options on land | `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md` |
+| 20 — in-kernel advection face fluxes (ADVF2, source applied, binary not rebuilt) | `patches/advf_inkernel_flux/README.md`, `diagnostics/phase20_whole_fix_20260929/lesson12_lmem/AUDIT.md`, `lesson14_hostsync/CENSUS.md` |
 
 Only markdown records and small result packets under `diagnostics/` are tracked; run trees,
 binaries and profiles are not (see `.gitignore`).
