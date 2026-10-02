@@ -7,6 +7,7 @@
 ! Workaround for bug in the IBM MPI implementation.  Look near the
 ! bottom of this file for an explanation.
 #ifdef IBM_REDUCE_BUG_WORKAROUND
+#error "Phase 21 quilt64: IBM_REDUCE_BUG_WORKAROUND needs an INTEGER(KIND=8) reduce"
 #define mpi_x_reduce(sb,rb,c,dt,op,r,com,ierr) reduce_add_integer(sb,rb,c,r,com)
 #else
 #define mpi_x_reduce(sb,rb,c,dt,op,r,com,ierr) MPI_Reduce(sb,rb,c,dt,op,r,com,ierr)
@@ -81,7 +82,8 @@ MODULE module_wrf_quilt
   LOGICAL          :: disable_quilt = .FALSE.
   INTEGER          :: prev_server_for_handle = -1
   INTEGER          :: server_for_handle(int_num_handles)
-  INTEGER          :: reduced(2), reduced_dummy(2)
+  ! Phase 21 quilt64: aggregate byte counts can exceed 2^31.
+  INTEGER(KIND=8)  :: reduced(2), reduced_dummy(2)
   LOGICAL, EXTERNAL :: wrf_dm_on_monitor
 
   INTEGER :: mpi_comm_avail,availrank
@@ -537,14 +539,16 @@ MODULE module_wrf_quilt
       INTEGER istat
       INTEGER mytask_io_group
       INTEGER   :: nout_set = 0
-      INTEGER   :: obufsize, bigbufsize, chunksize, sz
+      ! Phase 21 quilt64: server byte totals and scan offsets can exceed 2^31.
+      INTEGER(KIND=8) :: obufsize, icurs
+      INTEGER   :: bigbufsize, chunksize, sz
       REAL, DIMENSION(1)      :: dummy
       INTEGER, ALLOCATABLE, DIMENSION(:) :: obuf, bigbuf
       REAL,    ALLOCATABLE, DIMENSION(:) :: RDATA
       INTEGER, ALLOCATABLE, DIMENSION(:) :: IDATA
       CHARACTER (LEN=512) :: CDATA
       CHARACTER (LEN=80) :: fname
-      INTEGER icurs, hdrbufsize, itypesize, ftypesize, rtypesize, Status, fstat, io_form_arg
+      INTEGER hdrbufsize, itypesize, ftypesize, rtypesize, Status, fstat, io_form_arg
       INTEGER :: DataHandle, FieldType, Comm, IOComm, DomainDesc, code, Count
       INTEGER, DIMENSION(3) :: DomainStart , DomainEnd , MemoryStart , MemoryEnd , PatchStart , PatchEnd
       INTEGER :: dummybuf(1)
@@ -664,7 +668,8 @@ okay_to_w = .false.
         ! first element of reduced is obufsize, second is DataHandle 
         ! if needed (currently needed only for ioclose).
         reduced_dummy = 0
-        CALL mpi_x_reduce( reduced_dummy, reduced, 2, MPI_INTEGER, MPI_SUM, mytask_io_group, mpi_comm_io_groups(1), ierr )
+        ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+        CALL mpi_x_reduce( reduced_dummy, reduced, 2, MPI_INTEGER8, MPI_SUM, mytask_io_group, mpi_comm_io_groups(1), ierr )
         obufsize = reduced(1)
 !CALL end_timing("MPI_Reduce at top of forever loop") 
 !JMDEBUGwrite(0,*)'obufsize = ',obufsize
@@ -716,10 +721,12 @@ okay_to_w = .false.
 ! will send.  Note: obuf is size in *bytes* so we need to pare this 
 ! down, since the buffer is INTEGER.  
         IF ( obufsize .GT. 0 ) THEN
-          ALLOCATE( obuf( (obufsize+1)/itypesize ) )
+          ! Phase 21 quilt64: keep the allocation extent in 64-bit arithmetic.
+          ALLOCATE( obuf( (obufsize+1_8)/itypesize ) )
 
 ! let's roll; get the data from the compute procs and put in obuf
-          CALL collect_on_comm_debug(__FILE__,__LINE__, mpi_comm_io_groups(1),        &
+          ! Phase 21 quilt64: the receive capacity is a 64-bit byte count.
+          CALL collect_on_comm_debug8(__FILE__,__LINE__, mpi_comm_io_groups(1),       &
                                 onebyte,                      &
                                 dummy, 0,                     &
                                 obuf, obufsize )
@@ -740,10 +747,13 @@ okay_to_w = .false.
           ! handle and everone else sends a zero, so the result sums to 
           ! the value of the handle).
           !
-          ALLOCATE( obuf( 4096 ) )
+          ! Phase 21 quilt64: use a 64-bit extent even for the small close buffer.
+          ALLOCATE( obuf( 4096_8 ) )
           ! DataHandle is provided as second element of reduced
-          CALL int_gen_handle_header( obuf, obufsize, itypesize, &
-                                      reduced(2) , INT_IOCLOSE )
+          ! Phase 21 quilt64: header size is INTEGER; the handle is at most int_num_handles (99).
+          CALL int_gen_handle_header( obuf, hdrbufsize, itypesize, &
+                                      INT(reduced(2)) , INT_IOCLOSE )
+          obufsize = hdrbufsize
 
           if(poll_servers) then 
              ! Once we're done closing, we need to tell the master
@@ -928,7 +938,9 @@ okay_to_w = .false.
         CALL init_retrieve_pieces_of_field
 ! Retrieve header and all patches for the first field from the internal 
 ! buffers.  
-        CALL retrieve_pieces_of_field ( obuf , VarName, obufsize, sz, retval )
+        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
+        CALL retrieve_pieces_of_field ( obuf , VarName, &
+                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
 ! Sum sizes of all headers and patches (data) for this field from all I/O 
 ! servers in this I/O server group onto the I/O server "root".
         CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER, MPI_SUM, ntasks_local_group-1, mpi_comm_local, ierr )
@@ -1502,7 +1514,9 @@ okay_to_w = .false.
         if(allocated(bigbuf)) deallocate(bigbuf)
 ! Retrieve header and all patches for the next field from the internal 
 ! buffers.  
-        CALL retrieve_pieces_of_field ( obuf , VarName, obufsize, sz, retval )
+        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
+        CALL retrieve_pieces_of_field ( obuf , VarName, &
+                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
 ! Sum sizes of all headers and patches (data) for this field from all I/O 
 ! servers in this I/O server group onto the I/O server "root".
         CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER,MPI_SUM, ntasks_local_group-1,mpi_comm_local, ierr )
@@ -1571,14 +1585,16 @@ okay_to_w = .false.
       INTEGER istat
       INTEGER mytask_io_group
       INTEGER   :: nout_set = 0
-      INTEGER   :: obufsize, bigbufsize, chunksize, sz
+      ! Phase 21 quilt64: server byte totals and scan offsets can exceed 2^31.
+      INTEGER(KIND=8) :: obufsize, icurs
+      INTEGER   :: bigbufsize, chunksize, sz
       REAL,                 DIMENSION(1) :: dummy
       INTEGER, ALLOCATABLE, DIMENSION(:) :: obuf, bigbuf
       REAL,    ALLOCATABLE, DIMENSION(:) :: RDATA
       INTEGER, ALLOCATABLE, DIMENSION(:) :: IDATA
       CHARACTER (LEN=512) :: CDATA
       CHARACTER (LEN=80) :: fname
-      INTEGER icurs, hdrbufsize, itypesize, ftypesize, rtypesize, Status, fstat, io_form_arg
+      INTEGER hdrbufsize, itypesize, ftypesize, rtypesize, Status, fstat, io_form_arg
       INTEGER :: DataHandle, FieldType, Comm, IOComm, DomainDesc, code, Count
       INTEGER, DIMENSION(3) :: DomainStart , DomainEnd , MemoryStart , MemoryEnd , PatchStart , PatchEnd
       INTEGER :: dummybuf(1)
@@ -1671,7 +1687,8 @@ okay_to_w = .false.
         ! first element of reduced is obufsize, second is DataHandle 
         ! if needed (currently needed only for ioclose).
         reduced_dummy = 0
-        CALL mpi_x_reduce( reduced_dummy, reduced, 2, MPI_INTEGER, MPI_SUM, mytask_io_group, mpi_comm_io_groups(1), ierr )
+        ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+        CALL mpi_x_reduce( reduced_dummy, reduced, 2, MPI_INTEGER8, MPI_SUM, mytask_io_group, mpi_comm_io_groups(1), ierr )
         obufsize = reduced(1)
 !CALL end_timing("MPI_Reduce at top of forever loop") 
 !JMDEBUGwrite(0,*)'obufsize = ',obufsize
@@ -1718,10 +1735,12 @@ okay_to_w = .false.
 ! will send.  Note: obuf is size in *bytes* so we need to pare this 
 ! down, since the buffer is INTEGER.  
         IF ( obufsize .GT. 0 ) THEN
-          ALLOCATE( obuf( (obufsize+1)/itypesize ) )
+          ! Phase 21 quilt64: keep the allocation extent in 64-bit arithmetic.
+          ALLOCATE( obuf( (obufsize+1_8)/itypesize ) )
 
 ! let's roll; get the data from the compute procs and put in obuf
-          CALL collect_on_comm_debug(__FILE__,__LINE__, mpi_comm_io_groups(1),        &
+          ! Phase 21 quilt64: the receive capacity is a 64-bit byte count.
+          CALL collect_on_comm_debug8(__FILE__,__LINE__, mpi_comm_io_groups(1),       &
                                 onebyte,                      &
                                 dummy, 0,                     &
                                 obuf, obufsize )
@@ -1742,10 +1761,13 @@ okay_to_w = .false.
           ! handle and everone else sends a zero, so the result sums to 
           ! the value of the handle).
           !
-          ALLOCATE( obuf( 4096 ) )
+          ! Phase 21 quilt64: use a 64-bit extent even for the small close buffer.
+          ALLOCATE( obuf( 4096_8 ) )
           ! DataHandle is provided as second element of reduced
-          CALL int_gen_handle_header( obuf, obufsize, itypesize, &
-                                      reduced(2) , INT_IOCLOSE )
+          ! Phase 21 quilt64: header size is INTEGER; the handle is at most int_num_handles (99).
+          CALL int_gen_handle_header( obuf, hdrbufsize, itypesize, &
+                                      INT(reduced(2)) , INT_IOCLOSE )
+          obufsize = hdrbufsize
         ENDIF
 
 !write(0,*)'calling init_store_piece_of_field'
@@ -1918,7 +1940,9 @@ okay_to_w = .false.
        CALL init_retrieve_pieces_of_field
 ! Retrieve header and all patches for the first field from the internal 
 ! buffers.  
-       CALL retrieve_pieces_of_field ( obuf , VarName, obufsize, sz, retval )
+       ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
+       CALL retrieve_pieces_of_field ( obuf , VarName, &
+                                      INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
        written_record = .false.
 
 ! Loop until there are no more fields to retrieve from the internal buffers.
@@ -2544,7 +2568,9 @@ okay_to_w = .false.
 
 ! Retrieve header and all patches for the next field from the internal 
 ! buffers.  
-        CALL retrieve_pieces_of_field ( obuf , VarName, obufsize, sz, retval )
+        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
+        CALL retrieve_pieces_of_field ( obuf , VarName, &
+                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
       END DO !}
 
       DEALLOCATE( obuf )
@@ -3040,7 +3066,8 @@ SUBROUTINE wrf_quilt_open_for_write_begin( FileName , gridid, Comm_compute, Comm
 #else
   IF ( wrf_dm_on_monitor() )  reduced(2) = i 
 #endif
-  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+  ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!JMTIMING   CALL end_timing("MPI_Reduce in wrf_quilt_open_for_write_begin")
 
   ! send data to the i/o processor
@@ -3116,7 +3143,8 @@ SUBROUTINE wrf_quilt_open_for_write_commit( DataHandle , Status )
 #else
   IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+  ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!JMTIMING   CALL end_timing("MPI_Reduce in wrf_quilt_open_for_write_commit")
 
   ! send data to the i/o processor
@@ -3277,7 +3305,8 @@ SUBROUTINE wrf_quilt_iosync ( DataHandle, Status )
 #else
     IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-    CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+    ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+    CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !    CALL end_timing("MPI_Reduce in wrf_quilt_iosync")
 
     ! send data to the i/o processor
@@ -3364,7 +3393,8 @@ SUBROUTINE wrf_quilt_ioclose ( DataHandle, Status )
 #else
   IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+  ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+  CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!JMTIMING   CALL end_timing("MPI_Reduce in ioclose")
 
 #if 0
@@ -3458,7 +3488,8 @@ SUBROUTINE wrf_quilt_ioexit( Status )
     hdrbufsize = -100 
     reduced = 0
     IF ( me .eq. 0 ) reduced(1) = hdrbufsize 
-    CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+    ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+    CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 
   ENDDO
   Status = 0
@@ -3557,7 +3588,8 @@ SUBROUTINE wrf_quilt_set_time ( DataHandle, Data,  Status )
 #else
       IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
       ! send data to the i/o processor
       CALL collect_on_comm_debug(__FILE__,__LINE__, comm_io_group,            &
                             onebyte,                       &
@@ -3674,7 +3706,8 @@ SUBROUTINE wrf_quilt_put_dom_ti_real ( DataHandle,Element,   Data, Count,  Statu
 #else
       IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!JMTIMING       CALL end_timing("MPI_Reduce in wrf_quilt_put_dom_ti_real")
       ! send data to the i/o processor
       CALL collect_on_comm_debug(__FILE__,__LINE__, comm_io_group,            &
@@ -3833,7 +3866,8 @@ SUBROUTINE wrf_quilt_put_dom_ti_integer ( DataHandle,Element,   Data, Count,  St
 #else
       IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 
 !!JMTIMING       CALL end_timing("MPI_Reduce in wrf_quilt_put_dom_ti_integer")
       ! send data to the i/o processor
@@ -4002,7 +4036,8 @@ SUBROUTINE wrf_quilt_put_dom_ti_char ( DataHandle, Element,  Data,  Status )
 #endif
 !call mpi_comm_rank( comm_io_group , me, ierr )
 
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 
 !!JMTIMING       CALL end_timing("MPI_Reduce in wrf_quilt_put_dom_ti_char")
       ! send data to the i/o processor
@@ -4537,7 +4572,8 @@ SUBROUTINE wrf_quilt_put_var_ti_char ( DataHandle,Element,  Varname, Data,  Stat
 #else
       IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!JMTIMING       CALL end_timing("MPI_Reduce in wrf_quilt_put_var_ti_char")
       ! send data to the i/o processor
       CALL collect_on_comm_debug(__FILE__,__LINE__, comm_io_group,            &
@@ -4958,7 +4994,8 @@ SUBROUTINE wrf_quilt_write_field ( DataHandle , DateStr , VarName , Field , Fiel
 #else
       IF ( wrf_dm_on_monitor() )  reduced(2) = DataHandle
 #endif
-      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
+      ! Phase 21 quilt64: match the 64-bit byte-count buffers on clients and servers.
+      CALL mpi_x_reduce( reduced, reduced_dummy, 2, MPI_INTEGER8, MPI_SUM, tasks_in_group-1, comm_io_group, ierr )
 !!ARPTIMING      CALL end_timing("MPI_Reduce in wrf_quilt_write_field dryrun")
       ! send data to the i/o processor
 

@@ -1,12 +1,11 @@
 multi-resolution A100 build tree
-generated  : 2026-10-01T18:17:37Z
-base tree  : real_case_multires_derecho_build/build.7f5b7c88/WRFV4.8.0   (build tree of production 7f5b7c88: Noah-MP carrier stages 01-09 and physics_mmm files applied)
-refreshed  : repository HEAD 92d904b8b3571038d255b419f08b34c18dccdd7a
-
-made by    : diagnostics/phase21_1km_scaling_20260930/advf2 (copy of the 7f5b7c88 tree + git show HEAD:dyn_em/module_advect_em.F)
+generated  : 2026-10-02T15:16:29Z
+base tree  : real_case_multires_derecho_build/build.8a877747/WRFV4.8.0   (build tree of production 8a877747)
+refreshed  : repository HEAD d14f72fa7829edd05eabb46e6024a17999199610
 
 path                                                 sha256(base)     sha256(HEAD)    
-dyn_em/module_advect_em.F                            6695940ae8037635 700515b18452aa60
+frame/module_io_quilt_old.F                          877d2aa6ee4f66b7 518cc31dd191daf0
+frame/collect_on_comm.c                              932e10315bed38a0 198b5f5c662eee63
 
-refreshed 1 file(s)
-all tracked model sources byte-identical to HEAD 92d904b8b3571038d255b419f08b34c18dccdd7a
+refreshed 2 file(s)
+all tracked model sources byte-identical to HEAD d14f72fa7829edd05eabb46e6024a17999199610

@@ -1,4 +1,4 @@
-# Current state (2026-10-01: Cray MPICH + ADVF2)
+# Current state (2026-10-02: Cray MPICH + ADVF2 + 64-bit quilt output)
 
 What production is, how fast it is, what it has been verified against, and what is open. How to build
 and run it: [README_Build_Run.md](README_Build_Run.md). How it got here: [README.GPU.md](README.GPU.md).
@@ -8,11 +8,12 @@ Overview: [README.md](README.md).
 
 | item | state |
 | --- | --- |
-| Production binary | `wrf.exe` `8a877747` (installed 2026-10-01, job 7672234) = git HEAD source: B10 (phase 20 persistent per-call scratch) + Noah-MP carrier stages 01-09 + ADVF2 (in-kernel advection face fluxes, `dyn_em/module_advect_em.F`), built against **Cray MPICH 8.1.32** (`libmpi_nvidia` + GPU transport layer `libmpi_gtl_cuda`) |
+| Production binary | `wrf.exe` `42fe1a2e` (installed 2026-10-02, job 7685675) = git HEAD source: B10 (phase 20 persistent per-call scratch) + Noah-MP carrier stages 01-09 + ADVF2 (in-kernel advection face fluxes) + **64-bit quilt (asynchronous output) buffer** (`frame/module_io_quilt_old.F`, `frame/collect_on_comm.c`), built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
 | Built in | `real_case_multires_derecho_build/` (`provenance/SOURCE_REFRESH.txt`: every tracked model source byte identical to HEAD; frozen `provenance/configure.wrf.a100_derecho_craympich`) |
 | Staged in | all 7 arms: 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `real_case_1km_derecho_8a100`, `nproc 4x2`) |
+| Output (1 km, 8 A100) | one quilt I/O server per node (`wrf_quilt_setup` in `environment.sh`: `nio_tasks_per_group = 2`, 10 ranks, `MPICH_RANK_ORDER`); the compute ranks hand a history frame off in 1.35 s instead of writing it for 10.9 s. Open MPI runs stay unquilted. Other arms unchanged (5 / 2.5 km: 1 I/O server, 1 km 4 A100: unquilted) |
 | MPI stack | `environment.sh` loads Cray MPICH by default and Open MPI 5.0.9 only when `cray-mpich` is unavailable or `WRF_MPI=openmpi` is set; every run script launches through `wrf_mpiexec`, which refuses a binary linked against the other MPI ([README_Build_Run.md §1](README_Build_Run.md#1-environment), [§4b](README_Build_Run.md#4b-every-multi-rank-run-must-go-through-a-gpu-binder)) |
-| Previous production | `7f5b7c88` (Open MPI, Noah-MP 01-09, no ADVF2), kept in `real_case_multires_derecho_build/{bin,build}.7f5b7c88`; before it `65f32017` and `21d319b2` |
+| Previous production | `8a877747` (same source without the 64-bit quilt buffer), kept in `real_case_multires_derecho_build/{bin,build}.8a877747`; before it `7f5b7c88` (Open MPI, no ADVF2), `65f32017`, `21d319b2` |
 | Noah-MP in the binary | carrier stages 01–09: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09). The Noah-MP port is finished; stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#noah-mp-on-the-gpu-port-finished-2026-10-01-production-7f5b7c88)) |
 | Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (B10 no longer needs it, but is slightly faster with it; values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
@@ -40,7 +41,9 @@ radiation call every 37.5 steps):
 | ordinary step (median) | 0.3526 s | 0.1981 s | 89% (73% on Open MPI) |
 | extra time per radiation call | 2.78 s | 1.47 s | 95% |
 
-**72 h on 8 A100** (1 km, segment 0 of the 7-day chain): Open MPI with ADVF2 9,768 s (job 7670274),
+**History output on 8 A100** (1 km, 3 h with the production hourly output, job 7678500): quilted 331.1 / 331.2 s vs unquilted 355.3 / 356.9 s of step time (**-6.9%**), byte identical; about -8.5% on a 72 h run (inferred).
+
+**72 h on 8 A100** (1 km, segment 0 of the 7-day chain, before the quilt change): Open MPI with ADVF2 9,768 s (job 7670274),
 Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phase-19 Open MPI binary.
 
 ## Verification
@@ -54,6 +57,7 @@ Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phas
   at 1 km on 2 nodes (3/3 passes each, jobs 7670275/7670276); 5 km 7-day 43/43 byte identical to the
   COMB2 reference (job 7670277); the installed `8a877747` is byte identical to that tested build at
   5, 2.5 and 1 km (job 7672241). 1 km 72 h on 8 A100, Cray MPICH vs Open MPI: **19/19 wrfout byte identical** (jobs 7670278 / 7670274).
+* **64-bit quilt buffer:** 1 km 2 nodes quilted 4x2 byte identical to unquilted production (2 runs, job 7678500); 5 and 2.5 km quilted arms byte identical to `8a877747` (2 runs each, job 7685682); installed `42fe1a2e` ran the 8a100 arm end to end with its 2 I/O servers (job 7685685). Not run with it: the 5 km 7-day.
 * Acceptance rule for every further change: at most 1 ULP at first order, same-binary repeat
   identity, and a 7-day PASS ([README.GPU.md](README.GPU.md#acceptance-rule-from-2026-09-27)).
 

@@ -257,8 +257,13 @@ cd <rundir>
 wrf_mpiexec 5 5 <case>/gpu_bind_pbs.sh ./wrf.exe   # 4 compute (2x2) + 1 quilting rank
 ```
 
-Two nodes (8 A100, 1 km, unquilted 4x2): `#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4` and
-`wrf_mpiexec 8 4 <case>/gpu_bind_pbs.sh ./wrf.exe` (`real_case_1km_derecho_8a100/run_a100.pbs`).
+Two nodes (8 A100, 1 km, 4x2): `#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4`, then in the run directory
+`wrf_quilt_setup 8 4 namelist.input` and `wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE <case>/gpu_bind_pbs.sh ./wrf.exe`
+(`real_case_1km_derecho_8a100/run_a100.pbs`). `wrf_quilt_setup` puts one quilt I/O server on each node
+(`nio_tasks_per_group` = nodes, `MPICH_RANK_ORDER` with `MPICH_RANK_REORDER_METHOD=3`, because WRF makes the last
+ranks the servers) under Cray MPICH, and leaves the run unquilted under Open MPI. At 1 km each server holds about
+2.85 GB of a history frame, so this needs the 64-bit quilt buffer (phase 21); without it the servers abort with
+`Possible 32-bit overflow on output server`, and adding servers does not help (WRF caps them at `nproc_y`).
 
 On Derecho add `#PBS -l job_priority=premium` (charge factor 1.5) to shorten queue waits; it cannot
 be changed with `qalter` once a job is queued.

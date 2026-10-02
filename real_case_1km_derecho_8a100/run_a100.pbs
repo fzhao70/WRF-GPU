@@ -2,7 +2,7 @@
 #PBS -N p19_1km_8g
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
 #PBS -l job_priority=premium
 #PBS -l walltime=06:00:00
 #PBS -j oe
@@ -63,10 +63,14 @@ grep -E '^ (nproc_x|nproc_y|time_step|run_minutes|use_adaptive_time_step|e_we|e_
 # wrong grid here.  grid_fdda=0 means it is never opened; refuse to launch if that ever changes.
 grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda is on but wrffdda_d01 is the 5 km grid' >&2; exit 1; }
 
-printf 'Launching %s compute rank(s) (%s) (unquilted) on %s A100(s); heap=%s bytes\n' \
-       "$RANKS" "4x2 over 2 nodes" "$RANKS" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
+# Phase 21: one quilt (asynchronous output) server per node under Cray MPICH (wrf_quilt_setup, environment.sh);
+# Open MPI runs unquilted.
+wrf_quilt_setup $RANKS 4 namelist.input || exit 1
+grep -E '^ nio_tasks_per_group' namelist.input
+printf 'Launching %s compute rank(s) (%s) + %s I/O server(s) on %s A100(s); heap=%s bytes\n' \
+       "$RANKS" "4x2 over 2 nodes" "$(( WRF_NRANKS - RANKS ))" "$RANKS" "$NVCOMPILER_ACC_CUDA_HEAPSIZE"
 t0=$(date +%s)
-wrf_mpiexec $RANKS 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   wall: $((t1-t0)) s"

@@ -267,3 +267,183 @@ Long runs on the ADVF2 source:
   `run_a100.pbs` checks (7672244/7672245) were cancelled by the user before they finished.
 * `arch/configure.defaults`: `WRF_GPU_ARCH=h100` (cc90, `-tp=x86-64-v3`, `GPU_TP_H100` override);
   compile support only, not run.
+
+## 14. History output on 2 nodes, 1 km (jobs 7677005, 7677752, 2026-10-01)
+
+Production binary 8a877747 (Cray MPICH), production 72 h namelist template (hourly wrfout, 4 frames/file, aux
+streams), 3 simulated hours = 1,350 steps and 4 wrfout writes per pass. `quilt/`.
+
+* **Quilting at 4x2 is impossible** (7677005): WRF caps I/O servers per group at `nproc_y`
+  (`nio = min(nio,nprocy)`, frame/module_io_quilt.F), so with nproc_y = 2 each server buffers half a 5.7 GB
+  frame and both abort with `Possible 32-bit overflow on output server`.
+
+| pass (7677752) | wall | sum of step times | ordinary step | wrfout write (mean of 4) | identity |
+| --- | ---: | ---: | ---: | ---: | --- |
+| p1_U 4x2 baseline | 416 s | 356.6 s | 0.19801 | 11.09 s | reference |
+| p2 MPI-IO cb on, cb_nodes=8 | 410 s | 354.3 s | 0.19786 | 11.01 s | identical |
+| p3 MPI-IO cb on, cb_nodes=2, 64 MB | 424 s | 364.4 s | 0.19799 | 14.61 s | identical |
+| p4 MPI-IO cb off | 906 s | 739.4 s | 0.19800 | 134.8 s | identical |
+| p5 io_form_history=102 (8 files/frame) | 391 s | 342.7 s | 0.19801 | 6.01 s | n/a |
+| p6 2x4 unquilted | 405 s | 352.1 s | 0.20216 | 8.21 s | reference for p7 |
+| **p7 2x4 + 4 quilt servers** | **395 s** | **340.1 s** | 0.20569 | **1.36 s** | identical to p6 |
+| p8_U 4x2 repeat | 410 s | 354.6 s | 0.19797 | 11.06 s | identical |
+
+* MPI-IO hints do not help (defaults are already the best of those tried; cb off is 12x slower).
+* p7 hides the writes (1.36 s hand-off) but the 2x4 layout costs +2.1% on the ordinary step and the quilt
+  servers another +1.7%. Extrapolated to the 72 h run (73 writes, 31,472 ordinary steps; inferred): writes
+  805 -> 99 s, ordinary steps +236 s, net about -470 s = **-5.7%**. p5 (split files): writes 805 -> 440 s,
+  about -4.4%, plus a separate join step.
+* A 64-bit quilt buffer (code change in frame/module_io_quilt.F) would allow quilting at 4x2 and keep its
+  faster compute: about -7% on the 72 h run (inferred).
+
+## 15. Profile of the 2-node 1 km ordinary step on production 8a877747 (job 7678341, 2026-10-01)
+
+`prof/`: nsys (cuda,mpi) on every rank, Cray MPICH, 4 simulated minutes, steps 6..25 (no radiation step),
+`analyze_nsys.py`. Untraced control (p3, 20 min): ordinary median 0.19840 s; traced 0.21750 s (+9.6%).
+
+| per rank, ms/step (traced) | 4 A100, 1 node (rank mean) | 8 A100, 2 nodes (rank mean) | half of 4 A100 | 8-GPU excess |
+| --- | ---: | ---: | ---: | ---: |
+| wall | 379.5 | 219.7 | 189.8 | +29.9 |
+| kernel time | 322.0 | 171.0 | 161.0 | +10.0 |
+| GPU idle inside MPI | 11.4 | 14.8 | 5.7 | +9.1 |
+| GPU idle elsewhere (launch/sync gaps, host work) | 41.4 | 30.3 | 20.7 | +9.6 |
+
+* 8 GPU: kernels 78% of the step, MPI wait 7%, other GPU idle 14%. Rank 0 issues 2,177 kernel launches and
+  **1,162 `cuStreamSynchronize` calls per step**; the other-idle time is consistent with one launch gap per sync.
+* MPI_Wait per neighbour 3–9 ms/step (106 waits each); off-node neighbours are no slower than on-node ones.
+* Largest kernels (8 GPU, rank 0, ms/step): advect_scalar 14.9, advance_w 12.2, advance_mu_t 10.3,
+  advance_uv 8.9, advect_scalar_pd 8.6, horizontal_diffusion_s 8.0, bl_ysu staged 7.0, rk_update_scalar 6.3,
+  WSM6 run 5.9, horizontal_pressure_gradient 4.6, small_step_prep 4.5. Most halve from 4 to 8 GPUs;
+  small_step_prep does not (6.2 -> 4.5) and the halo pack kernel stays about 3.3 ms.
+
+## 16. Who issues the 1,162 stream syncs per 2-node 1 km step (from job 7678341 traces, 2026-10-01)
+
+`sync/sync_sites.py` on the rank sqlite of the 2-node and 1-node traced passes, steps 6..25 (no radiation step).
+Each `cuStreamSynchronize` is charged to the last GPU operation the same host thread submitted before it
+(OpenACC kernel name = routine + .f90 line, or a memcpy/memset); the GPU idle charged to it runs from the later
+of (sync call, end of the last GPU work) to the next GPU work after the sync returns. Per-site tables:
+`sync/rank0_n2.txt`, `sync/rank1_n2.txt` (2 nodes, ranks 0 and 1), `sync/rank0_n1.txt` (1 node, rank 0).
+77 distinct routines issue syncs.
+
+| source of the sync | syncs/step (8 GPU) | GPU idle after it, ms/step: rank 0 | rank 1 | syncs/step (4 GPU) | idle ms/step (4 GPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| halo exchange: RSL_LITE pack, sync, MPI, unpack (`f_pack_fused_int`) | 108 | 13.89 | 7.44 | 108 | 12.49 |
+| WSM6, chunked (`mp_wsm6_run`, `wsm6`, `slope`, `nislfv`, `effectrad`) | 371 | 4.93 | 4.74 | 743 | 10.19 |
+| synchronous host-to-device copies | 102 | 1.26 | 1.21 | 102 | 1.30 |
+| device-to-host copies | 20 | 0.41 | 0.40 | 28 | 0.51 |
+| memset | 28 | 0.34 | 0.34 | 32 | 0.38 |
+| `radiation_driver` kernel at .f90 line 3144 (every step) | 7 | 1.53 | 1.50 | 7 | 2.97 |
+| scalar advection + RK scalar update (`advect_scalar(_pd)`, `rk_update_scalar(_pd)`, `rk_scalar_tend`) | 153 | 2.06 | 1.95 | 153 | 2.20 |
+| boundary conditions (`set_physical_bc3d`, `flow_dep_bdy`, `spec_bdytend`) | 107 | 1.15 | 1.13 | 107 | 1.19 |
+| surface driver + Noah-MP | 41 | 1.07 | 1.06 | 41 | 1.34 |
+| the other 54 routines (dynamics regions) | 225 | 3.85 | 3.83 | 225 | 3.98 |
+| **total** | 1162 | 30.50 | 23.59 | 1546 | 36.55 |
+
+* **The halo exchange is the largest single source**: 108 exchanges per step, each a pack kernel, a sync
+  (MPI must read the packed device buffer), the MPI exchange and the unpack. The idle charged to it contains the
+  MPI time itself (§15: 14.8 ms/step GPU idle inside MPI), so the lever is fewer exchanges (merge adjacent ones)
+  or overlap with interior compute, not removing the sync. Rank 0 is idler than rank 1 (13.9 vs 7.4 ms).
+* **The remaining ~1,050 syncs/step cost ~16.6 ms/step (rank 0), about 16 µs each**: synchronous OpenACC regions
+  and waits. WSM6 alone issues 371/step (4.9 ms); its count doubles on one node (743) because the balanced chunk
+  count grows with columns per GPU. Then scalar advection/update 153 (2.1 ms), boundary conditions 107 (1.2 ms),
+  102 synchronous host-to-device copies (1.3 ms), and the every-step `radiation_driver` kernel at line 3144,
+  only 7 syncs but 1.5 ms (about 0.2 ms of host work after each).
+* Candidate fixes, in order of idle removed per change: halo exchange merging/overlap; WSM6 chunk loop on one
+  async queue with a single wait; the `radiation_driver` line-3144 host work; async + batched waits in scalar
+  advection/update and the boundary routines; turning the synchronous small H2D copies async.
+
+## 17. The halo exchanges of the 2-node 1 km step: what can be merged, where the wait is (job 7678341 traces)
+
+`sync/halo_seq.py` on all 8 rank traces (steps 6..25); per-rank tables `sync/halo_seq_rank{0..7}_n2.txt`.
+The 106 pack->unpack exchanges per step are **53 halo calls**, each done by RSL_LITE in two phases: first
+north-south (rank 1: 1 message, to rank 5 on the other node), then east-west (2 messages, ranks 0 and 2 on
+the same node). The east-west phase must follow the north-south one (it carries the corners), so the two
+phases of one call cannot be merged; only whole calls can.
+
+**Merge candidates** (calls with no GPU kernel between the previous call's unpack and their own pack):
+
+| calls (order in the step) | position in the step | GPU gap removed if merged (rank 1, ms/step) |
+| --- | --- | ---: |
+| 1 + 2 | start of the step, before `initialize_moist_old` | 0.24 |
+| 8 + 9 | after `cal_deform_and_div`, before `calculate_n2` | 0.16 |
+| 11 + 12 + 13 | after `set_physical_bc3d`, before `add_a2a` | 0.35 |
+| 19 + 20 | after `set_physical_bc3d` (RK substep 2), before `calculate_full` | 0.25 |
+| 31 + 32 | after `set_physical_bc3d` (RK substep 3), before `calculate_full` | 0.29 |
+
+Six of 53 calls can go; every other call has boundary-condition or dynamics kernels between it and its
+neighbour (typically `set_physical_bc3d`, `spec_bdyupdate`, `calc_p_rho`, `advance_mu_t`). Saving: at most
+about **1.3 ms/step (0.6% of the 0.198 s step)**, less once the merged messages are larger (inferred).
+
+**Wait time:** MPI_Wait 12.8–17.2 ms/step per rank (mean 15.3). Summing, for every phase, the smallest wait
+over the 8 ranks gives 7.3 ms/step (an upper bound of the transfer itself); the remaining ~8 ms/step is
+ranks waiting for a later partner (load imbalance). The largest single waits come right after physics:
+
+| call | follows | mean wait over ranks (ms/step) | min | max | waiting ranks |
+| --- | --- | ---: | ---: | ---: | --- |
+| 49 | `moist_physics_prep_em` (before WSM6) | 1.46 | 0.07 | 2.84 | 1, 2, 5, 6 |
+| 6 | `bl_ysu` | 0.74 + 0.61 | 0.14 | 1.28 | all |
+| 50 | `moist_physics_finish_em` | 0.60 | 0.33 | 0.78 | 1, 2, 5, 6 |
+| 51 | `calc_p_rho_phi` (end of step) | 0.47 | 0.23 | 0.74 | 0, 4 |
+| 26 | `calc_p_rho` (small step) | 0.45 | 0.05 | 0.85 | 1, 2, 5, 6 |
+
+The interior-column ranks (1, 2, 5, 6) do the waiting; the edge ranks (0, 3, 4, 7) carry the lateral-boundary
+work and run about 1 ms/step more kernel time (§15). Overlap could hide part of the ~7 ms transfer floor; it
+cannot remove the ~8 ms imbalance.
+
+## 18. 64-bit quilt buffer: quilting at 4x2 works (build 7678499, test 7678500, 2026-10-01)
+
+`quilt64/`: copy of the production tree; `frame/module_io_quilt_old.F` and `frame/collect_on_comm.c` changed
+(written by Codex to a spec, 1 iteration, reviewed and recompiled independently): the compute->server size
+reduces use INTEGER(KIND=8)/MPI_INTEGER8 (13 client sites + both server loops), the server's obufsize and byte
+cursor are 64-bit, and the server receives through a new `collect_on_comm_debug8` whose shared C core sums
+counts and offsets in 64 bits and replaces MPI_Gatherv by rank-ordered point-to-point transfers (same buffer
+layout). wrf.exe `80d83781` (Cray MPICH). 2 nodes, production 72 h namelist, 3 h, hourly wrfout:
+
+| pass | sum of step times | ordinary step | wrfout write seen by compute rank 0 | identity vs p1 |
+| --- | ---: | ---: | ---: | --- |
+| p1 production 8a877747, unquilted | 355.3 s | 0.19798 | 10.89 s | reference |
+| p2 quilt64 binary, unquilted | 354.3 s | 0.19798 | 10.97 s | byte identical |
+| **p3 quilt64, 4x2 + 2 I/O servers (1 per node)** | **331.1 s** | 0.19817 | **1.36 s** | byte identical |
+| p4 repeat of p3 | 331.2 s | 0.19820 | 1.34 s | byte identical |
+| p5 production repeat | 356.9 s | 0.19847 | 10.66 s | byte identical |
+
+* -6.9% on this 3 h window with no cost on the ordinary step (+0.1%, inside noise), unlike the 2x4 layout (+3.9%).
+* Extrapolated to the 72 h run (73 writes): 805 -> about 99 s of writing, about **-8.5% of the 8,290 s** (inferred).
+* Not yet: the 5 km 7-day gate, a 72 h run with quilting, and the launch/rank-order support in the 1 km 8a100
+  run scripts (the I/O servers must be placed one per node: `MPICH_RANK_REORDER_METHOD=3` + `MPICH_RANK_ORDER`).
+
+## 19. Memory-adaptive WSM6 chunk size, tested alone (build 7681364, test 7681365, 2026-10-02)
+
+`wsm6chunk/`: production tree copy; `phys/module_mp_wsm6.F` sets the j-chunk cap once, at the first call, to
+50% of the free device memory / 400 B per (column x level) point (never below the old fixed 2,000,000;
+`WRF_WSM6_CHUNK_POINTS` overrides). wrf.exe `196d37ce`. 1 km, 20 min, history at 20 min, Cray MPICH,
+per-GPU memory.used logged every second.
+
+| pass | chunks per call | mean step | ordinary median | radiation step | peak GPU memory | identity |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 nodes, production (P1 / P2) | 4 | 0.22863 / 0.22872 | 0.19860 / 0.19859 | 1.660 | 25.6 GB | reference |
+| 2 nodes, adaptive (cap 23.2 M; N1 / N2) | 1 | **0.22621 / 0.22608 (-1.1%)** | 0.19798 / 0.19793 (-0.3%) | 1.581 (-4.8%) | 26.4 GB | byte identical |
+| 2 nodes, adaptive binary forced to 2 M | 4 | 0.22910 | 0.19875 | 1.666 | 25.6 GB | byte identical |
+| 1 node, production (P1 / P2) | 8 | 0.40934 / 0.40994 | 0.35262 / 0.35320 | 3.131 | 31.6 GB | reference |
+| 1 node, adaptive (cap 13.6 M) | 2 | 0.41267 (**+0.7%**) | 0.35609 (+1.0%) | 3.127 | 33.8 GB | byte identical |
+| 1 node, forced 1 chunk (16 M) | 1 | **1.06081 (2.6x slower)** | 1.00481 | 3.746 | 35.8 GB | byte identical |
+
+* Output is byte identical for every chunk count (WSM6 columns are independent).
+* 2 nodes gain 1.1%, most of it on radiation steps; the ordinary step gains only 0.6 ms, far less than the
+  4.9 ms of idle §16 charged to WSM6 syncs (the charge was an upper bound, not the removable part).
+* 1 node: two chunks push the GPUs to 33.8 of 40 GB and the step gets 1% slower; one chunk (35.8 GB) passes the
+  managed-memory limit and the run pages (2.6x slower). 50% of free memory is too aggressive where memory is tight.
+* Left out of the bundle (user decision 2026-10-02). A smaller fraction (25%) would keep the 2-node single chunk and give 1 node 3 chunks;
+  untested.
+
+## 20. Production install: 64-bit quilt buffer (commit d14f72fa7, build 7685675, 2026-10-02)
+
+* Source: `frame/module_io_quilt_old.F`, `frame/collect_on_comm.c` from the quilt64 track (§18), committed
+  d14f72fa7 with `wrf_quilt_setup` in environment.sh and the quilted launch in the 1 km 8a100 run scripts.
+* Production tree: `build.8a877747` archived; the two files installed; SOURCE_REFRESH.txt asserts every tracked model
+  source equals HEAD d14f72fa7. Build 7685675 (Cray MPICH): wrf.exe `42fe1a2e`, staged in all 7 arms.
+* 5 km and 2.5 km (already quilted, 1 I/O server, 5 ranks): quilt64 binary vs 8a877747, palindrome P Q Q P, 40 min,
+  history at 40 min (job 7685682): wrfout byte identical in every pass at both resolutions.
+* 1 km 8a100 arm, its own run_a100.pbs on 42fe1a2e (job 7685685): 10 ranks (2 I/O servers, rank order
+  0,1,2,3,8,4,5,6,7,9), exit 0, ordinary step 0.19875 s, mean 0.22858 s (20-min window, no history write in it).
+* Not run: the 5 km 7-day gate and a 72 h quilted run.
