@@ -94,3 +94,31 @@ wrf_mpiexec () {
         mpiexec "${x[@]}" --bind-to core --map-by "$map" -n "$nr" "$binder" "$exe" "$@"
     fi
 }
+
+# wrf_quilt_setup NCOMPUTE PPN_COMPUTE NAMELIST   (run in the run directory, before wrf_mpiexec)
+#   One quilt (asynchronous output) server per node: sets nio_tasks_per_group = number of nodes in NAMELIST and
+#   writes MPICH_RANK_ORDER so each node runs its PPN compute ranks then its own I/O server (WRF makes the LAST
+#   ranks the I/O servers; Cray MPICH places ranks by this file with MPICH_RANK_REORDER_METHOD=3). Exports
+#   WRF_NRANKS / WRF_RANKS_PER_NODE for the launch. gpu_bind_pbs.sh gives each I/O server GPU 0 of its node.
+#   Needs the 64-bit quilt buffer (phase 21; frame/module_io_quilt_old.F, frame/collect_on_comm.c): with
+#   nproc_y = 2 each server holds about 2.85 GB of a 1 km history frame, which overflowed the 32-bit buffer.
+#   Cray MPICH only: under Open MPI it leaves the run unquilted (nio_tasks_per_group = 0).
+wrf_quilt_setup () {
+    local nc=$1 ppn=$2 nml=$3 nodes n r order=
+    nodes=$(( nc / ppn ))
+    if [[ $WRF_MPI != cray-mpich ]]; then
+        sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" "$nml"
+        export WRF_NRANKS=$nc WRF_RANKS_PER_NODE=$ppn
+        echo "wrf_quilt_setup: WRF_MPI=$WRF_MPI, quilting off ($nc ranks, $ppn per node)"; return 0
+    fi
+    sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = $nodes,/" "$nml"
+    grep -qE "^ nio_tasks_per_group = $nodes," "$nml" || { echo "wrf_quilt_setup: no nio_tasks_per_group line in $nml" >&2; return 1; }
+    for (( n = 0; n < nodes; n++ )); do
+        for (( r = n*ppn; r < (n+1)*ppn; r++ )); do order+="${order:+,}$r"; done
+        order+=",$(( nc + n ))"
+    done
+    echo "$order" > MPICH_RANK_ORDER
+    export MPICH_RANK_REORDER_METHOD=3
+    export WRF_NRANKS=$(( nc + nodes )) WRF_RANKS_PER_NODE=$(( ppn + 1 ))
+    echo "wrf_quilt_setup: $nodes I/O server(s), one per node; $WRF_NRANKS ranks, $WRF_RANKS_PER_NODE per node; MPICH_RANK_ORDER=$order"
+}

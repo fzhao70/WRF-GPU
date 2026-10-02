@@ -2,6 +2,9 @@
 # include <stdio.h>
 # include <stdlib.h>
 #endif
+/* Phase 21 quilt64: bounds and byte copies for 64-bit receive offsets. */
+#include <limits.h>
+#include <string.h>
 #if defined( DM_PARALLEL ) && ! defined( STUBMPI )
 # include <mpi.h>
 #endif
@@ -10,6 +13,8 @@
 # ifdef NOUNDERSCORE
 #      define COLLECT_ON_COMM  collect_on_comm
 #      define COLLECT_ON_COMM0 collect_on_comm0
+/* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
+#      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8
 #      define DIST_ON_COMM  dist_on_comm
 #      define DIST_ON_COMM0 dist_on_comm0
 #      define INT_PACK_DATA  int_pack_data
@@ -19,6 +24,8 @@
 #   ifdef F2CSTYLE
 #      define COLLECT_ON_COMM  collect_on_comm__
 #      define COLLECT_ON_COMM0 collect_on_comm0__
+/* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
+#      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8__
 #      define DIST_ON_COMM  dist_on_comm__
 #      define DIST_ON_COMM0 dist_on_comm0__
 #      define INT_PACK_DATA  int_pack_data__
@@ -27,6 +34,8 @@
 #   else
 #      define COLLECT_ON_COMM  collect_on_comm_
 #      define COLLECT_ON_COMM0 collect_on_comm0_
+/* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
+#      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8_
 #      define DIST_ON_COMM  dist_on_comm_
 #      define DIST_ON_COMM0 dist_on_comm0_
 #      define INT_PACK_DATA  int_pack_data_
@@ -80,6 +89,8 @@ get_datatype_from_typesize( int *typesize )
 
 int col_on_comm ( int *, int *, void *, int *, void *, int *, int);
 int dst_on_comm ( int *, int *, void *, int *, void *, int *, int);
+/* Phase 21 quilt64: all collection entries share the same 64-bit core. */
+static int col_on_comm_core ( int *, int *, void *, int *, void *, long long, int);
 
 void
 COLLECT_ON_COMM ( int * comm, int * typesize ,
@@ -102,12 +113,33 @@ int
 col_on_comm ( int * Fcomm, int * typesize ,
               void * inbuf, int *ninbuf , void * outbuf, int * noutbuf, int sw )
 {
+  /* Phase 21 quilt64: widen the legacy capacity without changing its ABI. */
+  return col_on_comm_core ( Fcomm, typesize,
+                           inbuf, ninbuf, outbuf, (long long) *noutbuf, sw ) ;
+}
+
+/* Phase 21 quilt64: server entry accepts the INTEGER(KIND=8) capacity.
+ * file and line match collect_on_comm_debug; the Fortran string length is unused. */
+void
+COLLECT_ON_COMM_DEBUG8 ( char * file, int * line, int * comm, int * typesize,
+                       void * inbuf, int * ninbuf, void * outbuf, long long * noutbuf )
+{
+  col_on_comm_core ( comm, typesize,
+                    inbuf, ninbuf, outbuf, *noutbuf, 1 ) ;
+}
+
+/* Phase 21 quilt64: keep individual MPI counts int, but totals and offsets 64-bit. */
+static int
+col_on_comm_core ( int * Fcomm, int * typesize,
+                  void * inbuf, int * ninbuf, void * outbuf, long long noutbuf, int sw )
+{
 #if defined( DM_PARALLEL ) && ! defined(STUBMPI)
   int mytask, ntasks, p ;
   int *recvcounts ;
-  int *displace ;
-  int noutbuf_loc ;
+  long long *displace ;
+  long long noutbuf_loc ;
   int root_task ;
+  const int collect_tag = 21064 ;  /* Phase 21 quilt64: private tag for collection data. */
   MPI_Datatype dtype;
   int ierr = -1;
   MPI_Comm *comm, dummy_comm ;
@@ -117,8 +149,18 @@ col_on_comm ( int * Fcomm, int * typesize ,
   MPI_Comm_size ( *comm, &ntasks ) ;
   MPI_Comm_rank ( *comm, &mytask ) ;
   recvcounts = (int *) malloc( ntasks * sizeof(int)) ;
-  displace   = (int *) malloc( ntasks * sizeof(int)) ;
+  /* Phase 21 quilt64: displacements can exceed the range of an MPI int count. */
+  displace   = (long long *) malloc( ntasks * sizeof(long long)) ;
   root_task = ( sw == 0 ) ? 0 : ntasks-1 ;
+
+  /* Phase 21 quilt64: the int count ABI bounds each transfer; reject overflowed counts. */
+  if ( *ninbuf < 0 || *typesize <= 0 || recvcounts == NULL || displace == NULL ) {
+#ifndef MS_SUA
+    fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid int count (%d), typesize (%d), or allocation failure\n",
+                   *ninbuf, *typesize ) ;
+#endif
+    MPI_Abort(MPI_COMM_WORLD,1) ;
+  }
 
   /* collect up recvcounts */
   ierr = MPI_Gather( ninbuf , 1 , MPI_INT , recvcounts , 1 , MPI_INT , root_task , *comm ) ;
@@ -128,42 +170,61 @@ col_on_comm ( int * Fcomm, int * typesize ,
 
   if ( mytask == root_task ) {
 
-    /* figure out displacements */
-    for ( p = 1 , displace[0] = 0 , noutbuf_loc = recvcounts[0] ; p < ntasks ; p++ ) {
-      displace[p] = displace[p-1]+recvcounts[p-1] ;
-      noutbuf_loc = noutbuf_loc + recvcounts[p] ;
-
-      /* check for overflow: displace is the partial sum of recvcounts, which can overflow for large problems. */
-      if (displace[p] < 0) {
+    /* Phase 21 quilt64: sum element counts in 64 bits, preserving rank order. */
+    for ( p = 0 , noutbuf_loc = 0 ; p < ntasks ; p++ ) {
+      if ( recvcounts[p] < 0 || noutbuf_loc > LLONG_MAX - recvcounts[p] ) {
 #ifndef MS_SUA
-        fprintf(stderr,"%s %d buffer offset overflow!!\n",__FILE__,__LINE__) ;
-        fprintf(stderr," ---> p = %d,\n ---> displace[%d] = %d,\n ---> typesize = %d\n",
-                p, p, displace[p], *typesize);
+        fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid int count or 64-bit total overflow at rank %d\n", p ) ;
 #endif
         MPI_Abort(MPI_COMM_WORLD,1) ;
       }
+      displace[p] = noutbuf_loc ;
+      noutbuf_loc = noutbuf_loc + recvcounts[p] ;
     }
 
-    if ( noutbuf_loc > * noutbuf )
+    /* Phase 21 quilt64: compare full element totals against the widened capacity. */
+    if ( noutbuf_loc > noutbuf )
     {
 #ifndef MS_SUA
-      fprintf(stderr,"FATAL ERROR: collect_on_comm: noutbuf_loc (%d) > noutbuf (%d)\n",
-		      noutbuf_loc , * noutbuf ) ;
+      fprintf(stderr,"FATAL ERROR: collect_on_comm: noutbuf_loc (%lld) > noutbuf (%lld)\n",
+		      noutbuf_loc , noutbuf ) ;
       fprintf(stderr,"WILL NOT perform the collection operation\n") ;
 #endif
       MPI_Abort(MPI_COMM_WORLD,1) ;
     }
 
+    /* Phase 21 quilt64: converting element offsets to bytes must also fit. */
+    if ( noutbuf_loc > LLONG_MAX / *typesize ) {
+#ifndef MS_SUA
+      fprintf(stderr,"FATAL ERROR: collect_on_comm: 64-bit byte offset overflow!!\n") ;
+#endif
+      MPI_Abort(MPI_COMM_WORLD,1) ;
+    }
   }
 
   dtype = get_datatype_from_typesize( typesize );
 
-  ierr = MPI_Gatherv( inbuf  , *ninbuf,               dtype,
-                      outbuf , recvcounts , displace, dtype,
-                      root_task , *comm ) ;
+  /* Phase 21 quilt64: point-to-point data transfers avoid int displacements. */
+  if ( mytask == root_task ) {
+    for ( p = 0 ; p < ntasks ; p++ ) {
+      if ( recvcounts[p] > 0 ) {
+        char *dest = (char *) outbuf + displace[p] * (long long) *typesize ;
+        if ( p == root_task ) {
+          memcpy( dest, inbuf, (size_t) recvcounts[p] * *typesize ) ;
+        } else {
+          ierr = MPI_Recv( dest, recvcounts[p], dtype, p, collect_tag, *comm, MPI_STATUS_IGNORE ) ;
 #ifndef MS_SUA
-  if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Gatherv returns %d\n",__FILE__,__LINE__,ierr ) ;
+          if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Recv returns %d\n",__FILE__,__LINE__,ierr ) ;
 #endif
+        }
+      }
+    }
+  } else if ( *ninbuf > 0 ) {
+    ierr = MPI_Send( inbuf, *ninbuf, dtype, root_task, collect_tag, *comm ) ;
+#ifndef MS_SUA
+    if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Send returns %d\n",__FILE__,__LINE__,ierr ) ;
+#endif
+  }
 
   free(recvcounts) ;
   free(displace) ;

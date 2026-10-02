@@ -2,7 +2,7 @@
 #PBS -N p19_1km_8g_7d
 #PBS -A WYOM0247
 #PBS -q main
-#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
 #PBS -l walltime=12:00:00
 #PBS -l job_priority=premium
 #PBS -j oe
@@ -96,6 +96,9 @@ sed -e "s/@SEG_HOURS@/$SEG_HOURS/" -e "s/@RESTART@/$RESTART/" \
     -e "s/@SY@/$SY/" -e "s/@SM@/$SM/" -e "s/@SD@/$SD/" -e "s/@SH@/$SH/" \
     "$CASE/namelist.input.7day" > namelist.input
 grep -q '@' namelist.input && { echo 'unsubstituted placeholder in namelist.input' >&2; exit 1; }
+# Phase 21: one quilt (asynchronous output) server per node under Cray MPICH (wrf_quilt_setup, environment.sh);
+# Open MPI runs unquilted.
+wrf_quilt_setup $RANKS 4 namelist.input || exit 1
 cp namelist.input "$LOG/namelist.input"
 grep -E '^ (restart|run_hours|start_year|start_month|start_day|start_hour|restart_interval|use_adaptive_time_step) ' namelist.input
 # wrffdda_d01 is the 250x250 5 km file at every resolution; grid_fdda must stay off.
@@ -109,7 +112,7 @@ fi
 
 df -h . | tail -1
 t0=$(date +%s)
-wrf_mpiexec $RANKS 4 "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
+wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE "$CASE/gpu_bind_pbs.sh" ./wrf.exe > "wrf.seg${SEG}.log" 2>&1
 rc=$?
 t1=$(date +%s)
 echo "WRF exit status: $rc   segment wall: $((t1-t0)) s = $(awk "BEGIN{printf \"%.2f\", ($t1-$t0)/3600}") h"
