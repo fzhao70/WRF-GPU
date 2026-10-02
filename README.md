@@ -32,7 +32,8 @@ of this file.
 
 #### Performance: GPU vs CPU (2026-10-01, Cray MPICH + ADVF2)  ####
 
-Production binary `8a877747` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection), 4 x A100 40 GB
+Production binary `42fe1a2e` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection, 64-bit quilt output; timings
+below from `8a877747`, which differs only in the output path), 4 x A100 40 GB
 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CPU nodes (128 cores,
 128 MPI ranks each), pristine WRF built with ifort, same case, same dt and same window.
 
@@ -112,7 +113,7 @@ How to read it:
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `8a877747`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `42fe1a2e`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to
