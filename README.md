@@ -30,22 +30,22 @@ of this file.
 | [README_Current_States.md](README_Current_States.md) | the production binary, its performance and verification, open items |
 | [README.GPU.md](README.GPU.md) | development record: every phase, acceptance rule, Noah-MP option details, upstream defects fixed, records by phase |
 
-#### Performance: GPU vs CPU (2026-10-01, Cray MPICH + ADVF2)  ####
+#### Performance: GPU vs CPU (2026-10-02, phase 21 kernel fusion + radiation)  ####
 
-Production binary `42fe1a2e` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection, 64-bit quilt output; timings
-below from `8a877747`, which differs only in the output path), 4 x A100 40 GB
+Production binary `b526870f` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection, 64-bit quilt output, phase 21
+dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096; timings from the byte-identical tested build faa3ab67), 4 x A100 40 GB
 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CPU nodes (128 cores,
 128 MPI ranks each), pristine WRF built with ifort, same case, same dt and same window.
 
 | case | GPU | GPU mean step | CPU | CPU mean step | GPU vs CPU |
 | --- | --- | ---: | --- | ---: | --- |
-| 5 km, 250x250x60 | 4 A100 (1 node) | **0.07502 s** | 1 node | 0.2143 s | **2.86x faster** |
-| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.15408 s** | 2 nodes | 0.43278 s | **2.81x faster** |
-| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.40934 s** | 8 nodes | 0.39676 s | 1.03x slower |
-| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.22856 s** | 8 nodes | 0.39676 s | **1.74x faster** |
+| 5 km, 250x250x60 | 4 A100 (1 node) | **0.07259 s** | 1 node | 0.2143 s | **2.95x faster** |
+| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.14231 s** | 2 nodes | 0.43278 s | **3.04x faster** |
+| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.38686 s** | 8 nodes | 0.39676 s | 1.03x faster |
+| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.21849 s** | 8 nodes | 0.39676 s | **1.82x faster** |
 
-1-node rows: the installed binary, job 7672241 (two passes each). 2-node row: the Cray MPICH build of
-the same source, job 7670276 (byte identical to the installed binary on 1 node).
+All rows: jobs 7689046 (1 node) and 7689047 (2 nodes), 20-min windows, two or three passes each; the same jobs
+measured the previous production 42fe1a2e at 0.07359 / 0.14914 / 0.40907 / 0.22914 s.
 
 Measurement details and the history by phase: [README.GPU.md](README.GPU.md#performance-by-phase-4-x-a100-per-node-whole-step-mean).
 
@@ -113,7 +113,7 @@ How to read it:
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `42fe1a2e`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `b526870f`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to
