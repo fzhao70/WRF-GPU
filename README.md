@@ -53,19 +53,20 @@ Measurement details and the history by phase: [README.GPU.md](README.GPU.md#perf
 
 **Measured on A100 40 GB** (Derecho, 4 per node), 60 levels, radiation on, whole-step mean. Memory is
 the peak `nvidia-smi memory.used` per GPU. 1–2 GPU rows are the phase-19 scaling runs (jobs
-7624132/7624133); 4–8 GPU step times are the current production (Cray MPICH + ADVF2, 2026-10-01) and their
-peak memory is from the phase-20 A/Bs (same arrays; not re-measured). Rows marked *estimate* were not run.
+7624132/7624133); 4–8 GPU rows are the current production `b526870f` (2026-10-02): step times from the A/B jobs
+7689046/7689047, peak memory (largest GPU of the node, MiB/1000) from jobs 7690976/7690977. Rows marked *estimate*
+were not run.
 
 | grid (x × y × 60) | columns | GPUs | columns per GPU | peak memory per GPU | mean step | note |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 5 km, 250 × 250 | 62,000 | 1 | 62,000 | 21.6 GB | 0.224 s | fits easily |
 | | | 2 | 31,000 | 19.5 GB | 0.134 s | |
-| | | 4 | 15,500 | 17.1 GB | 0.0750 s | fastest, but only ~75% efficient: too few columns per GPU |
+| | | 4 | 15,500 | 17.7 GB | 0.0726 s | fastest, but only ~75% efficient: too few columns per GPU |
 | 2.5 km, 500 × 500 | 249,000 | 1 | 249,000 | 34.5 GB | 0.816 s | fits, near the 40 GB limit |
 | | | 2 | 124,500 | 35.0 GB | 0.342 s | |
-| | | 4 | 62,250 | 22.8 GB | 0.154 s | recommended |
-| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 32.0 GB | 0.409 s | fits (1 node) |
-| | | 8 (2 nodes) | 124,750 | ~25 GB *estimate* | 0.229 s | recommended; 1.79x from 4 GPUs |
+| | | 4 | 62,250 | 22.1 GB | 0.142 s | recommended |
+| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 32.7 GB | 0.387 s | fits (1 node) |
+| | | 8 (2 nodes) | 124,750 | 27.2 GB | 0.218 s | recommended; 1.77x from 4 GPUs |
 | | | 1 or 2 | 998,000 / 499,000 | > 40 GB *estimate* | – | does not fit a 40 GB A100 |
 
 **Recommendation by GPU type** (A100 from the table above; V100 and H100 are *estimates*, not run on
