@@ -8,12 +8,12 @@ Overview: [README.md](README.md).
 
 | item | state |
 | --- | --- |
-| Production binary | `wrf.exe` `42fe1a2e` (installed 2026-10-02, job 7685675) = git HEAD source: B10 (phase 20 persistent per-call scratch) + Noah-MP carrier stages 01-09 + ADVF2 (in-kernel advection face fluxes) + **64-bit quilt (asynchronous output) buffer** (`frame/module_io_quilt_old.F`, `frame/collect_on_comm.c`), built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
+| Production binary | `wrf.exe` `b526870f` (installed 2026-10-02, job 7689771) = git HEAD source: B10 (phase 20 persistent per-call scratch) + Noah-MP carrier stages 01-09 + ADVF2 (in-kernel advection face fluxes) + 64-bit quilt (asynchronous output) buffer + **phase 21 dynamics kernel fusion** (advance_mu_t, advance_w, in-kernel vertical fluxes in advect_scalar/u/v/w) + **RAD4 column-first SW solver inputs (FMA order fixed)** + **RRTMG_LW_COLMAX 4096**, built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
 | Built in | `real_case_multires_derecho_build/` (`provenance/SOURCE_REFRESH.txt`: every tracked model source byte identical to HEAD; frozen `provenance/configure.wrf.a100_derecho_craympich`) |
 | Staged in | all 7 arms: 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `real_case_1km_derecho_8a100`, `nproc 4x2`) |
 | Output (1 km, 8 A100) | one quilt I/O server per node (`wrf_quilt_setup` in `environment.sh`: `nio_tasks_per_group = 2`, 10 ranks, `MPICH_RANK_ORDER`); the compute ranks hand a history frame off in 1.35 s instead of writing it for 10.9 s. Open MPI runs stay unquilted. Other arms unchanged (5 / 2.5 km: 1 I/O server, 1 km 4 A100: unquilted) |
 | MPI stack | `environment.sh` loads Cray MPICH by default and Open MPI 5.0.9 only when `cray-mpich` is unavailable or `WRF_MPI=openmpi` is set; every run script launches through `wrf_mpiexec`, which refuses a binary linked against the other MPI ([README_Build_Run.md §1](README_Build_Run.md#1-environment), [§4b](README_Build_Run.md#4b-every-multi-rank-run-must-go-through-a-gpu-binder)) |
-| Previous production | `8a877747` (same source without the 64-bit quilt buffer), kept in `real_case_multires_derecho_build/{bin,build}.8a877747`; before it `7f5b7c88` (Open MPI, no ADVF2), `65f32017`, `21d319b2` |
+| Previous production | `42fe1a2e` (same source without the phase 21 kernel fusion and radiation changes), kept in `real_case_multires_derecho_build/{bin,build}.42fe1a2e`; before it `8a877747` (no 64-bit quilt buffer), `7f5b7c88` (Open MPI, no ADVF2), `65f32017`, `21d319b2` |
 | Noah-MP in the binary | carrier stages 01–09: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09). The Noah-MP port is finished; stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#noah-mp-on-the-gpu-port-finished-2026-10-01-production-7f5b7c88)) |
 | Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (B10 no longer needs it, but is slightly faster with it; values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
@@ -21,12 +21,15 @@ Overview: [README.md](README.md).
 
 | case | GPU | GPU mean step | CPU (ifort, pristine WRF) | GPU vs CPU |
 | --- | --- | ---: | ---: | --- |
-| 5 km, 250x250x60 | 4 A100 (1 node) | 0.07502 s | 0.2143 s, 1 node | **2.86x faster** |
-| 2.5 km, 500x500x60 | 4 A100 (1 node) | 0.15408 s | 0.43278 s, 2 nodes | **2.81x faster** than 2 CPU nodes |
-| 1 km, 1000x1000x60 | 4 A100 (1 node) | 0.40934 s | 0.39676 s, 8 nodes | 1.03x slower than 8 CPU nodes |
-| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | 0.22856 s | 0.39676 s, 8 nodes | **1.74x faster** than 8 CPU nodes |
+| 5 km, 250x250x60 | 4 A100 (1 node) | 0.07259 s | 0.2143 s, 1 node | **2.95x faster** |
+| 2.5 km, 500x500x60 | 4 A100 (1 node) | 0.14231 s | 0.43278 s, 2 nodes | **3.04x faster** than 2 CPU nodes |
+| 1 km, 1000x1000x60 | 4 A100 (1 node) | 0.38686 s | 0.39676 s, 8 nodes | 1.03x faster than 8 CPU nodes |
+| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | 0.21849 s | 0.39676 s, 8 nodes | **1.82x faster** than 8 CPU nodes |
 
-1-node rows: the installed binary, job 7672241. 2-node row: the Cray MPICH build of the same source,
+All rows: the tested combo build faa3ab67 (byte identical to the installed b526870f, jobs 7689773/7689774), jobs
+7689046 (1 node) and 7689047 (2 nodes), 20-min windows; the same jobs measured 42fe1a2e at 0.07359 / 0.14914 / 0.40907 /
+0.22914 s (phase 21 RESULTS.md sections 21-27).
+Previous table (42fe1a2e era): 1-node rows: the installed binary, job 7672241. 2-node row: the Cray MPICH build of the same source,
 job 7670276 (byte identical to the installed binary on 1 node). Against the same source on Open MPI
 (jobs 7670275/7670276) Cray MPICH is -1.1 / -0.6 / -0.2 / **-15.6%**; against the phase-20 production
 `65f32017` the four rows are -5.6 / -5.0 / -3.3 / -18.2%. The CPU reference and the measurement window
@@ -58,6 +61,10 @@ Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phas
   COMB2 reference (job 7670277); the installed `8a877747` is byte identical to that tested build at
   5, 2.5 and 1 km (job 7672241). 1 km 72 h on 8 A100, Cray MPICH vs Open MPI: **19/19 wrfout byte identical** (jobs 7670278 / 7670274).
 * **64-bit quilt buffer:** 1 km 2 nodes quilted 4x2 byte identical to unquilted production (2 runs, job 7678500); 5 and 2.5 km quilted arms byte identical to `8a877747` (2 runs each, job 7685682); installed `42fe1a2e` ran the 8a100 arm end to end with its 2 I/O servers (job 7685685). Not run with it: the 5 km 7-day.
+* **Phase 21 kernel fusion + radiation (b526870f):** wrfout byte identical to `42fe1a2e` at 5, 2.5 and 1 km (1 and 2 nodes;
+  jobs 7687317/18, 7688027/28, 7688353/54, 7689046/47); dynfuse, dynfuse2, R4F and the combination (incl. LW 4096) passed the 5 km 7-day gate 43/43
+  (7687755, 7688311, 7688355, 7689048); RAD4 oracle over the 7-day run: 0 mismatches in 2.7e12 SW solver outputs;
+  installed b526870f byte identical to the tested build (7689773/7689774).
 * Acceptance rule for every further change: at most 1 ULP at first order, same-binary repeat
   identity, and a 7-day PASS ([README.GPU.md](README.GPU.md#acceptance-rule-from-2026-09-27)).
 

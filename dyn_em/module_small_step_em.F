@@ -13,6 +13,7 @@ MODULE module_small_step_em
    USE module_bc, ONLY : ser_skip_exit_drain
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_rhs3
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: amt_dvdxi
 
 CONTAINS
 
@@ -1085,11 +1086,9 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
   REAL, DIMENSION( kms:kme ),INTENT(IN   ) :: c1h, c2h, c1f, c2f, &
                                               c3h, c4h, c3f, c4f
 !  Local arrays from the stack (note tile size)
-!     wdtn is gone: the restructured kernel below keeps it in registers.  dvdxi stays -- the
-!     first gang loop still needs it (vertical reduction + prefix scan; see the note there).
-  REAL, DIMENSION (its:ite, kts:kte) :: dvdxi
-  REAL :: wdtn_k, wdtn_kp1
-  REAL, DIMENSION (its:ite) :: dmdt
+!     wdtn stays in registers; amt_dvdxi stages the column divergence in module scratch
+!     between separate vertical loops to preserve multiply rounding in the ww recurrence.
+  REAL :: wdtn_k, wdtn_kp1, dmdt_s
   INTEGER :: i, j, k, kk, i_start, i_end, j_start, j_end, k_start, k_end
   INTEGER :: i_endu, j_endv
   REAL    :: acc
@@ -1121,12 +1120,22 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
   i_endu = ite
   j_endv = jte
 !        CALCULATION OF WW (dETA/dt)
-   !$acc parallel loop gang private(dvdxi,dmdt) async(1)
+   IF (ALLOCATED(amt_dvdxi)) THEN
+      IF (ANY(LBOUND(amt_dvdxi) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(amt_dvdxi) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(amt_dvdxi)
+         DEALLOCATE(amt_dvdxi)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(amt_dvdxi)) THEN
+      ALLOCATE(amt_dvdxi(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(amt_dvdxi)
+   END IF
+
+   !$acc parallel loop gang vector collapse(2) private(dmdt_s, k, kk) async(1)
    DO j = j_start, j_end
-     !$acc loop vector
-     DO i=i_start, i_end
-            DMDT(i) = 0.
-     ENDDO
+   DO i = i_start, i_end
+     dmdt_s = 0.
 !  NOTE:  mu is not coupled with the map scale factor.
 !         ww (omega) IS coupled with the map scale factor.
 !         Being coupled with the map scale factor means
@@ -1149,39 +1158,28 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 !  [don't divide the below by msfty until find ww, since dmdt is used in
 !   the meantime]
      DO k=k_start, k_end
-     !$acc loop vector
-     DO i=i_start, i_end
-         dvdxi(i,k) = msftx(i,j)*msfty(i,j)*(                                      &
+         amt_dvdxi(i,k,j) = msftx(i,j)*msfty(i,j)*(                                      &
                      rdy*( (v(i,k,j+1)+(c1h(k)*muv(i,j+1)+c2h(k))*v_1(i,k,j+1)*msfvx_inv(i,j+1))   &
                           -(v(i,k,j  )+(c1h(k)*muv(i,j  )+c2h(k))*v_1(i,k,j  )*msfvx_inv(i,j  )) ) &
                     +rdx*( (u(i+1,k,j)+(c1h(k)*muu(i+1,j)+c2h(k))*u_1(i+1,k,j)/msfuy(i+1,j))       &
                           -(u(i,k,j  )+(c1h(k)*muu(i  ,j)+c2h(k))*u_1(i,k,j  )/msfuy(i  ,j)) ))
-        DMDT(i)    = DMDT(i) + dnw(k)*dvdxi(i,k)
+        dmdt_s    = dmdt_s + dnw(k)*amt_dvdxi(i,k,j)
      ENDDO
-     ENDDO
-     !$acc loop vector
-     DO i=i_start, i_end
        MUAVE(i,j) = MU(i,j)
-       MU(i,j) = MU(i,j)+dts*(DMDT(i)+MU_TEND(i,j))
-       MUDF(i,j) = (DMDT(i)+MU_TEND(i,j)) ! save tendency for div damp filter
+       MU(i,j) = MU(i,j)+dts*(dmdt_s+MU_TEND(i,j))
+       MUDF(i,j) = (dmdt_s+MU_TEND(i,j)) ! save tendency for div damp filter
        MUTS(i,j) = MUT(i,j)+MU(i,j)
        MUAVE(i,j) =.5*((1.+epssm)*MU(i,j)+(1.-epssm)*MUAVE(i,j))
-     ENDDO
      DO kk=2,k_end
      k=kk-1
-     !$acc loop vector
-     DO i=i_start, i_end
-       ww(i,kk,j)=ww(i,kk-1,j)-dnw(kk-1)*((c1h(k)*dmdt(i))+dvdxi(i,kk-1)+(c1h(k)*mu_tend(i,j)))/msfty(i,j)
-     ENDDO
+       ww(i,kk,j)=ww(i,kk-1,j)-dnw(kk-1)*((c1h(k)*dmdt_s)+amt_dvdxi(i,kk-1,j)+(c1h(k)*mu_tend(i,j)))/msfty(i,j)
      END DO
 !  NOTE:  ww_1 (large timestep ww) is already coupled with the
 !         map scale factor
-     !$acc loop vector collapse(2)
      DO k=1,k_end
-     DO i=i_start, i_end
        ww(i,k,j)=ww(i,k,j)-ww_1(i,k,j)
      END DO
-     END DO
+   ENDDO
    ENDDO
 ! CALCULATION OF THETA
 ! NOTE: theta'' is not coupled with the map-scale factor,
@@ -1198,15 +1196,6 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
 ! adding previous tendency contribution which was map scale factor coupled
 ! (had been divided by msfty)
 ! need to uncouple before updating uncoupled Theta (by adding)
-   !$acc parallel loop collapse(3) async(1)
-   DO j=j_start, j_end
-     DO k=1,k_end
-     DO i=i_start, i_end
-       t_ave(i,k,j) = t(i,k,j)
-       t   (i,k,j) = t(i,k,j) + msfty(i,j)*dts*ft(i,k,j)
-     END DO
-     END DO
-   ENDDO   
 ! ---------------------------------------------------------------------------------------
 ! GPU restructuring (2026-07-25), same pattern as advance_uv (commit dc6f85f).  This was ONE
 ! kernel gang-parallel over j alone -- 200 thread blocks on an 80-SM V100, 15.6% achieved
@@ -1226,6 +1215,8 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
    DO j=j_start, j_end
      DO k=1,k_end
      DO i=i_start, i_end
+       t_ave(i,k,j) = t(i,k,j)
+       t   (i,k,j) = t(i,k,j) + msfty(i,j)*dts*ft(i,k,j)
        ! wdtn at k
        IF ( k == 1 .OR. k == kde ) THEN
          wdtn_k = 0.
@@ -1336,7 +1327,8 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       REAL, DIMENSION( its:ite ) :: mut_inv
 !     msft_inv and wdwn are gone (inlined per thread); rhs is promoted to 3-D because it is
 !     accumulated across nests and read at k-1,k,k+1 through to the final ph update.
-      REAL :: wdwn_k, wdwn_kp1, dampwt_l
+      REAL :: wdwn_k, wdwn_kp1, dampwt_l, wkp1
+      LOGICAL :: damp3
       INTEGER :: i,j,k, i_start, i_end, j_start, j_end, k_start, k_end
       REAL, DIMENSION (kts:kte) :: dampwt
       real :: htop,hbot,hdepth,hk
@@ -1418,6 +1410,14 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
 ! through hk=ph_1(i,k,j) -- so every i thread in a gang wrote the same element with a different
 ! value.  That is a race in the original OpenACC port.  It is dead code here (damp_opt/=3) and
 ! is now a thread-local scalar, which removes the race and is what the serial code computes.
+!
+! Phase 21 dynfuse (2026-10-02): 10 kernels -> 4 per call (5 compiled: two phi_adv_z branches).
+!   rhs zeroing folded into the t_2ave/rhs kernel; the phi-advection and ph-conversion nests share one
+!   kernel; surface w unchanged; w update + top w + both Thomas sweeps + damping + ph update are ONE
+!   thread-per-column kernel (all read only their own column; wkp1 carries the undamped w(k+1)).
+!   Bit identity: a value whose last operation is a multiply must not reach an add in the same basic
+!   block (the backend contracts it into an FMA), so such values still cross separate DO loops or IF
+!   branches: rhs staging, separate forward/backward loops, no peeled iterations.
 ! ---------------------------------------------------------------------------------------
    IF (ALLOCATED(aw_rhs3)) THEN
       IF (ANY(LBOUND(aw_rhs3) /= (/ its, kts, jts /)) .OR. &
@@ -1431,17 +1431,11 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
       !$acc enter data create(aw_rhs3)
    END IF
 
-  !$acc parallel loop gang vector collapse(2) async(1)
-  DO j = j_start, j_end
-  DO i = i_start, i_end
-    aw_rhs3(i,1,j) = 0.
-  ENDDO
-  ENDDO
-
   !$acc parallel loop gang vector collapse(3) async(1)
   DO j = j_start, j_end
   DO k = 1, k_end
   DO i = i_start, i_end
+    IF (k == 1) aw_rhs3(i,1,j) = 0.
     t_2ave(i,k,j)=.5*((1.+epssm)*t_2(i,k,j)       &
                   +(1.-epssm)*t_2ave(i,k,j))
     t_2ave(i,k,j)=(t_2ave(i,k,j) + (c1h(k)*Muave(i,j))*t0) &
@@ -1454,40 +1448,38 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   IF (config_flags%phi_adv_z == 2) THEN
     !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1) async(1)
     DO j = j_start, j_end
-    DO k = 2, k_end
+    DO k = 2, k_end+1
     DO i = i_start, i_end
+      IF (k <= k_end) THEN
        wdwn_k   = rdnw(k-1)*(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
        wdwn_kp1 = rdnw(k+1-1)*(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
        aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*ww(i,k,j)*( fnm(k)*wdwn_kp1  &
                                                 +fnp(k)*wdwn_k )
+      ENDIF
+    aw_rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*aw_rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
+    if(top_lid .and. k.eq.k_end+1)aw_rhs3(i,k,j)=0.
     ENDDO
     ENDDO
     ENDDO
   ELSE
     !$acc parallel loop gang vector collapse(3) private(wdwn_k,wdwn_kp1) async(1)
     DO j = j_start, j_end
-    DO k = 2, k_end
+    DO k = 2, k_end+1
     DO i = i_start, i_end
+      IF (k <= k_end) THEN
        wdwn_k   = .5*(ww(i,k,j)+ww(i,k-1,j))*rdnw(k-1)   &
                  *(ph_1(i,k,j)-ph_1(i,k-1,j)+phb(i,k,j)-phb(i,k-1,j))
        wdwn_kp1 = .5*(ww(i,k+1,j)+ww(i,k+1-1,j))*rdnw(k+1-1)   &
                  *(ph_1(i,k+1,j)-ph_1(i,k+1-1,j)+phb(i,k+1,j)-phb(i,k+1-1,j))
        aw_rhs3(i,k,j) = aw_rhs3(i,k,j)-dts*( fnm(k)*wdwn_kp1  &
                                       +fnp(k)*wdwn_k )
+      ENDIF
+    aw_rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*aw_rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
+    if(top_lid .and. k.eq.k_end+1)aw_rhs3(i,k,j)=0.
     ENDDO
     ENDDO
     ENDDO
   ENDIF
-
-  !$acc parallel loop gang vector collapse(3) async(1)
-  DO j = j_start, j_end
-  DO k = 2, k_end+1
-  DO i = i_start, i_end
-    aw_rhs3(i,k,j) = ph(i,k,j) + msfty(i,j)*aw_rhs3(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))
-    if(top_lid .and. k.eq.k_end+1)aw_rhs3(i,k,j)=0.
-  ENDDO
-  ENDDO
-  ENDDO
 
   !$acc parallel loop gang vector collapse(2) async(1)
   DO j = j_start, j_end
@@ -1506,10 +1498,17 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
-  !$acc parallel loop gang vector collapse(3) async(1)
+! GPU restructuring: w updates and Thomas sweeps read neighbours only in the same column.
+! The forward loop finishes all ph reads before the backward loop updates ph.
+! wkp1 carries undamped w(k+1), as back substitution originally preceded all damping.
+! Separate forward/backward loops preserve rounding after multiplication by alpha.
+  damp3 = (config_flags%damp_opt .eq. 3)
+  !$acc parallel loop gang vector collapse(2) private(k, wkp1, htop, hk, hbot, dampwt_l) async(1)
   DO j = j_start, j_end
-  DO k = 2, k_end
   DO i = i_start, i_end
+     ! forward sweep fused with the w update
+     DO k = 2, k_end+1
+       IF (k <= k_end) THEN
       w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                       &
                + (1./msfty(i,j))*cqw(i,k,j)*(                    &
           +.5*dts*g*rdn(k)*                                      &
@@ -1523,14 +1522,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
            (c2a(i,k  ,j)*alt(i,k  ,j)*t_2ave(i,k  ,j)            &
            -c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j))           &
             - (c1f(k)*muave(i,j)))
-  ENDDO
-  ENDDO
-  ENDDO
-
-  !$acc parallel loop gang vector collapse(2) private(k) async(1)
-  DO j = j_start, j_end
-  DO i = i_start, i_end
-     k=k_end+1
+       ELSE
      w(i,k,j)=w(i,k,j)+dts*rw_tend(i,k,j)                         &
          +(1./msfty(i,j))*(                                    &
        -.5*dts*g/(c1h(k-1)*MUT(i,j)+c2h(k-1))*rdnw(k-1)**2*2.*c2a(i,k-1,j)            &
@@ -1540,28 +1532,16 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
                  c2a(i,k-1,j)*alt(i,k-1,j)*t_2ave(i,k-1,j)        &
             + (c1f(k)*muave(i,j))) )
      if(top_lid)w(i,k,j) = 0.
-  ENDDO
-  ENDDO
-
-! Thomas forward elimination + back substitution, fused, one thread per (i,j) column.
-! Sequential in k by construction: w(k) depends on w(k-1) then on w(k+1).
-  !$acc parallel loop gang vector collapse(2) private(k) async(1)
-  DO j = j_start, j_end
-  DO i = i_start, i_end
-     DO k=2,k_end+1
+       ENDIF
         w(i,k,j)=(w(i,k,j)-a(i,k,j)*w(i,k-1,j))*alpha(i,k,j)
      ENDDO
-     DO k=k_end,2,-1
-        w (i,k,j)=w (i,k,j)-gamma(i,k,j)*w(i,k+1,j)
-     ENDDO
-  ENDDO
-  ENDDO
-
-  IF (config_flags%damp_opt .eq. 3) THEN
-    !$acc parallel loop gang vector collapse(3) private(htop,hk,hbot,dampwt_l) async(1)
-    DO j = j_start, j_end
-    DO k = k_end+1,2,-1
-    DO i = i_start, i_end
+     ! back substitution fused with damping and the ph update
+     DO k = k_end+1, 2, -1
+       IF (k <= k_end) THEN
+        w (i,k,j)=w (i,k,j)-gamma(i,k,j)*wkp1
+       ENDIF
+       wkp1 = w(i,k,j)                 ! undamped value for the next lower back-substitution step
+       IF (damp3) THEN
         htop=(ph_1(i,k_end+1,j)+phb(i,k_end+1,j))/g
         hk=(ph_1(i,k,j)+phb(i,k,j))/g
         hbot=htop-hdepth
@@ -1570,18 +1550,10 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
           dampwt_l = dampmag*sin(0.5*pi*(hk-hbot)/hdepth)*sin(0.5*pi*(hk-hbot)/hdepth)
         endif
         w(i,k,j) = (w(i,k,j) - dampwt_l*(c1f(k)*mut(i,j)+c2f(k))*w_save(i,k,j))/(1.+dampwt_l)
-    ENDDO
-    ENDDO
-    ENDDO
-  ENDIF
-
-  !$acc parallel loop gang vector collapse(3) async(1)
-  DO j = j_start, j_end
-  DO k = k_end+1,2,-1
-  DO i = i_start, i_end
+       ENDIF
      ph(i,k,j) = aw_rhs3(i,k,j)+msfty(i,j)*.5*dts*g*(1.+epssm) &
                     *w(i,k,j)/(c1f(k)*muts(i,j)+c2f(k))
-  ENDDO
+     ENDDO
   ENDDO
   ENDDO
 

@@ -14171,7 +14171,7 @@ CONTAINS
 ! a wide domain. Bound the COLUMN count instead: stage as many whole j-rows as fit in COLMAX
 ! columns. 100-wide -> 10 rows (990 cols); 400-wide -> 2 rows (798 cols); footprint is capped
 ! either way. The max() keeps a single row legal when niw alone exceeds COLMAX.
-    integer, parameter :: RRTMG_LW_COLMAX = 1024
+    integer, parameter :: RRTMG_LW_COLMAX = 4096
     integer :: jc0, jc1, nrow, nrowmax, niw, joff
 ! mcica_subcol_lw takes lat(ncol); with the batch spanning several j-rows it can no longer be
 ! the xlat(its:ite,j) slice, so the staging loop flattens it alongside everything else.

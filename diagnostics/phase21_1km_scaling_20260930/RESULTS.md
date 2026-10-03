@@ -447,3 +447,71 @@ per-GPU memory.used logged every second.
 * 1 km 8a100 arm, its own run_a100.pbs on 42fe1a2e (job 7685685): 10 ranks (2 I/O servers, rank order
   0,1,2,3,8,4,5,6,7,9), exit 0, ordinary step 0.19875 s, mean 0.22858 s (20-min window, no history write in it).
 * Not run: the 5 km 7-day gate and a 72 h quilted run.
+
+## 21. Dynamics kernel fusion: advance_mu_t, advance_w, advect_scalar vertical (dynfuse, 2026-10-02)
+
+`dynfuse/RESULT.md`. advance_mu_t 3 -> 2 kernels (thread-per-column ww/mu kernel, `dvdxi` -> module scratch
+`amt_dvdxi`; t update merged into the wdtn kernel); advance_w 10 -> 4 kernels per call (one thread-per-column kernel
+for w update, top w, Thomas sweeps, damping, ph); advect_scalar vert_order 3 face fluxes in-kernel. Bit-identity rule:
+a multiply-final value never reaches an add in the same basic block (the backend fuses it into an FMA); such values stay
+staged through memory in separate DO loops or come out of IF branches. Edit by Codex to a written spec; its added
+explicit data clauses were removed in review. A/B vs 42fe1a2e (7687317/7687318), all wrfout byte identical:
+5 km +0.02%, 2.5 km -2.83%, 1 km 4 A100 -3.69%, **1 km 8 A100 -3.15% (0.22871 -> 0.22152 s)**. 7-day 43/43 (7687755).
+
+## 22. Vertical in-kernel fluxes in advect_u / advect_v / advect_w (dynfuse2)
+
+`dynfuse2/RESULT.md`. Same transformation for the three momentum routines. A/B P / dynfuse / dynfuse2 (7688027/7688028),
+byte identical: vs dynfuse 2.5 km -0.65%, 1 km 4 A100 -0.63%, 1 km 8 A100 -0.36%, 5 km noise. 7-day 43/43 (7688311).
+
+## 23. Where a steady radiation call goes, 1 km 8 A100 (radprof, job 7687896)
+
+`radprof/RESULT.md`, analyzer `radprof/analyze_rad.py`. Untraced: a radiation call adds 1.46 s (~30 ms/step in the
+20-min window). Steady call (rank 1): SW kernels 777 ms (solver `rsw_kg_col` 471 ms, data-movement kernels 118 ms),
+LW kernels 512 ms in 6,500 launches (125 chunks of 1,000 columns; several kernels launch 1,024 threads), GPU idle
+208 ms (13,044 syncs), then ~110 ms of halo waits for the slowest rank. Options and estimates in the record.
+
+## 24. RRTMG LW chunk size (radlw)
+
+`radlw/RESULT.md`. RRTMG_LW_COLMAX 1024 -> 2048 / 4096 / 8192, all byte identical. 1 km 8 A100 (7688529): 4096 radiation
+step -73 ms (-4.4%), mean -0.78%; 1 km 4 A100 (7688883): -160 ms (-5.1%), mean -0.72%, peak memory 31.6 -> 32.4 GB;
+2.5 km -0.69%; 5 km noise. 8192 no better. Chosen: 4096. (The 2026-09 "1024 is optimal" sweeps were V100, <= 5 km,
+before the RLW2/3 LW restructuring.)
+
+## 25. RAD4 retried (rad4r)
+
+`rad4r/RESULT.md`. Cause of the 2026-09-30 7-day failure (B11, 4/43), from per-line SASS of `spcvmc_sw_gpt`: in the
+cloudy branch `sg_zomco = ztauc*zomcc + taucmc*omgcmc` compiled to fma(ztauc, zomcc, round(taucmc*omgcmc)) in B10 (the
+product was shared with the next statement) and to fma(taucmc, omgcmc, round(ztauc*zomcc)) in B11. Fix R4F: the
+product computed once and used by both statements. In-model oracle (production solver vs RAD4 solver, bitwise, every
+call): it flags a deliberate 1-ULP change everywhere, but short windows contain **no cloudy SW g-point layers** (clouds
+spin up later), so 20/40-min identity runs cannot test this branch. 7-day oracle (clouds from call 117): fixed **0
+mismatches in 2.7e12** outputs; unfixed 1.6e9 mismatches from the first cloudy call, wrfout 4/43 (reproduces B11).
+R4F 7-day 43/43 (7688355). Gain small: radiation call -1.7%, 1 km 8 A100 mean -0.52% (the staging kernel costs back
+most of the solver's speed-up).
+
+## 26. Combined candidate (combo: dynfuse2 + R4F + LW 4096)
+
+`combo/RESULT.md`. Build faa3ab67. A/B vs 42fe1a2e (7689046/7689047), all byte identical:
+
+| case | 42fe1a2e | combo | change |
+| --- | ---: | ---: | ---: |
+| 5 km, 4 A100 | 0.07359 | 0.07259 | -1.37% |
+| 2.5 km, 4 A100 | 0.14914 | 0.14231 | -4.58% |
+| 1 km, 4 A100 | 0.40907 | 0.38686 | -5.43% |
+| 1 km, 8 A100 | 0.22914 | 0.21849 | -4.65% |
+
+1 km 8 A100 vs 8 CPU nodes: 1.816x. 7-day 5 km 43/43 (7689048).
+
+## 27. Production install: combo source (commit dd258be8d, build 7689771, 2026-10-02)
+
+* Source commit dd258be8d: dyn_em/module_small_step_em.F, dyn_em/module_advect_em.F, phys/module_ra_rrtmg_sw.F,
+  phys/module_ra_rrtmg_lw.F, byte identical to the combo track sources.
+* Production tree: `build.42fe1a2e` / `bin.42fe1a2e` archived; the four files installed from HEAD;
+  `provenance/SOURCE_REFRESH.txt` asserts every tracked model source equals HEAD dd258be8d (previous manifest kept as
+  SOURCE_REFRESH.42fe1a2e.txt). Clean build 7689771 (Cray MPICH): wrf.exe **`b526870f`**, staged in all 7 arms.
+  (Hash differs from the incremental combo build faa3ab67.)
+* Gate: installed b526870f vs tested faa3ab67, palindrome P F F P, wrfout cmp (jobs 7689773 / 7689774): byte identical
+  in every pass at 5 km, 2.5 km, 1 km 4 A100 and 1 km 8 A100; step times equal within 0.2%.
+* 1 km 8a100 arm, its own run_a100.pbs on b526870f (job 7689775): 2 quilt servers (rank order 0,1,2,3,8,4,5,6,7,9),
+  exit 0, mean step 0.21805 s, ordinary median 0.18959 s.
+* 7-day 5 km: 43/43 on the tested combo build (7689048), which the installed binary reproduces byte for byte.

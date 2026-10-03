@@ -190,6 +190,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
    REAL    :: mrdx, mrdy, ub, vb, uw, vw, dvm, dvp
    REAL    :: fq_hi, fq_lo
+   REAL    :: fz_hi, fz_lo
    REAL , DIMENSION(its:ite, kts:kte) :: vflux
 
 
@@ -1566,41 +1567,39 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
     ELSE IF (vert_order == 3) THEN    
 
-      !$acc parallel loop gang private(vflux,vel)
+! ADVF: compute both vertical face fluxes per cell in registers, as for horizontal fluxes.
+! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
+! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
+! Branches preserve multiply rounding before the unchanged flux-divergence expression.
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
       DO j = j_start, j_end
-         !$acc loop vector
-         DO i = i_start, i_end
-           vflux(i,kts) = 0.
-           vflux(i,ktf+1) = 0.
-         ENDDO
-
-         !$acc loop vector collapse(2)
-         DO k=kts+2,ktf-1
-         DO i = i_start, i_end
-           vel=0.5*(rom(i-1,k,j)+rom(i,k,j))
-           vflux(i,k) = vel*flux3(               &
-                   u(i,k-2,j), u(i,k-1,j),       &
-                   u(i,k  ,j), u(i,k+1,j),  -vel )
-         ENDDO
-         ENDDO
-
-         !$acc loop vector private(k)
-         DO i = i_start, i_end
-
-           k=kts+1
-           vflux(i,k)=0.5*(rom(i,k,j)+rom(i-1,k,j))  &
-                                   *(fzm(k)*u(i,k,j)+fzp(k)*u(i,k-1,j))
-           k=ktf
-           vflux(i,k)=0.5*(rom(i,k,j)+rom(i-1,k,j)) &
-                                   *(fzm(k)*u(i,k,j)+fzp(k)*u(i,k-1,j))
-
-         ENDDO
-         !$acc loop vector collapse(2)
-         DO k=kts,ktf
-         DO i = i_start, i_end
-            tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(vflux(i,k+1)-vflux(i,k))
-         ENDDO
-         ENDDO
+      DO k = kts, ktf
+      DO i = i_start, i_end
+        fz_hi = 0.                                   ! face k+1
+        IF (k+1 >= kts+2 .AND. k+1 <= ktf-1) THEN
+          vel=0.5*(rom(i-1,k+1,j)+rom(i,k+1,j))
+          fz_hi = vel*flux3(               &
+                  u(i,k+1-2,j), u(i,k+1-1,j),       &
+                  u(i,k+1  ,j), u(i,k+1+1,j),  -vel )
+        END IF
+        IF (k+1 == kts+1 .OR. k+1 == ktf) THEN
+          fz_hi=0.5*(rom(i,k+1,j)+rom(i-1,k+1,j))  &
+                                  *(fzm(k+1)*u(i,k+1,j)+fzp(k+1)*u(i,k+1-1,j))
+        END IF
+        fz_lo = 0.                                   ! face k
+        IF (k >= kts+2 .AND. k <= ktf-1) THEN
+          vel=0.5*(rom(i-1,k,j)+rom(i,k,j))
+          fz_lo = vel*flux3(               &
+                  u(i,k-2,j), u(i,k-1,j),       &
+                  u(i,k  ,j), u(i,k+1,j),  -vel )
+        END IF
+        IF (k == kts+1 .OR. k == ktf) THEN
+          fz_lo=0.5*(rom(i,k,j)+rom(i-1,k,j))  &
+                                  *(fzm(k)*u(i,k,j)+fzp(k)*u(i,k-1,j))
+        END IF
+        tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(fz_hi-fz_lo)
+      ENDDO
+      ENDDO
       ENDDO
 
     ELSE IF (vert_order == 2) THEN    
@@ -1692,6 +1691,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
    REAL    :: mrdx, mrdy, ub, vb, uw, vw, dup, dum
    REAL    :: fq_hi, fq_lo
+   REAL    :: fz_hi, fz_lo
    REAL , DIMENSION(its:ite, kts:kte) :: vflux
 
 
@@ -3152,46 +3152,41 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
     ELSE IF (vert_order == 3) THEN    
 
-      !$acc parallel loop gang private(vflux,vel)
+! ADVF: compute both vertical face fluxes per cell in registers, as for horizontal fluxes.
+! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
+! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
+! Branches preserve multiply rounding before the unchanged flux-divergence expression.
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
       DO j = j_start, j_end
-         !$acc loop vector
-         DO i = i_start, i_end
-           vflux(i,kts) = 0.
-           vflux(i,ktf+1) = 0.
-         ENDDO
-
-
-         !$acc loop vector collapse(2)
-         DO k=kts+2,ktf-1
-         DO i = i_start, i_end
-           vel=0.5*(rom(i,k,j)+rom(i,k,j-1))
-           vflux(i,k) = vel*flux3(               &
-                   v(i,k-2,j), v(i,k-1,j),       &
-                   v(i,k  ,j), v(i,k+1,j), -vel )
-         ENDDO
-         ENDDO
-
-         !$acc loop vector private(k)
-         DO i = i_start, i_end
-           k=kts+1
-           vflux(i,k)=0.5*(rom(i,k,j)+rom(i,k,j-1))  &
-                                   *(fzm(k)*v(i,k,j)+fzp(k)*v(i,k-1,j))
-           k=ktf
-           vflux(i,k)=0.5*(rom(i,k,j)+rom(i,k,j-1)) &
-                                   *(fzm(k)*v(i,k,j)+fzp(k)*v(i,k-1,j))
-
-         ENDDO
-
-
-         !$acc loop vector collapse(2)
-         DO k=kts,ktf
-         DO i = i_start, i_end
-            ! We are calculating vertical fluxes on v points,
-            ! so we must mean msf_v_x/y variables
-            tendency(i,k,j)=tendency(i,k,j)-(msfvy(i,j)/msfvx(i,j))*rdzw(k)*(vflux(i,k+1)-vflux(i,k)) ! ADT eqn 45, 3rd term on RHS
-         ENDDO
-         ENDDO
-
+      DO k = kts, ktf
+      DO i = i_start, i_end
+        fz_hi = 0.                                   ! face k+1
+        IF (k+1 >= kts+2 .AND. k+1 <= ktf-1) THEN
+          vel=0.5*(rom(i,k+1,j)+rom(i,k+1,j-1))
+          fz_hi = vel*flux3(               &
+                  v(i,k+1-2,j), v(i,k+1-1,j),       &
+                  v(i,k+1  ,j), v(i,k+1+1,j), -vel )
+        END IF
+        IF (k+1 == kts+1 .OR. k+1 == ktf) THEN
+          fz_hi=0.5*(rom(i,k+1,j)+rom(i,k+1,j-1))  &
+                                  *(fzm(k+1)*v(i,k+1,j)+fzp(k+1)*v(i,k+1-1,j))
+        END IF
+        fz_lo = 0.                                   ! face k
+        IF (k >= kts+2 .AND. k <= ktf-1) THEN
+          vel=0.5*(rom(i,k,j)+rom(i,k,j-1))
+          fz_lo = vel*flux3(               &
+                  v(i,k-2,j), v(i,k-1,j),       &
+                  v(i,k  ,j), v(i,k+1,j), -vel )
+        END IF
+        IF (k == kts+1 .OR. k == ktf) THEN
+          fz_lo=0.5*(rom(i,k,j)+rom(i,k,j-1))  &
+                                  *(fzm(k)*v(i,k,j)+fzp(k)*v(i,k-1,j))
+        END IF
+        ! We are calculating vertical fluxes on v points,
+        ! so we must mean msf_v_x/y variables
+        tendency(i,k,j)=tendency(i,k,j)-(msfvy(i,j)/msfvx(i,j))*rdzw(k)*(fz_hi-fz_lo) ! ADT eqn 45, 3rd term on RHS
+      ENDDO
+      ENDDO
       ENDDO
 
 
@@ -3286,6 +3281,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    REAL    :: mrdx, mrdy, ub, vb, uw, vw
    REAL    :: fq_hi, fq_lo
+   REAL    :: fz_hi, fz_lo
    REAL , DIMENSION(its:ite, kts:kte) :: vflux
 
 
@@ -4588,40 +4584,37 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    ELSE IF (vert_order == 3) THEN    
 
-      !$acc parallel loop gang private(vflux,vel)
+! ADVF: compute both vertical face fluxes per cell in registers, as for horizontal fluxes.
+! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
+! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
+! Branches preserve multiply rounding before the unchanged flux-divergence expression.
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
       DO j = j_start, j_end
-         !$acc loop vector
-         DO i = i_start, i_end
-           vflux(i,kts) = 0.
-           vflux(i,ktf+1) = 0.
-         ENDDO
-
-         !$acc loop vector collapse(2)
-         DO k=kts+2,ktf-1
-         DO i = i_start, i_end
-           vel=rom(i,k,j)
-           vflux(i,k) = vel*flux3(                      &
-                   field(i,k-2,j), field(i,k-1,j),      &
-                   field(i,k  ,j), field(i,k+1,j),  -vel )
-         ENDDO
-         ENDDO
-
-         !$acc loop vector private(k)
-         DO i = i_start, i_end
-
-           k=kts+1
-           vflux(i,k)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
-           k=ktf
-           vflux(i,k)=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
-         ENDDO
-
-         !$acc loop vector collapse(2)
-         DO k=kts,ktf
-         DO i = i_start, i_end
-            tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(vflux(i,k+1)-vflux(i,k))
-         ENDDO
-         ENDDO
-
+      DO k = kts, ktf
+      DO i = i_start, i_end
+        fz_hi = 0.                                   ! face k+1
+        IF (k+1 >= kts+2 .AND. k+1 <= ktf-1) THEN
+          vel=rom(i,k+1,j)
+          fz_hi = vel*flux3(                      &
+                  field(i,k+1-2,j), field(i,k+1-1,j),      &
+                  field(i,k+1  ,j), field(i,k+1+1,j),  -vel )
+        END IF
+        IF (k+1 == kts+1 .OR. k+1 == ktf) THEN
+          fz_hi=rom(i,k+1,j)*(fzm(k+1)*field(i,k+1,j)+fzp(k+1)*field(i,k+1-1,j))
+        END IF
+        fz_lo = 0.                                   ! face k
+        IF (k >= kts+2 .AND. k <= ktf-1) THEN
+          vel=rom(i,k,j)
+          fz_lo = vel*flux3(                      &
+                  field(i,k-2,j), field(i,k-1,j),      &
+                  field(i,k  ,j), field(i,k+1,j),  -vel )
+        END IF
+        IF (k == kts+1 .OR. k == ktf) THEN
+          fz_lo=rom(i,k,j)*(fzm(k)*field(i,k,j)+fzp(k)*field(i,k-1,j))
+        END IF
+        tendency(i,k,j)=tendency(i,k,j)-rdzw(k)*(fz_hi-fz_lo)
+      ENDDO
+      ENDDO
       ENDDO
 
    ELSE IF (vert_order == 2) THEN    
@@ -4712,6 +4705,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
 
    REAL    :: mrdx, mrdy, ub, vb, uw, vw
    REAL    :: fq_hi, fq_lo
+   REAL    :: fz_hi, fz_lo
    REAL , DIMENSION(its:ite, kts:kte) :: vflux
 
    INTEGER :: horz_order, vert_order
@@ -6491,44 +6485,52 @@ ELSE IF (horz_order == 2 ) THEN
 
  ELSE IF (vert_order == 3) THEN    
 
-      !$acc parallel loop gang private(vflux,vel)
+! ADVF: compute both vertical face fluxes per cell in registers, as for horizontal fluxes.
+! Initialise faces, then apply flux3 inside kts+2..ktf and second order at kts+1/ktf+1.
+! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
+! Branches preserve multiply rounding before the unchanged flux-divergence/lid expressions.
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
       DO j = j_start, j_end
-
-         !$acc loop vector collapse(2)
-         DO k=kts+2,ktf
-!DEC$ vector always
-         DO i = i_start, i_end
-           vel=0.5*(rom(i,k,j)+rom(i,k-1,j))
-           vflux(i,k) = vel*flux3(              &
-                   w(i,k-2,j), w(i,k-1,j),      &
-                   w(i,k  ,j), w(i,k+1,j), -vel )
-         ENDDO
-         ENDDO
-
-         !$acc loop vector private(k)
-         DO i = i_start, i_end
-
-           k=kts+1
-           vflux(i,k)=0.25*(rom(i,k,j)+rom(i,k-1,j))*(w(i,k,j)+w(i,k-1,j))
-           k=ktf+1
-           vflux(i,k)=0.25*(rom(i,k,j)+rom(i,k-1,j))*(w(i,k,j)+w(i,k-1,j))
-
-         ENDDO
-
-         !$acc loop vector collapse(2)
-         DO k=kts+1,ktf
-         DO i = i_start, i_end
-            tendency(i,k,j)=tendency(i,k,j)-rdzu(k)*(vflux(i,k+1)-vflux(i,k))
-         ENDDO
-         ENDDO
-
+      DO k = kts+1, ktf+1
+      DO i = i_start, i_end
+        IF (k <= ktf) THEN
+          fz_hi = 0.                                   ! face k+1
+          IF (k+1 >= kts+2 .AND. k+1 <= ktf) THEN
+            vel=0.5*(rom(i,k+1,j)+rom(i,k+1-1,j))
+            fz_hi = vel*flux3(              &
+                    w(i,k+1-2,j), w(i,k+1-1,j),      &
+                    w(i,k+1  ,j), w(i,k+1+1,j), -vel )
+          END IF
+          IF (k+1 == kts+1 .OR. k+1 == ktf+1) THEN
+            fz_hi=0.25*(rom(i,k+1,j)+rom(i,k+1-1,j))*(w(i,k+1,j)+w(i,k+1-1,j))
+          END IF
+          fz_lo = 0.                                   ! face k
+          IF (k >= kts+2 .AND. k <= ktf) THEN
+            vel=0.5*(rom(i,k,j)+rom(i,k-1,j))
+            fz_lo = vel*flux3(              &
+                    w(i,k-2,j), w(i,k-1,j),      &
+                    w(i,k  ,j), w(i,k+1,j), -vel )
+          END IF
+          IF (k == kts+1 .OR. k == ktf+1) THEN
+            fz_lo=0.25*(rom(i,k,j)+rom(i,k-1,j))*(w(i,k,j)+w(i,k-1,j))
+          END IF
+          tendency(i,k,j)=tendency(i,k,j)-rdzu(k)*(fz_hi-fz_lo)
+        ELSE
+          fz_lo = 0.                                   ! face k
+          IF (k >= kts+2 .AND. k <= ktf) THEN
+            vel=0.5*(rom(i,k,j)+rom(i,k-1,j))
+            fz_lo = vel*flux3(              &
+                    w(i,k-2,j), w(i,k-1,j),      &
+                    w(i,k  ,j), w(i,k+1,j), -vel )
+          END IF
+          IF (k == kts+1 .OR. k == ktf+1) THEN
+            fz_lo=0.25*(rom(i,k,j)+rom(i,k-1,j))*(w(i,k,j)+w(i,k-1,j))
+          END IF
 ! pick up flux contribution for w at the lid, wcs. 13 march 2004
-         k = ktf+1
-         !$acc loop vector
-         DO i = i_start, i_end
-           tendency(i,k,j)=tendency(i,k,j)+2.*rdzu(k-1)*(vflux(i,k))
-         ENDDO
-
+          tendency(i,k,j)=tendency(i,k,j)+2.*rdzu(k-1)*(fz_lo)
+        ENDIF
+      ENDDO
+      ENDDO
       ENDDO
 
  ELSE IF (vert_order == 2) THEN    
