@@ -2364,7 +2364,8 @@ endif
 ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $(NOAHMP_PROFILE_CPP)
 #---------------------------------------------------------------------------------------
 # GPU TARGET SWITCH.  Select with:  export WRF_GPU_ARCH=a100 | v100 | l40 | h100 | portable
-#   a100     : Casper casper37-44.  CPU=milan(zen3), GPU=A100 80GB cc80, CUDA 13.0 (default toolkit).
+#   a100     : Derecho GPU nodes and Casper casper37-44.  CPU=milan(zen3), GPU=A100 40/80GB cc80, CUDA 12.9
+#              (pinned, as in the production configure.wrf; nvhpc/25.9 would otherwise default to CUDA 13.0).
 #   v100     : Casper casper08/24/25/28/29/30/31/36.  CPU=skylake|cascadelake, GPU=V100 32GB cc70.
 #              MUST pin -gpu=cuda12.9: nvhpc/25.9 defaults to CUDA 13.0, which DROPPED Volta/cc70
 #              ("libnvvm : error: -arch=compute_70 is an unsupported option").
@@ -2387,7 +2388,7 @@ WRF_GPU_ARCH ?= v100
 
 ifeq ($(WRF_GPU_ARCH),a100)
   GPU_TP        =       -tp=zen3
-  GPU_TARGET    =       -gpu=cc80,lineinfo,mem:managed
+  GPU_TARGET    =       -gpu=cuda12.9,cc80,lineinfo,mem:managed
 else
 ifeq ($(WRF_GPU_ARCH),v100)
   GPU_TP        =       -tp=skylake

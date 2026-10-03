@@ -13,6 +13,7 @@
   <a href="README_Current_States.md"><b>Current state</b></a> ·
   <a href="#performance-gpu-vs-cpu-2026-10-01-cray-mpich--advf2"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
+  <a href="#environment-and-gpu-binding-scripts-run"><b>Run scripts</b></a> ·
   <a href="#what-is-ported"><b>What is ported</b></a> ·
   <a href="README.GPU.md"><b>Development record</b></a>
 </p>
@@ -103,6 +104,43 @@ How to read it:
   `NVCOMPILER_ACC_POOL_THRESHOLD` must be re-measured (it is a share of device memory).
 * All three measured domains are open water; land costs more time (Noah-MP: +37 ms per step for
   62,000 land columns on 4 A100), and its memory cost was not measured.
+
+#### Environment and GPU-binding scripts (`run/`)  ####
+
+One environment file per machine and one GPU binder per machine and GPU type. Source the environment file
+before `./configure`, `./compile` and every run; launch `wrf.exe` through the binder.
+
+| file | machine, GPU | what it does |
+| --- | --- | --- |
+| `run/environment_derecho.sh` | Derecho, A100 40 GB | Loads `ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 netcdf/4.9.3 parallel-netcdf/1.14.1` (Open MPI 5.0.9 instead with `WRF_MPI=openmpi`), sets `MPICH_GPU_SUPPORT_ENABLED=1`, `WRF_GPU_ARCH=a100`, the PnetCDF/netCDF build switches and library paths, `NVCOMPILER_ACC_POOL_THRESHOLD=100`, `ulimit -s unlimited`; defines `wrf_mpiexec` and `wrf_quilt_setup`. Same content as `real_case_multires_derecho_build/environment.sh`. |
+| `run/environment_casper.sh` | Casper, V100 / A100 / L40 / H100 | Loads `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1`; takes `WRF_GPU_ARCH` from the caller (`v100` default, `a100`, `l40`, `h100`); same build switches and run-time settings; defines `wrf_mpiexec` (Open MPI) and `wrf_quilt_setup` (one I/O server on one node, quilting off on several nodes). |
+| `run/gpu_bind_a100_derecho.sh` | Derecho, A100 | Gives each MPI rank one GPU. |
+| `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` | Casper, one per GPU type | Same binder, for that GPU type. |
+
+**Binders.** Every binder works on one node or several. On each node, local compute rank r of
+`WRF_NGPU` (GPUs per node) gets GPU r of that node; when a node runs `WRF_NGPU`+1 ranks, the last one is
+the quilt (I/O) server and shares GPU 0. Under Cray MPICH the GPU list comes from the node's own
+`nvidia-smi` (PALS passes the launch node's `CUDA_VISIBLE_DEVICES` to every node); under Open MPI it is
+the job's PBS `CUDA_VISIBLE_DEVICES` when those GPUs exist on the node (Casper shares 8-GPU nodes between
+jobs). A binder stops with an error when the node's GPU is not its type, or the rank or GPU count does
+not fit.
+
+```bash
+# build (A100 on Derecho shown; on Casper: export WRF_GPU_ARCH=v100; source run/environment_casper.sh)
+source run/environment_derecho.sh
+./configure                                   # 86 (NVHPC OpenACC GPU, dmpar), nesting 1
+# Cray MPICH only: link the GPU transport layer
+sed -i "s#^LDFLAGS_LOCAL .*#LDFLAGS_LOCAL = -L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL#" configure.wrf
+./compile -j 1 em_real > compile.log 2>&1     # then the checks of README_Build_Run.md 3a
+
+# run (in the run directory; 2 Derecho nodes x 4 A100 shown)
+source run/environment_derecho.sh
+export WRF_NGPU=4                             # GPUs per node used by compute ranks
+wrf_quilt_setup 8 4 namelist.input            # 8 compute ranks, 4 per node; adds the I/O servers
+wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE run/gpu_bind_a100_derecho.sh ./wrf.exe
+```
+
+Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with plain `./configure` and the 5 km / 1 km 2-node byte-identity check against production `b526870f` were still running at commit (jobs 7692360/7692361). L40, H100 and multi-node Casper runs have not been run.
 
 #### What is ported  ####
 

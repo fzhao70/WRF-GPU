@@ -58,12 +58,13 @@ Measured on the ADVF2 source, wrfout byte identical in every case: 1 km on 8 A10
 **Casper, V100 — the machine the port was developed on.**
 
 ```bash
-module purge
-module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
-export NETCDF_classic=1
-export WRF_GPU_ARCH=v100        # selects cc70 flags in arch/configure.defaults
-ulimit -s unlimited
+export WRF_GPU_ARCH=v100        # or a100 | l40 | h100: selects the flags in arch/configure.defaults
+source run/environment_casper.sh
 ```
+
+It loads `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1` and sets the same
+build and run-time variables as the Derecho file. `run/environment_derecho.sh` is a copy of the shared
+Derecho file for use outside the case directories (README.md, "Environment and GPU-binding scripts").
 
 `real_case_multires_derecho_build/environment.sh` also carries the `unset`s that stop a stray
 profiling variable from silently changing a timing run. Every arm's `environment.sh` is a
@@ -114,12 +115,12 @@ The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) emits a GPU TAR
 SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at build time
 (`a100` | `v100` | `l40` | `h100` | `portable`, **default `v100`**). The menu label lists
 A100/V100/L40/H100; choose the GPU with the environment variable (`h100` is compile-only, see 1).
-`./configure` takes the MPI compiler wrappers (`mpif90`, `mpicc`) from the loaded MPI module. For a
-Cray MPICH build, after `./configure` point `PNETCDFPATH` at the cray-mpich PnetCDF and add the GTL to
-the link line, exactly as the frozen Derecho file does:
+`./configure` takes the MPI compiler wrappers (`mpif90`, `mpicc`) from the loaded MPI module and
+`PNETCDFPATH` from `$PNETCDF`, so under `environment_derecho.sh` it already names the cray-mpich PnetCDF.
+For a Cray MPICH build, after `./configure` add the GTL to the link line, exactly as the frozen Derecho
+file does:
 
 ```
-PNETCDFPATH     =    /glade/u/apps/derecho/25.10/spack/opt/spack/parallel-netcdf/1.14.1/cray-mpich/8.1.32/nvhpc/25.9/3ox7
 LDFLAGS_LOCAL   =    -L/opt/cray/pe/mpich/8.1.32/gtl/lib -lmpi_gtl_cuda -Wl,-rpath,/opt/cray/pe/mpich/8.1.32/gtl/lib
 ```
 
@@ -205,7 +206,23 @@ Without `lib64` the exe dies at load with **exit code 127** and no error text in
 
 ### 4b. EVERY multi-rank run must go through a GPU binder
 
-On Derecho launch with `wrf_mpiexec`, defined by `environment.sh`, and the arm's `gpu_bind_pbs.sh`:
+`run/` holds one environment file per machine and one binder per machine and GPU. Every binder works on
+one node or several (local rank r of `WRF_NGPU` compute ranks gets GPU r of its own node; an extra last
+local rank is the quilt server on GPU 0) and refuses to start on a node whose GPU is a different model.
+
+| machine | environment | binders |
+| --- | --- | --- |
+| Derecho | `run/environment_derecho.sh` (same as `real_case_multires_derecho_build/environment.sh`) | `run/gpu_bind_a100_derecho.sh` |
+| Casper | `run/environment_casper.sh` (set `WRF_GPU_ARCH=v100\|a100\|l40\|h100` first; Open MPI 5.0.8) | `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` |
+
+```bash
+source run/environment_<machine>.sh
+export WRF_NGPU=4                                    # GPUs per node used by compute ranks
+wrf_quilt_setup 8 4 namelist.input                   # optional: quilt I/O servers (Casper: one node only)
+wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE run/gpu_bind_<arch>_<machine>.sh ./wrf.exe
+```
+
+The case directories (`real_case_*`) carry their own copies, `environment.sh` and `gpu_bind_pbs.sh`, used the same way:
 
 ```bash
 source <case>/environment.sh
@@ -224,14 +241,11 @@ MPI) or `PALS_LOCAL_RANKID` (Cray MPICH). Under PALS it reads the GPU list from 
 `nvidia-smi`: PALS forwards the launch node's `CUDA_VISIBLE_DEVICES` (GPU UUIDs) to every node, and on
 the second node those name GPUs that do not exist ("no CUDA-capable device is detected", job 7665781).
 
-On Casper (Open MPI) the binder is `phase0/gpu_bind.sh`:
+On Casper use `run/environment_casper.sh` and `run/gpu_bind_<arch>_casper.sh` as above. They replace
+`phase0/gpu_bind.sh`, which mapped local rank r to physical GPU r and so could drive another job's GPUs on
+a shared 8-GPU node; the `run/` binders use only the GPUs PBS gave the job.
 
-```bash
-mpiexec -n 4 /path/to/phase0/gpu_bind.sh ./wrf.exe
-```
-
-`gpu_bind.sh` is two lines — it maps each MPI rank to its own GPU via
-`CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK`. **This build has no internal binding**
+**This build has no internal binding**
 (the `acc_set_device_num` block in `module_wrf_top.F` is behind `#ifdef _ACCEL`, which is not
 defined), so without the wrapper **all ranks share GPU 0**. Measured cost of forgetting it:
 2.8× slower (205.8 vs 72.3 s radiation calls), with `nvidia-smi` showing one GPU at 32 GB and
@@ -275,14 +289,13 @@ managed-memory build.
 
 ```bash
 #PBS -q casper
-#PBS -l select=1:ncpus=16:mpiprocs=4:ngpus=4:mem=300GB:gpu_type=v100_8way
-module purge; module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3
-export NETCDF_classic=1
-export LD_LIBRARY_PATH=$NETCDF/lib:$NETCDF/lib64:$LD_LIBRARY_PATH
-ulimit -s unlimited
+#PBS -l select=1:ncpus=5:mpiprocs=5:ngpus=4:mem=200GB:gpu_type=v100_8way
+export WRF_GPU_ARCH=v100
+source <repo>/run/environment_casper.sh
+export WRF_NGPU=4
 cd <rundir>
-mpiexec -n 4 <phase0>/gpu_bind.sh ./ideal.exe
-mpiexec -n 4 <phase0>/gpu_bind.sh ./wrf.exe
+wrf_quilt_setup 4 4 namelist.input              # 4 compute ranks + 1 I/O server
+wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE <repo>/run/gpu_bind_v100_casper.sh ./wrf.exe
 ```
 
 Queue notes: CPU-only queues cannot reach the GPU nodes; GPU jobs charge to the GPU project
