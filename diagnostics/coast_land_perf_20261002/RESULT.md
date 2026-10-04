@@ -71,6 +71,8 @@ Comparator `real_case_coast_verify/compare_coast.py` (frame 0 excluded from pool
 |---|---|---|---|---|---|---|---|
 | 5 km 7 d | 7690828 | 7689817 | identical | +0.0008 / 0.164 | +0.0012 / 0.203 | 3.5e-4 | +1.5% / +11.3% |
 | 2.5 km 7 d | 7690829 | 7689828 | identical | -0.0006 / 0.228 | -0.0009 / 0.250 | 5.7e-4 | -0.4% / -7.6% |
+| 1 km 72 h, 8 A100 | 7690830 | 7690035 | identical | +0.0001 / 0.201 | -0.00001 / 0.216 | 6.1e-5 | -0.1% / +0.3% |
+| 1 km 72 h, 4 A100 | 7690655 | 7690035 | identical | +0.0001 / 0.200 | -0.00001 / 0.215 | 6.0e-5 | -0.3% / -4.0% |
 
 RMSE grows from round-off and saturates (5 km land T2 0.004 K at 1 h, ~0.1 K from day 3 to day 7); biases are 2-3
 orders of magnitude below RMSE; the largest relative differences are ocean rain and cloud (convective chaos).

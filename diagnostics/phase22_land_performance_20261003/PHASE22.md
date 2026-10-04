@@ -109,9 +109,10 @@ Hourly `wrfverify` stream; `real_case_coast_verify/compare_coast.py`; outputs `r
 |---|---|
 | 5 km, 7 days | first frame identical; land T2 bias +0.0008 K, RMSE 0.16 K (saturates ~0.1 K from day 3); rain total land +1.5%, water +11% |
 | 2.5 km, 7 days | first frame identical; land T2 bias -0.0006 K, RMSE 0.23 K; rain total land -0.4%, water -7.6% |
-| 1 km, 72 h (4 and 8 A100) | GPU and CPU runs complete (7690655, 7690830, CPU 7690035); comparison running |
+| 1 km, 72 h, 8 A100 (7690830) | first frame identical; land T2 bias +0.0001 K, RMSE 0.20 K; TSK RMSE 0.22 K; rain total land -0.1%, water +0.3% |
+| 1 km, 72 h, 4 A100 (7690655) | first frame identical; land T2 bias +0.0001 K, RMSE 0.20 K; TSK RMSE 0.21 K; rain total land -0.3%, water -4.0% |
 
-No 1-ULP chaos-floor run exists for this case.
+CPU reference for 1 km: job 7690035 (1024 ranks). No 1-ULP chaos-floor run exists for this case.
 
 ## 8. Traps found in this phase
 
@@ -134,3 +135,36 @@ No 1-ULP chaos-floor run exists for this case.
 | Comparator and results | `real_case_coast_verify/` |
 | Urban/glacier fix | `urban_glacier_gpu.patch`, `urban_glacier_audit.py`, `codex_prompt_urban_glacier.txt` (this folder); track tree `diagnostics/coast_land_perf_20261002/tracks/URBAN/` (not tracked in git) |
 | Gate runner, profiles, ablation | `diagnostics/coast_land_perf_20261002/` (`infra/gate_arms.pbs`, `infra/ulp_by_class.py`, `prof.pbs`, `rank0_nsys.sh`) |
+
+## 10. Finding: the penalty is land columns on the busiest rank (2026-10-03)
+
+Land columns per rank from LANDMASK (`01_decomp/landrank.py`, `landrank2.py`; WRF-like even split). A straight-line fit
+over the four arms of section 4:
+
+**penalty = 22.2 ms + 1.221 us x (land columns on the busiest rank)**, residuals < 0.15 ms.
+
+| arm | layout | land cols max / mean per rank | penalty measured | fit |
+|---|---|---:|---:|---:|
+| 5 km 4 A100 | 2x2 | 14,949 / 7,693 | 40.4 ms | 40.5 |
+| 2.5 km 4 A100 | 2x2 | 59,917 / 30,852 | 95.4 | 95.4 |
+| 1 km 4 A100 | 2x2 | 235,968 / 115,874 | 310.2 | 310.3 |
+| 1 km 8 A100 | 4x2 | 120,852 / 57,937 | 169.9 | 169.7 |
+
+Two causes multiply: (1) imbalance: the coast runs east-west, the y split puts the land on the north ranks
+(max/mean 2.0-2.1; at 1 km 8 A100 ranks 1 and 3 hold 6 and 0 land columns); (2) Noah-MP throughput: one A100
+~0.8 M land columns/s vs >= ~8.6 M/s for a 128-core CPU node (CPU coastal penalty +14 ms at 1024 ranks, <= 961
+columns on the busiest CPU rank). Not separated yet: GPU kernel vs per-column host work in `NoahmpGpuRun` (both scale
+with ncol); the 22 ms intercept (weather or fixed per-call cost).
+
+Predicted by the fit for strip layouts (before their halo cost): 1 km 8 A100 8x1 110 ms (max/mean 1.24), 1 km 4 A100
+4x1 186 ms, 2.5 km 4x1 70 ms, 5 km 4x1 34 ms. Perfect balance at 1 km 8 A100: 93 ms (step ~0.31 s, 1.32x CPU).
+
+## 11. Parallel tracks (started 2026-10-03)
+
+| folder | item | status |
+|---|---|---|
+| `01_decomp/` | layout A/B, coast and ocean, same binary cdec3cf4, palindrome (`ab.pbs`) | jobs 7705332 (1 km 8 A100 4x2/8x1), 7705333 (1 km 4 A100 2x2/4x1), 7705334 (2.5 km), 7705335 (5 km) |
+| `02_profile/` | nsys on busiest + ocean rank, coast and ocean (`prof.pbs`, `rank_nsys.sh`) | jobs 7705336 (1 km 8 A100 ranks 4, 1), 7705337 (5 km ranks 2, 1) |
+| `03_percol_cost/` | WRF-side per-column cost (host loops, status, transfers, launch knobs) | agent |
+| `04_column_balance/` | cross-rank land-column redistribution / uneven decomposition | agent (design first, prototype if >= 10%) |
+| `05_noahmp_fundamental/` | Noah-MP kernel redesign research (ncu on standalone harness, stage kernels, divergence sorting, scratch) | agent |
