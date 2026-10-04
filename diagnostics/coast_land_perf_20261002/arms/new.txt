@@ -1,0 +1,6 @@
+ocean_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+nourb_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/arm_nourban/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+coast_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+coast_new_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+glac_new  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+glac_new_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |

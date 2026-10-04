@@ -1,0 +1,83 @@
+# Task: enable urban (sf_urban_physics=0) and glacier columns on the GPU path of the Noah-MP OpenACC port
+
+## Context
+Folder (your only writable area): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/tree/WRFV4.8.0/phys/noahmp
+This is WRF 4.8.0 Noah-MP with an OpenACC GPU port. Two parallel code sets live here:
+- upstream host code: src/*.F90 (no "Gpu" prefix) and drivers/wrf/{Config,Energy,Water,Forcing,Biochem}Var{In,Out}TransferMod.F90,
+  drivers/wrf/NoahmpDriverMainMod.F90 (subroutine NoahmpDriverHostLoop = the upstream per-column loop).
+- GPU clones: src/Gpu*.F90 and drivers/wrf/Gpu*.F90, structure-of-arrays (config_soa%..., (soa_icol_) indexing), `!$acc routine seq`,
+  generated from upstream by generators that PRUNED branches whose capability was false. The GPU driver is
+  drivers/wrf/NoahmpGpuDriverMod.F90: NoahmpGpuCapable (decides per tile whether the GPU path may run), NoahmpGpuRun (kernel launch),
+  NoahmpGpuInitializeColumnConfig (calls GPU ConfigVarInTransfer on the device, passing IndicatorIceSfc = 0),
+  NoahmpGpuDriverColumn (per column: forcing/energy/water/biochem in-transfers, NoahmpMain, out-transfers),
+  NoahmpGpuPackParameters + drivers/wrf/GpuC4ParameterTypeMod.F90 (table parameter payload copied to the device).
+Today NoahmpGpuCapable returns false for any tile containing an urban column (IVGTYP == ISURBAN_TABLE or > URBTYPE_beg) or a glacier
+column (IVGTYP == ISICE_TABLE), so the whole tile runs upstream code on the CPU. That is 5-10x slower. Goal: run those columns on the GPU
+with the same physics as upstream.
+
+Read-only reference copy of the unmodified tree (for diffs): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase21_1km_scaling_20260930/combo/tree/WRFV4.8.0/phys/noahmp
+
+## Exact task
+URBAN, only for sf_urban_physics == 0 (bulk urban inside Noah-MP). Keep every existing rejection of SF_URBAN_PHYSICS /= 0.
+U1. drivers/wrf/GpuConfigVarInTransferMod.F90: add the upstream urban treatment of ConfigVarInTransferMod.F90 (the block
+    "treatment for urban point", ~lines 155-165), SF_URBAN_PHYSICS == 0 branch: VegType = ISURBAN_TABLE and FlagUrban = .true.,
+    at the equivalent position (after VegType is set). ISURBAN_TABLE and URBTYPE_beg must be available on the device: prefer adding
+    them to the C4 parameter payload (GpuC4ParameterTypeMod.F90: type field, equality function, checksum, any self-test/perturbation
+    list, and NoahmpGpuPackParameters), following exactly how isice_table is handled.
+U2. drivers/wrf/GpuEnergyVarInTransferMod.F90: add upstream EnergyVarInTransferMod.F90 "if ( FlagUrban ) SoilHeatCapacity = 3.0e6"
+    at the equivalent position.
+U3. drivers/wrf/GpuWaterVarInTransferMod.F90: add the upstream WaterVarInTransferMod.F90 urban block (SoilMoistureSat 0.45,
+    SoilMoistureFieldCap 0.42, SoilMoistureWilt 0.40, SoilMoistureDry 0.40) at the equivalent position (before SoilImpervFracCoeff).
+    Upstream assigns a scalar to the whole per-layer array; reproduce that for every soil layer of the column.
+U4. Audit: for EVERY reference to FlagUrban, ISURBAN, URBTYPE_beg in the upstream files listed above, find the GPU counterpart and confirm
+    equivalent logic exists and is reachable. Restore anything pruned. Out of scope (stay rejected by NoahmpGpuCapable, do not port):
+    SF_URBAN_PHYSICS > 0 code, OptSoilProperty 3/4, crop, irrigation, MMF groundwater, wetland, tile drainage, WRF-Hydro.
+U5. NoahmpGpuCapable: remove only the has_urban rejections ("control: urban_column" and "envelope: domain.has_urban").
+
+GLACIER (IVGTYP == ISICE_TABLE, land-ice columns):
+G1. NoahmpGpuDriverColumn: reproduce the upstream split in NoahmpDriverHostLoop exactly: after all in-transfers, if the column's
+    VegType == IndexIcePoint then IndicatorIceSfc = -1, TemperatureSoilBottom = min(TemperatureSoilBottom, 263.15), call the GPU glacier
+    main (src/GpuMainGlacierMod.F90, module NoahmpGpuMainGlacierMod, NoahmpMainGlacier); else IndicatorIceSfc = 0 and call NoahmpMain as now.
+    IndicatorIceSfc is config_soa%domain%IndicatorIceSfc(column index); TemperatureSoilBottom is the GPU forcing variable (find its SoA name).
+    The glacier main must have the same status handling as the GPU NoahmpMain (a column_status argument; non-OK status -> the existing
+    host replay path). If NoahmpMainGlacier lacks it, add it the same way GpuMainMod.F90 does.
+G2. Make sure the whole call tree under GPU NoahmpMainGlacier is device-callable (`!$acc routine seq` on every routine, SoA indexing,
+    no host-only calls), and that every table parameter it reads is present in the payload. Compare each Gpu*Glacier* file and every
+    file it calls with its upstream counterpart; restore pruned calls/branches that are reachable for glacier columns under this
+    capability envelope (opt_gla 1 and 2 are both allowed by the envelope; IOPT_ALB /= 3 so no SNICAR).
+G3. Out transfers: upstream EnergyVarOutTransferMod/WaterVarOutTransferMod have IndicatorIceSfc-dependent logic; confirm the Gpu out
+    transfers match; restore if pruned.
+G4. NoahmpGpuCapable: remove only the has_glacier rejections ("control: glacier_column" and "envelope: domain.has_glacier").
+    Keep has_seaice rejections.
+
+## Constraints
+- Columns that are neither urban nor glacier must take exactly the same code path and arithmetic as before (we will require byte-identical
+  output against the old binary on non-urban, non-glacier domains). So: no reordering of existing statements, no changes to existing
+  arithmetic, new code only inside urban/glacier conditions (plus the payload fields).
+- Do not modify upstream (non-Gpu) host files, except none. Do not touch anything outside this folder.
+- Do not try to build WRF (the build runs as a batch job afterwards). Do not run mpif90/make.
+
+## Acceptance (mechanical) - write `urban_glacier_audit/audit.py` (python3, stdlib only) that checks and prints PASS/FAIL per item:
+ A1 every upstream non-Gpu file (src/*.F90 without Gpu prefix, utility/*.F90 without Gpu prefix, and drivers/wrf/*.F90 not starting
+    with Gpu/NoahmpGpu) is byte-identical to the reference copy;
+ A2 NoahmpGpuCapable: the set of `return` lines differs from the reference exactly by the four removed lines (U5, G4);
+ A3 U1/U2/U3 constructs present (grep for FlagUrban assignment, 3.0e6, 0.45/0.42/0.40 urban block in the Gpu files);
+ A4 NoahmpGpuDriverColumn calls NoahmpMainGlacier under the IndexIcePoint condition and sets IndicatorIceSfc -1/0 and the 263.15 cap;
+ A5 every subroutine/function in the files reachable from GPU NoahmpMainGlacier has `!$acc routine seq` (parse `use ... only:` + calls);
+ A6 the payload has isurban/urbtype_beg fields referenced in equality and pack routines;
+ A7 diff vs reference shows no changed line outside urban/glacier-related hunks: print the full unified diff to urban_glacier_audit/diff.txt.
+ Run: `python3 urban_glacier_audit/audit.py` -> last line `ALL PASS`.
+Run the verification command yourself. If it fails, fix the cause and re-run. Repeat until it passes. Do not declare success, and do not
+stop early, unless the verification command actually passes; if you are truly stuck after several attempts, end with FAILED: <reason> and
+the full error output.
+
+## Standing rules
+Work only inside /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/tree/WRFV4.8.0/phys/noahmp.
+NEVER delete, rename, or move existing files - this includes 'temporary' files and files you consider obsolete; if a file seems to need
+deletion, leave it and note it in your final message. Do not create files outside this folder. No new dependencies unless listed.
+No drive-by refactors.
+
+## Output contract
+Final message: (1) list of files changed with a one-line description each; (2) the U4 audit table (upstream file:line -> Gpu file:line,
+status present/restored/out-of-scope); (3) the G2 call tree with routine-seq status; (4) last 15 lines of audit.py output;
+(5) anything you could not port and why.

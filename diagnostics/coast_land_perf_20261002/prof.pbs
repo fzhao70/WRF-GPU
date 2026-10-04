@@ -1,0 +1,43 @@
+#!/bin/bash
+#PBS -N coast_prof5
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/logs/prof.pbs.log
+# Why is the 5 km coastal (half-land) step 5x the all-ocean one on the same binary?
+# Pass A: coastal 5 km, pass B: ocean 5 km, both 2x2 unquilted, 10 simulated minutes, rank 0 traced.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/coast_land_perf_20261002
+NSYS=/glade/u/apps/common/25.10/spack/opt/spack/cuda/12.9.0/b74h/bin/nsys
+R=$P/runs/${PBS_JOBID%%.*}; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+pass () {  # LABEL CASE
+  local label=$1 C=$ROOT/$2 d=$R/$1 f
+  mkdir -p "$d/traces"; cd "$d" || return 1
+  for f in "$C"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e 's/^ run_minutes .*/ run_minutes                         = 10,/' \
+      -e 's/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/' "$C/namelist.input" > namelist.input
+  cp "$C/bin/wrf.exe" wrf.exe
+  (
+    source "$C/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 WRF_PPN=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    echo "PASS $label $2 WRF_MPI=${WRF_MPI:-?}"
+    timeout 2400 mpiexec -n 4 --ppn 4 --cpu-bind core "$C/gpu_bind_pbs.sh" "$P/rank0_nsys.sh" ./wrf.exe > wrf.log 2>&1; echo "  rc=$?"
+  )
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "  FAIL"; tail -20 wrf.log; tail -20 rsl.error.0000; }
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' | tr '\n' ' '; echo
+  rm -f wrfout_d01_*
+  "$NSYS" export --type=sqlite --output traces/rank0.sqlite traces/rank0.nsys-rep > traces/export.log 2>&1
+  "$NSYS" stats --force-export=false --report cuda_gpu_kern_sum,cuda_api_sum,um_sum,um_cpu_page_faults_sum,openacc_sum \
+      --format csv --output traces/stats traces/rank0.sqlite > traces/stats.log 2>&1
+  ls traces
+}
+export TRACE_RANK=${TRACE_RANK:-0}; echo "traced rank $TRACE_RANK"
+pass coast  real_case_coast_5km_derecho_4a100
+[[ ${SKIP_OCEAN:-0} == 1 ]] || pass ocean  real_case_5km_derecho_4a100
+echo "JOB END $(date)"
