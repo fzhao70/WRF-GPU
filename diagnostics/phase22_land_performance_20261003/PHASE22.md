@@ -7,7 +7,8 @@ Branch `phase22_land_performance`. Records of the measurements below: `diagnosti
 
 Every earlier timing in this project used the all-ocean case (28N 130W): Noah-MP had no land column to act on.
 On a domain that is half land, the GPU loses most of its advantage over the CPU, while the CPU barely notices the
-land. Phase 22 has to find out where the extra GPU time goes and remove it.
+land. The coastal GPU results are correct (section 7: PASS vs WRF 4.8.0 CPU at 5, 2.5 and 1 km), so phase 22 is a
+performance problem only: find out where the extra GPU time goes and remove it.
 
 ## 2. The land test case
 
@@ -102,6 +103,11 @@ None of the following has been measured on cdec3cf4. They are the hypotheses pha
 5. Then fix the largest item, with the usual gates (bit identity on ocean, repeat identity, 7-day).
 
 ## 7. Correctness of the coastal GPU runs (cdec3cf4 vs WRF 4.8.0 CPU)
+
+**Verdict: PASS at all three resolutions (5 km and 2.5 km 7 days, 1 km 72 h on 4 and 8 A100).** The first output frame is
+identical to the CPU run; GPU-CPU differences grow from round-off and saturate; land biases are 3-4 orders of magnitude
+below the RMSE; land rain totals agree within 1.5%. The largest relative differences are ocean rain and cloud
+(convective chaos). The land performance gap is therefore a speed problem only.
 
 Hourly `wrfverify` stream; `real_case_coast_verify/compare_coast.py`; outputs `real_case_coast_verify/out_<grid>/`.
 
