@@ -1,4 +1,4 @@
-# Current state (2026-10-02: Cray MPICH + ADVF2 + 64-bit quilt output)
+# Current state (2026-10-04: production 46b9c755, phase 23 sync reduction)
 
 What production is, how fast it is, what it has been verified against, and what is open. How to build
 and run it: [README_Build_Run.md](README_Build_Run.md). How it got here: [README.GPU.md](README.GPU.md).
@@ -8,49 +8,47 @@ Overview: [README.md](README.md).
 
 | item | state |
 | --- | --- |
-| Production binary | `wrf.exe` `b526870f` (installed 2026-10-02, job 7689771) = git HEAD source: B10 (phase 20 persistent per-call scratch) + Noah-MP carrier stages 01-09 + ADVF2 (in-kernel advection face fluxes) + 64-bit quilt (asynchronous output) buffer + **phase 21 dynamics kernel fusion** (advance_mu_t, advance_w, in-kernel vertical fluxes in advect_scalar/u/v/w) + **RAD4 column-first SW solver inputs (FMA order fixed)** + **RRTMG_LW_COLMAX 4096**, built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
-| Built in | `real_case_multires_derecho_build/` (`provenance/SOURCE_REFRESH.txt`: every tracked model source byte identical to HEAD; frozen `provenance/configure.wrf.a100_derecho_craympich`) |
-| Staged in | all 7 arms: 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `real_case_1km_derecho_8a100`, `nproc 4x2`) |
-| Output (1 km, 8 A100) | one quilt I/O server per node (`wrf_quilt_setup` in `environment.sh`: `nio_tasks_per_group = 2`, 10 ranks, `MPICH_RANK_ORDER`); the compute ranks hand a history frame off in 1.35 s instead of writing it for 10.9 s. Open MPI runs stay unquilted. Other arms unchanged (5 / 2.5 km: 1 I/O server, 1 km 4 A100: unquilted) |
+| Production binary | `wrf.exe` `46b9c755` (installed 2026-10-04, build 7713158) = `806196dd` + **phase 23 sync reduction** (WSM6 on one async queue with persistent scratch; dynamics async batches per RK stage; `zero_tend2d` on the GPU; `q_ref2m` host zeroing only for CLM; RRTMG SW data movement removed). `806196dd` = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU, no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f` = B10 persistent scratch + Noah-MP stages 01-09 + ADVF2 + 64-bit quilt buffer + phase 21 kernel fusion + RAD4 SW inputs + `RRTMG_LW_COLMAX` 4096. Built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
+| Built in | `real_case_multires_derecho_build/` (frozen `provenance/configure.wrf.a100_derecho_craympich`; per-file hashes of the phase 22 and 23 installs in `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`) |
+| Staged in | all 11 arms: ocean 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `nproc 4x2`); coastal 5 km, 2.5 km, 1 km 4 A100, 1 km 8 A100 |
+| Output (1 km, 8 A100) | one quilt I/O server per node (`wrf_quilt_setup` in `environment.sh`: `nio_tasks_per_group = 2`, 10 ranks, `MPICH_RANK_ORDER`); the compute ranks hand a history frame off in 1.35 s instead of writing it for 10.9 s. Open MPI runs stay unquilted. Other arms: 5 / 2.5 km 1 I/O server, 1 km 4 A100 unquilted |
 | MPI stack | `environment.sh` loads Cray MPICH by default and Open MPI 5.0.9 only when `cray-mpich` is unavailable or `WRF_MPI=openmpi` is set; every run script launches through `wrf_mpiexec`, which refuses a binary linked against the other MPI ([README_Build_Run.md §1](README_Build_Run.md#1-environment), [§4b](README_Build_Run.md#4b-every-multi-rank-run-must-go-through-a-gpu-binder)) |
-| Previous production | `42fe1a2e` (same source without the phase 21 kernel fusion and radiation changes), kept in `real_case_multires_derecho_build/{bin,build}.42fe1a2e`; before it `8a877747` (no 64-bit quilt buffer), `7f5b7c88` (Open MPI, no ADVF2), `65f32017`, `21d319b2` |
-| Noah-MP in the binary | carrier stages 01–09: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09). The Noah-MP port is finished; stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#noah-mp-on-the-gpu-port-finished-2026-10-01-production-7f5b7c88)) |
-| Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (B10 no longer needs it, but is slightly faster with it; values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
+| Previous production | `806196dd` (phase 22), kept in `real_case_multires_derecho_build/{bin,build}.806196dd`; before it `b526870f`, `42fe1a2e`, `8a877747`, `7f5b7c88`, `65f32017`, `21d319b2` |
+| Noah-MP in the binary | carrier stages 01–11: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09), urban and glacier columns on the GPU (10), land driver costs and no device malloc (11). Stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#noah-mp-on-the-gpu-port-finished-2026-10-01-production-7f5b7c88)) |
+| Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
-## Performance (4 x A100 per node, radiation on, `radt=5`, adaptive dt, whole-step mean)
+## Performance (4 x A100 per node, radiation on, `radt=5`, adaptive dt, mean s/step over a 20-min window)
 
-| case | GPU | GPU mean step | CPU (ifort, pristine WRF) | GPU vs CPU |
-| --- | --- | ---: | ---: | --- |
-| 5 km, 250x250x60 | 4 A100 (1 node) | 0.07259 s | 0.2143 s, 1 node | **2.95x faster** |
-| 2.5 km, 500x500x60 | 4 A100 (1 node) | 0.14231 s | 0.43278 s, 2 nodes | **3.04x faster** than 2 CPU nodes |
-| 1 km, 1000x1000x60 | 4 A100 (1 node) | 0.38686 s | 0.39676 s, 8 nodes | 1.03x faster than 8 CPU nodes |
-| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | 0.21849 s | 0.39676 s, 8 nodes | **1.82x faster** than 8 CPU nodes |
+| case | GPU | CPU (ifort, pristine WRF) | ocean: GPU step, vs CPU | coastal: GPU step, vs CPU |
+| --- | --- | --- | --- | --- |
+| 5 km, 250x250x60 | 4 A100 (1 node) | 1 node | 0.06393 s, **3.35x** | 0.06659 s, **3.22x** |
+| 2.5 km, 500x500x60 | 4 A100 (1 node) | 2 nodes | 0.13049 s, **3.32x** | 0.13517 s, **3.24x** |
+| 1 km, 1000x1000x60 | 4 A100 (1 node) | 8 nodes | 0.36492 s, 1.09x | 0.37713 s, 1.09x |
+| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | 8 nodes | 0.20080 s, **1.98x** | 0.20839 s, **1.97x** |
 
-All rows: the tested combo build faa3ab67 (byte identical to the installed b526870f, jobs 7689773/7689774), jobs
-7689046 (1 node) and 7689047 (2 nodes), 20-min windows; the same jobs measured 42fe1a2e at 0.07359 / 0.14914 / 0.40907 /
-0.22914 s (phase 21 RESULTS.md sections 21-27).
-Previous table (42fe1a2e era): 1-node rows: the installed binary, job 7672241. 2-node row: the Cray MPICH build of the same source,
-job 7670276 (byte identical to the installed binary on 1 node). Against the same source on Open MPI
-(jobs 7670275/7670276) Cray MPICH is -1.1 / -0.6 / -0.2 / **-15.6%**; against the phase-20 production
-`65f32017` the four rows are -5.6 / -5.0 / -3.3 / -18.2%. The CPU reference and the measurement window
-are described in [README.GPU.md](README.GPU.md#performance-by-phase-4-x-a100-per-node-whole-step-mean);
-the MPI measurements in `diagnostics/phase21_1km_scaling_20260930/RESULTS.md` §7–12.
+Installed binary, jobs 7713168-7713171 (palindrome against `806196dd`: -7.8 / -5.5 / -7.8 / -11.0% ocean, 1 km 8 A100
+first). CPU references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41093 s. Details and the
+per-track gains: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
 
-1 km split into ordinary and radiation steps (Cray MPICH, ADVF2, `rsl.error.0000`, dt = 8 s, one
-radiation call every 37.5 steps):
+1 km 8 A100 split (job 7713168, ocean, dt = 8 s, one radiation call every ~49 steps in the window): ordinary step
+0.1773 s (`806196dd`: 0.1901 s); radiation step 1.327 s (1.549 s).
 
-| | 4 A100 (job 7672241) | 8 A100 (job 7670276) | 4 -> 8 efficiency |
-| --- | ---: | ---: | ---: |
-| ordinary step (median) | 0.3526 s | 0.1981 s | 89% (73% on Open MPI) |
-| extra time per radiation call | 2.78 s | 1.47 s | 95% |
+**History output on 8 A100** (1 km, 3 h with the production hourly output, job 7678500, `42fe1a2e` era): quilted 331.1 / 331.2 s vs unquilted 355.3 / 356.9 s of step time (**-6.9%**), byte identical; about -8.5% on a 72 h run (inferred).
 
-**History output on 8 A100** (1 km, 3 h with the production hourly output, job 7678500): quilted 331.1 / 331.2 s vs unquilted 355.3 / 356.9 s of step time (**-6.9%**), byte identical; about -8.5% on a 72 h run (inferred).
-
-**72 h on 8 A100** (1 km, segment 0 of the 7-day chain, before the quilt change): Open MPI with ADVF2 9,768 s (job 7670274),
-Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phase-19 Open MPI binary.
+**72 h on 8 A100** (1 km, segment 0 of the 7-day chain, 2026-10-01 binaries): Open MPI with ADVF2 9,768 s (job 7670274),
+Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phase-19 Open MPI binary. Not re-run since.
 
 ## Verification
 
+* **Phase 23 (46b9c755):** each track and the combination byte identical to `d87a3cd0` (5 km ocean/coastal gates,
+  1 km 8 A100 with history at 20 min) and 7-day 43/43; RRTMG SW change: 7-day bitwise oracle 0 mismatches in 3.6e12
+  McICA and 4.4e12 solver-input values. Installed `46b9c755` vs `806196dd`: 5 km ocean, coastal, glacier and Noah LSM
+  byte identical (7713164), 1 km 8 A100 byte identical (7713165), ocean 7-day 43/43 (7714793), coastal 7-day 37/37
+  (7713167). Record: `diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md`.
+* **Phase 22 (806196dd):** coastal case GPU vs WRF 4.8.0 CPU PASS at 5 and 2.5 km (7 days) and 1 km (72 h, 4 and 8 A100):
+  first frame identical, land T2 bias below 0.001 K, land rain totals within 1.5%; installed `806196dd` byte identical
+  to the tested build, ocean 7-day 43/43 (7711658), coastal 7-day 37/37 (7711659)
+  (`diagnostics/phase22_land_performance_20261003/INSTALL_806196dd.md`).
 * Phase 20 is **byte identical to phase 19** at 5, 2.5 and 1 km (every wrfout `cmp`) and over the 5 km
   7-day run (43/43 wrfout); repeat controls identical; production binary identical to the B10 track
   (job 7657665).
@@ -70,24 +68,24 @@ Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phas
 
 ## Open items
 
-- **Resolved 2026-10-01: off-node MPI no longer goes over TCP.** With Open MPI the 2-node halos fell
-  back to TCP (the module's `FI_PROVIDER=cxi+shm:lnx` names a libfabric provider that is not
-  installed); production now uses Cray MPICH and the 1 km 4 -> 8 ordinary-step scaling is 89%.
-  The Open MPI fallback still has the TCP limit between nodes.
-- **Radiation at 1 km is ~13.5% of the 8-A100 time** (measured on Open MPI; with Cray MPICH the ordinary step is shorter, so the share is higher) and scales 95% from 4 to 8 GPUs; it costs
-  ~11.7 µs per column per call at every resolution. The SW solver `rsw_kg_col` is 34% of a radiation
-  call; register caps and chunk sweeps are exhausted. The remaining lever is a fused total-sky SW
-  solver, rejected once at 4,068 ULP; its gain is unmeasured.
-- **2.5 km is +0.8% against phase 19** at threshold 100: dynamics kernels (e.g.
-  `horizontal_pressure_gradient` 2.52 -> 2.76 ms/step) are faster only in the phase-19 binary at 100,
-  a memory-placement effect of the pool, not extra work. Not fixed.
-- **The fixed per-step cost limits 4-GPU speed at 5 km.** Ordinary step 1/2/4 A100 0.1397 / 0.0906 /
-  0.0701 s (phase 19, 2->4 only 1.29x); about 42 ms per step does not shrink with GPU count (kernel
-  launches, syncs, tiny kernels).
-- **No real-case domain with land has run.** All three real-case domains are open water. A synthetic
-  all-land version of the 5 km case exists (phase 20); on it GPU Noah-MP is not within 1 ULP of host
-  Noah-MP (CUDA and host fp32 math libraries differ) and is gated GPU-vs-GPU and verified against the
-  CPU over 48 h like every other module. VIC runoff (`opt_runsrf = 6`) stays on the CPU path
+- **Radiation is ~12% of the 1 km 8-A100 step** (1.15 s extra per call, 3 calls in 147 steps). About 73 ms per SW
+  call of solver-input staging remains (phase 23 T4); removing it changes compute kernels and needs a new bitwise
+  proof. A fused total-sky SW solver was rejected once at 4,068 ULP.
+- **Phase 23 async batching is guarded** to the configuration that was audited (non-hydrostatic, advection options
+  0/1, no IEVA, no 6th-order diffusion, no tke/chem/tracer species, ...). Other configurations fall back to the
+  synchronous path, which is safe but slower and was not re-tested with this build. `first_rk_step_part2`
+  (~90 syncs per step) is still unbatched.
+- **Remaining host work found in phase 23, not changed:** `TH2` in `surface_driver` is a host loop (3.15 MB to
+  the host, ~2 ms burst per step; porting it needs a device `powf` identity test); 232 `cuEventSynchronize` per step
+  remain in WSM6 `nislfv` (runtime-sized private arrays, ~0.4 ms).
+- **The fixed per-step cost limits 4-GPU speed at 5 km** (measured in phase 19: ordinary step 1/2/4 A100
+  0.1397 / 0.0906 / 0.0701 s; about 42 ms per step did not shrink with GPU count). Phase 23 removed part of it
+  (5 km -11%); not re-measured per GPU count.
+- **Noah-MP:** stage 09 soil/snow options have only the one-step test, not the 48 h accuracy test; VIC runoff
+  (`opt_runsrf = 6`) stays on the CPU path
   ([README_Build_Run.md §5a](README_Build_Run.md#5a-noah-mp-options-that-must-stay-on-the-cpu-path)).
+  GPU Noah-MP is not within 1 ULP of host Noah-MP (CUDA and host fp32 math libraries differ); it is gated
+  GPU-vs-GPU and verified against the CPU over 48 h and on the coastal case.
+- **The Open MPI fallback still sends off-node halos over TCP** (production uses Cray MPICH, which does not).
 - **The cloud excess against the older reference is the WRF version**, not the port: 4.7.0som ->
   4.8.0 raises QCLOUD +55.1%; the port adds +0.61%.

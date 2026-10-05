@@ -1,55 +1,60 @@
-# Phase 17: the shared A100 build for every multi-resolution arm
+# Shared A100 build for every Derecho arm
 
-One executable serves all nine arms. `e_we`, `e_sn` and `dx` are run-time namelist values, so a
-single `wrf.exe` runs 5 km, 2.5 km and 1 km at 1, 2 and 4 GPUs. **If the arms ever run different
-executables, neither the scaling comparison nor the resolution comparison means anything**, so
-the hash travels with the binary and every run script verifies it before launching.
+This folder builds the one `wrf.exe` that every Derecho run arm uses (ocean 5 / 2.5 / 1 km on 1-8 A100, and
+the coastal arms). Grid size, `dx` and GPU count are run-time namelist settings, so a single executable serves all
+of them. **If two arms run different executables, comparing them means nothing**, so the hash travels with the
+binary and every run script checks it before launching.
 
-## What the source tree is
+## Current production
 
-`build/WRFV4.8.0` is produced by `refresh_sources.sh`. It starts as a byte copy of the phase-13
-private tree (`real_case_5km_derecho_4a100/build/WRFV4.8.0`, frozen at commit `0f8242fcc`, known
-to build and run on A100) and then replaces every `.F`/`.F90` file that differs between
-`0f8242fcc` and the repository HEAD with `git show HEAD:<path>`. That is 14 files — the phase-14,
-phase-15 and phase-16 ports plus the RRTMG SW/LW column work. The script then asserts that every
-tracked model source in `dyn_em/`, `phys/`, `share/`, `frame/`, `main/` and
-`external/RSL_LITE/` is byte-identical to HEAD, and writes the whole thing to
-`provenance/SOURCE_REFRESH.txt`. `build_a100.pbs` refuses to compile without that manifest.
+| item | value |
+| --- | --- |
+| binary | `wrf.exe` `46b9c755` (installed 2026-10-04, build job 7713158), `real.exe` `ceafe8b5` |
+| what is in it | `806196dd` + phase 23 sync reduction; see [README_Current_States.md](../README_Current_States.md) |
+| source tree | `build/WRFV4.8.0` (per-file hashes of the last two installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`) |
+| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `806196dd`) |
+| install record | `diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md` |
 
-Deliberately **not** refreshed: `Makefile`, `arch/configure.defaults` and `configure.wrf` (build
-configuration — the frozen `provenance/configure.wrf.a100_derecho` is copied over `configure.wrf`
-by the build job anyway), and `run/*.TBL`, `run/namelist.input`, `test/`, `var/test/` (run-time
-data and fixtures, not compiled).
+## What is in this folder
 
-Inherited property, stated rather than fixed: `external/fftpack/fftpack5/*.f90` (87 files) are
-tracked in the repository but absent from the phase-13 private tree, which nonetheless built and
-ran. They are not restored, because restoring source the verified build did not contain would
-change the build rather than reproduce it.
+Tracked in git:
 
-## Order of operations
+| file | what it does |
+| --- | --- |
+| `build_a100.pbs` | clean build on a CPU node (`./clean -a`, frozen `configure.wrf`, `compile -j 1`), then every check: no NVVM errors, `sm_80` only, PnetCDF linked, the expected MPI linked; copies the binaries to `bin/` and **runs `stage_bins.sh`** |
+| `stage_bins.sh` | copies `bin/` into every ocean arm `real_case_<res>_derecho_<n>a100/bin/`, skipping arms that contain a `HOLD_BINARY` file |
+| `stage_only.sh` | re-runs all build checks on an already-built binary and stages it, without compiling |
+| `refresh_sources.sh` | creates `build/WRFV4.8.0` from scratch: a byte copy of the phase-13 private tree updated to the repository HEAD, with a manifest (`provenance/SOURCE_REFRESH.txt`) that every tracked source equals HEAD |
+| `environment.sh` | the shared Derecho environment (Cray MPICH default, Open MPI with `WRF_MPI=openmpi`, `NVCOMPILER_ACC_POOL_THRESHOLD=100`, `wrf_mpiexec`, `wrf_quilt_setup`); the arms' `environment.sh` are symlinks to it |
+| `gpu_bind_pbs.sh` | rank -> GPU binder used by the arms (one A100 per compute rank; an I/O rank shares GPU 0) |
+| `link_inputs.sh` | recreates the arms' `inputs/` and `run/` symlink folders |
+| `provenance/` | frozen `configure.wrf` files (Cray MPICH and Open MPI) with their hashes, the source manifest and the install hash lists |
 
-```bash
-cd /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build
-bash refresh_sources.sh      # ~1.5 GB copy, then 14 file replacements and the HEAD assertion
-qsub build_a100.pbs          # compiles on a CPU node, verifies, and runs stage_bins.sh
-```
+Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash>/`, and the run arms themselves
+(`real_case_*_derecho_*a100/`, `real_case_coast_*`). The arms live only on Derecho scratch
+(`/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/`).
 
-`build_a100.pbs` keeps every check the phase-13 build job had, and they are there because each
-one has caught a broken "successful" build before: NVVM failures the makefile swallows, a missing
-`phys/` half of `libwrflib.a`, a `cc70` fatbin in an A100 build, an unresolved shared library.
-See README.GPU.md §3a.
+## How a new production binary is installed
 
-`stage_bins.sh` copies the binary into all nine arms, **including the three 5 km ones**. That is
-deliberate: re-running 5 km on this binary is what makes 5 km → 2.5 km → 1 km a comparison of
-resolution rather than of build. The published phase-13 5 km numbers (1.00787 s/step on 4×A100,
-job 7499011) were taken on the OLD binary, sha256 `9c35494e…` at commit `0f8242fcc`, before
-phases 14, 15 and 16 — **they are not comparable to anything produced here** and the ordinary
-step alone has since fallen 64.98% at 250×250×60.
+The procedure used for `806196dd` and `46b9c755`:
 
-## What this has not established
+1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
+2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in
+   the `phys/noahmp` and `phys/physics_mmm` submodules go in as patches under `patches/`). Write their before/after
+   hashes to `provenance/PHASE<n>_INSTALL.txt`.
+3. Put a `HOLD_BINARY` file into every ocean arm, because `build_a100.pbs` stages automatically when it succeeds.
+4. `qsub build_a100.pbs` (about 1.5 h, single core, `develop` queue).
+5. Check the new `bin/wrf.exe` against the previous production: 5 km byte identity (ocean, coastal, glacier, Noah
+   LSM, with repeats), 1 km 8 A100 byte identity with `history_interval = 20`, the 5 km ocean 7-day (43/43 vs the
+   COMB2 reference) and the coastal 7-day (37/37), and a timing A/B.
+6. When all pass: remove the `HOLD_BINARY` files, `bash stage_bins.sh` for the ocean arms, and copy `bin/` into
+   the four coastal arms by hand. Write the install record.
 
-Nothing here has been built or run. The tree, the scripts and the checks exist; no job has been
-submitted.
+Traps:
+* `bin/SHA256SUMS` lists `wrf.exe` **and** `real.exe`; a script that reads "the" hash from it must pick the
+  `wrf.exe` line (`awk '$2=="wrf.exe"'`), or its hash check fails before WRF starts.
+* The 1 km arms write history hourly, so a 20-minute run leaves only the t=0 frame: it cannot show a difference.
+* `build_a100.pbs` takes a lock (`.job.lock`); a second build in this folder refuses to start.
 
 ## Choosing nproc_x and nproc_y
 
@@ -84,8 +89,8 @@ comparison needs a two-node variant of it. More than 4 GPUs spans more than one 
 ## GPU memory pool: `NVCOMPILER_ACC_POOL_THRESHOLD`
 
 **Status: adopted 2026-09-25, value 100.** Set in the shared `environment.sh` (every arm's
-`environment.sh` is a symlink to it) and forwarded to every rank by `mpiexec -x
-NVCOMPILER_ACC_POOL_THRESHOLD` in each arm's `run_7day.pbs` and `run_a100.pbs`. Any job that sources
+`environment.sh` is a symlink to it) and forwarded to every rank by `wrf_mpiexec` (each arm's `run_a100.pbs` and `run_7day.pbs` launch
+through it). Any job that sources
 an arm's `environment.sh` (including the phase-18 A/B harnesses) now runs with it.
 
 What it is. A run-time environment variable of the NVHPC OpenACC runtime (read when `wrf.exe`

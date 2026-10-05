@@ -169,4 +169,11 @@ real_case_multires_derecho_build/build/
 real_case_multires_derecho_build/runs/
 real_case_multires_derecho_build/logs/
 real_case_multires_derecho_build/bin/
+real_case_multires_derecho_build/bin.*/
+real_case_multires_derecho_build/build.*/
 .job.lock
+
+# Run arms, case inputs and verification folders: kept on disk, not in the repository (2026-10-04).
+# The shared build/provenance folder real_case_multires_derecho_build/ stays tracked.
+/real_case_[0-9]*/
+/real_case_coast_*/

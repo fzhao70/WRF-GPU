@@ -2069,3 +2069,36 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 **Records.** `diagnostics/phase21_1km_scaling_20260930/RESULTS.md`; `README_Current_States.md`.
 <!-- src: diagnostics/phase21_1km_scaling_20260930/RESULTS.md; README_Current_States.md -->
 
+
+### 2026-10-02: Phase 21 kernel fusion and radiation changes installed as `b526870f`
+
+**What.** Three byte-identical changes were combined and installed: dynamics kernel fusion (`advance_mu_t` 3 -> 2 kernels, `advance_w` 10 -> 4 kernels per call, in-kernel vertical fluxes in `advect_scalar` and `advect_u/v/w`), the RAD4 column-first SW solver inputs with the FMA-order fix (R4F), and `RRTMG_LW_COLMAX` 4096. Source commit `dd258be8d`, clean build 7689771, binary `b526870f`.
+
+**Why.** Toward a 2x lead over 8 CPU nodes at 1 km on 2 GPU nodes. The earlier RAD4 7-day failure had been traced to one FMA-order flip in the cloudy SW branch.
+
+**Result.** Palindrome A/B against `42fe1a2e` (jobs 7689046/7689047), all wrfout byte identical: 5 km -1.37%, 2.5 km -4.58%, 1 km 4 A100 -5.43%, 1 km 8 A100 -4.65% (0.22914 -> 0.21849 s, 1.82x vs 8 CPU nodes). 5 km 7-day 43/43 (7689048); RAD4 7-day oracle 0 mismatches in 2.7e12 SW solver outputs; the installed binary is byte identical to the tested build (7689773/7689774).
+
+**Records.** `diagnostics/phase21_1km_scaling_20260930/RESULTS.md` §21-27; `diagnostics/phase21_1km_scaling_20260930/combo/RESULT.md`.
+<!-- src: diagnostics/phase21_1km_scaling_20260930/RESULTS.md; diagnostics/phase21_1km_scaling_20260930/combo/RESULT.md -->
+
+### 2026-10-02 to 2026-10-04: Phase 22 coastal case and production `806196dd`
+
+**What.** A half-land coastal case (29.5N 91.5W, same grids, dates and namelists as the ocean case) was added with a CPU reference. Urban and glacier columns, which had forced whole tiles onto host Noah-MP, were moved to the GPU (carrier stage 10). The Noah-MP driver stopped prefetching whole-domain outputs every step, and strided array-section expressions that caused per-thread device malloc in the column kernel were rewritten as loops (stage 11). Installed as `806196dd` (build 7711651).
+
+**Why.** On the coastal case the GPU lost most of its lead: the land penalty was +56..80% on the GPU against +0.2..3.6% on the CPU, and it scaled with the land columns on the busiest rank (fit: 22.2 ms + 1.221 us per land column).
+
+**Result.** Coastal 1 km 8 A100 0.3905 -> 0.2253 s (-42.3%, 1.05x -> 1.82x vs 8 CPU nodes); the land penalty fell to +3.5..5.4%. Ocean, coastal, glacier and repeat runs byte identical to `cdec3cf4`. Coastal GPU vs CPU PASS at 5 and 2.5 km (7 days) and 1 km (72 h). Install gates: 5 km ocean/coastal/glacier/Noah LSM byte identical (7711657), ocean 7-day 43/43 (7711658), coastal 7-day 37/37 (7711659).
+
+**Records.** `diagnostics/phase22_land_performance_20261003/PHASE22.md`; `diagnostics/phase22_land_performance_20261003/06_combined/RESULT.md`; `diagnostics/phase22_land_performance_20261003/INSTALL_806196dd.md`.
+<!-- src: diagnostics/phase22_land_performance_20261003/PHASE22.md; diagnostics/phase22_land_performance_20261003/06_combined/RESULT.md; diagnostics/phase22_land_performance_20261003/INSTALL_806196dd.md -->
+
+### 2026-10-04: Phase 23 sync reduction and production `46b9c755`
+
+**What.** Four tracks on `d87a3cd0`, each byte identical: WSM6 kernels on one async queue with one wait and persistent scratch (371 -> 1 sync per step); one async batch per RK stage in the dynamics, async advection, gated exit waits and removal of present-only data regions (1164 -> 677 syncs per step); `zero_tend2d` on the GPU and `q_ref2m` zeroed on the host only for CLM; RRTMG SW McICA output written straight into the optics pool with fewer zero-fills and tiled staging. Combined as `80ff9c9d`, installed on top of `806196dd` as `46b9c755` (build 7713158, commit `ac1563b5e`).
+
+**Why.** Toward 1.90x vs 8 CPU nodes at 1 km on 2 GPU nodes. The 2-node profile showed ~1,160 stream syncs per step and ~30 ms of GPU idle after them.
+
+**Result.** Alone at 1 km 8 A100 ocean: WSM6 -1.97%, dynamics -5.05%, surface driver -3.67%, SW -1.37%; about 6.5 ms of the dynamics and surface-driver gains is the shared `zero_tend2d` fix (a host loop that moved three managed arrays to the host and back every RK substep). Installed `46b9c755` vs `806196dd` (jobs 7713168-7713171): 1 km 8 A100 0.21782 -> 0.20080 s (-7.8%, **1.98x** vs 8 CPU nodes; coastal 1.97x), 1 km 4 A100 -5.5%, 2.5 km -7.8%, 5 km -11.0%. Gates: 5 km ocean, coastal, glacier and Noah LSM byte identical (7713164); 1 km 8 A100 with history at 20 min byte identical (7713165); ocean 7-day 43/43 (7714793); coastal 7-day 37/37 (7713167); SW 7-day bitwise oracle 0 mismatches.
+
+**Records.** `diagnostics/phase23_sync_reduction_20261004/README.md`; `diagnostics/phase23_sync_reduction_20261004/tracks/*/RESULT.md`; `diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md`.
+<!-- src: diagnostics/phase23_sync_reduction_20261004/tracks/C_combined/RESULT.md; diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md -->
