@@ -7,18 +7,61 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `806196dd` (2026-10-04) = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land
-driver costs; no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP
-stages 01-09, ADVF2 advection, 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
+Production `46b9c755` (installed 2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+`b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
+`phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
+64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
 
-All-ocean case (28N 130W). `806196dd` is byte identical to `b526870f` here (5 km 7-day 43/43, job 7711658), so the
-README table holds for both. Timings from the byte-identical tested build faa3ab67, jobs 7689046 (1 node) and 7689047
-(2 nodes), 20-min windows, two or three passes each; the same jobs measured the previous production 42fe1a2e at
-0.07359 / 0.14914 / 0.40907 / 0.22914 s (5 km / 2.5 km / 1 km 4 A100 / 1 km 8 A100).
+**How the README numbers are measured.** Mean s/step over the 20-minute window of each arm (first 3 steps dropped),
+radiation on (`radt=5`), adaptive dt, palindrome passes (repeats agree within ~0.7%). GPU nodes: 4 A100 40 GB.
+CPU: pristine WRF 4.8.0 built with ifort, 128 MPI ranks per Derecho CPU node, same case, dt and window. CPU
+references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41093 s (5 km on 1 node / 2.5 km on
+2 nodes / 1 km on 8 nodes). Ocean case: 28N 130W; coastal case: 29.5N 91.5W, same grids, dates and namelists
+(`diagnostics/phase22_land_performance_20261003/`).
 
-Half-land coastal case (29.5N 91.5W, same grids, dates and namelists; `diagnostics/phase22_land_performance_20261003/`).
-Phase 22 cut the GPU land penalty from +56..80% to +3.5..5.4% (5 km coastal 7-day byte identical to the tested build,
-job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7706144-7706147:
+**Production `46b9c755` vs the previous production `806196dd`** (jobs 7713168-7713171, ocean / coastal; record
+`diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md`):
+
+| case | `806196dd` | `46b9c755` | change | GPU vs CPU |
+|---|---:|---:|---:|---:|
+| 1 km, 8 A100 | 0.21782 / 0.22520 | **0.20080 / 0.20839** | -7.8% / -7.5% | **1.98x / 1.97x** |
+| 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
+| 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
+| 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 23: sync reduction (2026-10-04)
+
+Four byte-identical changes, developed as separate tracks on `d87a3cd0` and combined
+(`diagnostics/phase23_sync_reduction_20261004/`, `tracks/*/RESULT.md`):
+
+| track | change | 1 km 8 A100 ocean, alone |
+|---|---|---:|
+| T1 WSM6 | all 48 WSM6 kernels on `async(1)` with one wait; work arrays in persistent scratch (371 -> 1 sync/step) | -1.97% |
+| T2 dynamics | one async batch per RK stage, async advection, gated exit waits, present-only data regions removed, `zero_tend2d` on the GPU (1164 -> 677 syncs/step) | -5.05% |
+| T3 surface driver | `q_ref2m` zeroed on the host only for CLM; `zero_tend2d` on the GPU (same code as T2) | -3.67% |
+| T4 RRTMG SW | McICA writes straight into the optics pool, fewer zero-fills, tiled staging; solver untouched (radiation step 1.551 -> 1.404 s) | -1.37% |
+
+About 6.5 ms of T2 and T3 is the shared `zero_tend2d` fix (a host loop that moved `mu_tend`/`mu_save`/`mu_tendf`
+to the host and back every RK substep). Combined binary `80ff9c9d` vs `d87a3cd0`, ocean / coastal (record
+`tracks/C_combined/RESULT.md`):
+
+| case | `d87a3cd0` | combined | change | vs CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 km 8 A100 ocean | 0.21799 | 0.20061 | -7.97% | 1.98x |
+| 1 km 8 A100 coast | 0.22531 | 0.20813 | -7.63% | 1.97x |
+| 1 km 4 A100 ocean / coast | 0.3871 / 0.4006 | 0.3655 / 0.3784 | -5.6% | 1.09x |
+| 2.5 km 4 A100 ocean / coast | 0.1416 / 0.1462 | 0.1302 / 0.1352 | -8.0% / -7.6% | 3.32x / 3.24x |
+| 5 km 4 A100 ocean / coast | 0.0722 / 0.0758 | 0.0641 / 0.0666 | -11.2% / -12.1% | 3.34x / 3.22x |
+
+Gates of the installed `46b9c755` against `806196dd`: 5 km ocean, coastal, glacier and Noah LSM byte identical
+(7713164); 1 km 8 A100 with history at 20 min byte identical (7713165); ocean 7-day 43/43 (7714793); coastal 7-day
+37/37 (7713167). Note: the standard 1 km A/B writes history hourly, so its 20-minute wrfout holds only t=0; a 1 km
+identity check needs `history_interval = 20`.
+
+### Phase 22: the coastal (land) case (2026-10-04)
+
+Phase 22 cut the GPU land penalty from +56..80% to +3.5..5.4% (5 km coastal 7-day byte identical to the tested
+build, job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7706144-7706147:
 
 | coastal case | before (cdec3cf4) | `806196dd` | GPU vs CPU (WRF 4.8.0 ifort) |
 |---|---:|---:|---|
@@ -26,6 +69,86 @@ job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7706144-
 | 2.5 km, 4 A100 vs 2 CPU nodes | 0.2381 s | 0.1465 s | 1.84x -> **2.99x** |
 | 1 km, 4 A100 vs 8 CPU nodes | 0.6969 s | 0.4003 s | 0.59x -> **1.03x** |
 | 1 km, 8 A100 vs 8 CPU nodes | 0.3905 s | 0.2253 s | 1.05x -> **1.82x** |
+
+### GPU sizing measurements
+
+The data behind "Choosing GPUs for a grid" in [README.md](README.md#choosing-gpus-for-a-grid). Step times below are
+from `b526870f` (2026-10-02; production `46b9c755` is 5.5-11% faster; its memory use was not re-measured).
+
+**Measured on A100 40 GB** (Derecho, 4 per node), 60 levels, radiation on, whole-step mean. Memory is
+the peak `nvidia-smi memory.used` per GPU. 1–2 GPU rows are the phase-19 scaling runs (jobs
+7624132/7624133); 4–8 GPU rows are the then-production `b526870f` (2026-10-02): step times from the A/B jobs
+7689046/7689047, peak memory (largest GPU of the node, MiB/1000) from jobs 7690976/7690977. Rows marked *estimate*
+were not run.
+
+| grid (x × y × 60) | columns | GPUs | columns per GPU | peak memory per GPU | mean step | note |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 5 km, 250 × 250 | 62,000 | 1 | 62,000 | 21.6 GB | 0.224 s | fits easily |
+| | | 2 | 31,000 | 19.5 GB | 0.134 s | |
+| | | 4 | 15,500 | 17.7 GB | 0.0726 s | fastest, but only ~75% efficient: too few columns per GPU |
+| 2.5 km, 500 × 500 | 249,000 | 1 | 249,000 | 34.5 GB | 0.816 s | fits, near the 40 GB limit |
+| | | 2 | 124,500 | 35.0 GB | 0.342 s | |
+| | | 4 | 62,250 | 22.1 GB | 0.142 s | recommended |
+| 1 km, 1000 × 1000 | 998,000 | 4 | 249,500 | 32.7 GB | 0.387 s | fits (1 node) |
+| | | 8 (2 nodes) | 124,750 | 27.2 GB | 0.218 s | recommended; 1.77x from 4 GPUs |
+| | | 1 or 2 | 998,000 / 499,000 | > 40 GB *estimate* | – | does not fit a 40 GB A100 |
+
+**Recommendation by GPU type** (A100 from the table above; V100 and H100 are *estimates*, not run on
+this case):
+
+| grid | columns (60-level equivalent) | A100 40 GB: fits on / recommended | V100 32 GB *estimate*: fits on / recommended | H100 80 GB *estimate*: fits on / recommended |
+| --- | ---: | --- | --- | --- |
+| 5 km, 250 × 250 × 60 | 62,000 | 1 / 2–4 | 1 / 4 | 1 / 1–2 |
+| 2.5 km, 500 × 500 × 60 | 249,000 | 1 / 4 | 2 / 4 | 1 / 2 |
+| 1 km, 1000 × 1000 × 60 | 998,000 | 4 / 8 (2 nodes) | 8 / 8–16 | 2 / 4 (1 node) |
+| 1500 × 1200 × 50 | 1,500,000 | 6 / 8 (2 nodes, ~29–30 GB per GPU) | 12 / 16 | 3 / 4 (1 node) |
+
+How to read it:
+* **Memory.** Measured on A100, peak memory per GPU is about **16 GB + 0.075 GB per 1,000 columns**
+  (60 levels; 15,500 columns -> 17.1 GB, 249,000 -> 32–34.5 GB). Keeping below ~85% of the card gives a
+  limit of about **250,000 columns per 40 GB A100** (measured), **~150,000 per 32 GB V100** and
+  **~650,000 per 80 GB A100/H100** (*estimates*). Scale the column count by `levels / 60` for other
+  vertical grids. Beyond the limit the managed-memory build does not fail cleanly: it pages to host
+  memory and runs many times slower — check the `nvidia-smi` peak in the job log first.
+* `memory.used` is an **upper bound**: the NVHPC runtime pool keeps freed memory
+  (`NVCOMPILER_ACC_POOL_THRESHOLD=100`), so it grows toward the available memory (2.5 km reads ~35 GB on
+  1 and on 2 GPUs). A small grid still uses ~16 GB (CUDA context, lookup tables, pool).
+* **Speed on A100:** aim for roughly **60,000–250,000 columns per GPU**. Below ~30,000 per GPU, extra
+  GPUs add little (5 km: 1 -> 4 GPUs is about 3.0x). Across 2 nodes, 1 km scales 1.79x from 4 to 8 GPUs with
+  Cray MPICH (halos over Slingshot); with Open MPI it was 1.51x because its halos between nodes go over TCP
+  ([README_Build_Run.md §1](README_Build_Run.md#1-environment)).
+* **V100 (*estimate*):** about 1.7–1.8x slower per GPU than A100 (HBM2 900 vs 1,555 GB/s; an earlier
+  LES comparison put 10 V100 at 5–6 A100). Aim for ~40,000–150,000 columns per GPU; one 8-way Casper
+  V100 node (8 x 32 GB) holds the 1 km grid at ~125,000 columns per GPU. Build with `-gpu=cc70` and
+  CUDA 12.9 (CUDA 13 dropped Volta; [README_Build_Run.md](README_Build_Run.md)).
+* **H100 (*estimate*):** about 1.5–2x faster per GPU than A100 (HBM3 ~3.35 TB/s on SXM; less on PCIe),
+  but the fixed per-step cost (~42 ms of launches and syncs at 5 km) does not shrink, so an H100 needs
+  more columns per GPU to pay: aim for ~150,000–650,000. Needs a `cc90` build, and
+  `NVCOMPILER_ACC_POOL_THRESHOLD` must be re-measured (it is a share of device memory).
+* These rows are the all-ocean case. On the half-land coastal case the GPU step is 3.5–5.4% longer (phase 22);
+  the memory cost of land was not measured.
+
+### Run scripts in detail
+
+One environment file per machine and one GPU binder per machine and GPU type. Source the environment file
+before `./configure`, `./compile` and every run; launch `wrf.exe` through the binder.
+
+| file | machine, GPU | what it does |
+| --- | --- | --- |
+| `run/environment_derecho.sh` | Derecho, A100 40 GB | Loads `ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 netcdf/4.9.3 parallel-netcdf/1.14.1` (Open MPI 5.0.9 instead with `WRF_MPI=openmpi`), sets `MPICH_GPU_SUPPORT_ENABLED=1`, `WRF_GPU_ARCH=a100`, the PnetCDF/netCDF build switches and library paths, `NVCOMPILER_ACC_POOL_THRESHOLD=100`, `ulimit -s unlimited`; defines `wrf_mpiexec` and `wrf_quilt_setup`. Same content as `real_case_multires_derecho_build/environment.sh`. |
+| `run/environment_casper.sh` | Casper, V100 / A100 / L40 / H100 | Loads `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1`; takes `WRF_GPU_ARCH` from the caller (`v100` default, `a100`, `l40`, `h100`); same build switches and run-time settings; defines `wrf_mpiexec` (Open MPI) and `wrf_quilt_setup` (one I/O server on one node, quilting off on several nodes). |
+| `run/gpu_bind_a100_derecho.sh` | Derecho, A100 | Gives each MPI rank one GPU. |
+| `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` | Casper, one per GPU type | Same binder, for that GPU type. |
+
+**Binders.** Every binder works on one node or several. On each node, local compute rank r of
+`WRF_NGPU` (GPUs per node) gets GPU r of that node; when a node runs `WRF_NGPU`+1 ranks, the last one is
+the quilt (I/O) server and shares GPU 0. Under Cray MPICH the GPU list comes from the node's own
+`nvidia-smi` (PALS passes the launch node's `CUDA_VISIBLE_DEVICES` to every node); under Open MPI it is
+the job's PBS `CUDA_VISIBLE_DEVICES` when those GPUs exist on the node (Casper shares 8-GPU nodes between
+jobs). A binder stops with an error when the node's GPU is not its type, or the rank or GPU count does
+not fit.
+
+Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with `environment_derecho.sh` and plain `./configure` (+ GTL line), wrf.exe `d181dfdd` (job 7692360), run through `gpu_bind_a100_derecho.sh` next to production `b526870f`: 5 km on 4 A100 (1 node, 20 min) and 1 km on 8 A100 (2 nodes, 2 I/O servers, 5 min), wrfout byte identical in both (job 7692361). L40, H100 and multi-node Casper runs have not been run.
 
 ## Acceptance rule (from 2026-09-27)
 
@@ -111,7 +234,8 @@ that (TSK ~250 ULP after one step); see "Noah-MP runoff options on land" below.
 
 **Performance.** Land performance (all-land 5 km test case, dt 30 s, 48 h): 4 x A100 **1.71x** a 128-core CPU node
 (0.118 vs 0.202 s mean step; on water 2.57x median). Noah-MP adds ~37 ms/step on 4 A100 for 62,001 land columns.
-The production real-case domains are open water, so Noah-MP there is the zero-land path (stages 05-06). Stefan's
+These numbers predate phase 22: on the all-ocean case Noah-MP is the zero-land path (stages 05-06); on the half-land
+coastal case phase 22 (stage 11, no device malloc) brought the land penalty down to +3.5..5.4%. Stefan's
 WRF 4.7.0som reference uses `opt_run = 5` and `opt_rad = 1`; both run on the GPU (his custom `opt_som` does not
 exist in 4.8). Record: `diagnostics/phase20_noahmp_runoff_20260929/RESULTS.md`.
 
