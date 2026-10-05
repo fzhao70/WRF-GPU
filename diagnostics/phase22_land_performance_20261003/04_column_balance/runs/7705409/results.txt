@@ -1,0 +1,7 @@
+RESULT K0_r1      steps 147  mean 0.38781  ordinary 0.36008  radiation 1.71878 (3)
+RESULT K410_r1    steps 147  mean 0.39377  ordinary 0.36199  radiation 1.91909 (3)
+RESULT K450_r1    steps 147  mean 0.39198  ordinary 0.36287  radiation 1.78966 (3)
+RESULT K450_r2    steps 147  mean 0.39142  ordinary 0.36242  radiation 1.78359 (3)
+RESULT K410_r2    steps 147  mean 0.39397  ordinary 0.36231  radiation 1.91403 (3)
+RESULT K0_r2      steps 147  mean 0.38737  ordinary 0.35965  radiation 1.71798 (3)
+RESULT acctime_K0 steps 147  mean 0.43498  ordinary 0.40544  radiation 1.85289 (3)

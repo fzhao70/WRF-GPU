@@ -1,0 +1,8 @@
+RESULT coast 2x2  r1  steps  57  mean 0.23665  ordinary 0.20221  radiation 0.85660 (3)
+RESULT coast 4x1  r1  steps  57  mean 0.22346  ordinary 0.18897  radiation 0.84428 (3)
+RESULT coast 4x1  r2  steps  57  mean 0.22172  ordinary 0.18734  radiation 0.84063 (3)
+RESULT coast 2x2  r2  steps  57  mean 0.23709  ordinary 0.20282  radiation 0.85403 (3)
+RESULT ocean 2x2  r1  steps  57  mean 0.14184  ordinary 0.10737  radiation 0.76221 (3)
+RESULT ocean 4x1  r1  steps  57  mean 0.14202  ordinary 0.10752  radiation 0.76305 (3)
+RESULT ocean 4x1  r2  steps  57  mean 0.14221  ordinary 0.10781  radiation 0.76138 (3)
+RESULT ocean 2x2  r2  steps  57  mean 0.14207  ordinary 0.10758  radiation 0.76288 (3)

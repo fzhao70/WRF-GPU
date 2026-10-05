@@ -1,0 +1,6 @@
+RESULT A_r1a    steps 147  mean 0.38857  ordinary 0.36084  radiation 1.71940 (3)
+RESULT B_r1a    steps 147  mean 0.35254  ordinary 0.32437  radiation 1.70508 (3)
+RESULT C_r1a    steps 147  mean 0.34373  ordinary 0.31595  radiation 1.67697 (3)
+RESULT C_r1b    steps 147  mean 0.34528  ordinary 0.31753  radiation 1.67716 (3)
+RESULT B_r1b    steps 147  mean 0.34726  ordinary 0.31936  radiation 1.68667 (3)
+RESULT A_r1b    steps 147  mean 0.38915  ordinary 0.36130  radiation 1.72596 (3)

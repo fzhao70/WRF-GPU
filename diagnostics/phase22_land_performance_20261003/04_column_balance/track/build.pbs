@@ -1,0 +1,58 @@
+#!/bin/bash
+#PBS -N p22_cb_build
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/04_column_balance/track/logs/build.pbs.log
+# Phase 22 item 4 (column balance): incremental build of the cdec3cf4 (URBAN) tree copy + NoahmpGpuDriverMod column
+# balance (apply_balance.py) + phys/Makefile module_dm dependency. Production environment.sh. Writes only under track/.
+set -euo pipefail
+M=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/04_column_balance/track
+B="$M/tree/WRFV4.8.0"; OUT="$M/${BINDIR:-bin}"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'Submit with qsub.' >&2; exit 1; }
+mkdir -p "$OUT"; LOG="$M/logs/build.${PBS_JOBID}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+echo "tree=$B"; date; hostname
+source "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh"
+export WRF_SRC_ROOT_DIR="$B" GIT_CEILING_DIRECTORIES="$M/tree"
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+module list 2>&1 | grep -E "nvhpc|cray-mpich|netcdf|cuda"
+which mpif90 mpicc; mpif90 -show; nvfortran --version | head -2
+echo "NETCDF=$NETCDF PNETCDF=$PNETCDF"
+cd "$B"
+cp configure.wrf "$LOG/configure.wrf"
+diff /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/configure.wrf configure.wrf > "$LOG/configure.diff" || true; cat "$LOG/configure.diff"
+rm -f "$OUT/build.ok" main/wrf.exe
+t0=$(date +%s)
+set +e; ./compile -j 1 em_real > "$LOG/compile.log" 2>&1; rc=$?; set -e
+echo "compile rc=$rc after $(( $(date +%s) - t0 )) s"
+if [[ $rc -ne 0 ]] || grep -Eq 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|Error [1-9][0-9]*([[:space:]]|$)|undefined reference|cannot find -l' "$LOG/compile.log"; then
+    grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|Error [1-9]|undefined reference|cannot find' "$LOG/compile.log" | head -40
+    tail -60 "$LOG/compile.log"; echo "BUILD FAILED" >&2; exit 1
+fi
+[[ -s main/wrf.exe ]] || { echo 'wrf.exe not produced' >&2; exit 1; }
+for obj in phys/module_bl_ysu.o phys/module_ysu_gpu_workspace.o phys/module_mp_wsm6.o \
+           phys/module_ra_rrtmg_lw.o phys/module_ra_rrtmg_sw.o phys/module_sf_sstskin.o \
+           share/module_bc.o dyn_em/module_bc_em.o phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.o; do
+    [[ -s $obj ]] || { echo "missing object $obj" >&2; exit 1; }
+done
+nobj=$(ar t main/libwrflib.a | wc -l); echo "libwrflib.a objects: $nobj"
+[[ $nobj -ge 700 ]] || { echo 'libwrflib.a is short (share/ or phys/ dropped?)' >&2; exit 1; }
+readelf -SW main/wrf.exe > "$LOG/elf_sections.txt"; grep -q '\.nv_fatbin' "$LOG/elf_sections.txt" || { echo 'no .nv_fatbin' >&2; exit 1; }
+nm -C main/wrf.exe > "$LOG/nm.txt"; grep -q 'ext_pnc_' "$LOG/nm.txt" || { echo 'no PnetCDF symbols' >&2; exit 1; }
+ldd main/wrf.exe > "$LOG/ldd.txt"; cat "$LOG/ldd.txt" | grep -E "mpi|gtl|pnetcdf|netcdf|cudart|fabric"
+! grep -q 'not found' "$LOG/ldd.txt" || { echo 'unresolved library'; exit 1; }
+grep -q 'libmpi_nvidia' "$LOG/ldd.txt" || { echo 'not linked to Cray MPICH' >&2; exit 1; }
+for m in NoahmpGpuDriverMod; do grep -q "$m.tmp.f90" "$LOG/compile.log" || { echo "$m was not recompiled" >&2; exit 1; }; done
+[[ $(sha256sum main/wrf.exe | cut -d" " -f1) != cdec3cf43c38eb5a13c7a59edcda6fc38855f519f4008293f1f0c9e3ba446d84 ]] || { echo "binary == cdec3cf4: Noah-MP changes did not compile in" >&2; exit 1; }
+grep -q -- '-gpu=cuda12.9,cc80,lineinfo,mem:managed' "$LOG/compile.log" || { echo 'cc80/managed flags absent' >&2; exit 1; }
+! grep -q -- 'cc70' "$LOG/compile.log" || { echo 'cc70 leaked' >&2; exit 1; }
+grep -nE 'Generating implicit copy(in|out)?\(' "$LOG/compile.log" > "$LOG/implicit_copies.txt" || true
+echo "implicit copy clauses: $(wc -l < "$LOG/implicit_copies.txt")"
+cp -p main/wrf.exe "$OUT/wrf.exe"
+( cd "$OUT" && sha256sum wrf.exe > SHA256SUMS && cat SHA256SUMS )
+printf 'TRACK=COLBAL\nPBS_JOBID=%s\nSHA=%s\nLOG=%s\n' "$PBS_JOBID" "$(awk '{print $1}' "$OUT/SHA256SUMS")" "$LOG" > "$OUT/build.ok"
+echo "BUILD OK: $OUT/wrf.exe"; date

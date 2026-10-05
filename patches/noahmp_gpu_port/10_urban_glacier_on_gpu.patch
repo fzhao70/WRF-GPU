@@ -1,0 +1,1158 @@
+--- phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90
++++ phys/noahmp/drivers/wrf/GpuC4ParameterTypeMod.F90
+@@ -4,10 +4,10 @@
+   implicit none
+   private
+ 
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_FIELDS = 122
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_ELEMENTS = 2453
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_REAL_ELEMENTS = 2447
+-  integer, parameter, public :: NOAHMP_C4_PARAMETER_INTEGER_ELEMENTS = 6
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_FIELDS = 125
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_ELEMENTS = 2457
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_REAL_ELEMENTS = 2449
++  integer, parameter, public :: NOAHMP_C4_PARAMETER_INTEGER_ELEMENTS = 8
+   integer, parameter, public :: NOAHMP_C4_VEGETATION = 27
+   integer, parameter, public :: NOAHMP_C4_SOIL = 19
+   integer, parameter, public :: NOAHMP_C4_SLOPE = 9
+@@ -138,6 +138,9 @@
+     real(kind=kind_noahmp) :: gdvic_table(1:19)
+     real(kind=kind_noahmp) :: bdvic_table(1:19)
+     real(kind=kind_noahmp) :: klat_fac_table(1:19)
++    integer :: isurban_table
++    integer :: urbtype_beg
++    real(kind=kind_noahmp) :: albice_table(1:2)
+   end type noahmp_c4_parameter_payload_type
+ 
+   public :: NoahmpC4PayloadEqual
+@@ -395,6 +398,10 @@
+             transfer(right%bdvic_table, 0_int32, 19))) return
+     if (any(transfer(left%klat_fac_table, 0_int32, 19) /= &
+             transfer(right%klat_fac_table, 0_int32, 19))) return
++    if (left%isurban_table /= right%isurban_table) return
++    if (left%urbtype_beg /= right%urbtype_beg) return
++    if (any(transfer(left%albice_table, 0_int32, 2) /= &
++            transfer(right%albice_table, 0_int32, 2))) return
+     NoahmpC4PayloadEqual = .true.
+   end function NoahmpC4PayloadEqual
+ 
+@@ -523,6 +530,9 @@
+     checksum = checksum + 120.0_kind_noahmp * sum(payload%gdvic_table)
+     checksum = checksum + 121.0_kind_noahmp * sum(payload%bdvic_table)
+     checksum = checksum + 122.0_kind_noahmp * sum(payload%klat_fac_table)
++    checksum = checksum + 123.0_kind_noahmp * real(payload%isurban_table, kind_noahmp)
++    checksum = checksum + 124.0_kind_noahmp * real(payload%urbtype_beg, kind_noahmp)
++    checksum = checksum + 125.0_kind_noahmp * sum(payload%albice_table)
+   end function NoahmpC4PayloadChecksum
+ 
+   subroutine NoahmpC4PayloadMutationSelfTest(baseline, fields_tested, failures)
+@@ -1019,6 +1029,18 @@
+     candidate%klat_fac_table(1) = NoahmpC4FlipReal(candidate%klat_fac_table(1))
+     fields_tested = fields_tested + 1
+     if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%isurban_table = ieor(candidate%isurban_table, 1)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%urbtype_beg = ieor(candidate%urbtype_beg, 1)
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
++    candidate = baseline
++    candidate%albice_table(1) = NoahmpC4FlipReal(candidate%albice_table(1))
++    fields_tested = fields_tested + 1
++    if (NoahmpC4PayloadEqual(candidate, baseline)) failures = failures + 1
+   end subroutine NoahmpC4PayloadMutationSelfTest
+ 
+ end module NoahmpC4ParameterTypeMod
+--- phys/noahmp/drivers/wrf/GpuConfigVarInTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuConfigVarInTransferMod.F90
+@@ -133,6 +133,13 @@
+                          NoahmpIO%ZSNSOXY(I,-NumSnowLayerMax+1:NumSoilLayer,J)
+ 
+     ! treatment for urban point
++    if ( (NoahmpIO%IVGTYP(I,J) == parameters%isurban_table) .or. &
++         (NoahmpIO%IVGTYP(I,J) > parameters%urbtype_beg) ) then
++       if ( NoahmpIO%SF_URBAN_PHYSICS == 0 ) then
++          config_soa%domain%VegType(soa_icol_) = parameters%isurban_table
++          config_soa%domain%FlagUrban(soa_icol_) = .true.
++       endif
++    endif
+ 
+     ! treatment for crop point
+     config_soa%domain%CropType(soa_icol_) = 0
+--- phys/noahmp/drivers/wrf/GpuEnergyVarInTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuEnergyVarInTransferMod.F90
+@@ -95,6 +95,9 @@
+     energy_soa%param%ZilitinkevichCoeff(soa_icol_)                        = parameters%czil_table
+     energy_soa%param%EmissivitySnow(soa_icol_)                            = parameters%snow_emis_table
+     energy_soa%param%EmissivitySoilLake(soa_icol_, :)                        = parameters%eg_table
++    if ( VegType == config_soa%domain%IndexIcePoint(soa_icol_) ) then
++       energy_soa%param%AlbedoLandIce(soa_icol_, :) = parameters%albice_table
++    endif
+     energy_soa%param%RoughLenMomSnow(soa_icol_)                           = parameters%z0sno_table
+     energy_soa%param%RoughLenMomSoil(soa_icol_)                           = parameters%z0soil_table
+     energy_soa%param%RoughLenMomLake(soa_icol_)                           = parameters%z0lake_table
+@@ -135,6 +138,7 @@
+ 
+     ! spatial varying soil input
+ 
++    if ( FlagUrban .eqv. .true. ) energy_soa%param%SoilHeatCapacity(soa_icol_) = 3.0e6
+ 
+ 
+     end associate
+--- phys/noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.F90
+@@ -53,9 +53,36 @@
+ !-----------------------------------------------------------------------
+ 
+     ! special treatment for glacier point output
++    if ( IndicatorIceSfc == -1 ) then ! land ice point
++       energy_soa%state%VegFrac(soa_icol_)             = 0.0
++       energy_soa%state%RoughLenMomSfcToAtm(soa_icol_) = 0.002
++       energy_soa%flux%RadSwAbsVeg(soa_icol_)          = 0.0
++       energy_soa%flux%RadLwNetCanopy(soa_icol_)       = 0.0
++       energy_soa%flux%RadLwNetVegGrd(soa_icol_)       = 0.0
++       energy_soa%flux%HeatSensibleCanopy(soa_icol_)   = 0.0
++       energy_soa%flux%HeatSensibleVegGrd(soa_icol_)   = 0.0
++       energy_soa%flux%HeatLatentVegGrd(soa_icol_)     = 0.0
++       energy_soa%flux%HeatGroundVegGrd(soa_icol_)     = 0.0
++       energy_soa%flux%HeatCanStorageChg(soa_icol_)    = 0.0
++       energy_soa%flux%HeatLatentCanTransp(soa_icol_)  = 0.0
++       energy_soa%flux%HeatLatentCanEvap(soa_icol_)    = 0.0
++       energy_soa%flux%HeatPrecipAdvCanopy(soa_icol_)  = 0.0
++       energy_soa%flux%HeatPrecipAdvVegGrd(soa_icol_)  = 0.0
++       energy_soa%flux%HeatLatentCanopy(soa_icol_)     = 0.0
++       energy_soa%flux%HeatLatentTransp(soa_icol_)     = 0.0
++       energy_soa%flux%RadLwNetBareGrd(soa_icol_)      = energy_soa%flux%RadLwNetSfc(soa_icol_)
++       energy_soa%flux%HeatSensibleBareGrd(soa_icol_)  = energy_soa%flux%HeatSensibleSfc(soa_icol_)
++       energy_soa%flux%HeatLatentBareGrd(soa_icol_)    = energy_soa%flux%HeatLatentGrd(soa_icol_)
++       energy_soa%flux%HeatGroundBareGrd(soa_icol_)    = energy_soa%flux%HeatGroundTot(soa_icol_)
++       energy_soa%state%TemperatureGrdBare(soa_icol_)  = energy_soa%state%TemperatureGrd(soa_icol_)
++       energy_soa%state%ExchCoeffShBare(soa_icol_)     = energy_soa%state%ExchCoeffShSfc(soa_icol_)
++       NoahmpIO%LH(I,J)                        = energy_soa%flux%HeatLatentGrd(soa_icol_)
++    endif
+ 
++    if ( IndicatorIceSfc == 0 ) then ! land soil point
+        NoahmpIO%LH(I,J) = energy_soa%flux%HeatLatentGrd(soa_icol_) + energy_soa%flux%HeatLatentCanopy(soa_icol_) + &
+                           energy_soa%flux%HeatLatentTransp(soa_icol_) + energy_soa%flux%HeatLatentIrriEvap(soa_icol_) 
++    endif
+ 
+     ! energy flux variables
+     NoahmpIO%HFX        (I,J) = energy_soa%flux%HeatSensibleSfc(soa_icol_)
+--- phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
+@@ -164,6 +164,12 @@
+     water_soa%param%SoilInfilMaxCoeff(soa_icol_)  = water_soa%param%SoilInfilFacRef(soa_icol_) *           &
+                                             water_soa%param%SoilWatConductivitySat(soa_icol_, 1) / &
+                                             water_soa%param%SoilConductivityRef(soa_icol_)
++    if ( FlagUrban .eqv. .true. ) then
++       water_soa%param%SoilMoistureSat     (soa_icol_, :) = 0.45
++       water_soa%param%SoilMoistureFieldCap(soa_icol_, :) = 0.42
++       water_soa%param%SoilMoistureWilt    (soa_icol_, :) = 0.40
++       water_soa%param%SoilMoistureDry     (soa_icol_, :) = 0.40
++    endif
+ 
+     if ( SoilType(soa_icol_, 1) /= 14 ) then
+        water_soa%param%SoilImpervFracCoeff(soa_icol_) = water_soa%param%GroundFrzCoeff(soa_icol_) *       &
+--- phys/noahmp/drivers/wrf/GpuWaterVarOutTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuWaterVarOutTransferMod.F90
+@@ -44,9 +44,34 @@
+ ! -------------------------------------------------------------------------
+ 
+     ! special treatment for glacier point output
++    if ( IndicatorIceSfc == -1 ) then ! land ice point
++       water_soa%state%SnowCoverFrac(soa_icol_)      = 1.0
++       water_soa%flux%EvapCanopyNet(soa_icol_)       = 0.0
++       water_soa%flux%Transpiration(soa_icol_)       = 0.0
++       water_soa%flux%InterceptCanopySnow(soa_icol_) = 0.0
++       water_soa%flux%InterceptCanopyRain(soa_icol_) = 0.0
++       water_soa%flux%DripCanopySnow(soa_icol_)      = 0.0
++       water_soa%flux%DripCanopyRain(soa_icol_)      = 0.0
++       water_soa%flux%ThroughfallSnow(soa_icol_)     = water_soa%flux%SnowfallRefHeight(soa_icol_)
++       water_soa%flux%ThroughfallRain(soa_icol_)     = water_soa%flux%RainfallRefHeight(soa_icol_)
++       water_soa%flux%SublimCanopyIce(soa_icol_)     = 0.0
++       water_soa%flux%FrostCanopyIce(soa_icol_)      = 0.0
++       water_soa%flux%FreezeCanopyLiq(soa_icol_)     = 0.0
++       water_soa%flux%MeltCanopyIce(soa_icol_)       = 0.0
++       water_soa%flux%EvapCanopyLiq(soa_icol_)       = 0.0
++       water_soa%flux%DewCanopyLiq(soa_icol_)        = 0.0
++       water_soa%state%CanopyIce(soa_icol_)          = 0.0
++       water_soa%state%CanopyLiqWater(soa_icol_)     = 0.0
++       water_soa%flux%TileDrain(soa_icol_)           = 0.0
++       water_soa%flux%RunoffSurface(soa_icol_)       = water_soa%flux%RunoffSurface(soa_icol_) * config_soa%domain%MainTimeStep(soa_icol_)
++       water_soa%flux%RunoffSubsurface(soa_icol_)    = water_soa%flux%RunoffSubsurface(soa_icol_) * config_soa%domain%MainTimeStep(soa_icol_)
++       NoahmpIO%QFX(I,J)                     = water_soa%flux%EvapGroundNet(soa_icol_)
++    endif
+ 
++    if ( IndicatorIceSfc == 0 ) then ! land soil point
+        NoahmpIO%QFX(I,J) = water_soa%flux%EvapCanopyNet(soa_icol_) + water_soa%flux%EvapGroundNet(soa_icol_) + &
+                            water_soa%flux%Transpiration(soa_icol_) + water_soa%flux%EvapIrriSprinkler(soa_icol_)
++    endif
+ 
+     NoahmpIO%SMSTAV      (I,J) = 0.0  ! [maintained as Noah consistency] water
+     NoahmpIO%SMSTOT      (I,J) = 0.0  ! [maintained as Noah consistency] water
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -126,8 +126,6 @@
+     if (NoahmpIO%IOPT_CRS == 2) return ! control: jarvis_stomata
+     if (NoahmpIO%IOPT_FRZ == 2) return ! control: koren_supercool
+     if (NoahmpIO%SF_URBAN_PHYSICS == 1) return ! control: urban_option
+-    if (has_urban .eqv. .true.) return ! control: urban_column
+-    if (has_glacier .eqv. .true.) return ! control: glacier_column
+     if (has_seaice .eqv. .true.) return ! control: seaice_column
+     if (compiled_wrf_hydro .eqv. .true.) return ! control: wrf_hydro
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) == 'MODIFIED_IGBP_MODIS_NOAH') return ! control: landuse
+@@ -145,8 +143,6 @@
+     if (NoahmpIO%SF_URBAN_PHYSICS /= 0) return ! envelope: wrf.sf_urban_physics
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) /= 'USGS') return ! envelope: wrf.landuse_enum
+     if (compiled_wrf_hydro .neqv. .false.) return ! envelope: wrf.compiled_wrf_hydro
+-    if (has_urban .neqv. .false.) return ! envelope: domain.has_urban
+-    if (has_glacier .neqv. .false.) return ! envelope: domain.has_glacier
+     if (has_seaice .neqv. .false.) return ! envelope: domain.has_seaice
+     if (NoahmpIO%IOPT_DVEG /= 4) return ! envelope: noah_mp.dveg
+     if (NoahmpIO%IOPT_CRS /= 1) return ! envelope: noah_mp.opt_crs
+@@ -960,6 +956,18 @@
+     payload%gdvic_table = io%gdvic_table(1:19)
+     payload%bdvic_table = io%bdvic_table(1:19)
+     payload%klat_fac_table = io%klat_fac_table(1:19)
++    ! Bulk urban identifiers and glacier albedo use the same cached payload.
++    payload%isurban_table = io%isurban_table
++    payload%urbtype_beg = io%urbtype_beg
++    if (.not. allocated(io%albice_table)) then
++      status = 1125
++      return
++    end if
++    if (size(io%albice_table, 1) < 2) then
++      status = 2125
++      return
++    end if
++    payload%albice_table = io%albice_table(1:2)
+   end subroutine NoahmpGpuPackParameters
+ 
+ end module NoahmpGpuParameterPackMod
+@@ -973,6 +981,7 @@
+   use NoahmpGpuStatusMod, only : noahmp_status_type, NOAHMP_STATUS_OK
+   use NoahmpGpuSoaAllocMod, only : SoaAllocateAll, SoaDeallocateAll
+   use NoahmpGpuConfigSoaVarType, only : config_soa
++  use NoahmpGpuForcingSoaVarType, only : forcing_soa
+   use NoahmpGpuConfigVarInitMod, only : ConfigVarInitDefault
+   use NoahmpGpuConfigVarInTransferMod, only : ConfigVarInTransfer
+   use NoahmpGpuConfigVarOutTransferMod, only : ConfigVarOutTransfer
+@@ -989,6 +998,7 @@
+   use NoahmpGpuBiochemVarInTransferMod, only : BiochemVarInTransfer
+   use NoahmpGpuBiochemVarOutTransferMod, only : BiochemVarOutTransfer
+   use NoahmpGpuMainMod, only : NoahmpMain
++  use NoahmpGpuMainGlacierMod, only : NoahmpMainGlacier
+   implicit none
+   private
+   public :: NoahmpGpuRun, NoahmpGpuResidencyInit, NoahmpGpuResidencyFinalize
+@@ -2188,7 +2198,17 @@
+     call WaterVarInTransfer(noahmp, NoahmpIO, payload)
+     call BiochemVarInitDefault(noahmp)
+     call BiochemVarInTransfer(noahmp, NoahmpIO, payload)
+-    call NoahmpMain(noahmp, column_status)
++    ! Match the upstream land-ice split after all column input transfers.
++    if (config_soa%domain%VegType(noahmp%config%domain%ColumnIndex) == &
++        config_soa%domain%IndexIcePoint(noahmp%config%domain%ColumnIndex)) then
++      config_soa%domain%IndicatorIceSfc(noahmp%config%domain%ColumnIndex) = -1
++      forcing_soa%TemperatureSoilBottom(noahmp%config%domain%ColumnIndex) = &
++        min(forcing_soa%TemperatureSoilBottom(noahmp%config%domain%ColumnIndex), 263.15)
++      call NoahmpMainGlacier(noahmp, column_status)
++    else
++      config_soa%domain%IndicatorIceSfc(noahmp%config%domain%ColumnIndex) = 0
++      call NoahmpMain(noahmp, column_status)
++    endif
+     ! Every non-clean status, including a warning, replays upstream on the host.
+     ! Input transfers and physics only mutate private GPU state. No IO write
+     ! occurs before this check, so failed columns need no numerical rollback.
+--- phys/noahmp/src/GpuBalanceErrorCheckGlacierMod.F90
++++ phys/noahmp/src/GpuBalanceErrorCheckGlacierMod.F90
+@@ -5,6 +5,9 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusSet, &
++    NOAHMP_STATUS_FATAL, NOAHMP_STAGE_BALANCE, NOAHMP_ERR_WATER_BALANCE, &
++    NOAHMP_ERR_SHORTWAVE_BALANCE, NOAHMP_ERR_SNICAR_BALANCE, NOAHMP_ERR_ENERGY_BALANCE
+   use NoahmpGpuForcingSoaVarType, only : forcing_soa
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+   use NoahmpGpuWaterSoaVarType, only : water_soa
+@@ -17,6 +20,8 @@
+ !!!! Water balance check initialization
+   subroutine BalanceWaterInitGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in NOAHMP_GLACIER)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -46,7 +51,9 @@
+ 
+ 
+ !!!! Water balance check and report error
+-  subroutine BalanceWaterCheckGlacier(noahmp)
++  subroutine BalanceWaterCheckGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: ERROR_GLACIER
+@@ -57,6 +64,7 @@
+     implicit none
+ 
+     type(noahmp_type), intent(inout) :: noahmp
++    type(noahmp_status_type), intent(inout) :: column_status
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -85,19 +93,10 @@
+ 
+ #ifndef WRF_HYDRO
+     if ( abs(WaterBalanceError) > 0.1 ) then
+-       if ( WaterBalanceError > 0) then
+-          write(*,*) "The model is gaining water (WaterBalanceError is positive)"
+-       else
+-          write(*,*) "The model is losing water (WaterBalanceError is negative)"
+-       endif
+-       write(*,*) "WaterBalanceError = ",WaterBalanceError, "kg m{-2} timestep{-1}"
+-       write(*, &
+-           '("  GridIndexI   GridIndexJ     WaterStorageTotEnd  WaterStorageTotBeg  PrecipTotRefHeight  &
+-                EvapGroundNet  RunoffSurface  RunoffSubsurface")')
+-       write(*,'(i6,1x,i6,1x,2f15.3,9f11.5)') GridIndexI, GridIndexJ, WaterStorageTotEnd, WaterStorageTotBeg, &
+-                                              PrecipTotRefHeight*MainTimeStep, EvapGroundNet*MainTimeStep,    &
+-                                              RunoffSurface*MainTimeStep, RunoffSubsurface*MainTimeStep
+-       stop "Error: Water budget problem in NoahMP LSM"
++       call NoahmpStatusSet(column_status, NOAHMP_ERR_WATER_BALANCE, &
++         NOAHMP_STATUS_FATAL, NOAHMP_STAGE_BALANCE, GridIndexI, GridIndexJ, &
++         WaterBalanceError, WaterStorageTotEnd)
++       return
+     endif
+ #endif
+ 
+@@ -107,7 +106,9 @@
+ 
+ 
+ !!!! Energy balance check and error report
+-  subroutine BalanceEnergyCheckGlacier(noahmp)
++  subroutine BalanceEnergyCheckGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: ERROR_GLACIER
+@@ -118,6 +119,7 @@
+     implicit none
+ 
+     type(noahmp_type), intent(inout) :: noahmp
++    type(noahmp_status_type), intent(inout) :: column_status
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -146,23 +148,19 @@
+ 
+     ! print out diagnostics when error is large
+     if ( abs(RadSwBalanceError) > 0.01 ) then
+-       write(*,*) "GridIndexI, GridIndexJ = ", GridIndexI, GridIndexJ
+-       write(*,*) "RadSwBalanceError      = ", RadSwBalanceError
+-       write(*,*) "RadSwDownRefHeight     = ", RadSwDownRefHeight
+-       write(*,*) "RadSwReflSfc           = ", RadSwReflSfc
+-       write(*,*) "RadSwAbsGrd            = ", RadSwAbsGrd
+-       write(*,*) "RadSwAbsSfc            = ", RadSwAbsSfc
+-       stop "Error: Solar radiation budget problem in NoahMP LSM"
++       call NoahmpStatusSet(column_status, NOAHMP_ERR_SHORTWAVE_BALANCE, &
++         NOAHMP_STATUS_FATAL, NOAHMP_STAGE_BALANCE, GridIndexI, GridIndexJ, &
++         RadSwBalanceError, RadSwDownRefHeight)
++       return
+     endif
+ 
+     ! SNICAR
+     if ( OptSnowAlbedo == 3 ) then
+        if ( abs(RadSwAbsGrd-sum(RadSwAbsSnowSoilLayer(soa_icol_, :)))>0.001 ) then ! original check is 0.0001, precision issue
+-          write(*,*) "RadSwAbsGrd gridmean                            = ", RadSwAbsGrd
+-          write(*,*) "sum(RadSwAbsSnowSoilLayer) gridmean             = ", sum(RadSwAbsSnowSoilLayer(soa_icol_, :))
+-          write(*,*) "RadSwAbsSnowSoilLayer gridmean                  = ", RadSwAbsSnowSoilLayer(soa_icol_, :)
+-          write(*,*) "RadSwAbsGrd-sum(RadSwAbsSnowSoilLayer) gridmean = ", RadSwAbsGrd-sum(RadSwAbsSnowSoilLayer(soa_icol_, :))
+-          stop "Error: SNICAR snow albedo radiation budget problem in NoahMP LSM"
++          call NoahmpStatusSet(column_status, NOAHMP_ERR_SNICAR_BALANCE, &
++            NOAHMP_STATUS_FATAL, NOAHMP_STAGE_BALANCE, GridIndexI, GridIndexJ, &
++            RadSwAbsGrd-sum(RadSwAbsSnowSoilLayer(soa_icol_, :)), RadSwAbsGrd)
++          return
+        endif
+     endif
+ 
+@@ -170,14 +168,10 @@
+     EnergyBalanceError = RadSwAbsGrd + HeatPrecipAdvSfc - (RadLwNetSfc + HeatSensibleSfc + HeatLatentGrd + HeatGroundTot)
+     ! print out diagnostics when error is large
+     if ( abs(EnergyBalanceError) > 0.01 ) then
+-       write(*,*) 'EnergyBalanceError = ', EnergyBalanceError, ' at GridIndexI,GridIndexJ: ', GridIndexI, GridIndexJ
+-       write(*,'(a17,F10.4)' ) "Net longwave:       ", RadLwNetSfc
+-       write(*,'(a17,F10.4)' ) "Total sensible:     ", HeatSensibleSfc
+-       write(*,'(a17,F10.4)' ) "Ground evap:        ", HeatLatentGrd
+-       write(*,'(a17,F10.4)' ) "Total ground:       ", HeatGroundTot
+-       write(*,'(a17,4F10.4)') "Precip advected:    ", HeatPrecipAdvSfc
+-       write(*,'(a17,F10.4)' ) "absorbed shortwave: ", RadSwAbsGrd
+-       stop "Error: Surface energy budget problem in NoahMP LSM"
++       call NoahmpStatusSet(column_status, NOAHMP_ERR_ENERGY_BALANCE, &
++         NOAHMP_STATUS_FATAL, NOAHMP_STAGE_BALANCE, GridIndexI, GridIndexJ, &
++         EnergyBalanceError, RadSwAbsSfc)
++       return
+     endif
+ 
+     end associate
+--- phys/noahmp/src/GpuEnergyMainGlacierMod.F90
++++ phys/noahmp/src/GpuEnergyMainGlacierMod.F90
+@@ -6,6 +6,8 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusSet, NoahmpStatusFailed, &
++    NOAHMP_STATUS_FATAL, NOAHMP_STAGE_ENERGY, NOAHMP_ERR_NONPOSITIVE_EMITTED_LONGWAVE
+   use NoahmpGpuSnowCoverGlacierMod,                   only : SnowCoverGlacier
+   use NoahmpGpuGroundRoughnessPropertyGlacierMod,     only : GroundRoughnessPropertyGlacier
+   use NoahmpGpuGroundThermalPropertyGlacierMod,       only : GroundThermalPropertyGlacier
+@@ -26,7 +28,9 @@
+ 
+ contains
+ 
+-  subroutine EnergyMainGlacier(noahmp)
++  subroutine EnergyMainGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: ENERGY_GLACIER
+@@ -37,6 +41,7 @@
+     implicit none
+ 
+     type(noahmp_type), intent(inout) :: noahmp
++    type(noahmp_status_type), intent(inout) :: column_status
+     integer :: soa_icol_
+ 
+ ! local variable
+@@ -113,7 +118,8 @@
+     TemperatureGrdBare = TemperatureGrd
+     ExchCoeffMomBare   = ExchCoeffMomSfc
+     ExchCoeffShBare    = ExchCoeffShSfc
+-    call SurfaceEnergyFluxGlacier(noahmp)
++    call SurfaceEnergyFluxGlacier(noahmp, column_status)
++    if (NoahmpStatusFailed(column_status)) return
+ 
+     ! assign glacier bare ground quantity to grid-level quantity
+     ! Energy balance at glacier (bare) ground: 
+@@ -137,9 +143,10 @@
+     ! emitted longwave radiation and physical check
+     RadLwEmitSfc = RadLwDownRefHeight + RadLwNetSfc
+     if ( RadLwEmitSfc <= 0.0 ) then
+-       write(*,*) "emitted longwave <0; skin T may be wrong due to inconsistent"
+-       write(*,*) "RadLwDownRefHeight = ", RadLwDownRefHeight, "RadLwNetSfc = ", RadLwNetSfc, "SnowDepth = ", SnowDepth
+-       stop "Error: Longwave radiation budget problem in NoahMP LSM"
++       call NoahmpStatusSet(column_status, NOAHMP_ERR_NONPOSITIVE_EMITTED_LONGWAVE, &
++         NOAHMP_STATUS_FATAL, NOAHMP_STAGE_ENERGY, noahmp%config%domain%GridIndexI, &
++         noahmp%config%domain%GridIndexJ, RadLwEmitSfc, SnowDepth)
++       return
+     endif
+ 
+     ! radiative temperature: subtract from the emitted IR the
+--- phys/noahmp/src/GpuGeneralInitGlacierMod.F90
++++ phys/noahmp/src/GpuGeneralInitGlacierMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine GeneralInitGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in NOAHMP_GLACIER)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuGlacierIceThermalPropertyMod.F90
++++ phys/noahmp/src/GpuGlacierIceThermalPropertyMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine GlacierIceThermalProperty(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: none (embedded in ENERGY_GLACIER)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuGlacierPhaseChangeMod.F90
++++ phys/noahmp/src/GpuGlacierPhaseChangeMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine GlacierPhaseChange(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: PHASECHANGE_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -26,19 +28,20 @@
+ ! in & out variables
+     type(noahmp_type)     , intent(inout) :: noahmp
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                               :: LoopInd1, LoopInd2              ! loop index
+     real(kind=kind_noahmp)                :: SnowWaterPrev                   ! old/previous snow water equivalent [kg/m2]
+     real(kind=kind_noahmp)                :: SnowWaterRatio                  ! ratio of previous vs updated snow water equivalent
+     real(kind=kind_noahmp)                :: HeatLhTotPhsChg                 ! total latent heat of phase change
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: EnergyRes           ! energy residual [W/m2]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: GlacierPhaseChg     ! melting or freezing glacier water [kg/m2]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MassWatTotInit      ! initial total water (ice + liq) mass
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MassWatIceInit      ! initial ice content
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MassWatLiqInit      ! initial liquid content
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MassWatIceTmp       ! soil/snow ice mass [mm]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MassWatLiqTmp       ! soil/snow liquid water mass [mm]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: EnergyResLeft       ! energy residual or loss after melting/freezing
++    real(kind=kind_noahmp), dimension(-2:4) :: EnergyRes           ! energy residual [W/m2]
++    real(kind=kind_noahmp), dimension(-2:4) :: GlacierPhaseChg     ! melting or freezing glacier water [kg/m2]
++    real(kind=kind_noahmp), dimension(-2:4) :: MassWatTotInit      ! initial total water (ice + liq) mass
++    real(kind=kind_noahmp), dimension(-2:4) :: MassWatIceInit      ! initial ice content
++    real(kind=kind_noahmp), dimension(-2:4) :: MassWatLiqInit      ! initial liquid content
++    real(kind=kind_noahmp), dimension(-2:4) :: MassWatIceTmp       ! soil/snow ice mass [mm]
++    real(kind=kind_noahmp), dimension(-2:4) :: MassWatLiqTmp       ! soil/snow liquid water mass [mm]
++    real(kind=kind_noahmp), dimension(-2:4) :: EnergyResLeft       ! energy residual or loss after melting/freezing
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -65,14 +68,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     !--- Initialization
+-    if (.not. allocated(EnergyRes)      ) allocate(EnergyRes      (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(GlacierPhaseChg)) allocate(GlacierPhaseChg(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MassWatTotInit) ) allocate(MassWatTotInit (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MassWatIceInit) ) allocate(MassWatIceInit (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MassWatLiqInit) ) allocate(MassWatLiqInit (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MassWatIceTmp)  ) allocate(MassWatIceTmp  (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MassWatLiqTmp)  ) allocate(MassWatLiqTmp  (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(EnergyResLeft)  ) allocate(EnergyResLeft  (-NumSnowLayerMax+1:NumSoilLayer))
+     EnergyRes          = 0.0
+     GlacierPhaseChg    = 0.0
+     MassWatTotInit     = 0.0
+@@ -428,15 +423,6 @@
+        SoilMoisture(soa_icol_, LoopInd1)    = 1.0
+     enddo
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(EnergyRes      )
+-    deallocate(GlacierPhaseChg)
+-    deallocate(MassWatTotInit )
+-    deallocate(MassWatIceInit )
+-    deallocate(MassWatLiqInit )
+-    deallocate(MassWatIceTmp  )
+-    deallocate(MassWatLiqTmp  )
+-    deallocate(EnergyResLeft  )
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuGlacierTemperatureMainMod.F90
++++ phys/noahmp/src/GpuGlacierTemperatureMainMod.F90
+@@ -20,6 +20,8 @@
+ 
+   subroutine GlacierTemperatureMain(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: TSNOSOI_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -31,12 +33,13 @@
+ ! in & out variables
+     type(noahmp_type)     , intent(inout) :: noahmp
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                                           :: IndLoop   ! snow and soil layer loop
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatRight  ! right-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatLeft1  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatLeft2  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatLeft3  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4) :: MatRight  ! right-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4) :: MatLeft1  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4) :: MatLeft2  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4) :: MatLeft3  ! left-hand side term of the matrix
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -57,10 +60,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization
+-    if (.not. allocated(MatRight)) allocate(MatRight(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MatLeft1)) allocate(MatLeft1(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MatLeft2)) allocate(MatLeft2(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MatLeft3)) allocate(MatLeft3(-NumSnowLayerMax+1:NumSoilLayer))
+     MatRight(:) = 0.0
+     MatLeft1(:) = 0.0
+     MatLeft2(:) = 0.0
+@@ -88,11 +87,6 @@
+     call GlacierThermalDiffusion(noahmp, MatLeft1, MatLeft2, MatLeft3, MatRight)
+     call GlacierTemperatureSolver(noahmp, MainTimeStep, MatLeft1, MatLeft2, MatLeft3, MatRight)
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(MatRight)
+-    deallocate(MatLeft1)
+-    deallocate(MatLeft2)
+-    deallocate(MatLeft3)
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuGlacierTemperatureSolverMod.F90
++++ phys/noahmp/src/GpuGlacierTemperatureSolverMod.F90
+@@ -16,6 +16,8 @@
+ 
+   subroutine GlacierTemperatureSolver(noahmp, TimeStep, MatLeft1, MatLeft2, MatLeft3, MatRight)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: HSTEP_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -27,15 +29,16 @@
+ ! in & out variables
+     type(noahmp_type)     , intent(inout) :: noahmp
+     real(kind=kind_noahmp), intent(in)    :: TimeStep                             ! timestep (may not be the same as model timestep)
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatRight  ! right-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft1  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft2  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft3  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatRight  ! right-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft1  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft2  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft3  ! left-hand side term of the matrix
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                                           :: LoopInd                  ! layer loop index 
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatRightTmp              ! temporary MatRight matrix coefficient
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: MatLeft3Tmp              ! temporary MatLeft3 matrix coefficient
++    real(kind=kind_noahmp), dimension(-2:4) :: MatRightTmp              ! temporary MatRight matrix coefficient
++    real(kind=kind_noahmp), dimension(-2:4) :: MatLeft3Tmp              ! temporary MatLeft3 matrix coefficient
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -49,8 +52,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization
+-    if (.not. allocated(MatRightTmp)) allocate(MatRightTmp(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(MatLeft3Tmp)) allocate(MatLeft3Tmp(-NumSnowLayerMax+1:NumSoilLayer))
+     MatRightTmp = 0.0
+     MatLeft3Tmp = 0.0
+ 
+@@ -77,9 +78,6 @@
+        TemperatureSoilSnow(soa_icol_, LoopInd) = TemperatureSoilSnow(soa_icol_, LoopInd) + MatLeft3(LoopInd)
+     enddo
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(MatRightTmp)
+-    deallocate(MatLeft3Tmp)
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuGlacierThermalDiffusionMod.F90
++++ phys/noahmp/src/GpuGlacierThermalDiffusionMod.F90
+@@ -19,6 +19,8 @@
+ 
+   subroutine GlacierThermalDiffusion(noahmp, MatLeft1, MatLeft2, MatLeft3, MatRight)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history --------------------------------------------------
+ ! Original Noah-MP subroutine: HRT_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -29,18 +31,19 @@
+ 
+ ! in & out variables
+     type(noahmp_type)     , intent(inout) :: noahmp
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatRight  ! right-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft1  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft2  ! left-hand side term of the matrix
+-    real(kind=kind_noahmp), allocatable, dimension(:), intent(inout) :: MatLeft3  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatRight  ! right-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft1  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft2  ! left-hand side term of the matrix
++    real(kind=kind_noahmp), dimension(-2:4), intent(inout) :: MatLeft3  ! left-hand side term of the matrix
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                                           :: LoopInd                  ! loop index
+     real(kind=kind_noahmp)                            :: DepthSnowSoilTmp         ! temporary snow/soil layer depth [m]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: DepthSnowSoilInv         ! inverse of snow/soil layer depth [1/m]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: HeatCapacPerArea         ! Heat capacity of soil/snow per area [J/m2/K]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: TempGradDepth            ! temperature gradient (derivative) with soil/snow depth [K/m]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: EnergyExcess             ! energy flux excess in soil/snow [W/m2]
++    real(kind=kind_noahmp), dimension(-2:4) :: DepthSnowSoilInv         ! inverse of snow/soil layer depth [1/m]
++    real(kind=kind_noahmp), dimension(-2:4) :: HeatCapacPerArea         ! Heat capacity of soil/snow per area [J/m2/K]
++    real(kind=kind_noahmp), dimension(-2:4) :: TempGradDepth            ! temperature gradient (derivative) with soil/snow depth [K/m]
++    real(kind=kind_noahmp), dimension(-2:4) :: EnergyExcess             ! energy flux excess in soil/snow [W/m2]
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -64,10 +67,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization
+-    if (.not. allocated(DepthSnowSoilInv)) allocate(DepthSnowSoilInv(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(HeatCapacPerArea)) allocate(HeatCapacPerArea(-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(TempGradDepth)   ) allocate(TempGradDepth   (-NumSnowLayerMax+1:NumSoilLayer))
+-    if (.not. allocated(EnergyExcess)    ) allocate(EnergyExcess    (-NumSnowLayerMax+1:NumSoilLayer))
+     MatRight(:)         = 0.0
+     MatLeft1(:)         = 0.0
+     MatLeft2(:)         = 0.0
+@@ -133,11 +132,6 @@
+           MatRight(LoopInd)    = EnergyExcess(LoopInd) / (-HeatCapacPerArea(LoopInd))
+     enddo
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(DepthSnowSoilInv)
+-    deallocate(HeatCapacPerArea)
+-    deallocate(TempGradDepth   )
+-    deallocate(EnergyExcess    )
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuGroundAlbedoGlacierMod.F90
++++ phys/noahmp/src/GpuGroundAlbedoGlacierMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine GroundAlbedoGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: RADIATION_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuGroundRoughnessPropertyGlacierMod.F90
++++ phys/noahmp/src/GpuGroundRoughnessPropertyGlacierMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine GroundRoughnessPropertyGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in ENERGY_GLACIER subroutine)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuGroundThermalPropertyGlacierMod.F90
++++ phys/noahmp/src/GpuGroundThermalPropertyGlacierMod.F90
+@@ -17,6 +17,8 @@
+ 
+   subroutine GroundThermalPropertyGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: THERMOPROP_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuMainGlacierMod.F90
++++ phys/noahmp/src/GpuMainGlacierMod.F90
+@@ -6,6 +6,7 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusFailed
+   use NoahmpGpuAtmosForcingMod,                   only : ProcessAtmosForcing
+   use NoahmpGpuGeneralInitGlacierMod,             only : GeneralInitGlacier
+   use NoahmpGpuPrecipitationHeatAdvectGlacierMod, only : PrecipitationHeatAdvectGlacier
+@@ -18,7 +19,9 @@
+ 
+ contains
+ 
+-  subroutine NoahmpMainGlacier(noahmp)
++  subroutine NoahmpMainGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: NOAHMP_SFLX
+@@ -29,6 +32,7 @@
+     implicit none
+ 
+     type(noahmp_type), intent(inout) :: noahmp
++    type(noahmp_status_type), intent(inout) :: column_status
+ 
+     !---------------------------------------------------------------------
+     ! Atmospheric forcing processing
+@@ -53,20 +57,23 @@
+     !--------------------------------------------------------------------- 
+ 
+     call PrecipitationHeatAdvectGlacier(noahmp)
+-    call EnergyMainGlacier(noahmp)
++    call EnergyMainGlacier(noahmp, column_status)
++    if (NoahmpStatusFailed(column_status)) return
+ 
+     !---------------------------------------------------------------------
+     ! Water processes
+     !--------------------------------------------------------------------- 
+ 
+-    call WaterMainGlacier(noahmp)
++    call WaterMainGlacier(noahmp, column_status)
++    if (NoahmpStatusFailed(column_status)) return
+ 
+     !---------------------------------------------------------------------
+     ! Error check for energy and water balance
+     !--------------------------------------------------------------------- 
+ 
+-    call BalanceWaterCheckGlacier(noahmp)
+-    call BalanceEnergyCheckGlacier(noahmp) 
++    call BalanceWaterCheckGlacier(noahmp, column_status)
++    if (NoahmpStatusFailed(column_status)) return
++    call BalanceEnergyCheckGlacier(noahmp, column_status)
+ 
+     !---------------------------------------------------------------------
+     ! End of all NoahMP glacier processes
+--- phys/noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.F90
++++ phys/noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine PrecipitationHeatAdvectGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: none (adapted from PRECIP_HEAT)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuPsychrometricVariableGlacierMod.F90
++++ phys/noahmp/src/GpuPsychrometricVariableGlacierMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine PsychrometricVariableGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in ENERGY_GLACIER subroutine)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuResistanceGroundEvaporationGlacierMod.F90
++++ phys/noahmp/src/GpuResistanceGroundEvaporationGlacierMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine ResistanceGroundEvaporationGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in ENERGY_GLACIER subroutine)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuSnowCoverGlacierMod.F90
++++ phys/noahmp/src/GpuSnowCoverGlacierMod.F90
+@@ -13,6 +13,8 @@
+ 
+   subroutine SnowCoverGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in RADIATION_GLACIER subroutine)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuSnowpackHydrologyGlacierMod.F90
++++ phys/noahmp/src/GpuSnowpackHydrologyGlacierMod.F90
+@@ -17,6 +17,8 @@
+ 
+   subroutine SnowpackHydrologyGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: SNOWH2O_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuSnowWaterMainGlacierMod.F90
++++ phys/noahmp/src/GpuSnowWaterMainGlacierMod.F90
+@@ -7,12 +7,10 @@
+   use NoahmpGpuVarType
+   use ConstantDefineMod
+   use NoahmpGpuSnowfallBelowCanopyMod,      only : SnowfallAfterCanopyIntercept
+-  use NoahmpGpuSnowpackCompactionMod,       only : SnowpackCompaction
+   use NoahmpGpuSnowpackCompactionAR24Mod,   only : SnowpackCompactionAR24
+   use NoahmpGpuSnowLayerCombineMod,         only : SnowLayerCombine
+   use NoahmpGpuSnowLayerDivideMod,          only : SnowLayerDivide
+   use NoahmpGpuSnowpackHydrologyGlacierMod, only : SnowpackHydrologyGlacier
+-  use NoahmpGpuSnowAerosolSnicarMod,        only : SnowAerosolSnicar
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+   use NoahmpGpuWaterSoaVarType, only : water_soa
+   use NoahmpGpuEnergySoaVarType, only : energy_soa
+@@ -23,6 +21,8 @@
+ 
+   subroutine SnowWaterMainGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: SNOWWATER_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -84,7 +84,7 @@
+     ! do following snow layer compaction, combination, and division only for multi-layer snowpack
+ 
+     ! snowpack compaction (option: 1->original,Anderson1976; 2->new,Abolafia-Rosenzweig2024)
+-    if ( NumSnowLayerNeg < 0 .and. OptSnowCompaction == 1) call SnowpackCompaction(noahmp)
++    ! Capability requires AR24 compaction (IOPT_COMPACT=2).
+     if ( NumSnowLayerNeg < 0 .and. OptSnowCompaction == 2) call SnowpackCompactionAR24(noahmp)
+ 
+     ! snow layer combination
+@@ -140,7 +140,7 @@
+     endif
+ 
+     ! SNICAR
+-    if ( OptSnowAlbedo == 3 ) call SnowAerosolSnicar(noahmp)
++    ! SNICAR aerosol calls stay on the host (IOPT_ALB=3 is rejected).
+ 
+     ! sum up snow mass for layered snow
+     if ( NumSnowLayerNeg < 0 ) then  ! MB: only do for multi-layer
+--- phys/noahmp/src/GpuStatusMod.F90
++++ phys/noahmp/src/GpuStatusMod.F90
+@@ -12,6 +12,7 @@
+   integer, parameter, public :: NOAHMP_STAGE_ENERGY = 3
+   integer, parameter, public :: NOAHMP_STAGE_BALANCE = 4
+   integer, parameter, public :: NOAHMP_WARN_SOIL_TYPE_WATER_AT_LAND = 100
++  integer, parameter, public :: NOAHMP_WARN_GLACIER_MELTED = 101
+   integer, parameter, public :: NOAHMP_ERR_WATER_BALANCE = 201
+   integer, parameter, public :: NOAHMP_ERR_SHORTWAVE_BALANCE = 202
+   integer, parameter, public :: NOAHMP_ERR_SNICAR_BALANCE = 203
+--- phys/noahmp/src/GpuSurfaceAlbedoGlacierMod.F90
++++ phys/noahmp/src/GpuSurfaceAlbedoGlacierMod.F90
+@@ -5,13 +5,8 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
+-  use NoahmpGpuSnowAgingBatsMod,       only : SnowAgingBats
+-  use NoahmpGpuSnowAlbedoBatsMod,      only : SnowAlbedoBats
+   use NoahmpGpuSnowAlbedoClassMod,     only : SnowAlbedoClass
+   use NoahmpGpuGroundAlbedoGlacierMod, only : GroundAlbedoGlacier
+-  use NoahmpGpuSnowAlbedoSnicarMod,    only : SnowAlbedoSnicar
+-  use NoahmpGpuSnowFreshRadiusMod,     only : SnowFreshRadius
+-  use NoahmpGpuSnowAgingSnicarMod,     only : SnowAgingSnicar
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+   use NoahmpGpuEnergySoaVarType, only : energy_soa
+ 
+@@ -21,6 +16,8 @@
+ 
+   subroutine SurfaceAlbedoGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: RADIATION_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -62,24 +59,13 @@
+        AlbedoSnowDif(soa_icol_, IndBand) = 0.0
+     enddo
+ 
+-    ! snow aging (allow nighttime BATS snow albedo aging)
+-    if ( OptSnowAlbedo == 1 ) call SnowAgingBats(noahmp)
+-
+-    ! snow grain size and aging for SNICAR
+-    if ( OptSnowAlbedo == 3 ) then
+-       FracRadSwAbsSnowDir(soa_icol_, :, :) = 0.0
+-       FracRadSwAbsSnowDif(soa_icol_, :, :) = 0.0
+-       call SnowFreshRadius(noahmp)
+-       call SnowAgingSnicar(noahmp)
+-    endif
++    ! Capability requires CLASS albedo (IOPT_ALB=2); BATS and SNICAR stay on the host.
+ 
+     ! solar radiation process is only done if there is light
+     if ( CosSolarZenithAngle > 0 ) then
+ 
+        ! snow albedo
+-       if ( OptSnowAlbedo == 1 ) call SnowAlbedoBats(noahmp)
+        if ( OptSnowAlbedo == 2 ) call SnowAlbedoClass(noahmp)
+-       if ( OptSnowAlbedo == 3 ) call SnowAlbedoSnicar(noahmp)
+ 
+        ! ground albedo
+        call GroundAlbedoGlacier(noahmp)
+--- phys/noahmp/src/GpuSurfaceEmissivityGlacierMod.F90
++++ phys/noahmp/src/GpuSurfaceEmissivityGlacierMod.F90
+@@ -14,6 +14,8 @@
+ 
+   subroutine SurfaceEmissivityGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: None (embedded in ENERGY_GLACIER subroutine)
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+--- phys/noahmp/src/GpuSurfaceEnergyFluxGlacierMod.F90
++++ phys/noahmp/src/GpuSurfaceEnergyFluxGlacierMod.F90
+@@ -8,7 +8,7 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
+-  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusClear, NoahmpStatusHostReport
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusFailed
+   use NoahmpGpuVaporPressureSaturationMod,    only : VaporPressureSaturation
+   use NoahmpGpuResistanceBareGroundMostMod,   only : ResistanceBareGroundMOST
+   use NoahmpGpuForcingSoaVarType, only : forcing_soa
+@@ -20,7 +20,9 @@
+ 
+ contains
+ 
+-  subroutine SurfaceEnergyFluxGlacier(noahmp)
++  subroutine SurfaceEnergyFluxGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: GLACIER_FLUX
+@@ -31,8 +33,9 @@
+     implicit none
+ 
+     type(noahmp_type)     , intent(inout) :: noahmp
+-    type(noahmp_status_type) :: resistance_status
++    type(noahmp_status_type), intent(inout) :: column_status
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variables
+     integer                               :: IndIter                 ! iteration index
+     integer                               :: MoStabParaSgn           ! number of times MoStabParaBare changes sign
+@@ -54,7 +57,7 @@
+     real(kind=kind_noahmp)                :: HeatSensibleTmp         ! temporary sensible heat flux [W/m2]
+     real(kind=kind_noahmp)                :: TempTmp                 ! temporary temperature
+     real(kind=kind_noahmp)                :: TempUnitConv            ! Kelvin to degree Celsius with limit -50 to +50
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilIceTmp  ! temporary glacier ice content [m3/m3]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilIceTmp  ! temporary glacier ice content [m3/m3]
+ ! local statement function
+     integer :: soa_icol_
+     TempUnitConv(TempTmp) = min(50.0, max(-50.0, (TempTmp-ConstFreezePoint)))
+@@ -115,7 +118,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialization (including variables that do not depend on stability iteration)
+-    if (.not. allocated(SoilIceTmp)) allocate(SoilIceTmp(1:NumSoilLayer))
+     SoilIceTmp         = 0.0
+     TemperatureGrdChg  = 0.0
+     MoStabParaBare     = 0.0
+@@ -134,9 +136,8 @@
+        RoughLenShBareGrd = RoughLenMomGrd
+ 
+        ! aerodyn resistances between heights reference height and d+z0v
+-       call NoahmpStatusClear(resistance_status)
+-       call ResistanceBareGroundMOST(noahmp, IndIter, HeatSensibleTmp, MoStabParaSgn, resistance_status)
+-       call NoahmpStatusHostReport(resistance_status)
++       call ResistanceBareGroundMOST(noahmp, IndIter, HeatSensibleTmp, MoStabParaSgn, column_status)
++       if (NoahmpStatusFailed(column_status)) return
+ 
+        ! conductance variables for diagnostics         
+        ExchCoeffMomTmp = 1.0 / ResistanceMomBareGrd
+@@ -231,8 +232,6 @@
+     ! update ExchCoeffShBare 
+     ExchCoeffShBare = ExchCoeffShTmp
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(SoilIceTmp)
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuSurfaceRadiationGlacierMod.F90
++++ phys/noahmp/src/GpuSurfaceRadiationGlacierMod.F90
+@@ -15,6 +15,8 @@
+ 
+   subroutine SurfaceRadiationGlacier(noahmp)
+ 
++    !$acc routine seq
++
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: RADIATION_GLACIER
+ ! Original code: Guo-Yue Niu and Noah-MP team (Niu et al. 2011)
+@@ -25,13 +27,14 @@
+ 
+     type(noahmp_type), intent(inout) :: noahmp
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                                             :: IndBand                 ! waveband indices (1=vis, 2=nir)
+     integer                                             :: IndLoop                 ! snow and soil layer loop
+     real(kind=kind_noahmp)                              :: RadSwAbsGrdTmp          ! ground absorbed solar radiation [W/m2]
+     real(kind=kind_noahmp)                              :: RadSwReflGrdTmp         ! ground reflected solar radiation [W/m2]
+-    real(kind=kind_noahmp), allocatable, dimension(:,:) :: FracRadSwAbsSnowDirMean ! direct solar flux factor absorbed by snow [frc] scaling
+-    real(kind=kind_noahmp), allocatable, dimension(:,:) :: FracRadSwAbsSnowDifMean ! diffuse solar flux factor absorbed by snow [frc] scaling
++    real(kind=kind_noahmp), dimension(-2:1,1:2) :: FracRadSwAbsSnowDirMean ! direct solar flux factor absorbed by snow [frc] scaling
++    real(kind=kind_noahmp), dimension(-2:1,1:2) :: FracRadSwAbsSnowDifMean ! diffuse solar flux factor absorbed by snow [frc] scaling
+     integer :: soa_icol_
+ 
+ ! -----------------------------------------------------------------
+@@ -63,8 +66,6 @@
+     RadSwAbsSfc  = 0.0
+     RadSwReflSfc = 0.0
+     if ( OptSnowAlbedo == 3 ) then
+-       if (.not. allocated(FracRadSwAbsSnowDirMean)) allocate(FracRadSwAbsSnowDirMean(-NumSnowLayerMax+1:1,1:NumSwRadBand))
+-       if (.not. allocated(FracRadSwAbsSnowDifMean)) allocate(FracRadSwAbsSnowDifMean(-NumSnowLayerMax+1:1,1:NumSwRadBand))
+        FracRadSwAbsSnowDirMean(:,:) = 0.0
+        FracRadSwAbsSnowDifMean(:,:) = 0.0
+        RadSwAbsSnowSoilLayer(soa_icol_, :)     = 0.0
+@@ -103,10 +104,6 @@
+        RadSwAbsSnowSoilLayer(soa_icol_, 1) = RadSwAbsGrd
+     endif
+ 
+-    if ( OptSnowAlbedo == 3 ) then
+-       deallocate(FracRadSwAbsSnowDirMean)
+-       deallocate(FracRadSwAbsSnowDifMean)
+-    endif
+ 
+     end associate
+ 
+--- phys/noahmp/src/GpuWaterMainGlacierMod.F90
++++ phys/noahmp/src/GpuWaterMainGlacierMod.F90
+@@ -6,6 +6,8 @@
+   use Machine
+   use NoahmpGpuVarType
+   use ConstantDefineMod
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NoahmpStatusSet, &
++    NOAHMP_STATUS_WARNING, NOAHMP_STAGE_BALANCE, NOAHMP_WARN_GLACIER_MELTED
+   use NoahmpGpuSnowWaterMainGlacierMod, only : SnowWaterMainGlacier
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+   use NoahmpGpuWaterSoaVarType, only : water_soa
+@@ -15,7 +17,9 @@
+ 
+ contains
+ 
+-  subroutine WaterMainGlacier(noahmp)
++  subroutine WaterMainGlacier(noahmp, column_status)
++
++    !$acc routine seq
+ 
+ ! ------------------------ Code history -----------------------------------
+ ! Original Noah-MP subroutine: WATER_GLACIER
+@@ -26,12 +30,14 @@
+     implicit none
+ 
+     type(noahmp_type), intent(inout) :: noahmp
++    type(noahmp_status_type), intent(inout) :: column_status
+ 
++! Fixed glacier scratch bounds: capability requires NSNOW=3 and NSOIL=4.
+ ! local variable
+     integer                          :: LoopInd                           ! loop index
+     real(kind=kind_noahmp)           :: WatReplaceSublim                  ! replacement water due to sublimation of glacier
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilIceTmp       ! temporary glacier ice content [m3/m3]
+-    real(kind=kind_noahmp), allocatable, dimension(:) :: SoilLiqWaterTmp  ! temporary glacier liquid water content [m3/m3]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilIceTmp       ! temporary glacier ice content [m3/m3]
++    real(kind=kind_noahmp), dimension(1:4) :: SoilLiqWaterTmp  ! temporary glacier liquid water content [m3/m3]
+     integer :: soa_icol_
+ 
+ ! --------------------------------------------------------------------
+@@ -73,8 +79,6 @@
+ ! ----------------------------------------------------------------------
+ 
+     ! initialize
+-    if (.not. allocated(SoilIceTmp)     ) allocate(SoilIceTmp     (1:NumSoilLayer))
+-    if (.not. allocated(SoilLiqWaterTmp)) allocate(SoilLiqWaterTmp(1:NumSoilLayer))
+     SoilIceTmp         = 0.0
+     SoilLiqWaterTmp    = 0.0
+     GlacierExcessFlow  = 0.0
+@@ -149,12 +153,11 @@
+     endif
+ 
+     if ( maxval(SoilIce(soa_icol_, :)) < 0.0001 ) then
+-       write(*,*) "GLACIER HAS MELTED AT: ", GridIndexI, GridIndexJ, " ARE YOU SURE THIS SHOULD BE A GLACIER POINT?"
++       call NoahmpStatusSet(column_status, NOAHMP_WARN_GLACIER_MELTED, &
++         NOAHMP_STATUS_WARNING, NOAHMP_STAGE_BALANCE, GridIndexI, GridIndexJ, &
++         maxval(SoilIce(soa_icol_, :)), SnowWaterEquiv)
+     endif
+ 
+-    ! deallocate local arrays to avoid memory leaks
+-    deallocate(SoilIceTmp     )
+-    deallocate(SoilLiqWaterTmp)
+  
+     end associate
+ 

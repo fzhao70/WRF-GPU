@@ -252,3 +252,31 @@ no frozen soil, no glacier columns): opt_snf 2-5 and opt_gla 2 are inert there, 
 
 Stages 07-09 are in production `7f5b7c88` (2026-10-01): B10 `65f32017` + these sources, byte identical to `65f32017`
 on the 5 km water case and on land with default options (`diagnostics/phase20_noahmp_runoff_20260929/records/install_7f5b7c88.txt`).
+
+## 10 - urban and glacier columns on the GPU (phase 22)
+
+`10_urban_glacier_on_gpu.patch`. Applies on top of 09 with `--fuzz=0 -p0`; 31 Noah-MP files (the `phys/Makefile`
+dependency lines of the same change are committed in the repository, not carried here). Before it,
+`NoahmpGpuCapable` refused the GPU path for any tile with an urban (USGS 1) or glacier (USGS 24) column, and that rank
+ran all its land columns through the host loop (half-land coastal case 5-12x slower). Restores urban VegType/FlagUrban,
+SoilHeatCapacity and urban soil-moisture limits in the GPU in-transfers; glacier dispatch (IndicatorIceSfc, 263.15 K cap,
+NoahmpMainGlacier); 35 glacier routines `routine seq`; payload fields; removes the four rejections. Track
+`diagnostics/coast_land_perf_20261002/tracks/URBAN`, binary cdec3cf4. Gates: ocean and coastal-without-urban byte
+identical to faa3ab67; coastal and glacier repeats identical; step 1 GPU urban vs host fallback TSK 0 ULP, HFX <= 4 ULP;
+glacier identical (`diagnostics/coast_land_perf_20261002/RESULT.md`).
+
+## 11 - land driver costs and no device malloc (phase 22)
+
+`11_land_driver_and_no_device_malloc.patch`. Applies on top of 10; 5 files.
+- `NoahmpGpuDriverMod.F90` (03_percol_cost v2, runtime mask `WRF_P22_OPT`, default 31 = all on): skip
+  `NoahmpGpuUpdateRequiredOutputs` on the device-input path (whole-domain `update self` prefetches that the output-map
+  kernel faulted back, ~27 ms/step on every rank with land at 1 km); status reset/scan, XLAT/IVGTYP/ISLTYP cache check and
+  the XLAND/XICE mask check on the device; skip the duplicate `NoahmpGpuResetTileAccumulators`.
+- `GpuWaterMainMod.F90`, `GpuSoilWaterTranspirationMod.F90`, `GpuWaterMainGlacierMod.F90`, `GpuSurfaceAlbedoGlacierMod.F90`:
+  strided array-section statements on the SoA arrays rewritten as explicit loops. In `routine seq` code nvfortran built a
+  device-heap temporary (malloc/free) per column per call; device malloc serializes on a GPU-wide lock. Column kernel
+  118.6 -> 8.1 ms for 123k columns on one A100. The companion repository change `phys/module_sf_noahlsm.F` (TRANSP
+  `GX(NROOT)` -> `GX(NSOLD)`) removes the last device malloc: the installed device code has none (nvdisasm).
+Gates: byte identical to cdec3cf4 on ocean, coastal, glacier and Noah LSM (sf_surface_physics 2) cases, repeats identical.
+Coastal case: 1 km 8 A100 0.3905 -> 0.2253 s/step (1.82x 8 CPU nodes), land penalty +56..80% -> +3.5..5.4%.
+Record: `diagnostics/phase22_land_performance_20261003/PHASE22.md`, `06_combined/RESULT.md`.

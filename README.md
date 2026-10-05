@@ -33,6 +33,21 @@ of this file.
 
 #### Performance: GPU vs CPU (2026-10-02, phase 21 kernel fusion + radiation)  ####
 
+**2026-10-04 update: production is now `806196dd`** = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on
+the GPU; land driver costs; no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. Byte identical to `b526870f` on
+the all-ocean case (5 km 7-day 43/43, job 7711658), so the ocean tables below are unchanged. On a half-land coastal case
+(29.5N 91.5W, same grids and dates; `diagnostics/phase22_land_performance_20261003/`) the GPU land penalty fell from
++56..80% to +3.5..5.4% (5 km coastal 7-day byte identical to the tested build, job 7711659):
+
+| coastal case | before (cdec3cf4) | `806196dd` | GPU vs CPU (WRF 4.8.0 ifort) |
+|---|---:|---:|---|
+| 5 km, 4 A100 vs 1 CPU node | 0.1127 s | 0.0759 s | 1.90x -> **2.83x** |
+| 2.5 km, 4 A100 vs 2 CPU nodes | 0.2381 s | 0.1465 s | 1.84x -> **2.99x** |
+| 1 km, 4 A100 vs 8 CPU nodes | 0.6969 s | 0.4003 s | 0.59x -> **1.03x** |
+| 1 km, 8 A100 vs 8 CPU nodes | 0.3905 s | 0.2253 s | 1.05x -> **1.82x** |
+
+(Timings measured on the byte-identical tested build d87a3cd0, jobs 7706144-7706147.)
+
 Production binary `b526870f` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection, 64-bit quilt output, phase 21
 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096; timings from the byte-identical tested build faa3ab67), 4 x A100 40 GB
 per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CPU nodes (128 cores,
@@ -152,7 +167,7 @@ Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–09, all in production `b526870f`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–11, all in production `806196dd`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to

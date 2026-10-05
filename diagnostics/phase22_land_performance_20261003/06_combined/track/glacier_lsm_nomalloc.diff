@@ -1,0 +1,73 @@
+--- orig_glacier_lsm/phys/noahmp/src/GpuWaterMainGlacierMod.F90	2026-10-02 17:01:21.000000000 -0600
++++ tree/WRFV4.8.0/phys/noahmp/src/GpuWaterMainGlacierMod.F90	2026-10-04 10:28:13.000000000 -0600
+@@ -39,6 +39,7 @@
+     real(kind=kind_noahmp), dimension(1:4) :: SoilIceTmp       ! temporary glacier ice content [m3/m3]
+     real(kind=kind_noahmp), dimension(1:4) :: SoilLiqWaterTmp  ! temporary glacier liquid water content [m3/m3]
+     integer :: soa_icol_
++    integer :: nmp_k
+ 
+ ! --------------------------------------------------------------------
+     soa_icol_ = noahmp%config%domain%ColumnIndex
+@@ -87,7 +88,10 @@
+     SnowDepthIncr      = 0.0
+ 
+     ! prepare for water process
+-    SoilIce(soa_icol_, :)         = max(0.0, SoilMoisture(soa_icol_, :)-SoilLiqWater(soa_icol_, :))
++    ! phase22/06: explicit loop; the strided-section expression made a device-heap temporary (malloc/free)
++    do nmp_k = lbound(SoilIce,2), ubound(SoilIce,2)
++       SoilIce(soa_icol_, nmp_k) = max(0.0, SoilMoisture(soa_icol_, nmp_k)-SoilLiqWater(soa_icol_, nmp_k))
++    enddo
+     SoilIceTmp         = SoilIce(soa_icol_, :)
+     SoilLiqWaterTmp    = SoilLiqWater(soa_icol_, :)      
+     SnowWaterEquivPrev = SnowWaterEquiv
+@@ -135,7 +139,10 @@
+     elseif ( OptGlacierTreatment == 2 ) then
+        SoilIce(soa_icol_, :) = 1.0
+     endif
+-    SoilLiqWater(soa_icol_, :) = 1.0 - SoilIce(soa_icol_, :)
++    ! phase22/06: explicit loop; the strided-section expression made a device-heap temporary (malloc/free)
++    do nmp_k = lbound(SoilLiqWater,2), ubound(SoilLiqWater,2)
++       SoilLiqWater(soa_icol_, nmp_k) = 1.0 - SoilIce(soa_icol_, nmp_k)
++    enddo
+ 
+     ! use RunoffSubsurface as a water balancer, GlacierExcessFlow is snow that disappears, WatReplaceSublim is
+     ! water from below that replaces glacier loss
+--- orig_glacier_lsm/phys/noahmp/src/GpuSurfaceAlbedoGlacierMod.F90	2026-10-02 17:01:17.000000000 -0600
++++ tree/WRFV4.8.0/phys/noahmp/src/GpuSurfaceAlbedoGlacierMod.F90	2026-10-04 10:28:13.000000000 -0600
+@@ -31,6 +31,7 @@
+ ! local variable
+     integer                          :: IndBand       ! solar band index
+     integer :: soa_icol_
++    integer :: nmp_k
+ 
+ ! --------------------------------------------------------------------
+     soa_icol_ = noahmp%config%domain%ColumnIndex
+@@ -71,8 +72,13 @@
+        call GroundAlbedoGlacier(noahmp)
+ 
+        ! surface albedo
+-       AlbedoSfcDir(soa_icol_, :) = AlbedoGrdDir(soa_icol_, :)
+-       AlbedoSfcDif(soa_icol_, :) = AlbedoGrdDif(soa_icol_, :)
++       ! phase22/06: explicit loops; the strided-section copies made device-heap temporaries (malloc/free)
++       do nmp_k = lbound(AlbedoSfcDir,2), ubound(AlbedoSfcDir,2)
++          AlbedoSfcDir(soa_icol_, nmp_k) = AlbedoGrdDir(soa_icol_, nmp_k)
++       enddo
++       do nmp_k = lbound(AlbedoSfcDif,2), ubound(AlbedoSfcDif,2)
++          AlbedoSfcDif(soa_icol_, nmp_k) = AlbedoGrdDif(soa_icol_, nmp_k)
++       enddo
+ 
+     endif  ! CosSolarZenithAngle > 0
+ 
+--- orig_glacier_lsm/phys/module_sf_noahlsm.F	2026-08-24 19:16:02.000000000 -0600
++++ tree/WRFV4.8.0/phys/module_sf_noahlsm.F	2026-10-04 10:28:13.000000000 -0600
+@@ -4541,7 +4541,9 @@
+       REAL     ETP1
+       REAL     ETP1A
+ !.....REAL PART(NSOIL)
+-      REAL     GX (NROOT)
++!  phase22/06: was GX (NROOT), a run-time-sized automatic = device-heap malloc per call (NSOLD rule above;
++!  NROOT <= NSOIL <= NSOLD is checked in REDPRM / SFLX).
++      REAL     GX (NSOLD)
+       REAL     PC
+       REAL     Q2
+       REAL     RTDIS (NSOIL)

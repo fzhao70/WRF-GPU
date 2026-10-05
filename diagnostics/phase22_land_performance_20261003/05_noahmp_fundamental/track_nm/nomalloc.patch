@@ -1,0 +1,66 @@
+--- ../track/tree/WRFV4.8.0/phys/noahmp/src/GpuWaterMainMod.F90	2026-09-05 14:57:59.000000000 -0600
++++ tree/WRFV4.8.0/phys/noahmp/src/GpuWaterMainMod.F90	2026-10-04 00:22:24.000000000 -0600
+@@ -38,6 +38,7 @@
+ ! local variable
+     integer                          :: LoopInd      ! loop index
+     integer :: soa_icol_
++    integer :: nmp_k
+ 
+ ! --------------------------------------------------------------------
+     soa_icol_ = noahmp%config%domain%ColumnIndex
+@@ -112,7 +113,10 @@
+     TileDrain          = 0.0
+ 
+     ! prepare for water process
+-    SoilIce(soa_icol_, :)         = max(0.0, SoilMoisture(soa_icol_, :)-SoilLiqWater(soa_icol_, :))
++    ! phase22/05: explicit loop; the strided-section expression made a device-heap temporary (malloc/free)
++    do nmp_k = lbound(SoilIce,2), ubound(SoilIce,2)
++       SoilIce(soa_icol_, nmp_k) = max(0.0, SoilMoisture(soa_icol_, nmp_k)-SoilLiqWater(soa_icol_, nmp_k))
++    enddo
+     SnowWaterEquivPrev = SnowWaterEquiv
+     ! compute soil/snow surface evap/dew rate based on energy flux
+     VaporizeGrd        = max(HeatLatentGrd/LatHeatVapGrd, 0.0)       ! positive part of ground latent heat; Barlage change to ground v3.6
+@@ -177,7 +181,9 @@
+     ! calculate soil process only at soil timestep
+     SoilSfcInflowAcc     = SoilSfcInflowAcc     + SoilSfcInflow
+     EvapSoilSfcLiqAcc    = EvapSoilSfcLiqAcc    + EvapSoilSfcLiq
+-    TranspWatLossSoilAcc(soa_icol_, :) = TranspWatLossSoilAcc(soa_icol_, :) + TranspWatLossSoil(soa_icol_, :)
++    do nmp_k = lbound(TranspWatLossSoilAcc,2), ubound(TranspWatLossSoilAcc,2)
++       TranspWatLossSoilAcc(soa_icol_, nmp_k) = TranspWatLossSoilAcc(soa_icol_, nmp_k) + TranspWatLossSoil(soa_icol_, nmp_k)
++    enddo
+ 
+     ! start soil water processes
+     if ( FlagSoilProcess .eqv. .true. ) then
+@@ -190,7 +196,9 @@
+        ! compute mean water flux during soil timestep
+        SoilSfcInflowMean     = SoilSfcInflowAcc / NumSoilTimeStep
+        EvapSoilSfcLiqMean    = EvapSoilSfcLiqAcc / NumSoilTimeStep
+-       TranspWatLossSoilMean(soa_icol_, :) = TranspWatLossSoilAcc(soa_icol_, :) / NumSoilTimeStep
++       do nmp_k = lbound(TranspWatLossSoilMean,2), ubound(TranspWatLossSoilMean,2)
++          TranspWatLossSoilMean(soa_icol_, nmp_k) = TranspWatLossSoilAcc(soa_icol_, nmp_k) / NumSoilTimeStep
++       enddo
+ 
+        ! lake/soil water balances
+        if ( SurfaceType == 2 ) then   ! lake
+--- ../track/tree/WRFV4.8.0/phys/noahmp/src/GpuSoilWaterTranspirationMod.F90	2026-09-05 14:57:59.000000000 -0600
++++ tree/WRFV4.8.0/phys/noahmp/src/GpuSoilWaterTranspirationMod.F90	2026-10-04 00:22:24.000000000 -0600
+@@ -33,6 +33,7 @@
+     real(kind=kind_noahmp)           :: SoilWetFac    ! temporary variable
+     real(kind=kind_noahmp)           :: MinThr        ! minimum threshold to prevent divided by zero
+     integer :: soa_icol_
++    integer :: nmp_k
+ 
+ ! --------------------------------------------------------------------
+     soa_icol_ = noahmp%config%domain%ColumnIndex
+@@ -87,7 +88,10 @@
+        enddo
+ 
+        SoilTranspFacAcc = max(MinThr, SoilTranspFacAcc)
+-       SoilTranspFac(soa_icol_, 1:NumSoilLayerRoot) = SoilTranspFac(soa_icol_, 1:NumSoilLayerRoot) / SoilTranspFacAcc
++       ! phase22/05: explicit loop; the strided-section expression made a device-heap temporary (malloc/free)
++       do nmp_k = 1, NumSoilLayerRoot
++          SoilTranspFac(soa_icol_, nmp_k) = SoilTranspFac(soa_icol_, nmp_k) / SoilTranspFacAcc
++       enddo
+     endif
+ 
+     end associate

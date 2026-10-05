@@ -169,8 +169,14 @@ Predicted by the fit for strip layouts (before their halo cost): 1 km 8 A100 8x1
 
 | folder | item | status |
 |---|---|---|
-| `01_decomp/` | layout A/B, coast and ocean, same binary cdec3cf4, palindrome (`ab.pbs`) | jobs 7705332 (1 km 8 A100 4x2/8x1), 7705333 (1 km 4 A100 2x2/4x1), 7705334 (2.5 km), 7705335 (5 km) |
-| `02_profile/` | nsys on busiest + ocean rank, coast and ocean (`prof.pbs`, `rank_nsys.sh`) | jobs 7705336 (1 km 8 A100 ranks 4, 1), 7705337 (5 km ranks 2, 1) |
-| `03_percol_cost/` | WRF-side per-column cost (host loops, status, transfers, launch knobs) | agent |
-| `04_column_balance/` | cross-rank land-column redistribution / uneven decomposition | agent (design first, prototype if >= 10%) |
-| `05_noahmp_fundamental/` | Noah-MP kernel redesign research (ncu on standalone harness, stage kernels, divergence sorting, scratch) | agent |
+| `01_decomp/` | layout A/B, coast and ocean, same binary cdec3cf4, palindrome (`ab.pbs`) | DONE (`01_decomp/RESULT.md`): strips cut the coastal step -10.2% (1 km 8 A100 8x1), -11.6% (1 km 4 A100 4x1), -6.0% (2.5 km), -7.1% (5 km); ocean -1.4..+1.7%. 8x1 + v2 driver: 0.29452 s (-24.2% vs cdec3cf4 4x2, 1.40x CPU; job 7705772) |
+| `02_profile/` | nsys on busiest + ocean rank, coast and ocean (`prof.pbs`, `rank_nsys.sh`) | DONE (`02_profile/RESULT.md`, jobs 7705714/7705715): 1 km busiest rank +146.7 ms/step = Noah-MP kernel 118.9 + output-map faults 26.5 (paid by every rank with any land) + 1.3 other; weather adds ~1 ms |
+| `03_percol_cost/` | WRF-side per-column cost (host loops, status, transfers, launch knobs) | DONE (`03_percol_cost/RESULT.md`): driver v2 **b1b8a059**, byte identical to cdec3cf4 (ocean, coast, glacier, repeat); coastal -13.0% (5 km, 7705677), -13.9% (1 km 8 A100, 7705678); main item = skip `UpdateRequiredOutputs` (whole-domain prefetches, ~49 ms/step at 1 km). Remaining penalty = column kernel (~0.94 us/land column). Not a carrier stage; 7-day not run |
+| `04_column_balance/` | cross-rank land-column redistribution / uneven decomposition | DONE (`04_column_balance/DESIGN.md`, `RESULT.md`): ship Noah-MP column inputs/outputs (952 B in / 820 B out per column) to helper ranks each step, `WRF_NOAHMP_BALANCE=1/2`; binary 7ce28c74 (on cdec3cf4), byte identical (coast/ocean 5 km wrfout+wrfrst, 1 km 8 A100 10 steps); 1 km 8 A100 -10.7% (count plan) / -11.4% (cost plan), 5 km -5.8%, 1 km 4 A100 -12.4%. Uneven decomposition (`lats_to_mic`) loses (+1.1..+1.6% at 1 km). Not combined with the 03 v2 driver yet; 7-day not run |
+| `05_noahmp_fundamental/` | Noah-MP kernel redesign research | REPORT.md: kernel serialized on device malloc/free from strided array-section temporaries in GpuWaterMainMod / GpuSoilWaterTranspirationMod (SASS-confirmed); water stage = 70% of kernel; sort/split/regcap measured null. Fix D1 (`track_nm/nomalloc.patch`, ~15 lines): column kernel 38.7 -> 4.0 ms (5 km), 118.6 -> 8.1 ms (2.5 km, 123k columns), byte identical (job 7706015). Glacier and Noah LSM still have the pattern |
+| `06_combined/` | 03 v2 driver + 05 D1 in one tree | DONE (`06_combined/RESULT.md`): **d87a3cd0**, byte identical to cdec3cf4 (ocean, coast, glacier, repeat; 7706143); coastal **-42.3%** 1 km 8 A100 (0.3905 -> 0.2253 s, **1.82x CPU**), -42.6% 1 km 4 A100, -38.5% 2.5 km, -32.7% 5 km; land penalty now +3.5..+5.4%. Strips/balancing no longer needed. Glacier + Noah LSM malloc sites fixed: **43503389**, zero device malloc/free in the whole binary, byte identical to d87a3cd0 (ocean, coast, glacier, Noah LSM; 7708705). Strips re-measured on d87a3cd0: coast 0.0/-0.2%, ocean +1.1/+1.3% -> not used. Open: carrier stage, 7-day, install |
+
+## 12. Installed (2026-10-04)
+
+Production `806196dd` (`INSTALL_806196dd.md`): b526870f + carrier stages 10-11 + `phys/Makefile` + `phys/module_sf_noahlsm.F`.
+Byte identical to the tested build; 5 km ocean 7-day 43/43, 5 km coastal 7-day 37/37. Staged in all 11 arms.

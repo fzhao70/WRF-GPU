@@ -1,0 +1,8 @@
+RESULT coast base     r1  steps  27  mean 0.11383  ordinary 0.09412  radiation 0.27151 (3)
+RESULT coast new      r1  steps  27  mean 0.09891  ordinary 0.07900  radiation 0.25817 (3)
+RESULT coast o1       r1  steps  27  mean 0.10099  ordinary 0.08122  radiation 0.25916 (3)
+RESULT coast o14      r1  steps  27  mean 0.11123  ordinary 0.09161  radiation 0.26812 (3)
+RESULT coast o14      r2  steps  27  mean 0.11095  ordinary 0.09133  radiation 0.26789 (3)
+RESULT coast o1       r2  steps  27  mean 0.10016  ordinary 0.08037  radiation 0.25847 (3)
+RESULT coast new      r2  steps  27  mean 0.09788  ordinary 0.07798  radiation 0.25708 (3)
+RESULT coast base     r2  steps  27  mean 0.11330  ordinary 0.09341  radiation 0.27244 (3)

@@ -1,0 +1,54 @@
+#!/bin/bash
+#PBS -N p22_05_proto
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=2:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental/logs/proto_run.pbs.log
+# Phase 22/05 prototype runs: one wrf.exe process per A100 (nproc 1x1, no quilting), coastal case.
+#   GPU 0: 5 km (30,772 land columns), GPU 1: 2.5 km (123,410 land columns); configs run in sequence on each GPU.
+# CONFIGS = space-separated list of NAME:ENVSPEC, ENVSPEC = comma-separated VAR=VAL (e.g. sort1:NMP_SORT=1).
+# BINS    = optional NAME=path pairs for binaries; a config may select one with BIN=<name> in its ENVSPEC.
+# Every run: NMP_TIME=1 (per-step Noah-MP kernel times), wrfout with frames at 0 and at the end (correctness).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0; W=$ROOT/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental
+DEFBIN=${DEFBIN:-$W/track/bin/instr/wrf.exe}; MIN=${MIN:-6}
+CFG=${CFG:?}; source $CFG; CONFIGS=${CONFIGS:?}; GRIDS=${GRIDS:-"coast_5km:0 coast_2.5km:1"}; DEFBIN=${DEFBIN:-$W/track/bin/instr/wrf.exe}
+source $ROOT/real_case_coast_5km_derecho_4a100/environment.sh
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=1 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+hostname; nvidia-smi --query-gpu=index,name,uuid --format=csv,noheader
+J=$W/runs/proto.$PBS_JOBID; mkdir -p $J; echo "CONFIGS=$CONFIGS" > $J/configs.txt; echo "BINS=${BINS:-}" >> $J/configs.txt
+binpath () { local n=$1 p; for p in ${BINS:-}; do [[ ${p%%=*} == "$n" ]] && { echo "${p#*=}"; return; }; done; echo "$DEFBIN"; }
+grid () {
+  local g=$1 gpu=$2 CASE=$ROOT/real_case_${1}_derecho_4a100 cfg name spec kv b
+  [[ -d $CASE ]] || CASE=$ROOT/real_case_coast_${1}_derecho_4a100
+  for cfg in $CONFIGS; do
+    name=${cfg%%:*}; spec=${cfg#*:}
+    local D=$J/${g}_$name; mkdir -p $D/tmp; cd $D
+    for f in $CASE/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+    sed -e "s/^ run_minutes .*/ run_minutes                         = $MIN,/" \
+        -e "s/^ history_interval .*/ history_interval                    = ${HIST:-$MIN}, $MIN, $MIN, $MIN,/" \
+        -e "s/^ frames_per_outfile .*/ frames_per_outfile                  = 100, 1, 1, 1,/" \
+        -e "s/^ restart_interval .*/ restart_interval                    = ${RST:-14400},/" \
+        -e 's/^ *nio_tasks_per_group *=.*/ nio_tasks_per_group = 0,/' -e 's/^ *nio_groups *=.*/ nio_groups = 1,/' \
+        -e 's/^ nproc_x .*/ nproc_x                             = 1,/' -e 's/^ nproc_y .*/ nproc_y                             = 1,/' \
+        $CASE/namelist.input > namelist.input
+    b=$(binpath default)
+    ( export CUDA_VISIBLE_DEVICES=$gpu TMPDIR=$D/tmp TMP=$D/tmp TEMP=$D/tmp CUDA_CACHE_PATH=$D/tmp/cc NMP_TIME=1
+      for kv in ${spec//,/ }; do [[ -z $kv || $kv == none ]] && continue
+        if [[ ${kv%%=*} == BIN ]]; then b=$(binpath ${kv#*=}); else export "$kv"; fi; done
+      cp $b wrf.exe; sha256sum wrf.exe > sha.txt; env | grep '^NMP_' | sort > env.txt
+      t0=$(date +%s.%N); ./wrf.exe > wrf.log 2>&1; t1=$(date +%s.%N)
+      echo "wall $(echo "$t1 - $t0" | bc)" > wall.txt )
+    grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "$g $name FAILED"; tail -5 rsl.error.0000; }
+    grep 'Timing for main' rsl.error.0000 | awk '{print $(NF-2)}' > steps.txt
+    for f in rsl.out.0000 rsl.error.0000 wrf.log; do grep 'NMP_' $f > nmp.txt 2>/dev/null && break; done
+    echo "$g $name $(cat env.txt | tr '\n' ' ') steps=$(wc -l < steps.txt) $(head -c 16 sha.txt)"
+  done
+}
+for gg in $GRIDS; do grid ${gg%%:*} ${gg#*:} > $J/log_${gg%%:*}.txt 2>&1 & done
+wait
+cat $J/log_*.txt
+echo "JOB END $(date)"

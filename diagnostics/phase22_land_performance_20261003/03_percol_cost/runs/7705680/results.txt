@@ -1,0 +1,1 @@
+RESULT coast prof2    r1  steps 147  mean 0.33470  ordinary 0.30694  radiation 1.66736 (3)

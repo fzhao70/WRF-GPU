@@ -1,0 +1,3 @@
+base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin |
+new  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/03_percol_cost/track/bin |
+o15  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/03_percol_cost/track/bin | WRF_P22_OPT=15

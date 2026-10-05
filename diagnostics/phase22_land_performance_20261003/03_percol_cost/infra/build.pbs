@@ -1,0 +1,46 @@
+#!/bin/bash
+#PBS -N p22_03_build
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+# Phase 22 item 3: incremental single-core build of one of this folder's trees (copies of tracks/URBAN = cdec3cf4 source).
+#   qsub -v TREE=track|prof[,PROFILE=1][,TOUCH="relative/file ..."] -o <log> infra/build.pbs
+# PROFILE=1 builds with -DNOAHMP_PROFILE (configure.wrf NOAHMP_PROFILE ?= 0). Writes only under 03_percol_cost/<TREE>/.
+set -euo pipefail
+P=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/03_percol_cost
+: "${TREE:?}"
+M="$P/$TREE"; B="$M/tree/WRFV4.8.0"; OUT="$M/bin"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'Submit with qsub.' >&2; exit 1; }
+mkdir -p "$OUT"; LOG="$M/logs/build.${PBS_JOBID%%.*}"; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+echo "tree=$B PROFILE=${PROFILE:-0} TOUCH=${TOUCH:-}"; date; hostname
+source "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh"
+export WRF_SRC_ROOT_DIR="$B" GIT_CEILING_DIRECTORIES="$M/tree"
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR"
+export NOAHMP_PROFILE=${PROFILE:-0}
+cd "$B"
+for f in ${TOUCH:-}; do touch "$f"; done
+rm -f "$OUT/build.ok" main/wrf.exe
+t0=$(date +%s)
+set +e; ./compile -j 1 em_real > "$LOG/compile.log" 2>&1; rc=$?; set -e
+echo "compile rc=$rc after $(( $(date +%s) - t0 )) s"
+if [[ $rc -ne 0 ]] || grep -Eq 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|Error [1-9][0-9]*([[:space:]]|$)|undefined reference|cannot find -l' "$LOG/compile.log"; then
+    grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|Error [1-9]|undefined reference|cannot find' "$LOG/compile.log" | head -40
+    tail -40 "$LOG/compile.log"; echo "BUILD FAILED" >&2; exit 1
+fi
+[[ -s main/wrf.exe ]] || { echo 'wrf.exe not produced' >&2; exit 1; }
+nobj=$(ar t main/libwrflib.a | wc -l); echo "libwrflib.a objects: $nobj"
+[[ $nobj -ge 700 ]] || { echo 'libwrflib.a is short' >&2; exit 1; }
+ldd main/wrf.exe > "$LOG/ldd.txt"; ! grep -q 'not found' "$LOG/ldd.txt" || { echo 'unresolved library'; exit 1; }
+grep -q 'libmpi_nvidia' "$LOG/ldd.txt" || { echo 'not linked to Cray MPICH' >&2; exit 1; }
+grep -q -- '-gpu=cuda12.9,cc80,lineinfo,mem:managed' "$LOG/compile.log" || { echo 'cc80/managed flags absent' >&2; exit 1; }
+if [[ ${PROFILE:-0} == 1 ]]; then grep -q -- '-DNOAHMP_PROFILE' "$LOG/compile.log" || { echo 'NOAHMP_PROFILE not passed' >&2; exit 1; }; fi
+grep -E '\.tmp\.f90 *$' "$LOG/compile.log" | grep -oE '[A-Za-z0-9_]+\.tmp\.f90' | sort -u > "$LOG/recompiled.txt" || true
+echo "recompiled modules: $(wc -l < "$LOG/recompiled.txt")"
+cp -p main/wrf.exe "$OUT/wrf.exe"
+( cd "$OUT" && sha256sum wrf.exe > SHA256SUMS && cat SHA256SUMS )
+printf 'TREE=%s\nPROFILE=%s\nPBS_JOBID=%s\nSHA=%s\nLOG=%s\n' "$TREE" "${PROFILE:-0}" "$PBS_JOBID" "$(awk '{print $1}' "$OUT/SHA256SUMS")" "$LOG" > "$OUT/build.ok"
+echo "BUILD OK: $OUT/wrf.exe"; date

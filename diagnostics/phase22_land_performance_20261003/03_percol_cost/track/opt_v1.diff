@@ -1,0 +1,223 @@
+--- NoahmpGpuDriverMod.F90.cdec3cf4	2026-10-02 16:59:35.000000000 -0600
++++ track/tree/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90	2026-10-03 23:14:39.000000000 -0600
+@@ -974,11 +974,11 @@
+ 
+ module NoahmpGpuDriverMod
+   use NoahmpIOVarType, only : NoahmpIO_type, NoahmpIOdom
+-  use NoahmpGpuCapabilityMod, only : NoahmpGpuSetResident
++  use NoahmpGpuCapabilityMod, only : NoahmpGpuSetResident, NoahmpGpuResident
+   use NoahmpGpuParameterPackMod, only : NoahmpGpuPackParameters, noahmp_c4_parameter_payload_type, &
+     NoahmpC4PayloadEqual, NOAHMP_C4_PACK_OK, kind_noahmp, undefined_real
+   use NoahmpGpuVarType, only : noahmp_type
+-  use NoahmpGpuStatusMod, only : noahmp_status_type, NOAHMP_STATUS_OK
++  use NoahmpGpuStatusMod, only : noahmp_status_type, NOAHMP_STATUS_OK, NOAHMP_STAGE_NONE
+   use NoahmpGpuSoaAllocMod, only : SoaAllocateAll, SoaDeallocateAll
+   use NoahmpGpuConfigSoaVarType, only : config_soa
+   use NoahmpGpuForcingSoaVarType, only : forcing_soa
+@@ -1026,6 +1026,12 @@
+   integer(kind=8), save :: owner = 0
+   real(kind=kind_noahmp), save :: mask_threshold, cached_geometry(7)
+   logical, save :: state_present = .false., config_valid = .false.
++  ! Phase 22 item 3 (03_percol_cost): per-step host work removed from the land path. Runtime mask
++  ! WRF_P22_OPT (default 15 = all on), bits: 1 skip the per-step whole-array update-self of the
++  ! wrapper outputs (mem:managed: a prefetch whose pages the device output map faults back),
++  ! 2 status reset/scan on the device, 4 config-cache check/refill on the device,
++  ! 8 column-list mask check on the device.
++  integer, save :: p22_opt = -1
+ 
+   abstract interface
+     subroutine HostMaskInterface(NoahmpIO)
+@@ -1886,7 +1892,7 @@
+ 
+   subroutine NoahmpBuildColumnList(NoahmpIO)
+     type(NoahmpIO_type), intent(in) :: NoahmpIO
+-    integer :: I, J, c, count_land
++    integer :: I, J, c, count_land, nchanged
+     logical :: changed
+ 
+     changed = .true.
+@@ -1894,12 +1900,24 @@
+       if (owner == loc(NoahmpIO%XLAND) .and. &
+           all(bounds == [NoahmpIO%ITS, NoahmpIO%ITE, NoahmpIO%JTS, NoahmpIO%JTE])) then
+         changed = mask_threshold /= NoahmpIO%XICE_THRESHOLD
++        if (iand(NoahmpGpuP22Opt(), 8) /= 0 .and. NoahmpGpuResident(NoahmpIO)) then
++          ! XLAND/XICE were last written by the device input map; compare there.
++          nchanged = 0
++          !$acc parallel loop collapse(2) gang vector reduction(+:nchanged) present(NoahmpIO, mask_land, mask_ice)
++          do J = NoahmpIO%JTS, NoahmpIO%JTE
++            do I = NoahmpIO%ITS, NoahmpIO%ITE
++              if (mask_land(I,J) /= NoahmpIO%XLAND(I,J) .or. mask_ice(I,J) /= NoahmpIO%XICE(I,J)) nchanged = nchanged + 1
++            end do
++          end do
++          if (nchanged > 0) changed = .true.
++        else
+         do J = NoahmpIO%JTS, NoahmpIO%JTE
+           do I = NoahmpIO%ITS, NoahmpIO%ITE
+             if (mask_land(I,J) /= NoahmpIO%XLAND(I,J)) changed = .true.
+             if (mask_ice(I,J) /= NoahmpIO%XICE(I,J)) changed = .true.
+           end do
+         end do
++        end if
+       end if
+     end if
+     if (.not. changed) return
+@@ -1931,16 +1949,35 @@
+         ColumnList(2,c) = J
+       end do
+     end do
++    !$acc enter data copyin(mask_land, mask_ice)
+   end subroutine NoahmpBuildColumnList
+ 
++  integer function NoahmpGpuP22Opt()
++    character(len=32) :: v
++    integer :: n, ios
++    if (p22_opt < 0) then
++      p22_opt = 15
++      call get_environment_variable('WRF_P22_OPT', v, length=n)
++      if (n > 0) then
++        read(v, *, iostat=ios) p22_opt
++        if (ios /= 0) p22_opt = 15
++      end if
++      write(*,'(a,i0)') 'NOAHMP_P22_OPT=', p22_opt
++    end if
++    NoahmpGpuP22Opt = p22_opt
++  end function NoahmpGpuP22Opt
++
+   subroutine NoahmpGpuRelease()
+     if (state_present) then
+-      !$acc exit data delete(column_state, status, ColumnList, parameters)
++      !$acc exit data delete(column_state, status, ColumnList, parameters, cached_lat, cached_veg, cached_soil)
+       call SoaDeallocateAll()
+       deallocate(column_state, status, cached_lat, cached_veg, cached_soil)
+     end if
+     if (allocated(ColumnList)) deallocate(ColumnList)
+-    if (allocated(mask_land)) deallocate(mask_land, mask_ice)
++    if (allocated(mask_land)) then
++      !$acc exit data delete(mask_land, mask_ice)
++      deallocate(mask_land, mask_ice)
++    end if
+     state_present = .false.
+     config_valid = .false.
+     ncol = 0
+@@ -1957,6 +1994,8 @@
+     integer :: pack_status, c, I, J, its, ite, jts, jte, nsoil
+     integer :: physics_options(7)
+     logical :: replayed, device_inputs
++    logical :: cache_dev, status_dev
++    integer :: nchanged, nbad
+ 
+     device_inputs = .false.
+     if (present(inputs_on_device)) device_inputs = inputs_on_device
+@@ -1990,11 +2029,13 @@
+       return
+     end if
+ 
++    cache_dev = iand(NoahmpGpuP22Opt(), 4) /= 0
++    status_dev = iand(NoahmpGpuP22Opt(), 2) /= 0
+     if (.not. state_present) then
+       allocate(column_state(ncol), status(ncol), cached_lat(ncol), cached_veg(ncol), cached_soil(ncol))
+       call SoaAllocateAll(ncol)
+       parameters = candidate
+-      !$acc enter data create(column_state, status) copyin(ColumnList, parameters)
++      !$acc enter data create(column_state, status, cached_lat, cached_veg, cached_soil) copyin(ColumnList, parameters)
+       state_present = .true.
+       config_valid = .false.
+     else if (.not. NoahmpC4PayloadEqual(candidate, parameters)) then
+@@ -2012,6 +2053,19 @@
+       if (any(geometry /= cached_geometry)) config_valid = .false.
+       if (NoahmpIO%SLOPETYP /= cached_slope) config_valid = .false.
+       if (NoahmpIO%SOIL_UPDATE_STEPS /= cached_steps) config_valid = .false.
++      if (cache_dev) then
++        ! XLAT/IVGTYP/ISLTYP were last written by the device input map; compare there.
++        nchanged = 0
++        !$acc parallel loop gang vector reduction(+:nchanged) private(I, J) &
++        !$acc& present(ColumnList, cached_lat, cached_veg, cached_soil, NoahmpIO)
++        do c = 1, ncol
++          I = ColumnList(1,c)
++          J = ColumnList(2,c)
++          if (cached_lat(c) /= NoahmpIO%XLAT(I,J) .or. cached_veg(c) /= NoahmpIO%IVGTYP(I,J) .or. &
++              cached_soil(c) /= NoahmpIO%ISLTYP(I,J)) nchanged = nchanged + 1
++        end do
++        if (nchanged > 0) config_valid = .false.
++      else
+       do c = 1, ncol
+         I = ColumnList(1,c)
+         J = ColumnList(2,c)
+@@ -2019,11 +2073,26 @@
+         if (cached_veg(c) /= NoahmpIO%IVGTYP(I,J)) config_valid = .false.
+         if (cached_soil(c) /= NoahmpIO%ISLTYP(I,J)) config_valid = .false.
+       end do
++      end if
+     end if
+     cached_geometry = geometry
+     cached_physics_options = physics_options
+     cached_slope = NoahmpIO%SLOPETYP
+     cached_steps = NoahmpIO%SOIL_UPDATE_STEPS
++    if (cache_dev) then
++      ! An unchanged cache needs no refill (the host loop rewrote identical values).
++      if (.not. config_valid) then
++        !$acc parallel loop gang vector private(I, J) &
++        !$acc& present(ColumnList, cached_lat, cached_veg, cached_soil, NoahmpIO)
++        do c = 1, ncol
++          I = ColumnList(1,c)
++          J = ColumnList(2,c)
++          cached_lat(c) = NoahmpIO%XLAT(I,J)
++          cached_veg(c) = NoahmpIO%IVGTYP(I,J)
++          cached_soil(c) = NoahmpIO%ISLTYP(I,J)
++        end do
++      end if
++    else
+     do c = 1, ncol
+       I = ColumnList(1,c)
+       J = ColumnList(2,c)
+@@ -2031,10 +2100,25 @@
+       cached_veg(c) = NoahmpIO%IVGTYP(I,J)
+       cached_soil(c) = NoahmpIO%ISLTYP(I,J)
+     end do
++    end if
++    if (status_dev) then
++      ! Same component values as the default constructor noahmp_status_type().
++      !$acc parallel loop gang vector present(status)
++      do c = 1, ncol
++        status(c)%code = NOAHMP_STATUS_OK
++        status(c)%severity = NOAHMP_STATUS_OK
++        status(c)%stage = NOAHMP_STAGE_NONE
++        status(c)%grid_i = 0
++        status(c)%grid_j = 0
++        status(c)%value1 = 0.0_kind_noahmp
++        status(c)%value2 = 0.0_kind_noahmp
++      end do
++    else
+     ! Clear on the host, once. Neither accelerator routine initializes a
+     ! status derived type (the two-C6-routine compiler defect remains a W5 check).
+     status = noahmp_status_type()
+     !$acc update device(status)
++    end if
+ 
+     call NoahmpGpuResidencyInit(NoahmpIO)
+     call NoahmpGpuUpdateParentScalars(NoahmpIO)
+@@ -2051,10 +2135,22 @@
+       call NoahmpGpuDriverColumn(column_state(c), NoahmpIO, ColumnList(1,c), ColumnList(2,c), status(c), parameters)
+     end do
+     !$acc end parallel loop
+-    !$acc update self(status)
+-    call NoahmpGpuUpdateRequiredOutputs(NoahmpIO)
++    nbad = 1
++    if (status_dev) then
++      nbad = 0
++      !$acc parallel loop gang vector reduction(+:nbad) present(status)
++      do c = 1, ncol
++        if (status(c)%code /= NOAHMP_STATUS_OK .or. status(c)%severity /= NOAHMP_STATUS_OK) nbad = nbad + 1
++      end do
++    end if
++    if (nbad > 0) then
++      !$acc update self(status)
++    end if
++    if (.not. (device_inputs .and. iand(NoahmpGpuP22Opt(), 1) /= 0)) call NoahmpGpuUpdateRequiredOutputs(NoahmpIO)
+ 
+     config_valid = .true.
++    ! A clean device scan (nbad == 0) is the host test below with no failed column: nothing to replay.
++    if (nbad == 0) return
+     ! Exceptional boundary: CPU ForcingVarInTransferMod:66-67 reads this state.
+     if (any(status%code /= NOAHMP_STATUS_OK) .or. any(status%severity /= NOAHMP_STATUS_OK)) then
+       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)

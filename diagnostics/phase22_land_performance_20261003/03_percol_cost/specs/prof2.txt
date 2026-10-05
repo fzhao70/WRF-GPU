@@ -1,0 +1,1 @@
+prof2 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/03_percol_cost/prof2/bin | WRF_NOAHMP_PROFILE=1

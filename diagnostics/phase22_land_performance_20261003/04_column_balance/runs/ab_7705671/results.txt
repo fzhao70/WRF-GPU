@@ -1,0 +1,8 @@
+RESULT A_r1a    steps  27  mean 0.11305  ordinary 0.09305  radiation 0.27305 (3)
+RESULT B_r1a    steps  27  mean 0.10671  ordinary 0.08697  radiation 0.26464 (3)
+RESULT B_r1b    steps  27  mean 0.10692  ordinary 0.08722  radiation 0.26448 (3)
+RESULT A_r1b    steps  27  mean 0.11260  ordinary 0.09284  radiation 0.27068 (3)
+RESULT A_r2a    steps  27  mean 0.11342  ordinary 0.09374  radiation 0.27085 (3)
+RESULT B_r2a    steps  27  mean 0.10639  ordinary 0.08671  radiation 0.26388 (3)
+RESULT B_r2b    steps  27  mean 0.10659  ordinary 0.08685  radiation 0.26453 (3)
+RESULT A_r2b    steps  27  mean 0.11283  ordinary 0.09310  radiation 0.27066 (3)

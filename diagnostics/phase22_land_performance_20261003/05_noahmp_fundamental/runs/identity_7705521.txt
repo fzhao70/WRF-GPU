@@ -1,0 +1,14 @@
+5km base2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km sort1 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km sort2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km sort3 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km split1 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km split2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+5km sort1split2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km base2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km sort1 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km sort2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km sort3 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km split1 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km split2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+2.5km sort1split2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
