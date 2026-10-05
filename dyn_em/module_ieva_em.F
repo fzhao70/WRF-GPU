@@ -327,7 +327,9 @@ SUBROUTINE WW_SPLIT(wwE, wwI,                         &
 !
 !=========================================================================
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 RETURN
 !$acc wait(1)
 END SUBROUTINE WW_SPLIT

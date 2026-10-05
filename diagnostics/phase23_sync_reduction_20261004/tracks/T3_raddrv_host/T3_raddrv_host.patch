@@ -1,0 +1,34 @@
+--- a/phys/module_surface_driver.F
++++ b/phys/module_surface_driver.F
+@@ -1578,7 +1578,9 @@
+      !$acc enter data create(sfc_u_phytmp)
+    END IF
+ 
+-  q_ref2m = 0.0
++! Phase 23 T3: q_ref2m (ims:ime,maxpatch,jms:jme, a managed automatic array) is read only by the CLM
++! branch; zeroing it on the host every step was ~0.5 ms of GPU idle at 1 km 8 A100.
++  IF ( sf_surface_physics .EQ. CLMSCHEME ) q_ref2m = 0.0
+ !------------------------------------------------------------------
+ !
+ ! stop run if using ssib and fractional seaice=0  (fds 12/2010)
+--- a/dyn_em/module_big_step_utilities_em.F
++++ b/dyn_em/module_big_step_utilities_em.F
+@@ -4942,12 +4942,18 @@
+ !
+ !</DESCRIPTION>
+ 
++      ! Phase 23 T3: on the device, as zero_tend.  The host loop migrated mu_tend/mu_save/mu_tendf
++      ! (GPU-resident managed arrays) to the host and back every RK substep.
++      !$acc parallel loop collapse(2) async(1)
+       DO j = jts, jte
+       DO i = its, ite
+         tendency(i,j) = 0.
+       ENDDO
+       ENDDO
+ 
++      IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
++      !$acc wait(1)
++      END IF
+       END SUBROUTINE zero_tend2d
+ 
+ !-------------------------------------------------------------------------------

@@ -108,12 +108,12 @@
  real(kind=kind_phys),dimension(kts:kte):: qv1d,t1d,p1d,qr1d,qs1d,qg1d,dBZ
  real(kind=kind_phys),dimension(kts:kte):: den1d,qc1d,qi1d,re_qc,re_qi,re_qs
 
- real(kind=kind_phys),allocatable,dimension(:):: rainncv_hv,rain_hv,sr_hv
- real(kind=kind_phys),allocatable,dimension(:):: snowncv_hv,snow_hv
- real(kind=kind_phys),allocatable,dimension(:):: graupelncv_hv,graupel_hv
- real(kind=kind_phys),allocatable,dimension(:,:):: t_hv,den_hv,p_hv,delz_hv
- real(kind=kind_phys),allocatable,dimension(:,:):: qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv
- real(kind=kind_phys),allocatable,dimension(:,:):: re_qc_hv,re_qi_hv,re_qs_hv
+ real(kind=kind_phys),allocatable,dimension(:),save:: rainncv_hv,rain_hv,sr_hv
+ real(kind=kind_phys),allocatable,dimension(:),save:: snowncv_hv,snow_hv
+ real(kind=kind_phys),allocatable,dimension(:),save:: graupelncv_hv,graupel_hv
+ real(kind=kind_phys),allocatable,dimension(:,:),save:: t_hv,den_hv,p_hv,delz_hv
+ real(kind=kind_phys),allocatable,dimension(:,:),save:: qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv
+ real(kind=kind_phys),allocatable,dimension(:,:),save:: re_qc_hv,re_qi_hv,re_qs_hv
 
 !-----------------------------------------------------------------------------------------------------------------
 
@@ -132,23 +132,41 @@
  njchunk = (nj+nchunk-1)/nchunk
  ncolc = ni*njchunk
 
- j_chunk_loop: do jstart = jts,jte,njchunk
-
-    jend = min(jstart+njchunk-1,jte)
-    ncol = ni*(jend-jstart+1)
-
+!--- GPU port (async): the chunk kernels run on queue 1 and the host does not wait between chunks, so
+!    the chunk buffers (all of size ncolc, the same for every chunk) are persistent (save): allocated at
+!    the first call and reused by every chunk and call, never freed while kernels are queued.  Every
+!    element a chunk reads is written by that chunk first, so reusing the buffers changes no value.
+ if(allocated(t_hv)) then
+    if(size(t_hv,1) /= ncolc .or. lbound(t_hv,2) /= kts .or. ubound(t_hv,2) /= kte) then
+!$acc wait(1)
+       deallocate(rain_hv,rainncv_hv,sr_hv,snow_hv,snowncv_hv,graupel_hv,graupelncv_hv)
+       deallocate(t_hv,den_hv,p_hv,delz_hv,qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv)
+       if(allocated(re_qc_hv)) deallocate(re_qc_hv,re_qi_hv,re_qs_hv)
+    endif
+ endif
+ if(.not. allocated(t_hv)) then
     allocate(rain_hv(ncolc),rainncv_hv(ncolc),sr_hv(ncolc))
     allocate(snow_hv(ncolc),snowncv_hv(ncolc))
     allocate(graupel_hv(ncolc),graupelncv_hv(ncolc))
     allocate(t_hv(ncolc,kts:kte),den_hv(ncolc,kts:kte),p_hv(ncolc,kts:kte),delz_hv(ncolc,kts:kte))
     allocate(qv_hv(ncolc,kts:kte),qc_hv(ncolc,kts:kte),qi_hv(ncolc,kts:kte))
     allocate(qr_hv(ncolc,kts:kte),qs_hv(ncolc,kts:kte),qg_hv(ncolc,kts:kte))
+ endif
+ if(do_microp_re .and. .not. allocated(re_qc_hv)) then
+    allocate(re_qc_hv(ncolc,kts:kte),re_qi_hv(ncolc,kts:kte),re_qs_hv(ncolc,kts:kte))
+ endif
 #if(WRF_CHEM == 1)
-    allocate(rainprod_hv(ncolc,kts:kte),evapprod_hv(ncolc,kts:kte))
+ allocate(rainprod_hv(ncolc,kts:kte),evapprod_hv(ncolc,kts:kte))
 #endif
 
+ j_chunk_loop: do jstart = jts,jte,njchunk
+
+    jend = min(jstart+njchunk-1,jte)
+    ncol = ni*(jend-jstart+1)
+
+
 !--- pack (i,j) -> flat column index, on the device:
-!$acc parallel loop gang vector collapse(3) private(ic)
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
     do j = jstart,jend
        do k = kts,kte
           do i = its,ite
@@ -166,7 +184,7 @@
           enddo
        enddo
     enddo
-!$acc parallel loop gang vector collapse(2)
+!$acc parallel loop gang vector collapse(2) async(1)
     do k = kts,kte
        do ic = ncol+1,ncolc
           den_hv(ic,k) = den_hv(ncol,k)
@@ -182,7 +200,7 @@
        enddo
     enddo
 
-!$acc parallel loop gang vector collapse(2) private(ic)
+!$acc parallel loop gang vector collapse(2) private(ic) async(1)
     do j = jstart,jend
        do i = its,ite
           ic = (j-jstart)*ni + (i-its+1)
@@ -191,7 +209,7 @@
           if(l_graupel) graupel_hv(ic) = graupel(i,j)
        enddo
     enddo
-!$acc parallel loop gang vector
+!$acc parallel loop gang vector async(1)
     do ic = ncol+1,ncolc
        rain_hv(ic) = rain_hv(ncol)
        if(l_snow)    snow_hv(ic)    = snow_hv(ncol)
@@ -212,7 +230,7 @@
                     )
 
 !--- unpack, on the device:
-!$acc parallel loop gang vector collapse(3) private(ic)
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
     do j = jstart,jend
        do k = kts,kte
           do i = its,ite
@@ -228,7 +246,7 @@
        enddo
     enddo
 
-!$acc parallel loop gang vector collapse(2) private(ic)
+!$acc parallel loop gang vector collapse(2) private(ic) async(1)
     do j = jstart,jend
        do i = its,ite
           ic = (j-jstart)*ni + (i-its+1)
@@ -274,8 +292,7 @@
 !    re_cloud/re_ice/re_snow untouched, so the whole block is skipped in that case
 !    (this is what avoids dragging the slab arrays back to the host every step).
      if(do_microp_re) then
-        allocate(re_qc_hv(ncolc,kts:kte),re_qi_hv(ncolc,kts:kte),re_qs_hv(ncolc,kts:kte))
-!$acc parallel loop gang vector collapse(3) private(ic)
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
         do j = jstart,jend
         do k = kts,kte
            do i = its,ite
@@ -287,7 +304,7 @@
            enddo
         enddo
         enddo
-!$acc parallel loop gang vector collapse(2)
+!$acc parallel loop gang vector collapse(2) async(1)
         do k = kts,kte
            do ic = ncol+1,ncolc
               t_hv(ic,k) = t_hv(ncol,k)
@@ -301,7 +318,7 @@
                       re_qc_bg,re_qi_bg,re_qs_bg,re_qc_max,re_qi_max,re_qs_max,re_qc_hv, &
                       re_qi_hv,re_qs_hv,1,ncolc,kts,kte,errmsg,errflg)
 
-!$acc parallel loop gang vector collapse(3) private(ic)
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
         do j = jstart,jend
         do k = kts,kte
            do i = its,ite
@@ -312,16 +329,17 @@
            enddo
         enddo
         enddo
-        deallocate(re_qc_hv,re_qi_hv,re_qs_hv)
      endif
 
-    deallocate(rain_hv,rainncv_hv,sr_hv,snow_hv,snowncv_hv,graupel_hv,graupelncv_hv)
-    deallocate(t_hv,den_hv,p_hv,delz_hv,qv_hv,qc_hv,qi_hv,qr_hv,qs_hv,qg_hv)
-#if(WRF_CHEM == 1)
-    deallocate(rainprod_hv,evapprod_hv)
-#endif
-
  enddo j_chunk_loop
+
+!--- GPU port (async): the one drain of queue 1 for the whole call (all chunks: pack, mp_wsm6_run,
+!    unpack, effective radii), before any host code can read th/q/qc/.../rain.
+!$acc wait(1)
+
+#if(WRF_CHEM == 1)
+ deallocate(rainprod_hv,evapprod_hv)
+#endif
 
 !--- diagnostic radar reflectivity: table-based, still on the host (off the
 !    prognostic path; only executed when diagflag/do_radar_ref request it).

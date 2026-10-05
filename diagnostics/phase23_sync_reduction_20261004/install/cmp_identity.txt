@@ -1,0 +1,10 @@
+gates/7713164/ocean_old vs gates/7713164/ocean_new: frames=4 GATE PASS 
+gates/7713164/coast_old vs gates/7713164/coast_new: frames=4 GATE PASS 
+gates/7713164/coast_new vs gates/7713164/coast_new_rep: frames=4 GATE PASS 
+gates/7713164/glac_old vs gates/7713164/glac_new: frames=4 GATE PASS 
+gates/7713164/noah_old vs gates/7713164/noah_new: frames=4 GATE PASS 
+gates/7713164/noah_new vs gates/7713164/noah_new_rep: frames=4 GATE PASS 
+runs/7713165/ocean_A_r1 vs runs/7713165/ocean_C_r1: frames=2 GATE PASS 
+runs/7713165/ocean_C_r1 vs runs/7713165/ocean_C_r2: frames=2 GATE PASS 
+runs/7713165/coast_A_r1 vs runs/7713165/coast_C_r1: frames=2 GATE PASS 
+runs/7713165/coast_C_r1 vs runs/7713165/coast_C_r2: frames=2 GATE PASS 

@@ -31,19 +31,33 @@ of this file.
 | [README_Current_States.md](README_Current_States.md) | the production binary, its performance and verification, open items |
 | [README.GPU.md](README.GPU.md) | development record: every phase, acceptance rule, Noah-MP option details, upstream defects fixed, records by phase |
 
-#### Performance: GPU vs CPU (production `806196dd`)  ####
+#### Performance: GPU vs CPU (production `46b9c755`)  ####
 
 All-ocean real case, 4 x A100 40 GB per node, radiation on (`radt=5`), adaptive dt, whole-step mean over a 20-min window.
 CPU: Derecho CPU nodes (128 MPI ranks each), pristine WRF 4.8.0 built with ifort, same case, dt and window.
 
 | case | GPU | GPU mean step | CPU | CPU mean step | GPU vs CPU |
 | --- | --- | ---: | --- | ---: | --- |
-| 5 km, 250x250x60 | 4 A100 (1 node) | **0.07259 s** | 1 node | 0.2143 s | **2.95x faster** |
-| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.14231 s** | 2 nodes | 0.43278 s | **3.04x faster** |
-| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.38686 s** | 8 nodes | 0.39676 s | 1.03x faster |
-| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.21849 s** | 8 nodes | 0.39676 s | **1.82x faster** |
+| 5 km, 250x250x60 | 4 A100 (1 node) | **0.06393 s** | 1 node | 0.2143 s | **3.35x faster** |
+| 2.5 km, 500x500x60 | 4 A100 (1 node) | **0.13049 s** | 2 nodes | 0.43278 s | **3.32x faster** |
+| 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.36492 s** | 8 nodes | 0.39676 s | 1.09x faster |
+| 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.20080 s** | 8 nodes | 0.39676 s | **1.98x faster** |
 
 The half-land coastal case and measurement details: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
+
+**Phase 23 (sync reduction, 2026-10-04):** WSM6 on one async queue, dynamics async batches per RK stage,
+`zero_tend2d` on the GPU, no host zeroing of `q_ref2m`, RRTMG SW data movement removed. Byte identical; 7-day
+43/43. Mean s/step, `d87a3cd0` vs the combined binary, ocean / coastal case
+(record: `diagnostics/phase23_sync_reduction_20261004/tracks/C_combined/RESULT.md`; install of `46b9c755`:
+`diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md`).
+
+| case | d87a3cd0 | combined | change | vs CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 1 km 8 A100 ocean | 0.21799 | 0.20061 | −7.97% | 1.98x |
+| 1 km 8 A100 coast | 0.22531 | 0.20813 | −7.63% | 1.97x |
+| 1 km 4 A100 ocean / coast | 0.3871 / 0.4006 | 0.3655 / 0.3784 | −5.6% | 1.09x |
+| 2.5 km 4 A100 ocean / coast | 0.1416 / 0.1462 | 0.1302 / 0.1352 | −8.0% / −7.6% | 3.32x / 3.24x |
+| 5 km 4 A100 ocean / coast | 0.0722 / 0.0758 | 0.0641 / 0.0666 | −11.2% / −12.1% | 3.34x / 3.22x |
 
 #### Choosing GPUs for a grid  ####
 
@@ -143,11 +157,11 @@ Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I
 | --- | --- |
 | EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | tracked in `dyn_em/`, `share/` |
 | Asynchronous dycore and halo unpack (queue 1; the sync queue is merged into it) | tracked in `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
-| Microphysics: Kessler, WSM5, WSM6, WSM7 | tracked, except the WSM6 effectRad change: `patches/physics_mmm_wsm6_effectRad_openacc.patch` |
+| Microphysics: Kessler, WSM5, WSM6, WSM7 | tracked, except the WSM6 `physics_mmm` files: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
 | RRTMG longwave + shortwave, full chain | tracked in `phys/` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | tracked in `phys/` |
 | Slab and Noah LSM | tracked in `phys/` |
-| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–11, all in production `806196dd`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | **submodule `phys/noahmp`**: carried as `patches/noahmp_gpu_port/` (port + stages 01–11, all in production `46b9c755`); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **YSU PBL** | wrapper and scratch pool tracked in `phys/`; the column routine is in **submodule `phys/physics_mmm`**, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/` and `patches/ysu_staged_phase19/` |
 
 `phys/noahmp` and `phys/physics_mmm` are **git submodules**: edits inside them are invisible to

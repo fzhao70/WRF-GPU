@@ -288,6 +288,7 @@ CONTAINS
            IF (ALLOCATED(rbd_rfield)) THEN
               IF (ANY(LBOUND(rbd_rfield) /= (/ its-1, kts, jts-1 /)) .OR. &
                   ANY(UBOUND(rbd_rfield) /= (/ ite+1, kte, jte+1 /))) THEN
+                 !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
                  !$acc exit data delete(rbd_rfield)
                  DEALLOCATE(rbd_rfield)
               END IF
@@ -297,7 +298,7 @@ CONTAINS
               !$acc enter data create(rbd_rfield)
            END IF
 
-           !$acc data present(rbd_rfield)
+           ! T2: "!$acc data present(rbd_rfield)" removed (descriptor upload + stream sync); managed, already present
            CALL mass_weight ( ph , mut , rbd_rfield , c1f, c2f, &
                               ids,ide, jds,jde, kds,kde,    &        ! domain dims
                               ims,ime, jms,jme, kms,kme,    &        ! memory dims
@@ -370,7 +371,7 @@ CONTAINS
                                its-1, ite+1, jts-1,jte+1,kts,kte )  ! dims of first argument
 
         END IF
-   !$acc end data
+   ! T2: "!$acc end data" removed with its data present
    END SUBROUTINE relax_bdy_dry
 !------------------------------------------------------------------------
    SUBROUTINE relax_bdy_scalar ( scalar_tend,                &
@@ -420,6 +421,7 @@ CONTAINS
            IF (ALLOCATED(rbs_rscalar)) THEN
               IF (ANY(LBOUND(rbs_rscalar) /= (/ ims, kms, jms /)) .OR. &
                   ANY(UBOUND(rbs_rscalar) /= (/ ime, kme, jme /))) THEN
+                 !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
                  !$acc exit data delete(rbs_rscalar)
                  DEALLOCATE(rbs_rscalar)
               END IF
@@ -429,7 +431,7 @@ CONTAINS
               !$acc enter data create(rbs_rscalar)
            END IF
 
-           !$acc data present(rbs_rscalar)
+           ! T2: "!$acc data present(rbs_rscalar)" removed (descriptor upload + stream sync); managed, already present
            CALL mass_weight ( scalar , mu , rbs_rscalar, c1h, c2h, &
                               ids,ide, jds,jde, kds,kde,   &          ! domain dims
                               ims,ime, jms,jme, kms,kme,   &          ! memory dims
@@ -447,7 +449,7 @@ CONTAINS
                                its,ite, jts,jte, kts,kte )
 
 
-   !$acc end data
+   ! T2: "!$acc end data" removed with its data present
    END SUBROUTINE relax_bdy_scalar
 
 !------------------------------------------------------------------------
@@ -1339,7 +1341,9 @@ CONTAINS
         ENDDO
       ENDIF
 
+  IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
   !$acc wait(1)
+  END IF
   END SUBROUTINE set_w_surface
 
   SUBROUTINE lbc_fcx_gcx ( fcx , gcx , spec_bdy_width , &
@@ -1791,7 +1795,9 @@ CONTAINS
          END DO
       END DO
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE mass_weight
   
 END MODULE module_bc_em

@@ -1,0 +1,6 @@
+C_combined tree = base/tree (d87a3cd0) + whole-file copies, each verified equal to its track patch applied to base:
+ T1 v2 (3383232c): phys/module_mp_wsm6.F phys/physics_mmm/mp_wsm6.F90 phys/physics_mmm/mp_wsm6_effectRad.F90
+ T2 inc2 (4a4fd299): dyn_em/{module_advect_em,module_bc_em,module_big_step_utilities_em,module_diffusion_em,module_em,module_ieva_em,module_small_step_em,solve_em}.F share/module_bc.F
+ T3 (2d3ed4a3): phys/module_surface_driver.F (zero_tend2d change = same code as T2's, taken from T2's file)
+ T4 varD (4cb774b7): phys/module_ra_rrtmg_sw.F (= tracks/T4_sw_datamove/varD/module_ra_rrtmg_sw.F.varD)
+2026-10-05T00:19:56Z

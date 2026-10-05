@@ -1,0 +1,7 @@
+gates/7712246/ocean_base vs gates/7712246/ocean_c: frames=4 GATE PASS 
+gates/7712246/coast_base vs gates/7712246/coast_c: frames=4 GATE PASS 
+gates/7712246/coast_c vs gates/7712246/coast_c_rep: frames=4 GATE PASS 
+runs/7712248/ocean_A_r1 vs runs/7712248/ocean_C_r1: frames=2 GATE PASS 
+runs/7712248/ocean_C_r1 vs runs/7712248/ocean_C_r2: frames=2 GATE PASS 
+runs/7712248/coast_A_r1 vs runs/7712248/coast_C_r1: frames=2 GATE PASS 
+runs/7712248/coast_C_r1 vs runs/7712248/coast_C_r2: frames=2 GATE PASS 

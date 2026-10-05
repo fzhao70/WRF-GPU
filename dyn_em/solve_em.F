@@ -209,6 +209,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
    REAL(8)                                    :: real_time_r8
    LOGICAL                                    :: adapt_step_flag
    LOGICAL                                    :: fill_w_flag
+   LOGICAL                                    :: t2_batch   ! T2: one SER batch per RK stage (audited configuration)
 
 ! variables for flux-averaging code 20091223
    CHARACTER*256                              :: message, message2, message3
@@ -609,6 +610,30 @@ SUBROUTINE solve_em ( grid , config_flags  &
 !</DESCRIPTION>
 !**********************************************************************
 
+! T2 (phase 23): with t2_batch the dynamics of each RK stage run as one SER batch: the routine-exit
+! drains of the deferrable queue-1 routines are skipped from rk_step_prep to the end of the stage,
+! except across first_rk_step_part1/part2 (physics, host code), which run unbatched as before.
+! Queue 1 shares the synchronous stream (module_wrf_top.F), the RSL halo exchange waits on queue 1
+! before MPI, and the stage ends with one wait.  Enabled only for the configuration whose
+! batched call tree was audited for host statements on device data; any other configuration
+! keeps the phase-18 batches unchanged.
+   t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
+        .AND. config_flags%non_hydrostatic                                                          &
+        .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
+        .AND. ( config_flags%scalar_adv_opt == ORIGINAL .OR. config_flags%scalar_adv_opt == POSITIVEDEF ) &
+        .AND. config_flags%momentum_adv_opt /= WENO_MOM .AND. config_flags%zadvect_implicit == 0       &
+        .AND. config_flags%diff_opt /= 1 .AND. config_flags%diff_6th_opt == 0                          &
+        .AND. config_flags%damp_opt /= 2 .AND. config_flags%rad_nudge /= 1                             &
+        .AND. .NOT. config_flags%pert_coriolis .AND. config_flags%ra_lw_physics /= HELDSUAREZ          &
+        .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
+        .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
+        .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
+        .AND. num_3d_s < PARAM_FIRST_SCALAR                                                           &
+        .AND. .NOT. ( config_flags%cu_physics == GDSCHEME    .OR. config_flags%cu_physics == G3SCHEME     .OR. &
+                      config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == KFETASCHEME  .OR. &
+                      config_flags%cu_physics == MSKFSCHEME  .OR. config_flags%cu_physics == TIEDTKESCHEME .OR. &
+                      config_flags%cu_physics == NTIEDTKESCHEME )
+
    Runge_Kutta_loop:  DO rk_step = 1, rk_order
 
    !  Set the step size and number of small timesteps for
@@ -682,6 +707,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
 !
      CALL wrf_debug ( 200 , ' call rk_step_prep ' )
 
+     IF ( t2_batch ) ser_skip_exit_drain = .TRUE.   ! T2 batch start (RK stage)
 BENCH_START(step_prep_tim)
      !$OMP PARALLEL DO   &
      !$OMP PRIVATE ( ij )
@@ -817,10 +843,16 @@ BENCH_START(set_phys_bc_tim)
      END DO
      !$OMP END PARALLEL DO
 BENCH_END(set_phys_bc_tim)
+     IF ( .NOT. t2_batch ) THEN   ! T2: inside the RK-stage batch this batch does not end here
      !$acc wait(1)
      ser_skip_exit_drain = .FALSE.   ! SER batch end
+     END IF
 
      rk_step_is_one : IF (rk_step == 1) THEN ! only need to initialize diffusion tendencies
+     IF ( t2_batch ) THEN   ! T2: first_rk_step_part1/part2 (physics) run unbatched
+       !$acc wait(1)
+       ser_skip_exit_drain = .FALSE.
+     END IF
 
 BENCH_START(calc_p_rho_tim)
 
@@ -907,6 +939,8 @@ BENCH_START(calc_p_rho_tim)
                              , ipsy, ipey, jpsy, jpey, kpsy, kpey    &
                              , k_start , k_end                  &
                             )
+
+     IF ( t2_batch ) ser_skip_exit_drain = .TRUE.   ! T2: batch resumes after the physics
 
      END IF rk_step_is_one
 
@@ -1845,8 +1879,10 @@ BENCH_END(small_step_finish_tim)
 
      END DO
      !$OMP END PARALLEL DO
+     IF ( .NOT. t2_batch ) THEN   ! T2: inside the RK-stage batch this batch does not end here
      !$acc wait(1)
      ser_skip_exit_drain = .FALSE.   ! SER batch end
+     END IF
 
 !-----------------------------------------------------------
 !  polar filter for full dynamics variables and time-averaged mass fluxes 
@@ -3651,6 +3687,10 @@ BENCH_END(bc_end_tim)
 !
 !**********************************************************
 
+     IF ( t2_batch ) THEN   ! T2 batch end (RK stage): one drain
+       !$acc wait(1)
+       ser_skip_exit_drain = .FALSE.
+     END IF
    END DO Runge_Kutta_loop
 !  grid%dmudt=grid%mu_2 - grid%mu_1
 
@@ -4379,6 +4419,9 @@ BENCH_START(moist_phys_end_tim)
 !-----------------------------------------------------------
 
 
+   ! T2: second batch, end-of-step pressure/boundary section (calc_p_rho_phi .. set_w_surface);
+   ! same audited configuration as the RK-stage batch (t2_batch).
+   IF ( t2_batch ) ser_skip_exit_drain = .TRUE.   ! T2 batch start
    !$OMP PARALLEL DO   &
    !$OMP PRIVATE ( ij, its, ite, jts, jte, im, ii, jj, kk )
    scalar_tile_loop_1ba: DO ij = 1 , grid%num_tiles
@@ -4951,6 +4994,10 @@ BENCH_END(bc_2d_tim)
 
    END DO
    !$OMP END PARALLEL DO
+   IF ( t2_batch ) THEN   ! T2 batch end (end-of-step boundary section): one drain
+     !$acc wait(1)
+     ser_skip_exit_drain = .FALSE.
+   END IF
 
 #ifdef CORDEXDIAG
 #ifdef CDXWRF

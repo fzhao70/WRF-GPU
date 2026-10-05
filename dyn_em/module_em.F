@@ -350,6 +350,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
    REAL , DIMENSION( ims:ime , jms:jme )         :: muu_old, muu_new                                                              
    REAL , DIMENSION( ims:ime , jms:jme )         :: muv_old, muv_new                                                              
    LOGICAL                                       :: ieva
+   LOGICAL                                       :: ser_outer   ! T2
    
 !<DESCRIPTION>
 !
@@ -371,6 +372,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 !
 !</DESCRIPTION>
 
+   ser_outer = ser_skip_exit_drain   ! T2: nest inside an enclosing SER batch
    ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
    !$acc parallel loop collapse(3) async(1)
    DO j = jts, jte
@@ -389,8 +391,10 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
    ENDDO
    ENDDO
    ENDDO
+   IF ( .NOT. ser_outer ) THEN   ! T2: an enclosing batch drains instead
    !$acc wait(1)
-   ser_skip_exit_drain = .FALSE.   ! SER batch end
+   END IF
+   ser_skip_exit_drain = ser_outer   ! SER batch end (T2: restore the enclosing state)
 
    CALL zero_tend2d( mu_tend,                  &
                     ids, ide, jds, jde, 1, 1, &
@@ -928,6 +932,10 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 
   END IF forward_step
 
+   IF ( ieva ) THEN   ! T2: deferred IEVA kernels read the local mut_old/muu_*/muv_* arrays
+   !$acc wait(1)
+   END IF
+
 END SUBROUTINE rk_tendency
 
 !-------------------------------------------------------------------------------
@@ -1070,7 +1078,9 @@ SUBROUTINE rk_addtend_dry ( ru_tend, rv_tend, rw_tend, ph_tend, t_tend,      &
    ENDDO
    ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE rk_addtend_dry
 
 !-------------------------------------------------------------------------------
@@ -1181,6 +1191,7 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
    REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: wwE, wwI  
    REAL, DIMENSION( ims:ime, jms:jme )          :: mut_old  
    LOGICAL                                      :: ieva
+   LOGICAL                                      :: ser_outer   ! T2
 
 !<DESCRIPTION>
 !
@@ -1227,6 +1238,7 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
 
    scalar_loop : DO im = scs, sce
 
+     ser_outer = ser_skip_exit_drain   ! T2: nest inside an enclosing SER batch
      ser_skip_exit_drain = .TRUE.    ! SER batch: zero_tend exit drains skipped until the wait below
      !$acc parallel loop collapse(3) async(1)
      DO j = jts, jte
@@ -1238,8 +1250,10 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
      ENDDO
      ENDDO
      ENDDO
+     IF ( .NOT. ser_outer ) THEN   ! T2: an enclosing batch drains instead
      !$acc wait(1)
-     ser_skip_exit_drain = .FALSE.   ! SER batch end
+     END IF
+     ser_skip_exit_drain = ser_outer   ! SER batch end (T2: restore the enclosing state)
 
      CALL nl_get_time_step ( 1, time_step )
 
@@ -1419,6 +1433,10 @@ SUBROUTINE rk_scalar_tend ( scs, sce, config_flags,          &
      ENDIF rk_step_1
 
    END DO scalar_loop
+
+   IF ( ieva ) THEN   ! T2: deferred IEVA kernels read the local mut_old array
+   !$acc wait(1)
+   END IF
 
 END SUBROUTINE rk_scalar_tend
 
@@ -1678,6 +1696,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       IF (ALLOCATED(rus_tendency)) THEN
          IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
             !$acc exit data delete(rus_tendency)
             DEALLOCATE(rus_tendency)
          END IF
@@ -1687,7 +1706,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
          !$acc enter data create(rus_tendency)
       END IF
 
-      !$acc data present(rus_tendency)
+      ! T2: "!$acc data present(rus_tendency)" removed (descriptor upload + stream sync); managed, already present
       DO  im = scs,sce
 
        !$acc parallel loop collapse(3) async(1)
@@ -1735,8 +1754,8 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       ENDDO
 
       ENDDO
-      !$acc wait(1)
-      !$acc end data
+      ! T2: inner drain removed; the exit drain below covers it
+      ! T2: "!$acc end data" removed with its data present
 
     ELSE
 
@@ -1745,6 +1764,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       IF (ALLOCATED(rus_tendency)) THEN
          IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
             !$acc exit data delete(rus_tendency)
             DEALLOCATE(rus_tendency)
          END IF
@@ -1754,7 +1774,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
          !$acc enter data create(rus_tendency)
       END IF
 
-      !$acc data present(rus_tendency)
+      ! T2: "!$acc data present(rus_tendency)" removed (descriptor upload + stream sync); managed, already present
       DO  im = scs, sce
 
        !$acc parallel loop collapse(3) async(1)
@@ -1819,12 +1839,14 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
       END IF
 
       ENDDO
-      !$acc wait(1)
-      !$acc end data
+      ! T2: inner drain removed; the exit drain below covers it
+      ! T2: "!$acc end data" removed with its data present
 
     END IF
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE rk_update_scalar
 
 !-------------------------------------------------------------------------------
@@ -1925,6 +1947,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
       IF (ALLOCATED(rusp_tendency)) THEN
          IF (ANY(LBOUND(rusp_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rusp_tendency) /= (/ ite, kte, jte /))) THEN
+            !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
             !$acc exit data delete(rusp_tendency)
             DEALLOCATE(rusp_tendency)
          END IF
@@ -1934,7 +1957,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
          !$acc enter data create(rusp_tendency)
       END IF
 
-      !$acc data present(rusp_tendency)
+      ! T2: "!$acc data present(rusp_tendency)" removed (descriptor upload + stream sync); managed, already present
       DO  im = scs, sce
 
        !$acc parallel loop collapse(3) async(1)
@@ -1971,10 +1994,12 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
       ENDDO
 
       ENDDO
-      !$acc wait(1)
-      !$acc end data
+      ! T2: inner drain removed; the exit drain below covers it
+      ! T2: "!$acc end data" removed with its data present
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE rk_update_scalar_pd
 
 !------------------------------------------------------------
