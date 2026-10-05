@@ -1578,7 +1578,9 @@ CONTAINS
      !$acc enter data create(sfc_u_phytmp)
    END IF
 
-  q_ref2m = 0.0
+! Phase 23 T3: q_ref2m (ims:ime,maxpatch,jms:jme, a managed automatic array) is read only by the CLM
+! branch; zeroing it on the host every step was ~0.5 ms of GPU idle at 1 km 8 A100.
+  IF ( sf_surface_physics .EQ. CLMSCHEME ) q_ref2m = 0.0
 !------------------------------------------------------------------
 !
 ! stop run if using ssib and fractional seaice=0  (fds 12/2010)

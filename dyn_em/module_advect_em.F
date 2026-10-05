@@ -197,6 +197,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
    REAL,  DIMENSION( its-1:ite+1, kts:kte ) :: fqx
    
    LOGICAL :: degrade_xs, degrade_ys
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
    LOGICAL :: degrade_xe, degrade_ye
 
 ! definition of flux operators, 3rd, 4th, 5th or 6th order
@@ -230,6 +231,13 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
    horz_order = config_flags%h_mom_adv_order
    vert_order = config_flags%v_mom_adv_order
+! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
+! an SER batch; any other configuration drains before its host code, as before.
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
+            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+  IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+     !$acc wait(1)
+  END IF
 
    ktf=MIN(kte,kde-1)
 
@@ -238,6 +246,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
    IF (ALLOCATED(au_fqy)) THEN
       IF (ANY(LBOUND(au_fqy) /= (/ its, kts, jms /)) .OR. &
           ANY(UBOUND(au_fqy) /= (/ ite, kte, jme /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(au_fqy)
          DEALLOCATE(au_fqy)
       END IF
@@ -247,7 +256,8 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
       !$acc enter data create(au_fqy)
    END IF
 
-   !$acc data present(au_fqy)
+  ! T2: "!$acc data present(au_fqy)" removed: its entry uploaded a descriptor and synchronized the stream;
+  ! au_fqy is a managed module array already present (enter data create above).
    horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -570,7 +580,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 !  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
       IF ( config_flags%polar ) THEN
      ! Pass 1 - fluxes at faces
-      !$acc parallel loop gang private(vel)
+      !$acc parallel loop gang private(vel) async(1)
       DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN  ! use full stencil
@@ -634,7 +644,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
      ENDDO
      ! Pass 2 - y flux-divergence
-     !$acc parallel loop gang private(mrdy)
+     !$acc parallel loop gang private(mrdy) async(1)
      DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
@@ -675,7 +685,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
      ENDDO
       ELSE
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy) async(1)
       DO j = j_start+1, j_end+1
         DO k = kts, ktf
           DO i = i_start, i_end
@@ -758,7 +768,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
 !  compute fluxes
 
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx, ub)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx, ub) async(1)
       DO j = j_start, j_end
         DO k = kts, ktf
           DO i = i_start, i_end
@@ -1337,6 +1347,10 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
    ENDIF horizontal_order_test
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
 !  radiative lateral boundary condition in x for normal velocity (u)
 
       IF ( (config_flags%open_xs) .and. its == ids ) THEN
@@ -1455,6 +1469,10 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
      vflux(i,kte)=0.
    ENDDO
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
    vert_order_test : IF (vert_order == 6) THEN    
 
       DO j = j_start, j_end
@@ -1571,7 +1589,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 ! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
 ! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
 ! Branches preserve multiply rounding before the unchanged flux-divergence expression.
-      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -1628,7 +1646,9 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
 
    ENDIF vert_order_test
 
-   !$acc end data
+   IF ( .NOT. adv_gpu .OR. .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
+   !$acc wait(1)
+   END IF
 END SUBROUTINE advect_u
 
 !-------------------------------------------------------------------------------
@@ -1701,6 +1721,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
    INTEGER :: vert_order
    
    LOGICAL :: degrade_xs, degrade_ys
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -1739,6 +1760,13 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
    ktf=MIN(kte,kde-1)
    horz_order = config_flags%h_mom_adv_order
    vert_order = config_flags%v_mom_adv_order
+! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
+! an SER batch; any other configuration drains before its host code, as before.
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
+            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+  IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+     !$acc wait(1)
+  END IF
 
 
 !  here is the choice of flux operators
@@ -1747,6 +1775,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
    IF (ALLOCATED(av_fqy)) THEN
       IF (ANY(LBOUND(av_fqy) /= (/ its, kts, jms /)) .OR. &
           ANY(UBOUND(av_fqy) /= (/ ite, kte, jme /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(av_fqy)
          DEALLOCATE(av_fqy)
       END IF
@@ -1756,7 +1785,8 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
       !$acc enter data create(av_fqy)
    END IF
 
-   !$acc data present(av_fqy)
+  ! T2: "!$acc data present(av_fqy)" removed: its entry uploaded a descriptor and synchronized the stream;
+  ! av_fqy is a managed module array already present (enter data create above).
    horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -2080,7 +2110,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 !  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
       IF ( config_flags%polar ) THEN
      ! Pass 1 - fluxes at faces
-      !$acc parallel loop gang private(vel,vb)
+      !$acc parallel loop gang private(vel,vb) async(1)
       DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN
@@ -2149,7 +2179,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
      ENDDO
      ! Pass 2 - y flux-divergence
-     !$acc parallel loop gang private(mrdy)
+     !$acc parallel loop gang private(mrdy) async(1)
      DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
@@ -2193,7 +2223,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
      ENDDO
       ELSE
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy, vb)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy, vb) async(1)
       DO j = j_start+1, j_end+1
         DO k = kts, ktf
           DO i = i_start, i_end
@@ -2286,7 +2316,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
 !  compute fluxes
 
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx) async(1)
       DO j = j_start, j_end
         DO k = kts, ktf
           DO i = i_start, i_end
@@ -2881,6 +2911,10 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
    ENDIF horizontal_order_test
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
    !  Comments on polar boundary condition
    !  Force tendency=0 at NP and SP
    !  We keep setting this everywhere, but it can't hurt...
@@ -3025,6 +3059,10 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
     IF ( config_flags%open_ys .or. specified .or. config_flags%polar ) j_start = MAX(jds+1,jts)
     IF ( config_flags%open_ye .or. specified .or. config_flags%polar ) j_end   = MIN(jde-1,jte)
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
     vert_order_test : IF (vert_order == 6) THEN    
 
       DO j = j_start, j_end
@@ -3156,7 +3194,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 ! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
 ! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
 ! Branches preserve multiply rounding before the unchanged flux-divergence expression.
-      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -3217,7 +3255,9 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
 
    ENDIF vert_order_test
 
-   !$acc end data
+   IF ( .NOT. adv_gpu .OR. .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
+   !$acc wait(1)
+   END IF
 END SUBROUTINE advect_v
 
 !-------------------------------------------------------------------
@@ -3290,6 +3330,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
    INTEGER :: horz_order, vert_order
    
    LOGICAL :: degrade_xs, degrade_ys
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -3327,6 +3368,13 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
   ktf=MIN(kte,kde-1)
   horz_order = config_flags%h_sca_adv_order
   vert_order = config_flags%v_sca_adv_order
+! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
+! an SER batch; any other configuration drains before its host code, as before.
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
+            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+  IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+     !$acc wait(1)
+  END IF
 
 !  begin with horizontal flux divergence
 !  here is the choice of flux operators
@@ -3335,6 +3383,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
   IF (ALLOCATED(as_fqy)) THEN
      IF (ANY(LBOUND(as_fqy) /= (/ its, kts, jms /)) .OR. &
          ANY(UBOUND(as_fqy) /= (/ ite, kte, jme /))) THEN
+        !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
         !$acc exit data delete(as_fqy)
         DEALLOCATE(as_fqy)
      END IF
@@ -3344,7 +3393,8 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
      !$acc enter data create(as_fqy)
   END IF
 
-  !$acc data present(as_fqy)
+  ! T2: "!$acc data present(as_fqy)" removed: its entry uploaded a descriptor and synchronized the stream;
+  ! as_fqy is a managed module array already present (enter data create above).
   horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -3659,7 +3709,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 !  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
       IF ( config_flags%polar ) THEN
      ! Pass 1 - fluxes at faces
-      !$acc parallel loop gang private(vel)
+      !$acc parallel loop gang private(vel) async(1)
       DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN ! use full stencil
@@ -3723,7 +3773,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
      ENDDO
      ! Pass 2 - y flux-divergence
-     !$acc parallel loop gang private(mrdy)
+     !$acc parallel loop gang private(mrdy) async(1)
      DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
@@ -3765,7 +3815,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
      ENDDO
       ELSE
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy) async(1)
       DO j = j_start+1, j_end+1
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -3851,7 +3901,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
 !  compute fluxes
 
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -4380,6 +4430,10 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    ENDIF horizontal_order_test
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
 !  pick up the rest of the horizontal radiation boundary conditions.
 !  (these are the computations that don't require 'cb'.
 !  first, set to index ranges
@@ -4470,6 +4524,10 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
          vflux(i,kts)=0.
          vflux(i,kte)=0.
       ENDDO
+
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
 
     vert_order_test : IF (vert_order == 6) THEN    
 
@@ -4588,7 +4646,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 ! Zero faces first, then apply flux3 inside kts+2..ktf-1 and second order at kts+1/ktf.
 ! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
 ! Branches preserve multiply rounding before the unchanged flux-divergence expression.
-      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
@@ -4641,7 +4699,9 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
 
    ENDIF vert_order_test
 
-   !$acc end data
+   IF ( .NOT. adv_gpu .OR. .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
+   !$acc wait(1)
+   END IF
 END SUBROUTINE advect_scalar
 #ifndef ADVECT_KERNEL
 
@@ -4713,6 +4773,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
    
    LOGICAL :: degrade_xs, degrade_ys
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -4749,6 +4810,13 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
   ktf=MIN(kte,kde-1)
   horz_order = config_flags%h_sca_adv_order
   vert_order = config_flags%v_sca_adv_order
+! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
+! an SER batch; any other configuration drains before its host code, as before.
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
+            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+  IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+     !$acc wait(1)
+  END IF
 
 !  here is the choice of flux operators
 
@@ -4757,6 +4825,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
   IF (ALLOCATED(aw_fqy)) THEN
      IF (ANY(LBOUND(aw_fqy) /= (/ its, kts, jms /)) .OR. &
          ANY(UBOUND(aw_fqy) /= (/ ite, kte, jme /))) THEN
+        !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
         !$acc exit data delete(aw_fqy)
         DEALLOCATE(aw_fqy)
      END IF
@@ -4766,7 +4835,8 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
      !$acc enter data create(aw_fqy)
   END IF
 
-  !$acc data present(aw_fqy)
+  ! T2: "!$acc data present(aw_fqy)" removed: its entry uploaded a descriptor and synchronized the stream;
+  ! aw_fqy is a managed module array already present (enter data create above).
   horizontal_order_test : IF( horz_order == 6 ) THEN
 
 !  determine boundary mods for flux operators
@@ -5137,7 +5207,7 @@ ELSE IF (horz_order == 5 ) THEN
 !  y fluxes: jp0/jp1 two-plane pipeline rewritten to full 3-D fqy(i,k,j) [bit-identical]
       IF ( config_flags%polar ) THEN
      ! Pass 1 - fluxes at faces
-      !$acc parallel loop gang private(vel)
+      !$acc parallel loop gang private(vel) async(1)
       DO j = j_start, j_end+1
 
       IF( (j >= j_start_f ) .and. (j <= j_end_f) ) THEN
@@ -5239,7 +5309,7 @@ ELSE IF (horz_order == 5 ) THEN
 
      ENDDO
      ! Pass 2 - y flux-divergence
-     !$acc parallel loop gang private(mrdy)
+     !$acc parallel loop gang private(mrdy) async(1)
      DO j = j_start, j_end+1
 !  y flux-divergence into tendency
 
@@ -5281,7 +5351,7 @@ ELSE IF (horz_order == 5 ) THEN
 
      ENDDO
       ELSE
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdy) async(1)
       DO j = j_start+1, j_end+1
         DO k = kts+1, ktf+1
           DO i = i_start, i_end
@@ -5435,7 +5505,7 @@ ELSE IF (horz_order == 5 ) THEN
 
 !  compute fluxes
 
-      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx)
+      !$acc parallel loop gang vector collapse(3) private(vel, fq_hi, fq_lo, mrdx) async(1)
       DO j = j_start, j_end
         DO k = kts+1, ktf+1
           DO i = i_start, i_end
@@ -6176,6 +6246,10 @@ ELSE IF (horz_order == 2 ) THEN
 
    ENDIF horizontal_order_test
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
 
 !  pick up the the horizontal radiation boundary conditions.
 !  (these are the computations that don't require 'cb'.
@@ -6350,6 +6424,10 @@ ELSE IF (horz_order == 2 ) THEN
        vflux(i,kte)=0.
     ENDDO
 
+IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
+   !$acc wait(1)
+END IF
+
     vert_order_test : IF (vert_order == 6) THEN    
 
       DO j = j_start, j_end
@@ -6489,7 +6567,7 @@ ELSE IF (horz_order == 2 ) THEN
 ! Initialise faces, then apply flux3 inside kts+2..ktf and second order at kts+1/ktf+1.
 ! Keep the two IF blocks per face in assignment order, including overlapping boundaries.
 ! Branches preserve multiply rounding before the unchanged flux-divergence/lid expressions.
-      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo)
+      !$acc parallel loop gang vector collapse(3) private(vel, fz_hi, fz_lo) async(1)
       DO j = j_start, j_end
       DO k = kts+1, ktf+1
       DO i = i_start, i_end
@@ -6564,7 +6642,9 @@ ELSE IF (horz_order == 2 ) THEN
 
    ENDIF vert_order_test
 
-   !$acc end data
+   IF ( .NOT. adv_gpu .OR. .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
+   !$acc wait(1)
+   END IF
 END SUBROUTINE advect_w
 
 !----------------------------------------------------------------
@@ -6747,6 +6827,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqx)) THEN
       IF (ANY(LBOUND(asp_fqx) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqx) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqx)
          DEALLOCATE(asp_fqx)
       END IF
@@ -6759,6 +6840,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqy)) THEN
       IF (ANY(LBOUND(asp_fqy) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqy) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqy)
          DEALLOCATE(asp_fqy)
       END IF
@@ -6771,6 +6853,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqz)) THEN
       IF (ANY(LBOUND(asp_fqz) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqz) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqz)
          DEALLOCATE(asp_fqz)
       END IF
@@ -6783,6 +6866,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqxl)) THEN
       IF (ANY(LBOUND(asp_fqxl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqxl) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqxl)
          DEALLOCATE(asp_fqxl)
       END IF
@@ -6795,6 +6879,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqyl)) THEN
       IF (ANY(LBOUND(asp_fqyl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqyl) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqyl)
          DEALLOCATE(asp_fqyl)
       END IF
@@ -6807,6 +6892,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_fqzl)) THEN
       IF (ANY(LBOUND(asp_fqzl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqzl) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_fqzl)
          DEALLOCATE(asp_fqzl)
       END IF
@@ -6819,6 +6905,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_flux_out)) THEN
       IF (ANY(LBOUND(asp_flux_out) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_flux_out) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_flux_out)
          DEALLOCATE(asp_flux_out)
       END IF
@@ -6831,6 +6918,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
    IF (ALLOCATED(asp_ph_low)) THEN
       IF (ANY(LBOUND(asp_ph_low) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_ph_low) /= (/ ite+2, kte, jte+2 /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(asp_ph_low)
          DEALLOCATE(asp_ph_low)
       END IF
@@ -6840,10 +6928,12 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       !$acc enter data create(asp_ph_low)
    END IF
 
-   !$acc data present(asp_fqx,asp_fqy,asp_fqz,asp_fqxl,asp_fqyl,asp_fqzl,asp_flux_out,asp_ph_low)
+   ! T2: "!$acc data present(asp_*)" removed: its entry uploaded 8 descriptors and synchronized the stream;
+   ! the asp_* scratch arrays are managed module arrays already present (enter data create above).
 
     ! Empty arrays just in case:
     IF (config_flags%polar) THEN
+     !$acc wait(1)   ! T2: host zero-fill below; earlier deferred calls may still use asp_*
        asp_fqx(:,:,:)  = 0.
        asp_fqy(:,:,:)  = 0.
        asp_fqz(:,:,:)  = 0.
@@ -8627,10 +8717,12 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
   ENDDO
   END IF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
-   !$acc end data
+   END IF
+   ! T2: "!$acc end data" removed with its data present
 
-!$acc wait(1)
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE advect_scalar_pd
 
 !----------------------------------------------------------------

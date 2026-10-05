@@ -1,0 +1,448 @@
+--- base/tree/WRFV4.8.0/phys/module_ra_rrtmg_sw.F	2026-10-02 14:32:49.000000000 -0600
++++ tracks/T4_sw_datamove/varB/tree/WRFV4.8.0/phys/module_ra_rrtmg_sw.F (variant D)	2026-10-04 15:02:39.000000000 -0600
+@@ -11155,9 +11155,8 @@
+              h2ovmr , o3vmr   ,co2vmr  ,ch4vmr  ,n2ovmr ,o2vmr , &
+              asdir   ,asdif   ,aldir   ,aldif   , &
+              coszen  ,adjes   ,dyofyr  ,scon    , &
+-             inflgsw ,iceflgsw,liqflgsw,cldfmcl , &
+-             taucmcl ,ssacmcl ,asmcmcl ,fsfcmcl , &
+-             ciwpmcl ,clwpmcl ,cswpmcl ,reicmcl ,relqmcl ,resnmcl, &
++             inflgsw ,iceflgsw,liqflgsw, &
++             reicmcl ,relqmcl ,resnmcl, &
+              tauaer  ,ssaaer  ,asmaer  ,ecaer   , &
+              swuflx  ,swdflx  ,swhr    ,swuflxc ,swdflxc ,swhrc, swuflxcln ,swdflxcln , aer_opt,  &
+ ! --------- Add the following four compenants for ssib shortwave down radiation ---!
+@@ -11323,22 +11322,10 @@
+       integer(kind=im), intent(in) :: iceflgsw        ! Flag for ice particle specification
+       integer(kind=im), intent(in) :: liqflgsw        ! Flag for liquid droplet specification
+ 
+-      real(kind=rb), intent(in) :: cldfmcl(:,:,:)     ! Cloud fraction
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: taucmcl(:,:,:)     ! In-cloud optical depth
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: ssacmcl(:,:,:)     ! In-cloud single scattering albedo
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: asmcmcl(:,:,:)     ! In-cloud asymmetry parameter
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: fsfcmcl(:,:,:)     ! In-cloud forward scattering fraction
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: ciwpmcl(:,:,:)     ! In-cloud ice water path (g/m2)
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: clwpmcl(:,:,:)     ! In-cloud liquid water path (g/m2)
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: cswpmcl(:,:,:)     ! In-cloud snow water path (g/m2)
+-                                                      !    Dimensions: (ngptsw,ncol,nlay)
++! T4 (phase 23): McICA's eight subcolumn outputs (cldfmc, taucmc, ssacmc, asmcmc, fsfcmc, ciwpmc,
++! clwpmc, cswpmc) are no longer arguments. rrtmg_swrad passes the pool arrays sr_cldfmc ... sr_cswpmc
++! to mcica_subcol_sw as its outputs, so they arrive here already in the pool, in the (ngptsw, lay, col)
++! layout cldprmc_sw reads. (sr_cswpmc is zeroed below unless iceflgsw = 5.)
+       real(kind=rb), intent(in) :: reicmcl(:,:)       ! Cloud ice effective radius (microns)
+                                                       !    Dimensions: (ncol,nlay)
+                                                       ! specific definition of reicmcl depends on setting of iceflglw:
+@@ -11424,6 +11411,8 @@
+       integer(kind=im) :: lay_c, laytrop_d, layswtch_d, laylow_d   ! PHASE 18 R-SW 4c
+       real(kind=rb) :: plog_c                                      ! PHASE 18 R-SW 4c
+       integer(kind=im) :: c0_g, nc_g, icl_g, iw_g, icol_g, islot_g, ibm_g, iwc_g, jk_g, ikl_g, ld_g   ! R-SW 4b
++      integer(kind=im) :: ntc_g, jt_g, it_g, kt_g, jc_g, jw_g, jk2_g   ! T4 tiled staging
++      real(kind=rb) :: t4c(33,32), t4t(33,32), t4a(33,32), t4o(33,32), t4r(33,32), t4g(33,32), t4s(33,32)
+       real(kind=rb) :: cossza_g, zinc_g, bbfu_g, bbfd_g, bbcu_g, bbcd_g, bbfddir_g, bbcddir_g, &
+                        uvcd_g, uvfd_g, uvcddir_g, uvfddir_g, nicd_g, nifd_g, nicddir_g, nifddir_g
+       integer(kind=im), parameter :: sw_gpt_chunk = 1024   ! columns per (column x g-point) launch
+@@ -11628,6 +11617,15 @@
+ ! Note ssacmc and ssaa initialise to 1.0, not 0.0 -- a single-scattering albedo of zero is not a
+ ! harmless default, and the gates run with cloud, so a mistake here would show up as radiation
+ ! that is wrong rather than as a crash.
++!
++! T4 (phase 23): the eight-array fill runs only when icld = 0. With icld >= 1 every element it
++! wrote is either overwritten before it is read or never read:
++!   - all eight: mcica_subcol_sw (called by rrtmg_swrad straight into these pool arrays) writes
++!     every (ig, 1..nlay, 1..ncol) element, cloudy or clear (generate_stochastic_clouds_sw, both
++!     branches of the cloud predicate); cswpmc is then zeroed below unless iceflgsw = 5;
++!   - layer nlay+1: no reader. cldprmc_sw and the solver staging read layers 1..nlayers (= nlay).
++! With icld = 0 mcica_subcol_sw returns before writing anything, so the fill stays for that case.
++      if (icld .eq. 0) then
+ !$acc parallel loop gang vector collapse(3)
+       do iplon = 1, ncol
+          do i = 1, nlay+1
+@@ -11643,23 +11641,41 @@
+             enddo
+          enddo
+       enddo
++      endif
+ ! The per-layer arrays: radii, the molecular amounts, and the aerosol optical properties.
++! T4 (phase 23): one kernel per array family, each with the array's first index fastest across
++! threads (the old single collapse(2) kernel stored wkl 38 floats apart per warp lane). Same values.
++! The aerosol fill runs only for iaer < 1: with iaer >= 1 inatm_sw writes taua/ssaa/asma for every
++! (1..nlayers, 1..nbndsw) and layer nlay+1 has no reader (the setcoef/staging kernel reads
++! layers 1..nlayers).
+ !$acc parallel loop gang vector collapse(2)
+       do iplon = 1, ncol
+          do i = 1, nlay+1
+             sr_reicmc(i,iplon) = 0.0_rb
+             sr_relqmc(i,iplon) = 0.0_rb
+             sr_resnmc(i,iplon) = 0.0_rb
++         enddo
++      enddo
++!$acc parallel loop gang vector collapse(3)
++      do iplon = 1, ncol
++         do i = 1, nlay+1
+             do ig = 1, mxmol
+                sr_wkl(ig,i,iplon) = 0.0_rb
+             enddo
+-            do ig = 1, nbndsw
++         enddo
++      enddo
++      if (iaer .lt. 1) then
++!$acc parallel loop gang vector collapse(3)
++      do iplon = 1, ncol
++         do ig = 1, nbndsw
++            do i = 1, nlay+1
+                sr_taua(i,ig,iplon) = 0.0_rb
+                sr_ssaa(i,ig,iplon) = 1.0_rb
+                sr_asma(i,ig,iplon) = 0.0_rb
+             enddo
+          enddo
+       enddo
++      endif
+ 
+ !$acc parallel loop gang vector
+       do iplon = 1, ncol
+@@ -11671,7 +11687,6 @@
+               play, plev, tlay, tlev, tsfc, h2ovmr, &
+               o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, &
+               adjes, dyofyr, scon, inflgsw, iceflgsw, liqflgsw, &
+-              cldfmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl, ciwpmcl, clwpmcl, cswpmcl, &
+               reicmcl, relqmcl, resnmcl, tauaer, ssaaer, asmaer, &
+               nlayers, sr_pavel(:,iplon), sr_pz(:,iplon), sr_pdp(:,iplon), sr_tavel(:,iplon), sr_tz(:,iplon), sr_tbound(iplon), &
+                    sr_coldry(:,iplon), sr_wkl(:,:,iplon), &
+@@ -11704,23 +11719,19 @@
+ ! Hoisting the one dependency-free nest needs neither, and it is independently timeable -- the
+ ! lesson of 6a-6c being landed as untimed "enabling" steps.
+       if (icld .ge. 1) then
++! T4 (phase 23): all eight subcolumn arrays are already in the pool (McICA wrote them there).
++! cswpmc must read zero unless iceflgsw = 5 -- the value the removed eight-array fill left (the old
++! copy kernel copied McICA's cswpmc only for iceflgsw = 5).
++         if (iceflgsw .ne. 5) then
+ !$acc parallel loop gang vector collapse(3)
+          do iplon = 1, ncol
+             do i = 1, nlay
+                do ig = 1, ngptsw
+-                  sr_cldfmc(ig,i,iplon) = cldfmcl(ig,i,iplon)
+-                  sr_taucmc(ig,i,iplon) = taucmcl(ig,i,iplon)
+-                  sr_ssacmc(ig,i,iplon) = ssacmcl(ig,i,iplon)
+-                  sr_asmcmc(ig,i,iplon) = asmcmcl(ig,i,iplon)
+-                  sr_fsfcmc(ig,i,iplon) = fsfcmcl(ig,i,iplon)
+-                  sr_ciwpmc(ig,i,iplon) = ciwpmcl(ig,i,iplon)
+-                  sr_clwpmc(ig,i,iplon) = clwpmcl(ig,i,iplon)
+-                  if (iceflgsw .eq. 5) then
+-                     sr_cswpmc(ig,i,iplon) = cswpmcl(ig,i,iplon)
+-                  endif
++                  sr_cswpmc(ig,i,iplon) = 0.0_rb
+                enddo
+             enddo
+          enddo
++         endif
+ ! The three per-layer radii were in the same nest but are ngptsw times smaller; collapse(2).
+ !$acc parallel loop gang vector collapse(2)
+          do iplon = 1, ncol
+@@ -11779,6 +11790,13 @@
+          enddo
+       enddo
+ ! PHASE 19: the cloud transposes, likewise one thread per (layer, g-point).
++! T4 (phase 23): WRF-Chem builds only. There spcvmc_sw reads sr_z*. Otherwise the gpt staging
++! kernel in the solver chunk loop reads cldprmc_sw's outputs (sr_cldfmc, sr_taucmc, sr_taormc,
++! sr_asmcmc, sr_ssacmc) directly. That moves the same values, so this transpose round trip is gone.
++! (In non-Chem builds the solver reads its cloud inputs only from the sg_cf_* staging. rsw_kg_col still
++! passes sr_z* sections to spcvmc_sw_gpt, but they are read only in its icpr = 0 branch and
++! rsw_kg_col passes icpr = 1.)
++#if (WRF_CHEM == 1)
+       if (icld.ge.1) then
+ !$acc parallel loop gang vector collapse(3)
+       do iplon = 1, ncol
+@@ -11793,6 +11811,7 @@
+          enddo
+       enddo
+       endif
++#endif
+ !$acc parallel loop gang vector collapse(2) vector_length(128) &
+ !$acc   private(laytrop_d, layswtch_d, laylow_d, ib, ig, ia)
+       do iplon = 1, ncol
+@@ -11929,31 +11948,118 @@
+       ld_g = sg_nslot
+       do c0_g = 1, ncol, sw_gpt_chunk
+          nc_g = min(sw_gpt_chunk, ncol - c0_g + 1)
+-!$acc parallel loop gang vector collapse(3) private(icol_g, islot_g, ibm_g, iwc_g)
++! T4 (phase 23): tiled transpose of the five layer-fastest sources. Per gang, one g-point and a 32 layer x
++! 32 column tile per array in shared memory (gang-private + acc cache): read with layer fastest (contiguous in the
++! source), written with column fastest (contiguous in sg_cf_*). Same values as the old element-wise copy.
++!$acc parallel loop gang collapse(3) vector_length(256) private(t4r, t4g, t4a, t4s, t4o)
+          do iw_g = 1, ngptsw
+-            do ikl_g = 1, nlayers
++            do kt_g = 1, (nlayers + 31)/32
++               do it_g = 1, (nc_g + 31)/32
++!$acc cache(t4r, t4g, t4a, t4s, t4o)
++!$acc loop vector collapse(2) private(ikl_g, icl_g, icol_g, ibm_g, iwc_g)
++                  do jc_g = 1, 32
++                     do jk2_g = 1, 32
++                        ikl_g = (kt_g - 1)*32 + jk2_g
++                        icl_g = (it_g - 1)*32 + jc_g
++                        if (ikl_g .le. nlayers .and. icl_g .le. nc_g) then
++                           icol_g = c0_g + icl_g - 1
++                           ibm_g = 1
++                           iwc_g = ngc_g(1)
++                           do while (iw_g .gt. iwc_g)
++                              ibm_g = ibm_g + 1
++                              iwc_g = iwc_g + ngc_g(ibm_g)
++                           enddo
++                           t4r(jk2_g,jc_g) = sp_ztaur(ikl_g,iw_g,icol_g)
++                           t4g(jk2_g,jc_g) = sp_ztaug(ikl_g,iw_g,icol_g)
++                           t4a(jk2_g,jc_g) = sr_ztaua(ikl_g,ibm_g,icol_g)
++                           t4s(jk2_g,jc_g) = sr_zasya(ikl_g,ibm_g,icol_g)
++                           t4o(jk2_g,jc_g) = sr_zomga(ikl_g,ibm_g,icol_g)
++                        endif
++                     enddo
++                  enddo
++!$acc loop vector collapse(2) private(ikl_g, icl_g, islot_g)
++                  do jk2_g = 1, 32
++                     do jc_g = 1, 32
++                        ikl_g = (kt_g - 1)*32 + jk2_g
++                        icl_g = (it_g - 1)*32 + jc_g
++                        if (ikl_g .le. nlayers .and. icl_g .le. nc_g) then
++                           islot_g = icl_g + (iw_g - 1)*nc_g
++                           sg_cf_taur(islot_g,ikl_g) = t4r(jk2_g,jc_g)
++                           sg_cf_taug(islot_g,ikl_g) = t4g(jk2_g,jc_g)
++                           sg_cf_taua(islot_g,ikl_g) = t4a(jk2_g,jc_g)
++                           sg_cf_asya(islot_g,ikl_g) = t4s(jk2_g,jc_g)
++                           sg_cf_omga(islot_g,ikl_g) = t4o(jk2_g,jc_g)
++                        endif
++                     enddo
++                  enddo
++               enddo
++            enddo
++         enddo
++! T4 (phase 23): the five cloud inputs, staged straight from cldprmc_sw's (ngptsw, lay, col) outputs
++! (icld >= 1) instead of from the sr_z* (lay, ngptsw, col) transposes, which are no longer formed
++! (see the WRF-Chem-only transpose above). Same values: sr_zcldfmc(k,iw,c) was sr_cldfmc(iw,k,c), and
++! likewise taucmc, taormc, asycmc = asmcmc, omgcmc = ssacmc. Loop order: layer outermost, so that
++! neighbouring g-points of one column (adjacent in the source) are nc_g threads apart, not
++! nlayers*nc_g apart. The sg_cf_* stores stay contiguous in icl_g.
++! With icld = 0, use the constants kernel KB wrote into sr_z* (0, 0, 0, 0, 1).
++! Tiled transpose: per gang, a 32 g-point x 32 column tile per array in gang-private (shared) memory,
++! read with g-point fastest (contiguous in the source), written with column fastest (contiguous in sg_cf_*).
++         ntc_g = (nc_g + 31)/32
++         if (icld .ge. 1) then
++!$acc parallel loop gang collapse(3) vector_length(256) private(t4c, t4t, t4a, t4o, t4r)
++         do ikl_g = 1, nlayers
++            do jt_g = 1, (ngptsw + 31)/32
++               do it_g = 1, ntc_g
++!$acc cache(t4c, t4t, t4a, t4o, t4r)
++!$acc loop vector collapse(2) private(iw_g, icl_g, icol_g)
++                  do jc_g = 1, 32
++                     do jw_g = 1, 32
++                        iw_g = (jt_g - 1)*32 + jw_g
++                        icl_g = (it_g - 1)*32 + jc_g
++                        if (iw_g .le. ngptsw .and. icl_g .le. nc_g) then
++                           icol_g = c0_g + icl_g - 1
++                           t4c(jw_g,jc_g) = sr_cldfmc(iw_g,ikl_g,icol_g)
++                           t4t(jw_g,jc_g) = sr_taucmc(iw_g,ikl_g,icol_g)
++                           t4a(jw_g,jc_g) = sr_asmcmc(iw_g,ikl_g,icol_g)
++                           t4o(jw_g,jc_g) = sr_ssacmc(iw_g,ikl_g,icol_g)
++                           t4r(jw_g,jc_g) = sr_taormc(iw_g,ikl_g,icol_g)
++                        endif
++                     enddo
++                  enddo
++!$acc loop vector collapse(2) private(iw_g, icl_g, islot_g)
++                  do jw_g = 1, 32
++                     do jc_g = 1, 32
++                        iw_g = (jt_g - 1)*32 + jw_g
++                        icl_g = (it_g - 1)*32 + jc_g
++                        if (iw_g .le. ngptsw .and. icl_g .le. nc_g) then
++                           islot_g = icl_g + (iw_g - 1)*nc_g
++                           sg_cf_cldfmc(islot_g,ikl_g) = t4c(jw_g,jc_g)
++                           sg_cf_taucmc(islot_g,ikl_g) = t4t(jw_g,jc_g)
++                           sg_cf_asycmc(islot_g,ikl_g) = t4a(jw_g,jc_g)
++                           sg_cf_omgcmc(islot_g,ikl_g) = t4o(jw_g,jc_g)
++                           sg_cf_taormc(islot_g,ikl_g) = t4r(jw_g,jc_g)
++                        endif
++                     enddo
++                  enddo
++               enddo
++            enddo
++         enddo
++         else
++!$acc parallel loop gang vector collapse(3) private(icol_g, islot_g)
++         do ikl_g = 1, nlayers
++            do iw_g = 1, ngptsw
+                do icl_g = 1, nc_g
+                   icol_g = c0_g + icl_g - 1
+                   islot_g = icl_g + (iw_g - 1)*nc_g
+-                  ibm_g = 1
+-                  iwc_g = ngc_g(1)
+-                  do while (iw_g .gt. iwc_g)
+-                     ibm_g = ibm_g + 1
+-                     iwc_g = iwc_g + ngc_g(ibm_g)
+-                  enddo
+-                  sg_cf_taur(islot_g,ikl_g)   = sp_ztaur(ikl_g,iw_g,icol_g)
+-                  sg_cf_taug(islot_g,ikl_g)   = sp_ztaug(ikl_g,iw_g,icol_g)
+                   sg_cf_cldfmc(islot_g,ikl_g) = sr_zcldfmc(ikl_g,iw_g,icol_g)
+                   sg_cf_taucmc(islot_g,ikl_g) = sr_ztaucmc(ikl_g,iw_g,icol_g)
+                   sg_cf_asycmc(islot_g,ikl_g) = sr_zasycmc(ikl_g,iw_g,icol_g)
+                   sg_cf_omgcmc(islot_g,ikl_g) = sr_zomgcmc(ikl_g,iw_g,icol_g)
+                   sg_cf_taormc(islot_g,ikl_g) = sr_ztaormc(ikl_g,iw_g,icol_g)
+-                  sg_cf_taua(islot_g,ikl_g)   = sr_ztaua(ikl_g,ibm_g,icol_g)
+-                  sg_cf_asya(islot_g,ikl_g)   = sr_zasya(ikl_g,ibm_g,icol_g)
+-                  sg_cf_omga(islot_g,ikl_g)   = sr_zomga(ikl_g,ibm_g,icol_g)
+                enddo
+             enddo
+          enddo
++         endif
+ !$acc parallel loop gang vector collapse(2) vector_length(128) &
+ !$acc   private(icol_g, islot_g, ibm_g, iwc_g, cossza_g)
+ ! PHASE 18 R-SW 4d: column fastest, in both the thread order and the sg_ slot (slot = column-in-
+@@ -12215,7 +12321,6 @@
+             play, plev, tlay, tlev, tsfc, h2ovmr, &
+             o3vmr, co2vmr, ch4vmr, n2ovmr, o2vmr, &
+             adjes, dyofyr, scon, inflgsw, iceflgsw, liqflgsw, &
+-            cldfmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl, ciwpmcl, clwpmcl, cswpmcl, &
+             reicmcl, relqmcl, resnmcl, tauaer, ssaaer, asmaer, &
+             nlayers, pavel, pz, pdp, tavel, tz, tbound, coldry, wkl, &
+             adjflux, solvar, inflag, iceflag, liqflag, cldfmc, taucmc, &
+@@ -12279,22 +12384,8 @@
+       integer(kind=im), intent(in) :: iceflgsw        ! Flag for ice particle specification
+       integer(kind=im), intent(in) :: liqflgsw        ! Flag for liquid droplet specification
+ 
+-      real(kind=rb), intent(in) :: cldfmcl(:,:,:)     ! Cloud fraction
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: taucmcl(:,:,:)     ! In-cloud optical depth (optional)
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: ssacmcl(:,:,:)     ! In-cloud single scattering albedo
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: asmcmcl(:,:,:)     ! In-cloud asymmetry parameter
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: fsfcmcl(:,:,:)     ! In-cloud forward scattering fraction
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: ciwpmcl(:,:,:)     ! In-cloud ice water path (g/m2)
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: clwpmcl(:,:,:)     ! In-cloud liquid water path (g/m2)
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
+-      real(kind=rb), intent(in) :: cswpmcl(:,:,:)     ! In-cloud snow water path (g/m2)
+-                                                      ! Dimensions: (ngptsw,ncol,nlay)
++! T4 (phase 23): the eight McICA subcolumn dummies cldfmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl,
++! ciwpmcl, clwpmcl and cswpmcl were removed: never referenced here, and rrtmg_sw no longer receives them.
+       real(kind=rb), intent(in) :: reicmcl(:,:)       ! Cloud ice effective size (microns)
+                                                       ! Dimensions: (ncol,nlay)
+       real(kind=rb), intent(in) :: relqmcl(:,:)       ! Cloud water drop effective radius (microns)
+@@ -12601,6 +12692,9 @@
+ use rrtmg_sw_cldprmc, only: cp_errval, cp_errwp, cp_errig, cp_errlay
+ ! PHASE RRTMG SW step 3b: per-column WRF-CMAQ diagnostics, read out of rrtmg_sw's pool.
+ use rrtmg_sw_rad, only: sr_zbbcddir, sr_dirdflux, sr_difdflux
++! T4 (phase 23): McICA writes seven of its subcolumn outputs straight into rrtmg_sw's pool.
++use rrtmg_sw_rad, only: rrtmg_sw_alloc_pool, sr_cldfmc, sr_taucmc, sr_ssacmc, sr_asmcmc, sr_fsfcmc, &
++                        sr_ciwpmc, sr_clwpmc, sr_cswpmc
+ use mcica_subcol_gen_sw, only: mcica_subcol_sw
+ 
+ use module_ra_rrtmg_lw, only : inirad, o3data, relcalc, reicalc, retab
+@@ -13087,14 +13181,8 @@
+                                                           ssacld, &
+                                                           asmcld, &
+                                                           fsfcld
+-    real, allocatable, save, dimension(:,:,:)  ::          cldfmcl, &
+-                                                         clwpmcl, &
+-                                                         ciwpmcl, &
+-                                                         cswpmcl, &
+-                                                         taucmcl, &
+-                                                         ssacmcl, &
+-                                                         asmcmcl, &
+-                                                         fsfcmcl
++! T4 (phase 23): cldfmcl, clwpmcl, ciwpmcl, cswpmcl, taucmcl, ssacmcl, asmcmcl, fsfcmcl are gone --
++! McICA writes those subcolumns into rrtmg_sw's pool (sr_cldfmc ...); see the mcica_subcol_sw call.
+     real, allocatable, save, dimension(:,:,:)  ::           tauaer, &
+                                                           ssaaer, &
+                                                           asmaer   
+@@ -13331,8 +13419,8 @@
+ !$acc wait
+          deallocate(ib2i, ib2j, lat, plev, tlev, play, tlay, h2ovmr, o3vmr, co2vmr, o2vmr, ch4vmr, n2ovmr, hgt,  &
+          &          asdir, asdif, aldir, aldif, clwpth, ciwpth, cswpth, rel, rei, res, cldfrac, relqmcl,  &
+-         &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld, cldfmcl, clwpmcl, ciwpmcl, cswpmcl,  &
+-         &          taucmcl, ssacmcl, asmcmcl, fsfcmcl, tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
++         &          reicmcl, resnmcl, taucld, ssacld, asmcld, fsfcld,  &
++         &          tauaer, ssaaer, asmaer, ecaer, swuflx, swdflx,  &
+          &          swuflxc, swdflxc, swuflxcln, swdflxcln, sibvisdir, sibvisdif, sibnirdir, sibnirdif,  &
+          &          swdkdir, swdkdif, swdkdirc, swhr, swhrc, tsfc, ps, coszen, pdel, cicewp, cliqwp,  &
+          &          csnowp, reliq, reice, recloud1d, reice1d, resnow1d, landfrac, landm, snowh, icefrac, &
+@@ -13386,14 +13474,8 @@
+ ! ngptsw*4 = 448 B and becomes ngptsw*nlay*4 = ~45 KB. Both are far past a 128 B cache line, so
+ ! each thread touched its own sector before and still does: equally uncoalesced, not worse.
+ ! The win is the deleted pass over ~GB, not a better access pattern.
+-         allocate(cldfmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(clwpmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(ciwpmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(cswpmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(taucmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(ssacmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(asmcmcl(ngptsw,kts:kte+1,nslot))
+-         allocate(fsfcmcl(ngptsw,kts:kte+1,nslot))
++! T4 (phase 23): the eight McICA subcolumn outputs live in the rrtmg_sw pool (sr_cldfmc ...,
++! (ngptsw, nlay+1, >= ncol)); they are no longer allocated here.
+          allocate(tauaer(nslot,kts:kte+1,nbndsw))
+          allocate(ssaaer(nslot,kts:kte+1,nbndsw))
+          allocate(asmaer(nslot,kts:kte+1,nbndsw))
+@@ -14485,6 +14567,15 @@
+       ncol = nbatch
+       if (nbatch .gt. 0) then
+ 
++! T4 (phase 23): McICA's cldfmc, ciwpmc, clwpmc, cswpmc, taucmc, ssacmc, asmcmc and fsfcmc outputs go
++! straight into rrtmg_sw's pool arrays (sr_*, (ngptsw, nlay+1, >= ncol)), the arrays cldprmc_sw reads.
++! The copy kernel that moved them there inside rrtmg_sw is gone. So is the eight-array fill
++! that ran before it (see rrtmg_sw). generate_stochastic_clouds_sw writes every (ig, 1..nlay, 1..ncol)
++! element of each output, and its store values do not depend on the destination array.
++! The pool must therefore exist before McICA runs. rrtmg_sw calls rrtmg_sw_alloc_pool again; that call
++! is a no-op once the pool holds ncol slots.
++         call rrtmg_sw_alloc_pool(nlay, ncol)
++
+ #ifdef RRTMG_SW_OVERLAP_HOST_ORACLE
+ ! The historical MT generator reset seed=permuteseed on every physical-column call.  The oracle
+ ! must therefore restore ncol=1 calls for MT; KISS remains batched because its per-column seeds
+@@ -14496,23 +14587,23 @@
+                        rei(ic:ic,:), rel(ic:ic,:), res(ic:ic,:), taucld(:,ic:ic,:), &
+                        ssacld(:,ic:ic,:), asmcld(:,ic:ic,:), fsfcld(:,ic:ic,:), &
+                        hgt(ic:ic,:), idcor, juldat, lat(ic:ic), &
+-                       cldfmcl(:,:,ic:ic), ciwpmcl(:,:,ic:ic), clwpmcl(:,:,ic:ic), &
+-                       cswpmcl(:,:,ic:ic), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
+-                       taucmcl(:,:,ic:ic), ssacmcl(:,:,ic:ic), asmcmcl(:,:,ic:ic), fsfcmcl(:,:,ic:ic))
++                       sr_cldfmc(:,:,ic:ic), sr_ciwpmc(:,:,ic:ic), sr_clwpmc(:,:,ic:ic), &
++                       sr_cswpmc(:,:,ic:ic), reicmcl(ic:ic,:), relqmcl(ic:ic,:), resnmcl(ic:ic,:), &
++                       sr_taucmc(:,:,ic:ic), sr_ssacmc(:,:,ic:ic), sr_asmcmc(:,:,ic:ic), sr_fsfcmc(:,:,ic:ic))
+             enddo
+          else
+             call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
+                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
+                        hgt, idcor, juldat, lat, &
+-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
+-                       taucmcl, ssacmcl, asmcmcl, fsfcmcl)
++                       sr_cldfmc, sr_ciwpmc, sr_clwpmc, sr_cswpmc, reicmcl, relqmcl, resnmcl, &
++                       sr_taucmc, sr_ssacmc, sr_asmcmc, sr_fsfcmc)
+          endif
+ #else
+          call mcica_subcol_sw(iplon, ncol, nlay, icld, permuteseed, irng, play, &
+                        cldfrac, ciwpth, clwpth, cswpth, rei, rel, res, taucld, ssacld, asmcld, fsfcld, &
+                        hgt, idcor, juldat, lat, &
+-                       cldfmcl, ciwpmcl, clwpmcl, cswpmcl, reicmcl, relqmcl, resnmcl, &
+-                       taucmcl, ssacmcl, asmcmcl, fsfcmcl)
++                       sr_cldfmc, sr_ciwpmc, sr_clwpmc, sr_cswpmc, reicmcl, relqmcl, resnmcl, &
++                       sr_taucmc, sr_ssacmc, sr_asmcmc, sr_fsfcmc)
+ #endif
+ 
+          call rrtmg_sw &
+@@ -14521,9 +14612,8 @@
+              h2ovmr , o3vmr   ,co2vmr  ,ch4vmr  ,n2ovmr ,o2vmr , &
+              asdir   ,asdif   ,aldir   ,aldif   , &
+              coszen  ,adjes   ,dyofyr  ,scon    , &
+-             inflgsw ,iceflgsw,liqflgsw,cldfmcl , &
+-             taucmcl ,ssacmcl ,asmcmcl ,fsfcmcl , &
+-             ciwpmcl ,clwpmcl ,cswpmcl, reicmcl ,relqmcl ,resnmcl, &
++             inflgsw ,iceflgsw,liqflgsw, &
++             reicmcl ,relqmcl ,resnmcl, &
+              tauaer  ,ssaaer  ,asmaer  ,ecaer   , &
+              swuflx  ,swdflx  ,swhr    ,swuflxc ,swdflxc ,swhrc, swuflxcln, swdflxcln, aer_opt, &
+ ! -----      Zhenxin added for ssib coupiling 2011-06-20 --------!

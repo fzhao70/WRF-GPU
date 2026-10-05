@@ -1503,7 +1503,9 @@ CONTAINS
 
 
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE relax_bdytend_core
 !------------------------------------------------------------------------
 
@@ -1630,7 +1632,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE spec_bdytend
    
 !------------------------------------------------------------------------
@@ -2323,7 +2327,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE spec_bdy_final
 !------------------------------------------------------------------------
 
@@ -2586,7 +2592,9 @@ CONTAINS
       ENDIF
     ENDIF
 
+   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
    !$acc wait(1)
+   END IF
    END SUBROUTINE flow_dep_bdy
 
 !------------------------------------------------------------------------------

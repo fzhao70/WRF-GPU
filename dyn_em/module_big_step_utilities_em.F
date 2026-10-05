@@ -196,7 +196,9 @@ SUBROUTINE calc_mu_uv ( config_flags,                 &
          ENDDO
       END IF
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_mu_uv
 
 !-------------------------------------------------------------------------------
@@ -438,7 +440,9 @@ SUBROUTINE couple_momentum ( muu, ru, u, msfu,              &
       ENDDO
       ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE couple_momentum
 
 !-------------------------------------------------------------------
@@ -968,7 +972,9 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
       END IF
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_cq
 
 !----------------------------------------------------------------------
@@ -1013,7 +1019,9 @@ SUBROUTINE calc_alt ( alt, al, alb,                  &
       ENDDO
 
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_alt
 
 !----------------------------------------------------------------------
@@ -1153,11 +1161,14 @@ SUBROUTINE calc_p_rho_phi ( moist, n_moist, hypsometric_opt,      &
         ENDDO
         ENDDO
         ENDDO
+        IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
         !$acc wait(1)
+        END IF
 
       END IF moist_nonhydro
 
    ELSE nonhydro
+      !$acc wait(1)   ! T2: hydrostatic branch is host code; drain queue 1 first
 
 !  hydrostatic pressure, al, and ph1 calc; WCS, 5 sept 2001
 
@@ -1286,7 +1297,9 @@ SUBROUTINE calc_p_rho_phi ( moist, n_moist, hypsometric_opt,      &
 
    END IF nonhydro
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_p_rho_phi
 
 !----------------------------------------------------------------------
@@ -1331,7 +1344,9 @@ SUBROUTINE calc_php ( php, ph, phb,                  &
       ENDDO
       ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calc_php
 
 !-------------------------------------------------------------------------------
@@ -2319,7 +2334,9 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    END IF
 
+  IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
   !$acc wait(1)
+  END IF
   END SUBROUTINE rhs_ph
 
 
@@ -2657,7 +2674,9 @@ SUBROUTINE pg_buoy_w( rw_tend, p, cqw, muf, mubf,     &
 
    ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE pg_buoy_w
 
 !-------------------------------------------------------------------------------
@@ -2952,7 +2971,9 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 !    CALL wrf_debug ( 0 , TRIM(temp) )
    ENDIF
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE W_DAMP
 
 !-------------------------------------------------------------------------------
@@ -3879,7 +3900,9 @@ SUBROUTINE calculate_full ( rfield, rfieldb, rfieldp,     &
    ENDDO
    ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE calculate_full
 
 !------------------------------------------------------------------------------
@@ -4097,7 +4120,9 @@ SUBROUTINE coriolis ( ru, rv, rw, ru_tend, rv_tend, rw_tend, &
    ENDDO
    ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE coriolis
 
 !------------------------------------------------------------------------------
@@ -4551,6 +4576,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    IF (ALLOCATED(cv_vxgm)) THEN
       IF (ANY(LBOUND(cv_vxgm) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(cv_vxgm) /= (/ ite, kte, jte /))) THEN
+         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
          !$acc exit data delete(cv_vxgm)
          DEALLOCATE(cv_vxgm)
       END IF
@@ -4560,7 +4586,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       !$acc enter data create(cv_vxgm)
    END IF
 
-   !$acc data present(cv_vxgm)
+   ! T2: "!$acc data present(cv_vxgm)" removed (descriptor upload + stream sync); managed, already present
    !$acc parallel loop collapse(3) async(1)
    DO j=j_start, j_end
    DO k=kts,ktf
@@ -4767,9 +4793,11 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
    ENDDO
    ENDDO
 
+! T2: inner drain removed; the exit drain below covers it
+! T2: "!$acc end data" removed with its data present
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
-!$acc end data
-!$acc wait(1)
+END IF
 END SUBROUTINE curvature
 
 #if 0
@@ -4942,11 +4970,16 @@ SUBROUTINE zero_tend2d( tendency,                     &
 !
 !</DESCRIPTION>
 
+      ! T2: was a host loop; on the device so it can be deferred inside an SER batch
+      !$acc parallel loop collapse(2) async(1)
       DO j = jts, jte
       DO i = its, ite
         tendency(i,j) = 0.
       ENDDO
       ENDDO
+      IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
+      !$acc wait(1)
+      END IF
 
       END SUBROUTINE zero_tend2d
 

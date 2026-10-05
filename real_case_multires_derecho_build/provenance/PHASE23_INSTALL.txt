@@ -1,0 +1,17 @@
+phase 23 install (2026-10-04, user-approved): production tree = 806196dd tree (kept as build.806196dd) + 14 files from diagnostics/phase23_sync_reduction_20261004/tracks/C_combined/tree (tested binary 80ff9c9d on d87a3cd0)
+repo: branch phase23_sync_reduction; physics_mmm files carried as patches/phase23_sync_reduction/*_physics_mmm.patch
+path                                               sha256_before    sha256_after    
+phys/module_mp_wsm6.F                              805ac228bb7ca4cf 8367f0e4f8fe2985
+phys/physics_mmm/mp_wsm6.F90                       18b58d00a7c65482 1a6450adcbe63903
+phys/physics_mmm/mp_wsm6_effectRad.F90             0f88d742dac782fa e98ea3227ddcd541
+dyn_em/module_advect_em.F                          b33953b7ddb2bb25 486879b215acccb8
+dyn_em/module_bc_em.F                              9b1d322f9360359f eeba2ce422109ba2
+dyn_em/module_big_step_utilities_em.F              14104e125107a437 ad0fa883c9e85da2
+dyn_em/module_diffusion_em.F                       2197bd65489dd9c5 7709368cf78587c0
+dyn_em/module_em.F                                 25eb424092ab32fa dc463ef3e5879ce7
+dyn_em/module_ieva_em.F                            a957022c6fc1acb5 0c8d16d665509070
+dyn_em/module_small_step_em.F                      b0036dcf66219570 bddd378c59c4dcdb
+dyn_em/solve_em.F                                  98dd07508522345f c97a39b6ac8dbd85
+share/module_bc.F                                  342b36e416320013 9f365f99d9cd701e
+phys/module_surface_driver.F                       597c21aeb633e756 53127e259135f8d1
+phys/module_ra_rrtmg_sw.F                          2f7a3097e3a33199 223129e8869b74ff

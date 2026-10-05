@@ -1557,7 +1557,9 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
   ENDDO
   ENDDO
 
+IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END SUBROUTINE advance_w
 
 !---------------------------------------------------------------------

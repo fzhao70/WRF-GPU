@@ -2205,7 +2205,8 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
       !$acc enter data create(smg_def2)
    END IF
 
-   !$acc data present(smg_def2)
+   ! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+   ! the arrays are managed module scratch already present (enter data create).
 
    !$acc parallel loop gang vector collapse(3) private(tmp) async(1)
    do j=j_start,j_end
@@ -2254,9 +2255,9 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
       ENDDO
 
    !$acc wait(1)
-   !$acc end data
+! T2: "!$acc end data" removed with its data present
 
-!$acc wait(1)
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE smag2d_km
 
 !=======================================================================
@@ -3488,7 +3489,8 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
       !$acc enter data create(hd2_zy)
    END IF
 
-!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3614,8 +3616,8 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    ENDDO
 
 !$acc wait(1)
-!$acc end data
-!$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE horizontal_diffusion_u_2
 
 !=======================================================================
@@ -3760,7 +3762,8 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
       !$acc enter data create(hd2_zy)
    END IF
 
-!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -3881,8 +3884,8 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    ENDDO
 
 !$acc wait(1)
-!$acc end data
-!$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE horizontal_diffusion_v_2
 
 !=======================================================================
@@ -4027,7 +4030,8 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
       !$acc enter data create(hd2_zy)
    END IF
 
-!$acc data present( hd2_titau1, hd2_titau2, hd2_titau1avg, hd2_titau2avg, hd2_zx, hd2_zy )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -4144,8 +4148,8 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    ENDDO
 
 !$acc wait(1)
-!$acc end data
-!$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE horizontal_diffusion_w_2
 
 !=======================================================================
@@ -4315,7 +4319,8 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
       !$acc enter data create(hds_tmptendf)
    END IF
 
-!$acc data present( hds_H1, hds_H2, hds_H1avg, hds_H2avg, hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
    ktf=MIN(kte,kde-1)
 
 !-----------------------------------------------------------------------
@@ -4542,8 +4547,8 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    ENDIF
 
 !$acc wait(1)
-!$acc end data
-!$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
 END SUBROUTINE horizontal_diffusion_s
 
 !=======================================================================
@@ -6151,7 +6156,8 @@ END SUBROUTINE nonlocal_flux
       !$acc enter data create(ct_rhoavg)
    END IF
 
-!$acc data present( ct_xkxavg, ct_rhoavg )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
     ktf = MIN( kte, kde-1 )
 
 ! Needs one more point in the x and y directions.
@@ -6238,8 +6244,8 @@ END SUBROUTINE nonlocal_flux
     ENDIF
 
 !$acc wait(1)
-!$acc end data
-    !$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
     END SUBROUTINE cal_titau_12_21
 
 !=======================================================================
@@ -6327,7 +6333,8 @@ END SUBROUTINE nonlocal_flux
       !$acc enter data create(ct_rhoavg)
    END IF
 
-!$acc data present( ct_xkxavg, ct_rhoavg )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
     ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -6419,8 +6426,8 @@ END SUBROUTINE nonlocal_flux
     ENDDO
 
 !$acc wait(1)
-!$acc end data
-    !$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
     END SUBROUTINE cal_titau_13_31
 
 !=======================================================================
@@ -6508,7 +6515,8 @@ END SUBROUTINE nonlocal_flux
       !$acc enter data create(ct_rhoavg)
    END IF
 
-!$acc data present( ct_xkxavg, ct_rhoavg )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
      ktf = MIN( kte, kde-1 )
 
 ! Find ide-1 and jde-1 for averaging to p point.
@@ -6602,8 +6610,8 @@ END SUBROUTINE nonlocal_flux
     END DO
 
 !$acc wait(1)
-!$acc end data
-    !$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
     END SUBROUTINE cal_titau_23_32
 
 !=======================================================================
@@ -7707,7 +7715,8 @@ END SUBROUTINE phy_bc
       !$acc enter data create(cdm_z_at_w)
    END IF
 
-!$acc data present( cdm_z_at_w )
+! T2: present-only data region removed (its entry uploaded descriptors and synchronized the stream);
+! the arrays are managed module scratch already present (enter data create).
     ktf = MIN( kte, kde-1 )
 
 ! Bug fix, WCS, 22 april 2002.
@@ -7930,8 +7939,8 @@ END SUBROUTINE phy_bc
     END DO
 
 !$acc wait(1)
-!$acc end data
-    !$acc wait(1)
+! T2: "!$acc end data" removed with its data present
+! T2: duplicate exit drain removed (nothing is queued after the drain above)
     END SUBROUTINE compute_diff_metrics
 
     SUBROUTINE cal_helicity ( config_flags, u, v, w, uh, up_heli_max,&
