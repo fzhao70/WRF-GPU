@@ -1,0 +1,63 @@
+#!/bin/bash
+#PBS -N p22_cb_gate
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 4 gates: short runs, history (and at 5 km a restart) written, every arm compared byte for byte.
+#   qsub -v GRID=5km,NG=4,CASE=coast,ARMS="base:cdec new0:col:WRF_NOAHMP_BALANCE=0 new1:col:WRF_NOAHMP_BALANCE=1 new1b:col:WRF_NOAHMP_BALANCE=1" \
+#        -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB -l walltime=01:00:00 gate.pbs
+#   NG=8: -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB (unquilted, 4 ranks per node)
+# ARMS: label:bin:env, bin = cdec (coastal arm bin/, cdec3cf4) or col (04_column_balance/track/bin); env K=V[,K=V].
+# Namelist: the arm's own, fixed dt (5 km 40 s, 1 km 8 s), 3 steps (5 km) / 10 steps (1 km), history at start and end
+# (io_form 2, unquilted), 5 km also a restart at 2 min (io_form_restart 2). WRF_NOAHMP_BALANCE_TIMING=1 always.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase22_land_performance_20261003/04_column_balance
+: "${GRID:?}" "${NG:?}" "${ARMS:?}"
+CASE=${CASE:-coast}
+J=${PBS_JOBID%%.*}; R=$P/runs/gate_$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+if [[ $CASE == coast ]]; then ARM=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100; else ARM=$ROOT/real_case_${GRID}_derecho_${NG}a100; fi
+COAST=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100
+if [[ $GRID == 5km ]]; then DT=40; RUNS=120; HIST=120; RST=(-e "s/^ restart_interval .*/ restart_interval = 2,/" -e "s/^ io_form_restart .*/ io_form_restart = 2/"); else DT=8; RUNS=80; HIST=80; RST=(); fi
+echo "GRID=$GRID NG=$NG CASE=$CASE ARM=$ARM nodes=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+for a in $ARMS; do
+  IFS=: read -r label bin envs <<< "$a"
+  case $bin in cdec) B=$COAST/bin/wrf.exe ;; col) B=$P/track/bin/wrf.exe ;; col_v2) B=$P/track/bin_v2/wrf.exe ;; *) echo "bad bin $bin"; exit 1 ;; esac
+  d=$R/$label; mkdir -p "$d"; cd "$d" || exit 1
+  for f in "$ARM"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e "s/^ run_minutes .*/ run_minutes                         = 0,/" \
+      -e "s/^ run_seconds .*/ run_seconds                         = $RUNS,/" \
+      -e "s/^ history_interval .*/ history_interval_s                  = $HIST,/" \
+      -e "s/^ frames_per_outfile .*/ frames_per_outfile                  = 10,/" \
+      -e "s/^ io_form_history .*/ io_form_history                     = 2/" \
+      -e "s/^ use_adaptive_time_step .*/ use_adaptive_time_step              = .false./" \
+      -e "s/^ time_step  .*/ time_step                           = $DT,\n reasonable_time_step_ratio          = 8.5,/" \
+      -e "s/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/" "${RST[@]}" "$ARM/namelist.input" > namelist.input
+  cp "$B" wrf.exe
+  echo "== $label bin=$(sha256sum wrf.exe | cut -c1-8) env=${envs:-none}"
+  (
+    source "$ARM/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export WRF_NOAHMP_BALANCE_TIMING=1
+    [[ -n ${envs:-} ]] && export ${envs//,/ }
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    wrf_mpiexec "$NG" 4 "$ARM/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  echo "$label $(cat rc.txt) success=$(grep -c 'SUCCESS COMPLETE' rsl.error.0000) steps=$(grep -c 'Timing for main' rsl.error.0000)"
+  grep -h "NOAHMP_BALANCE" rsl.error.0000 | head -12
+  grep -h "NOAHMP_BALANCE rank\|NOAHMP_GPU_HOST" rsl.error.* | sort | uniq | head -20
+  rm -rf tmp
+done
+cd "$R"
+first=$(echo $ARMS | awk '{split($1,a,":"); print a[1]}')
+for a in $ARMS; do
+  label=${a%%:*}; [[ $label == "$first" ]] && continue
+  for f in $(cd "$first" && ls wrfout_d01_* wrfrst_d01_* 2>/dev/null); do
+    if cmp -s "$first/$f" "$label/$f"; then echo "GATE $label vs $first $f BYTE-IDENTICAL"
+    else echo "GATE $label vs $first $f DIFFERENT"; /glade/u/apps/opt/conda/envs/npl/bin/python3 "$P/ncdiff.py" "$first/$f" "$label/$f" | head -30; fi
+  done
+done
+echo "JOB END $(date)"

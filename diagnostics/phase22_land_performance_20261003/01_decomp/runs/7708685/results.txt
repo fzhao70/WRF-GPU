@@ -1,0 +1,8 @@
+RESULT coast 2x2  r1  steps 147  mean 0.40039  ordinary 0.34811  radiation 2.90938 (3)
+RESULT coast 4x1  r1  steps 147  mean 0.39935  ordinary 0.34695  radiation 2.91435 (3)
+RESULT coast 4x1  r2  steps 147  mean 0.39962  ordinary 0.34720  radiation 2.91544 (3)
+RESULT coast 2x2  r2  steps 147  mean 0.40017  ordinary 0.34791  radiation 2.90904 (3)
+RESULT ocean 2x2  r1  steps 147  mean 0.38800  ordinary 0.33565  radiation 2.90114 (3)
+RESULT ocean 4x1  r1  steps 147  mean 0.39150  ordinary 0.33915  radiation 2.90444 (3)
+RESULT ocean 4x1  r2  steps 147  mean 0.39206  ordinary 0.33974  radiation 2.90338 (3)
+RESULT ocean 2x2  r2  steps 147  mean 0.38720  ordinary 0.33484  radiation 2.90038 (3)

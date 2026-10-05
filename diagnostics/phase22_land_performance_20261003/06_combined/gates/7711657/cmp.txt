@@ -1,0 +1,4 @@
+== ocean: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== coast: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== glac: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== noah: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 

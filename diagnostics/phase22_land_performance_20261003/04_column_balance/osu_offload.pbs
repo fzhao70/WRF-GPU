@@ -1,0 +1,39 @@
+#!/bin/bash
+#PBS -N p22_osuoff
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:30:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/04_column_balance/logs/
+# Phase 22 item 4: transport cost of shipping Noah-MP column data between the land ranks (node 2, world ranks 4-7 of the
+# 1 km 8 A100 4x2 layout) and the ocean ranks (node 1, ranks 0-3), at the offload message sizes (1-64 MB per pair),
+# device (acc_malloc-like cudaMalloc) buffers, Cray MPICH 8.1.32 + GTL exactly as wrf.exe, WRF's masked GPU binding.
+#   A  osu_bw      1 pair, 2 nodes
+#   B  osu_mbw_mr  4 pairs, 2 nodes, pairs (0,4) (1,5) (2,6) (3,7) = the offload pairing, all at once
+#   C  osu_bw      1 pair, 1 node (NVLink; the pairing if ranks were placed 2 north + 2 south per node)
+#   D  osu_latency 1 pair, 2 nodes
+set -uo pipefail
+P=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/04_column_balance
+J=${PBS_JOBID%%.*}; L=$P/runs/osu_$J; mkdir -p "$L"; exec > >(tee "$L/job.log") 2>&1
+OSU=/glade/u/apps/derecho/25.10/spack/opt/spack/osu-micro-benchmarks/7.5.1/cray-mpich/8.1.32/nvhpc/25.9/otzi/libexec/osu-micro-benchmarks/mpi/pt2pt
+module purge >/dev/null 2>&1
+module load ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 >/dev/null 2>&1
+export MPICH_GPU_SUPPORT_ENABLED=1 LD_PRELOAD=/opt/cray/pe/mpich/8.1.32/gtl/lib/libmpi_gtl_cuda.so
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+cat > "$L/rank.sh" <<'B'
+#!/bin/bash
+r=${PALS_LOCAL_RANKID:-0}
+export CUDA_VISIBLE_DEVICES=$(nvidia-smi --query-gpu=uuid --format=csv,noheader | sed -n "$((r % 4 + 1))p")
+exec "$@"
+B
+chmod +x "$L/rank.sh"
+run () { local tag=$1 n=$2 ppn=$3; shift 3
+  timeout 600 mpiexec -n "$n" --ppn "$ppn" --cpu-bind depth -d 8 "$L/rank.sh" "$@" > "$L/$tag.log" 2>&1; echo "rc=$? $tag"
+  grep -E "^[0-9]+ +[0-9.]+" "$L/$tag.log" | awk -v t="$tag" '{printf "%s %10s %12s\n", t, $1, $2}' | tee -a "$L/results.txt"; }
+run A_bw_2node     2 1 "$OSU/osu_bw"      -d cuda -m 1048576:67108864 -i 50 -x 5 D D
+run B_mbwmr_4pairs 8 4 "$OSU/osu_mbw_mr"  -d cuda -m 1048576:67108864 -i 50 -x 5 -W 1 D D
+run C_bw_1node     2 2 "$OSU/osu_bw"      -d cuda -m 1048576:67108864 -i 50 -x 5 D D
+run D_lat_2node    2 1 "$OSU/osu_latency" -d cuda -m 8:65536 -i 200 -x 20 D D
+echo "JOB END $(date)"

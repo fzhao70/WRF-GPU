@@ -1,0 +1,2405 @@
+--- /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/tree/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90	2026-10-02 16:59:35.000000000 -0600
++++ versions/v1/NoahmpGpuDriverMod.F90	2026-10-03 23:40:38.000000000 -0600
+@@ -973,6 +973,7 @@
+ end module NoahmpGpuParameterPackMod
+ 
+ module NoahmpGpuDriverMod
++  use iso_c_binding, only : c_ptr, c_size_t, c_f_pointer, c_null_ptr
+   use NoahmpIOVarType, only : NoahmpIO_type, NoahmpIOdom
+   use NoahmpGpuCapabilityMod, only : NoahmpGpuSetResident
+   use NoahmpGpuParameterPackMod, only : NoahmpGpuPackParameters, noahmp_c4_parameter_payload_type, &
+@@ -1027,6 +1028,31 @@
+   real(kind=kind_noahmp), save :: mask_threshold, cached_geometry(7)
+   logical, save :: state_present = .false., config_valid = .false.
+ 
++  ! ---- Phase 22 item 4: Noah-MP column balance across MPI ranks (runtime switch WRF_NOAHMP_BALANCE=1) ----
++  ! Static plan computed once from the per-rank land column counts: a donor runs its first bal_nkeep columns
++  ! and ships every IO member of its remaining columns to helper ranks each step; a helper unpacks them into
++  ! bal_io (a 1-row NoahmpIO with one cell per remote column), runs the same column kernel on SoA slots
++  ! ncol+1..ncol+bal_nrem, and ships every output member and the column status back. Owner IO stays current
++  ! every step, so WRF output, restart and host replay are unchanged.
++  logical, save :: bal_planned = .false., bal_on = .false., bal_rcfg = .false., bal_timing = .false.
++  logical, save :: bal_posted = .false.
++  integer, save :: bal_nkeep = -1, bal_nrem = 0, bal_comm = 0, bal_me = 0
++  integer, save :: bal_inr = 0, bal_ini = 0, bal_outr = 0, bal_outi = 0, bal_calls = 0
++  integer, allocatable, save :: bal_send(:,:), bal_recv(:,:)     ! (1,f)=peer rank, (2,f)=first column/slot, (3,f)=count
++  type(c_ptr), allocatable, save :: bal_sbuf(:,:), bal_rbuf(:,:)  ! (1:4,f) = in-real, in-int, out-real, out-int
++  integer, allocatable, save :: bal_rreq(:)
++  integer, allocatable, save :: RemoteList(:,:)
++  type(NoahmpIO_type), save :: bal_io
++  real(kind=kind_noahmp), save :: bal_geom(7) = 0
++  integer, save :: bal_opts(7) = 0
++  double precision, save :: bal_t(6) = 0d0
++  interface
++    type(c_ptr) function bal_acc_malloc(n) bind(c, name='acc_malloc')
++      import :: c_ptr, c_size_t
++      integer(c_size_t), value :: n
++    end function bal_acc_malloc
++  end interface
++
+   abstract interface
+     subroutine HostMaskInterface(NoahmpIO)
+       import :: NoahmpIO_type
+@@ -1934,6 +1960,7 @@
+   end subroutine NoahmpBuildColumnList
+ 
+   subroutine NoahmpGpuRelease()
++    if (bal_on) error stop 'NOAHMP_BALANCE: land column list rebuilt after the balance plan (unsupported)'
+     if (state_present) then
+       !$acc exit data delete(column_state, status, ColumnList, parameters)
+       call SoaDeallocateAll()
+@@ -1968,6 +1995,7 @@
+     end if
+     if (.not. NoahmpGpuIOAllocated(NoahmpIO)) return
+     call NoahmpBuildColumnList(NoahmpIO)
++    if (.not. bal_planned) call BalPlan(NoahmpIO)
+     ! Preserve device-mapped land values before HostMask writes ocean cells.
+     ! This precedes both normal and zero-land publication paths.
+     if (device_inputs .and. NoahmpIO%ITIMESTEP == 1) then
+@@ -1987,21 +2015,17 @@
+       call NoahmpGpuResidencyHostTile(NoahmpIO, device_inputs)
+       ! mem:managed: update-host is a whole-domain prefetch; device output map faults pages straight back; host readers stay coherent.
+       if (.not. device_inputs) call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
++      if (bal_nrem > 0) then
++        ! zero-land helper: the zero-land tile path above is unchanged; then serve the remote columns
++        call BalEnsureState(NoahmpIO, candidate)
++        status = noahmp_status_type()
++        !$acc update device(status)
++        call BalServe(NoahmpIO)
++      end if
+       return
+     end if
+ 
+-    if (.not. state_present) then
+-      allocate(column_state(ncol), status(ncol), cached_lat(ncol), cached_veg(ncol), cached_soil(ncol))
+-      call SoaAllocateAll(ncol)
+-      parameters = candidate
+-      !$acc enter data create(column_state, status) copyin(ColumnList, parameters)
+-      state_present = .true.
+-      config_valid = .false.
+-    else if (.not. NoahmpC4PayloadEqual(candidate, parameters)) then
+-      parameters = candidate
+-      !$acc update device(parameters)
+-      config_valid = .false.
+-    end if
++    call BalEnsureState(NoahmpIO, candidate)
+     geometry = [NoahmpIO%DTBL, NoahmpIO%DX, NoahmpIO%DY, NoahmpIO%ZSOIL(1:4)]
+     ! These options now vary within the GPU envelope. Refresh their device
+     ! scalars and column SoA values whenever the host namelist values change.
+@@ -2044,6 +2068,10 @@
+     if (.not. config_valid) call NoahmpGpuUpdateColumnConfiguration(NoahmpIO)
+     if (.not. config_valid) call NoahmpGpuInitializeColumnConfig(NoahmpIO)
+ 
++    if (.not. config_valid) bal_rcfg = .false.
++    if (bal_on) then
++      call BalRunLocal(NoahmpIO)
++    else
+     !$acc parallel loop gang vector vector_length(32) &
+     !$acc& present(column_state, status, ColumnList, parameters, NoahmpIO)
+     do c = 1, ncol
+@@ -2051,12 +2079,13 @@
+       call NoahmpGpuDriverColumn(column_state(c), NoahmpIO, ColumnList(1,c), ColumnList(2,c), status(c), parameters)
+     end do
+     !$acc end parallel loop
++    end if
+     !$acc update self(status)
+     call NoahmpGpuUpdateRequiredOutputs(NoahmpIO)
+ 
+     config_valid = .true.
+     ! Exceptional boundary: CPU ForcingVarInTransferMod:66-67 reads this state.
+-    if (any(status%code /= NOAHMP_STATUS_OK) .or. any(status%severity /= NOAHMP_STATUS_OK)) then
++    if (any(status(1:ncol)%code /= NOAHMP_STATUS_OK) .or. any(status(1:ncol)%severity /= NOAHMP_STATUS_OK)) then
+       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
+       !$acc update self(NoahmpIO%radswdirfrac, NoahmpIO%radswvisfrac)
+     end if
+@@ -2073,6 +2102,2279 @@
+     if (replayed) call NoahmpGpuResidencyFinalize(NoahmpIO, host_current=.true., feedback_current=.true.)
+   end subroutine NoahmpGpuRun
+ 
++  ! ---- Phase 22 item 4: column balance driver (hand written; see 04_column_balance/DESIGN.md) ----
++
++  subroutine BalPlan(NoahmpIO)
++    ! Collective over the WRF compute communicator, once. Every rank derives the same plan from the
++    ! allgathered land column counts: target = ceiling(mean); donors (count > target) ship their LAST
++    ! (count - target) columns, receivers fill up to target; greedy in rank order (both lists ascending).
++    use module_dm, only : local_communicator
++    type(NoahmpIO_type), intent(in) :: NoahmpIO
++    include 'mpif.h'
++    integer :: nr, ierr, total, tgt, d, r, take, nf, f, ns, nrv, firstc, firsts
++    integer, allocatable :: n(:), sur(:), def(:), fd(:), fr(:), fc(:)
++    character(len=32) :: env
++    bal_planned = .true.
++    env = ''
++    call get_environment_variable('WRF_NOAHMP_BALANCE', env)
++    if (trim(env) /= '1') return
++    env = ''
++    call get_environment_variable('WRF_NOAHMP_BALANCE_TIMING', env)
++    bal_timing = (trim(env) == '1')
++    bal_comm = local_communicator
++    call MPI_Comm_size(bal_comm, nr, ierr)
++    call MPI_Comm_rank(bal_comm, bal_me, ierr)
++    allocate(n(0:nr-1), sur(0:nr-1), def(0:nr-1), fd(2*nr), fr(2*nr), fc(2*nr))
++    call MPI_Allgather(ncol, 1, MPI_INTEGER, n, 1, MPI_INTEGER, bal_comm, ierr)
++    total = sum(n)
++    tgt = (total + nr - 1) / nr
++    if (total == 0 .or. maxval(n) <= tgt + tgt / 20) then
++      if (bal_me == 0) write(0,'(a,i0,a,i0)') 'NOAHMP_BALANCE off: max ', maxval(n), ' <= 1.05 x target ', tgt
++      return
++    end if
++    sur = max(0, n - tgt)
++    def = max(0, tgt - n)
++    nf = 0
++    d = 0
++    r = 0
++    do while (d < nr .and. r < nr)
++      if (sur(d) == 0) then
++        d = d + 1
++        cycle
++      end if
++      if (def(r) == 0) then
++        r = r + 1
++        cycle
++      end if
++      take = min(sur(d), def(r))
++      nf = nf + 1
++      fd(nf) = d
++      fr(nf) = r
++      fc(nf) = take
++      sur(d) = sur(d) - take
++      def(r) = def(r) - take
++    end do
++    ns = count(fd(1:nf) == bal_me)
++    nrv = count(fr(1:nf) == bal_me)
++    allocate(bal_send(3,ns), bal_recv(3,nrv))
++    bal_nkeep = n(bal_me) - sum(fc(1:nf), mask=fd(1:nf) == bal_me)
++    bal_nrem = sum(fc(1:nf), mask=fr(1:nf) == bal_me)
++    firstc = bal_nkeep + 1
++    firsts = 1
++    ns = 0
++    nrv = 0
++    do f = 1, nf
++      if (fd(f) == bal_me) then
++        ns = ns + 1
++        bal_send(:,ns) = [fr(f), firstc, fc(f)]
++        firstc = firstc + fc(f)
++      end if
++      if (fr(f) == bal_me) then
++        nrv = nrv + 1
++        bal_recv(:,nrv) = [fd(f), firsts, fc(f)]
++        firsts = firsts + fc(f)
++      end if
++    end do
++    bal_on = .true.
++    if (bal_me == 0) then
++      write(0,'(a,i0,a,i0,a,i0)') 'NOAHMP_BALANCE on: ranks ', nr, ' land columns ', total, ' target ', tgt
++      do f = 1, nf
++        write(0,'(a,i0,a,i0,a,i0)') 'NOAHMP_BALANCE flow ', fd(f), ' -> ', fr(f), ' columns ', fc(f)
++      end do
++    end if
++    write(0,'(a,i0,a,i0,a,i0,a,i0)') 'NOAHMP_BALANCE rank ', bal_me, ' land ', n(bal_me), ' keep ', bal_nkeep, &
++      ' host ', bal_nrem
++  end subroutine BalPlan
++
++  subroutine BalEnsureState(NoahmpIO, candidate)
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    type(noahmp_c4_parameter_payload_type), intent(in) :: candidate
++    integer :: ntot
++    if (.not. state_present) then
++      ntot = ncol + bal_nrem
++      allocate(column_state(ntot), status(ntot), cached_lat(ncol), cached_veg(ncol), cached_soil(ncol))
++      call SoaAllocateAll(ntot)
++      parameters = candidate
++      !$acc enter data create(column_state, status) copyin(ColumnList, parameters)
++      state_present = .true.
++      config_valid = .false.
++      bal_rcfg = .false.
++      if (bal_on) call BalSetup(NoahmpIO)
++    else if (.not. NoahmpC4PayloadEqual(candidate, parameters)) then
++      parameters = candidate
++      !$acc update device(parameters)
++      config_valid = .false.
++      bal_rcfg = .false.
++    end if
++  end subroutine BalEnsureState
++
++  subroutine BalSetup(NoahmpIO)
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    integer :: f, k, cnt
++    call BalWordsIn(NoahmpIO, bal_inr, bal_ini)
++    call BalWordsOut(NoahmpIO, bal_outr, bal_outi)
++    allocate(bal_sbuf(4,size(bal_send,2)), bal_rbuf(4,size(bal_recv,2)))
++    allocate(bal_rreq(max(1,2*size(bal_recv,2))))
++    do f = 1, size(bal_send,2)
++      cnt = bal_send(3,f)
++      call BalBuffers(bal_sbuf(:,f), cnt)
++    end do
++    do f = 1, size(bal_recv,2)
++      cnt = bal_recv(3,f)
++      call BalBuffers(bal_rbuf(:,f), cnt)
++    end do
++    if (bal_nrem > 0) then
++      allocate(RemoteList(2,bal_nrem))
++      do k = 1, bal_nrem
++        RemoteList(1,k) = k
++        RemoteList(2,k) = 1
++      end do
++      !$acc enter data copyin(RemoteList)
++      call BalAllocHelperIO(bal_io, NoahmpIO, bal_nrem)
++    end if
++    write(0,'(a,i0,a,4(i0,1x))') 'NOAHMP_BALANCE rank ', bal_me, ' words/column in r,i out r,i: ', &
++      bal_inr, bal_ini, bal_outr, bal_outi
++  end subroutine BalSetup
++
++  subroutine BalBuffers(b, cnt)
++    ! Explicit device memory (acc_malloc): MPI moves it at fabric/NVLink speed; managed buffers are staged.
++    type(c_ptr), intent(out) :: b(4)
++    integer, intent(in) :: cnt
++    b(1) = bal_acc_malloc(int(4,c_size_t) * int(max(1, cnt*bal_inr), c_size_t))
++    b(2) = bal_acc_malloc(int(4,c_size_t) * int(max(1, cnt*bal_ini), c_size_t))
++    b(3) = bal_acc_malloc(int(4,c_size_t) * int(max(1, cnt*bal_outr), c_size_t))
++    b(4) = bal_acc_malloc(int(4,c_size_t) * int(max(1, cnt*bal_outi), c_size_t))
++  end subroutine BalBuffers
++
++  subroutine BalRunLocal(NoahmpIO)
++    ! Donor: pack and post the shipped columns, run the kept columns, then scatter the returned results.
++    ! Helper: post the input receives, run the local columns, then serve the remote columns.
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    include 'mpif.h'
++    integer :: f, c, cnt, first, peer, ierr, nreq
++    integer :: req(4*max(1,size(bal_send,2)))
++    real(kind=kind_noahmp), pointer :: rb(:)
++    integer, pointer :: ib(:)
++    double precision :: t0, t1, t2, t3
++    t0 = MPI_Wtime()
++    nreq = 0
++    if (size(bal_send,2) > 0) then
++      !$acc wait
++      do f = 1, size(bal_send,2)
++        peer = bal_send(1,f)
++        first = bal_send(2,f)
++        cnt = bal_send(3,f)
++        call c_f_pointer(bal_sbuf(1,f), rb, [max(1,cnt*bal_inr)])
++        call c_f_pointer(bal_sbuf(2,f), ib, [max(1,cnt*bal_ini)])
++        call BalGatherIn(NoahmpIO, ColumnList, first, cnt, rb, ib)
++        call MPI_Isend(rb(1), cnt*bal_inr, MPI_REAL, peer, 7401, bal_comm, req(nreq+1), ierr)
++        call MPI_Isend(ib(1), cnt*bal_ini, MPI_INTEGER, peer, 7402, bal_comm, req(nreq+2), ierr)
++        call c_f_pointer(bal_sbuf(3,f), rb, [max(1,cnt*bal_outr)])
++        call c_f_pointer(bal_sbuf(4,f), ib, [max(1,cnt*bal_outi)])
++        call MPI_Irecv(rb(1), cnt*bal_outr, MPI_REAL, peer, 7403, bal_comm, req(nreq+3), ierr)
++        call MPI_Irecv(ib(1), cnt*bal_outi, MPI_INTEGER, peer, 7404, bal_comm, req(nreq+4), ierr)
++        nreq = nreq + 4
++      end do
++    end if
++    if (bal_nrem > 0) call BalPostReceives()
++    t1 = MPI_Wtime()
++    !$acc wait
++    !$acc parallel loop gang vector vector_length(32) async(7) &
++    !$acc& present(column_state, status, ColumnList, parameters, NoahmpIO)
++    do c = 1, bal_nkeep
++      if (status(c)%code /= NOAHMP_STATUS_OK .or. status(c)%severity /= NOAHMP_STATUS_OK) cycle
++      call NoahmpGpuDriverColumn(column_state(c), NoahmpIO, ColumnList(1,c), ColumnList(2,c), status(c), parameters)
++    end do
++    !$acc end parallel loop
++    if (nreq > 0) call MPI_Waitall(nreq, req, MPI_STATUSES_IGNORE, ierr)
++    t2 = MPI_Wtime()
++    !$acc wait(7)
++    do f = 1, size(bal_send,2)
++      first = bal_send(2,f)
++      cnt = bal_send(3,f)
++      call c_f_pointer(bal_sbuf(3,f), rb, [max(1,cnt*bal_outr)])
++      call c_f_pointer(bal_sbuf(4,f), ib, [max(1,cnt*bal_outi)])
++      call BalScatterOut(NoahmpIO, ColumnList, first, cnt, rb, ib, status, 0)
++    end do
++    t3 = MPI_Wtime()
++    bal_t(1) = bal_t(1) + (t1 - t0)
++    bal_t(2) = bal_t(2) + (t2 - t1)
++    bal_t(3) = bal_t(3) + (t3 - t2)
++    if (bal_nrem > 0) call BalServe(NoahmpIO)
++    call BalReport()
++  end subroutine BalRunLocal
++
++  subroutine BalPostReceives()
++    include 'mpif.h'
++    integer :: f, cnt, peer, ierr
++    real(kind=kind_noahmp), pointer :: rb(:)
++    integer, pointer :: ib(:)
++    if (bal_posted) return
++    do f = 1, size(bal_recv,2)
++      peer = bal_recv(1,f)
++      cnt = bal_recv(3,f)
++      call c_f_pointer(bal_rbuf(1,f), rb, [max(1,cnt*bal_inr)])
++      call c_f_pointer(bal_rbuf(2,f), ib, [max(1,cnt*bal_ini)])
++      call MPI_Irecv(rb(1), cnt*bal_inr, MPI_REAL, peer, 7401, bal_comm, bal_rreq(2*f-1), ierr)
++      call MPI_Irecv(ib(1), cnt*bal_ini, MPI_INTEGER, peer, 7402, bal_comm, bal_rreq(2*f), ierr)
++    end do
++    bal_posted = .true.
++  end subroutine BalPostReceives
++
++  subroutine BalServe(NoahmpIO)
++    ! Helper: receive the shipped inputs, run them in the same column kernel on SoA slots ncol+1.., return results.
++    type(NoahmpIO_type), intent(inout) :: NoahmpIO
++    include 'mpif.h'
++    integer :: f, k, c, cnt, first, peer, ierr
++    integer :: sreq(2*size(bal_recv,2))
++    real(kind=kind_noahmp), pointer :: rb(:)
++    integer, pointer :: ib(:)
++    real(kind=kind_noahmp) :: geometry(7)
++    integer :: physics_options(7)
++    double precision :: t0, t1, t2
++    t0 = MPI_Wtime()
++    call BalPostReceives()
++    call MPI_Waitall(2*size(bal_recv,2), bal_rreq, MPI_STATUSES_IGNORE, ierr)
++    bal_posted = .false.
++    t1 = MPI_Wtime()
++    do f = 1, size(bal_recv,2)
++      first = bal_recv(2,f)
++      cnt = bal_recv(3,f)
++      call c_f_pointer(bal_rbuf(1,f), rb, [max(1,cnt*bal_inr)])
++      call c_f_pointer(bal_rbuf(2,f), ib, [max(1,cnt*bal_ini)])
++      call BalScatterIn(bal_io, RemoteList, first, cnt, rb, ib)
++    end do
++    geometry = [NoahmpIO%DTBL, NoahmpIO%DX, NoahmpIO%DY, NoahmpIO%ZSOIL(1:4)]
++    physics_options = [NoahmpIO%IOPT_TKSNO, NoahmpIO%IOPT_BTR, NoahmpIO%IOPT_INF, &
++                       NoahmpIO%IOPT_STC, NoahmpIO%IOPT_GLA, NoahmpIO%IOPT_RSF, NoahmpIO%IOPT_SNF]
++    if (any(geometry /= bal_geom) .or. any(physics_options /= bal_opts)) bal_rcfg = .false.
++    bal_geom = geometry
++    bal_opts = physics_options
++    call BalRefreshHelperScalars(bal_io, NoahmpIO, .not. bal_rcfg)
++    if (.not. bal_rcfg) then
++      !$acc parallel loop gang vector vector_length(32) &
++      !$acc& present(column_state, status, RemoteList, parameters, bal_io)
++      do k = 1, bal_nrem
++        c = ncol + k
++        column_state(c)%config%domain%ColumnIndex = c
++        column_state(c)%config%domain%GridIndexI = RemoteList(1,k)
++        column_state(c)%config%domain%GridIndexJ = RemoteList(2,k)
++        call ConfigVarInitDefault(column_state(c))
++        call ConfigVarInTransfer(column_state(c), bal_io, c, RemoteList(1,k), RemoteList(2,k), 0, status(c), parameters)
++      end do
++      !$acc end parallel loop
++      bal_rcfg = .true.
++    end if
++    !$acc parallel loop gang vector vector_length(32) &
++    !$acc& present(column_state, status, RemoteList, parameters, bal_io)
++    do k = 1, bal_nrem
++      c = ncol + k
++      if (status(c)%code /= NOAHMP_STATUS_OK .or. status(c)%severity /= NOAHMP_STATUS_OK) cycle
++      call NoahmpGpuDriverColumn(column_state(c), bal_io, RemoteList(1,k), RemoteList(2,k), status(c), parameters)
++    end do
++    !$acc end parallel loop
++    do f = 1, size(bal_recv,2)
++      peer = bal_recv(1,f)
++      first = bal_recv(2,f)
++      cnt = bal_recv(3,f)
++      call c_f_pointer(bal_rbuf(3,f), rb, [max(1,cnt*bal_outr)])
++      call c_f_pointer(bal_rbuf(4,f), ib, [max(1,cnt*bal_outi)])
++      call BalGatherOut(bal_io, RemoteList, first, cnt, rb, ib, status, ncol)
++      call MPI_Isend(rb(1), cnt*bal_outr, MPI_REAL, peer, 7403, bal_comm, sreq(2*f-1), ierr)
++      call MPI_Isend(ib(1), cnt*bal_outi, MPI_INTEGER, peer, 7404, bal_comm, sreq(2*f), ierr)
++    end do
++    call MPI_Waitall(2*size(bal_recv,2), sreq, MPI_STATUSES_IGNORE, ierr)
++    t2 = MPI_Wtime()
++    bal_t(4) = bal_t(4) + (t1 - t0)
++    bal_t(5) = bal_t(5) + (t2 - t1)
++  end subroutine BalServe
++
++  subroutine BalReport()
++    bal_calls = bal_calls + 1
++    if (.not. bal_timing) return
++    if (mod(bal_calls, 10) /= 0) return
++    write(0,'(a,i0,a,i0,a,5f9.3)') 'NOAHMP_BALANCE_TIMING rank ', bal_me, ' calls ', bal_calls, &
++      ' ms/call pack+post kernel+wait scatter recvwait serve: ', 1d3 * bal_t(1:5) / bal_calls
++  end subroutine BalReport
++
++  ! ---- BEGIN GENERATED by 04_column_balance/gen_balance.py (do not edit by hand) ----
++  ! IN: 199 per-column members; OUT: 168; rank-1: ['zsoil']; scalars copied: 372
++  subroutine BalWordsIn(io, nr, ni)
++    type(NoahmpIO_type), intent(in) :: io
++    integer, intent(out) :: nr, ni
++    nr = 0; ni = 0
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ACC_ETRANIXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ALBSFCDIFXY,2)
++    nr = nr + size(io%ALBSFCDIRXY,2)
++    nr = nr + size(io%ALBSNOWDIFXY,2)
++    nr = nr + size(io%ALBSNOWDIRXY,2)
++    nr = nr + size(io%ALBSOILDIFXY,2)
++    nr = nr + size(io%ALBSOILDIRXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    ni = ni + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    ni = ni + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SH2O,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SMOIS,2)
++    nr = nr + size(io%SMOISEQ,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SNICEXY,2)
++    nr = nr + size(io%SNLIQXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%TSLB,2)
++    nr = nr + size(io%TSNOXY,2)
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 2
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ZSNSOXY,2)
++    nr = nr + 1
++  end subroutine BalWordsIn
++
++  subroutine BalWordsOut(io, nr, ni)
++    type(NoahmpIO_type), intent(in) :: io
++    integer, intent(out) :: nr, ni
++    nr = 2; ni = 5
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ACC_ETRANIXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ALBSFCDIFXY,2)
++    nr = nr + size(io%ALBSFCDIRXY,2)
++    nr = nr + size(io%ALBSNOWDIFXY,2)
++    nr = nr + size(io%ALBSNOWDIRXY,2)
++    nr = nr + size(io%ALBSOILDIFXY,2)
++    nr = nr + size(io%ALBSOILDIRXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    ni = ni + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    ni = ni + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SH2O,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SMOIS,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%SNICEXY,2)
++    nr = nr + size(io%SNLIQXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%TSLB,2)
++    nr = nr + size(io%TSNOXY,2)
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + 1
++    nr = nr + size(io%ZSNSOXY,2)
++    nr = nr + 1
++  end subroutine BalWordsOut
++
++  subroutine BalGatherIn(io, list, first, cnt, rb, ib)
++    type(NoahmpIO_type), intent(inout) :: io
++    integer, intent(in) :: list(:,:), first, cnt
++    real(kind=kind_noahmp) :: rb(*)
++    integer :: ib(*)
++    integer :: k, c, I, J, l, wr, wi
++    !$acc parallel loop gang vector vector_length(128) present(io, list) deviceptr(rb, ib)
++    do k = 1, cnt
++      c = first + k - 1; I = list(1,c); J = list(2,c); wr = 0; wi = 0
++      rb(wr*cnt + k) = io%ACC_DWATERXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_ECANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_EDIRXY(I,J); wr = wr + 1
++      do l = lbound(io%ACC_ETRANIXY,2), ubound(io%ACC_ETRANIXY,2)
++        rb(wr*cnt + k) = io%ACC_ETRANIXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%ACC_ETRANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_GLAFLWXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_PRCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_QINSURXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_QSEVAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_SSOILXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACSNOM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACSNOW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ALBEDO(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ALBOLDXY(I,J); wr = wr + 1
++      do l = lbound(io%ALBSFCDIFXY,2), ubound(io%ALBSFCDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSFCDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSFCDIRXY,2), ubound(io%ALBSFCDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSFCDIRXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIFXY,2), ubound(io%ALBSNOWDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSNOWDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIRXY,2), ubound(io%ALBSNOWDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSNOWDIRXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIFXY,2), ubound(io%ALBSOILDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSOILDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIRXY,2), ubound(io%ALBSOILDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSOILDIRXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%APARXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%BGAPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANHSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANICEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANLIQXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANWAT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHB2XY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHLEAFXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHUCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHV2XY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CMXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%COSZEN(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%CROPCAT(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%DEEPRECHXY(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%DZ8W(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%EAHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ECANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EDIRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EFLXBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EMISS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ETRANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FASTCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FIFRACT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FIRAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCPLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCQLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCTLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCWLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCZLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FPICEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FSAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FVEGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FWETXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GDDXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GLW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GPPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GRAINXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GRDFLX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GVFMAX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%HFX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRELOSS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRFIVOL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRFRACT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRMIVOL(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%IRNUMFI(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%IRNUMMI(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%IRNUMSI(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%IRRSPLH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRSIVOL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATFI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATMI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATSI(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%ISLTYP(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%ISNOWXY(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%IVGTYP(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%LAI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%LFMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%LH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MIFRACT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_GRAUP(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_HAIL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_RAINC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_RAINNC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_SHCV(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%MP_SNOW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%NEEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%NPPXY(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%P8W(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%PAHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHXY(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%PGSXY(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%PONDINGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PSNXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Q2MBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Q2MVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDEWCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDRIPRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDRIPSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QEVACXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFROCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFRZCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QINTRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QINTSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QMELTCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QMELTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QRAINXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSFC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNBOTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNFROXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNOWXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNSUBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSUBCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTDRAIN(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTHRORXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTHROSXY(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%QV_CURR(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%RADSWDIRFRAC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RADSWVISFRAC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RAINBL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RAINLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RECHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RSSHAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RSSUNXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RTMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RUNSBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RUNSFXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SAGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SAVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SFCRUNOFF(I,J); wr = wr + 1
++      do l = lbound(io%SH2O,2), ubound(io%SH2O,2)
++        rb(wr*cnt + k) = io%SH2O(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SHCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SHGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SIFRACT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SMCWTDXY(I,J); wr = wr + 1
++      do l = lbound(io%SMOIS,2), ubound(io%SMOIS,2)
++        rb(wr*cnt + k) = io%SMOIS(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%SMOISEQ,2), ubound(io%SMOISEQ,2)
++        rb(wr*cnt + k) = io%SMOISEQ(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SMSTAV(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SMSTOT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNEQVOXY(I,J); wr = wr + 1
++      do l = lbound(io%SNICEXY,2), ubound(io%SNICEXY,2)
++        rb(wr*cnt + k) = io%SNICEXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%SNLIQXY,2), ubound(io%SNLIQXY,2)
++        rb(wr*cnt + k) = io%SNLIQXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SNOW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWENERGY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SOILENERGY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SR(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%STBLCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%STMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SWDOWN(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%T2MBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%T2MVXY(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%T_PHY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%TAHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TAUSSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TD_FRACTION(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TMN(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TRADXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TSK(I,J); wr = wr + 1
++      do l = lbound(io%TSLB,2), ubound(io%TSLB,2)
++        rb(wr*cnt + k) = io%TSLB(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%TSNOXY,2), ubound(io%TSNOXY,2)
++        rb(wr*cnt + k) = io%TSNOXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%TVXY(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%U_PHY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%UDRUNOFF(I,J); wr = wr + 1
++      do l = io%kts, io%kts+1
++        rb(wr*cnt + k) = io%V_PHY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%VEGFRA(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WGAPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WOODXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WSLAKEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%XICE(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%XLAT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%XSAIXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Z0(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ZNT(I,J); wr = wr + 1
++      do l = lbound(io%ZSNSOXY,2), ubound(io%ZSNSOXY,2)
++        rb(wr*cnt + k) = io%ZSNSOXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%ZWTXY(I,J); wr = wr + 1
++    end do
++  end subroutine BalGatherIn
++
++  subroutine BalScatterIn(io, list, first, cnt, rb, ib)
++    type(NoahmpIO_type), intent(inout) :: io
++    integer, intent(in) :: list(:,:), first, cnt
++    real(kind=kind_noahmp) :: rb(*)
++    integer :: ib(*)
++    integer :: k, c, I, J, l, wr, wi
++    !$acc parallel loop gang vector vector_length(128) present(io, list) deviceptr(rb, ib)
++    do k = 1, cnt
++      c = first + k - 1; I = list(1,c); J = list(2,c); wr = 0; wi = 0
++      io%ACC_DWATERXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_ECANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_EDIRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ACC_ETRANIXY,2), ubound(io%ACC_ETRANIXY,2)
++        io%ACC_ETRANIXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%ACC_ETRANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_GLAFLWXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_PRCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_QINSURXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_QSEVAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_SSOILXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACSNOM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACSNOW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ALBEDO(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ALBOLDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ALBSFCDIFXY,2), ubound(io%ALBSFCDIFXY,2)
++        io%ALBSFCDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSFCDIRXY,2), ubound(io%ALBSFCDIRXY,2)
++        io%ALBSFCDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIFXY,2), ubound(io%ALBSNOWDIFXY,2)
++        io%ALBSNOWDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIRXY,2), ubound(io%ALBSNOWDIRXY,2)
++        io%ALBSNOWDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIFXY,2), ubound(io%ALBSOILDIFXY,2)
++        io%ALBSOILDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIRXY,2), ubound(io%ALBSOILDIRXY,2)
++        io%ALBSOILDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%APARXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%BGAPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANHSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANICEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANLIQXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANWAT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHB2XY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHLEAFXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHUCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHV2XY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CMXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%COSZEN(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CROPCAT(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%DEEPRECHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%DZ8W(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%EAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ECANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EDIRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EFLXBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EMISS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ETRANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FASTCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FIFRACT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FIRAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCPLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCQLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCTLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCWLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCZLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FPICEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FSAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FVEGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FWETXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GDDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GLW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GPPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GRAINXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GRDFLX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GVFMAX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%HFX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRELOSS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRFIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRFRACT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRMIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRNUMFI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRNUMMI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRNUMSI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRRSPLH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRSIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATFI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATMI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATSI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ISLTYP(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%ISNOWXY(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IVGTYP(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%LAI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%LFMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%LH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MIFRACT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_GRAUP(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_HAIL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_RAINC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_RAINNC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_SHCV(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%MP_SNOW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%NEEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%NPPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%P8W(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%PAHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PGSXY(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%PONDINGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PSNXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Q2MBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Q2MVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDEWCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDRIPRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDRIPSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QEVACXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFROCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFRZCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QINTRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QINTSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QMELTCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QMELTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QRAINXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSFC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNBOTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNFROXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNOWXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNSUBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSUBCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTDRAIN(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTHRORXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTHROSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%QV_CURR(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%RADSWDIRFRAC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RADSWVISFRAC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RAINBL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RAINLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RECHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RSSHAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RSSUNXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RTMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RUNSBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RUNSFXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SAGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SAVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SFCRUNOFF(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SH2O,2), ubound(io%SH2O,2)
++        io%SH2O(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SHCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SHGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SIFRACT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SMCWTDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SMOIS,2), ubound(io%SMOIS,2)
++        io%SMOIS(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%SMOISEQ,2), ubound(io%SMOISEQ,2)
++        io%SMOISEQ(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SMSTAV(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SMSTOT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNEQVOXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SNICEXY,2), ubound(io%SNICEXY,2)
++        io%SNICEXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%SNLIQXY,2), ubound(io%SNLIQXY,2)
++        io%SNLIQXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SNOW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWENERGY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SOILENERGY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SR(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%STBLCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%STMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SWDOWN(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%T2MBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%T2MVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%T_PHY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%TAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TAUSSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TD_FRACTION(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TMN(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TRADXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TSK(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%TSLB,2), ubound(io%TSLB,2)
++        io%TSLB(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%TSNOXY,2), ubound(io%TSNOXY,2)
++        io%TSNOXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%TVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%U_PHY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%UDRUNOFF(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = io%kts, io%kts+1
++        io%V_PHY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%VEGFRA(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WGAPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WOODXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WSLAKEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%XICE(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%XLAT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%XSAIXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Z0(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ZNT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ZSNSOXY,2), ubound(io%ZSNSOXY,2)
++        io%ZSNSOXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%ZWTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++    end do
++  end subroutine BalScatterIn
++
++  subroutine BalGatherOut(io, list, first, cnt, rb, ib, st, soff)
++    type(NoahmpIO_type), intent(inout) :: io
++    integer, intent(in) :: list(:,:), first, cnt
++    real(kind=kind_noahmp) :: rb(*)
++    integer :: ib(*)
++    integer :: k, c, I, J, l, wr, wi
++    integer, intent(in) :: soff
++    type(noahmp_status_type), intent(in) :: st(:)
++    !$acc parallel loop gang vector vector_length(128) present(io, list, st) deviceptr(rb, ib)
++    do k = 1, cnt
++      c = first + k - 1; I = list(1,c); J = list(2,c)
++      ib(0*cnt + k) = st(soff+c)%code; ib(1*cnt + k) = st(soff+c)%severity; ib(2*cnt + k) = st(soff+c)%stage
++      ib(3*cnt + k) = st(soff+c)%grid_i; ib(4*cnt + k) = st(soff+c)%grid_j
++      rb(0*cnt + k) = st(soff+c)%value1; rb(1*cnt + k) = st(soff+c)%value2
++      wr = 2; wi = 5
++      rb(wr*cnt + k) = io%ACC_DWATERXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_ECANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_EDIRXY(I,J); wr = wr + 1
++      do l = lbound(io%ACC_ETRANIXY,2), ubound(io%ACC_ETRANIXY,2)
++        rb(wr*cnt + k) = io%ACC_ETRANIXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%ACC_ETRANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_GLAFLWXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_PRCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_QINSURXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_QSEVAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACC_SSOILXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACSNOM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ACSNOW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ALBEDO(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ALBOLDXY(I,J); wr = wr + 1
++      do l = lbound(io%ALBSFCDIFXY,2), ubound(io%ALBSFCDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSFCDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSFCDIRXY,2), ubound(io%ALBSFCDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSFCDIRXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIFXY,2), ubound(io%ALBSNOWDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSNOWDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIRXY,2), ubound(io%ALBSNOWDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSNOWDIRXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIFXY,2), ubound(io%ALBSOILDIFXY,2)
++        rb(wr*cnt + k) = io%ALBSOILDIFXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIRXY,2), ubound(io%ALBSOILDIRXY,2)
++        rb(wr*cnt + k) = io%ALBSOILDIRXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%APARXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%BGAPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANHSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANICEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANLIQXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CANWAT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHB2XY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHLEAFXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHUCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHV2XY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%CMXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%DEEPRECHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EAHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ECANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EDIRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EFLXBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EMISS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ETRANXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%EVGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FASTCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FIRAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCPLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCQLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCTLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCWLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FORCZLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FPICEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FSAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FVEGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%FWETXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GDDXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GPPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GRAINXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%GRDFLX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%HFX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRELOSS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRFIVOL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRMIVOL(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%IRNUMFI(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%IRNUMMI(I,J); wi = wi + 1
++      ib(wi*cnt + k) = io%IRNUMSI(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%IRRSPLH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRSIVOL(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATFI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATMI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%IRWATSI(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%ISNOWXY(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%LAI(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%LFMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%LH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%NEEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%NPPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PAHXY(I,J); wr = wr + 1
++      ib(wi*cnt + k) = io%PGSXY(I,J); wi = wi + 1
++      rb(wr*cnt + k) = io%PONDINGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%PSNXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Q2MBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Q2MVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDEWCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDRIPRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QDRIPSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QEVACXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFROCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFRZCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QFX(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QINTRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QINTSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QMELTCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QMELTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QRAINXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSFC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNBOTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNFROXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNOWXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSNSUBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QSUBCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTDRAIN(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTHRORXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%QTHROSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RADSWDIRFRAC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RADSWVISFRAC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RAINLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RECHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RS(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RSSHAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RSSUNXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RTMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RUNSBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%RUNSFXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SAGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SAVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SFCRUNOFF(I,J); wr = wr + 1
++      do l = lbound(io%SH2O,2), ubound(io%SH2O,2)
++        rb(wr*cnt + k) = io%SH2O(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SHBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SHCXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SHGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SMCWTDXY(I,J); wr = wr + 1
++      do l = lbound(io%SMOIS,2), ubound(io%SMOIS,2)
++        rb(wr*cnt + k) = io%SMOIS(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SMSTAV(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SMSTOT(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNEQVOXY(I,J); wr = wr + 1
++      do l = lbound(io%SNICEXY,2), ubound(io%SNICEXY,2)
++        rb(wr*cnt + k) = io%SNICEXY(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%SNLIQXY,2), ubound(io%SNLIQXY,2)
++        rb(wr*cnt + k) = io%SNLIQXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%SNOW(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWC(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWENERGY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWH(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SNOWLSM(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%SOILENERGY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%STBLCPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%STMASSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%T2MBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%T2MVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TAHXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TAUSSXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGBXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TGXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TRADXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TRXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%TSK(I,J); wr = wr + 1
++      do l = lbound(io%TSLB,2), ubound(io%TSLB,2)
++        rb(wr*cnt + k) = io%TSLB(I,l,J); wr = wr + 1
++      end do
++      do l = lbound(io%TSNOXY,2), ubound(io%TSNOXY,2)
++        rb(wr*cnt + k) = io%TSNOXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%TVXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%UDRUNOFF(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WAXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WGAPXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WOODXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WSLAKEXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%WTXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%XSAIXY(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%Z0(I,J); wr = wr + 1
++      rb(wr*cnt + k) = io%ZNT(I,J); wr = wr + 1
++      do l = lbound(io%ZSNSOXY,2), ubound(io%ZSNSOXY,2)
++        rb(wr*cnt + k) = io%ZSNSOXY(I,l,J); wr = wr + 1
++      end do
++      rb(wr*cnt + k) = io%ZWTXY(I,J); wr = wr + 1
++    end do
++  end subroutine BalGatherOut
++
++  subroutine BalScatterOut(io, list, first, cnt, rb, ib, st, soff)
++    type(NoahmpIO_type), intent(inout) :: io
++    integer, intent(in) :: list(:,:), first, cnt
++    real(kind=kind_noahmp) :: rb(*)
++    integer :: ib(*)
++    integer :: k, c, I, J, l, wr, wi
++    integer, intent(in) :: soff
++    type(noahmp_status_type), intent(inout) :: st(:)
++    !$acc parallel loop gang vector vector_length(128) present(io, list, st) deviceptr(rb, ib)
++    do k = 1, cnt
++      c = first + k - 1; I = list(1,c); J = list(2,c)
++      st(soff+c)%code = ib(0*cnt + k); st(soff+c)%severity = ib(1*cnt + k); st(soff+c)%stage = ib(2*cnt + k)
++      st(soff+c)%grid_i = ib(3*cnt + k); st(soff+c)%grid_j = ib(4*cnt + k)
++      st(soff+c)%value1 = rb(0*cnt + k); st(soff+c)%value2 = rb(1*cnt + k)
++      if (st(soff+c)%code /= NOAHMP_STATUS_OK .or. st(soff+c)%severity /= NOAHMP_STATUS_OK) cycle
++      wr = 2; wi = 5
++      io%ACC_DWATERXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_ECANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_EDIRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ACC_ETRANIXY,2), ubound(io%ACC_ETRANIXY,2)
++        io%ACC_ETRANIXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%ACC_ETRANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_GLAFLWXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_PRCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_QINSURXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_QSEVAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACC_SSOILXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACSNOM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ACSNOW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ALBEDO(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ALBOLDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ALBSFCDIFXY,2), ubound(io%ALBSFCDIFXY,2)
++        io%ALBSFCDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSFCDIRXY,2), ubound(io%ALBSFCDIRXY,2)
++        io%ALBSFCDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIFXY,2), ubound(io%ALBSNOWDIFXY,2)
++        io%ALBSNOWDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSNOWDIRXY,2), ubound(io%ALBSNOWDIRXY,2)
++        io%ALBSNOWDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIFXY,2), ubound(io%ALBSOILDIFXY,2)
++        io%ALBSOILDIFXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%ALBSOILDIRXY,2), ubound(io%ALBSOILDIRXY,2)
++        io%ALBSOILDIRXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%APARXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%BGAPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANHSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANICEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANLIQXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CANWAT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHB2XY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHLEAFXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHUCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHV2XY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%CMXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%DEEPRECHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ECANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EDIRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EFLXBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EMISS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ETRANXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%EVGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FASTCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FIRAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCPLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCQLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCTLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCWLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FORCZLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FPICEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FSAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FVEGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%FWETXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GDDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GPPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GRAINXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%GRDFLX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%HFX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRELOSS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRFIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRMIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRNUMFI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRNUMMI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRNUMSI(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%IRRSPLH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRSIVOL(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATFI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATMI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%IRWATSI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ISNOWXY(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%LAI(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%LFMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%LH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%NEEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%NPPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PGSXY(I,J) = ib(wi*cnt + k); wi = wi + 1
++      io%PONDINGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%PSNXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Q2MBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Q2MVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDEWCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDRIPRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QDRIPSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QEVACXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFROCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFRZCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QFX(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QINTRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QINTSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QMELTCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QMELTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QRAINXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSFC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNBOTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNFROXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNOWXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSNSUBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QSUBCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTDRAIN(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTHRORXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%QTHROSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RADSWDIRFRAC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RADSWVISFRAC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RAINLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RECHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RS(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RSSHAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RSSUNXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RTMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RUNSBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%RUNSFXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SAGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SAVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SFCRUNOFF(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SH2O,2), ubound(io%SH2O,2)
++        io%SH2O(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SHBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SHCXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SHGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SMCWTDXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SMOIS,2), ubound(io%SMOIS,2)
++        io%SMOIS(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SMSTAV(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SMSTOT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNEQVOXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%SNICEXY,2), ubound(io%SNICEXY,2)
++        io%SNICEXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%SNLIQXY,2), ubound(io%SNLIQXY,2)
++        io%SNLIQXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%SNOW(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWC(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWENERGY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWH(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SNOWLSM(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%SOILENERGY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%STBLCPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%STMASSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%T2MBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%T2MVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TAHXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TAUSSXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGBXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TGXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TRADXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TRXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%TSK(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%TSLB,2), ubound(io%TSLB,2)
++        io%TSLB(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      do l = lbound(io%TSNOXY,2), ubound(io%TSNOXY,2)
++        io%TSNOXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%TVXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%UDRUNOFF(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WAXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WGAPXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WOODXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WSLAKEXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%WTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%XSAIXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%Z0(I,J) = rb(wr*cnt + k); wr = wr + 1
++      io%ZNT(I,J) = rb(wr*cnt + k); wr = wr + 1
++      do l = lbound(io%ZSNSOXY,2), ubound(io%ZSNSOXY,2)
++        io%ZSNSOXY(I,l,J) = rb(wr*cnt + k); wr = wr + 1
++      end do
++      io%ZWTXY(I,J) = rb(wr*cnt + k); wr = wr + 1
++    end do
++  end subroutine BalScatterOut
++
++  subroutine BalCopyScalars(dst, src)
++    type(NoahmpIO_type), intent(inout) :: dst
++    type(NoahmpIO_type), intent(in) :: src
++    dst%IDS = src%IDS
++    dst%IDE = src%IDE
++    dst%JDS = src%JDS
++    dst%JDE = src%JDE
++    dst%KDS = src%KDS
++    dst%KDE = src%KDE
++    dst%IMS = src%IMS
++    dst%IME = src%IME
++    dst%JMS = src%JMS
++    dst%JME = src%JME
++    dst%KMS = src%KMS
++    dst%KME = src%KME
++    dst%ITS = src%ITS
++    dst%ITE = src%ITE
++    dst%JTS = src%JTS
++    dst%JTE = src%JTE
++    dst%KTS = src%KTS
++    dst%KTE = src%KTE
++    dst%ITIMESTEP = src%ITIMESTEP
++    dst%YR = src%YR
++    dst%NSOIL = src%NSOIL
++    dst%ICE = src%ICE
++    dst%ISICE = src%ISICE
++    dst%ISURBAN = src%ISURBAN
++    dst%ISWATER = src%ISWATER
++    dst%ISLAKE = src%ISLAKE
++    dst%URBTYPE_BEG = src%URBTYPE_BEG
++    dst%IOPT_DVEG = src%IOPT_DVEG
++    dst%IOPT_CRS = src%IOPT_CRS
++    dst%IOPT_BTR = src%IOPT_BTR
++    dst%IOPT_RUNSRF = src%IOPT_RUNSRF
++    dst%IOPT_RUNSUB = src%IOPT_RUNSUB
++    dst%IOPT_SFC = src%IOPT_SFC
++    dst%IOPT_FRZ = src%IOPT_FRZ
++    dst%IOPT_INF = src%IOPT_INF
++    dst%IOPT_RAD = src%IOPT_RAD
++    dst%IOPT_ALB = src%IOPT_ALB
++    dst%IOPT_SNF = src%IOPT_SNF
++    dst%IOPT_TKSNO = src%IOPT_TKSNO
++    dst%IOPT_TBOT = src%IOPT_TBOT
++    dst%IOPT_STC = src%IOPT_STC
++    dst%IOPT_GLA = src%IOPT_GLA
++    dst%IOPT_RSF = src%IOPT_RSF
++    dst%IZ0TLND = src%IZ0TLND
++    dst%IOPT_SOIL = src%IOPT_SOIL
++    dst%IOPT_PEDO = src%IOPT_PEDO
++    dst%IOPT_CROP = src%IOPT_CROP
++    dst%IOPT_IRR = src%IOPT_IRR
++    dst%IOPT_IRRM = src%IOPT_IRRM
++    dst%IOPT_INFDV = src%IOPT_INFDV
++    dst%IOPT_TDRN = src%IOPT_TDRN
++    dst%IOPT_COMPACT = src%IOPT_COMPACT
++    dst%IOPT_SCF = src%IOPT_SCF
++    dst%IOPT_WETLAND = src%IOPT_WETLAND
++    dst%XICE_THRESHOLD = src%XICE_THRESHOLD
++    dst%JULIAN = src%JULIAN
++    dst%DTBL = src%DTBL
++    dst%DX = src%DX
++    dst%SOILTSTEP = src%SOILTSTEP
++    dst%FNDSNOWH = src%FNDSNOWH
++    dst%CALCULATE_SOIL = src%CALCULATE_SOIL
++    dst%SOIL_UPDATE_STEPS = src%SOIL_UPDATE_STEPS
++    dst%WTDDT = src%WTDDT
++    dst%STEPWTD = src%STEPWTD
++    dst%NUMRAD = src%NUMRAD
++    dst%SNICAR_BANDNUMBER_OPT = src%SNICAR_BANDNUMBER_OPT
++    dst%SNICAR_SOLARSPEC_OPT = src%SNICAR_SOLARSPEC_OPT
++    dst%SNICAR_SNOWOPTICS_OPT = src%SNICAR_SNOWOPTICS_OPT
++    dst%SNICAR_DUSTOPTICS_OPT = src%SNICAR_DUSTOPTICS_OPT
++    dst%SNICAR_RTSOLVER_OPT = src%SNICAR_RTSOLVER_OPT
++    dst%SNICAR_SNOWSHAPE_OPT = src%SNICAR_SNOWSHAPE_OPT
++    dst%SNICAR_USE_AEROSOL = src%SNICAR_USE_AEROSOL
++    dst%SNICAR_SNOWBC_INTMIX = src%SNICAR_SNOWBC_INTMIX
++    dst%SNICAR_SNOWDUST_INTMIX = src%SNICAR_SNOWDUST_INTMIX
++    dst%SNICAR_USE_OC = src%SNICAR_USE_OC
++    dst%SNICAR_AEROSOL_READTABLE = src%SNICAR_AEROSOL_READTABLE
++    dst%IDX_MIE_SNW_MX = src%IDX_MIE_SNW_MX
++    dst%SNICAR_NUMRAD_SNW = src%SNICAR_NUMRAD_SNW
++    dst%IDX_T_MAX = src%IDX_T_MAX
++    dst%IDX_TGRD_MAX = src%IDX_TGRD_MAX
++    dst%IDX_RHOS_MAX = src%IDX_RHOS_MAX
++    dst%FORCING_NAME_BCPHI = src%FORCING_NAME_BCPHI
++    dst%FORCING_NAME_BCPHO = src%FORCING_NAME_BCPHO
++    dst%FORCING_NAME_OCPHI = src%FORCING_NAME_OCPHI
++    dst%FORCING_NAME_OCPHO = src%FORCING_NAME_OCPHO
++    dst%FORCING_NAME_DUST1 = src%FORCING_NAME_DUST1
++    dst%FORCING_NAME_DUST2 = src%FORCING_NAME_DUST2
++    dst%FORCING_NAME_DUST3 = src%FORCING_NAME_DUST3
++    dst%FORCING_NAME_DUST4 = src%FORCING_NAME_DUST4
++    dst%FORCING_NAME_DUST5 = src%FORCING_NAME_DUST5
++    dst%NUM_URBAN_ATMOSPHERE = src%NUM_URBAN_ATMOSPHERE
++    dst%IRI_URBAN = src%IRI_URBAN
++    dst%GMT = src%GMT
++    dst%JULDAY = src%JULDAY
++    dst%DECLIN = src%DECLIN
++    dst%NUM_ROOF_LAYERS = src%NUM_ROOF_LAYERS
++    dst%NUM_ROAD_LAYERS = src%NUM_ROAD_LAYERS
++    dst%NUM_WALL_LAYERS = src%NUM_WALL_LAYERS
++    dst%HEIGHT_URBAN = src%HEIGHT_URBAN
++    dst%MMINSL = src%MMINSL
++    dst%LLANDUSE = src%LLANDUSE
++    dst%NTIME = src%NTIME
++    dst%CLOCK_COUNT_1 = src%CLOCK_COUNT_1
++    dst%CLOCK_COUNT_2 = src%CLOCK_COUNT_2
++    dst%CLOCK_RATE = src%CLOCK_RATE
++    dst%TIMING_SUM = src%TIMING_SUM
++    dst%SFLX_COUNT_SUM = src%SFLX_COUNT_SUM
++    dst%COUNT_BEFORE_SFLX = src%COUNT_BEFORE_SFLX
++    dst%COUNT_AFTER_SFLX = src%COUNT_AFTER_SFLX
++    dst%I = src%I
++    dst%J = src%J
++    dst%SLOPETYP = src%SLOPETYP
++    dst%YEARLEN = src%YEARLEN
++    dst%NSNOW = src%NSNOW
++    dst%UPDATE_LAI = src%UPDATE_LAI
++    dst%UPDATE_VEG = src%UPDATE_VEG
++    dst%SPINUP_LOOP = src%SPINUP_LOOP
++    dst%RESET_SPINUP_DATE = src%RESET_SPINUP_DATE
++    dst%RESET_SPINUP_DATEA = src%RESET_SPINUP_DATEA
++    dst%OLDDATE = src%OLDDATE
++    dst%NEWDATE = src%NEWDATE
++    dst%STARTDATE = src%STARTDATE
++    dst%HGRID = src%HGRID
++    dst%IGRID = src%IGRID
++    dst%LEXIST = src%LEXIST
++    dst%IMODE = src%IMODE
++    dst%IXFULL = src%IXFULL
++    dst%JXFULL = src%JXFULL
++    dst%IXPAR = src%IXPAR
++    dst%JXPAR = src%JXPAR
++    dst%XSTARTPAR = src%XSTARTPAR
++    dst%YSTARTPAR = src%YSTARTPAR
++    dst%RANK = src%RANK
++    dst%INFLNM = src%INFLNM
++    dst%OUTFLNM = src%OUTFLNM
++    dst%INFLNM_TEMPLATE = src%INFLNM_TEMPLATE
++    dst%RESTART_FLAG = src%RESTART_FLAG
++    dst%RESTART_FLNM = src%RESTART_FLNM
++    dst%IERR = src%IERR
++    dst%IX = src%IX
++    dst%JX = src%JX
++    dst%DY = src%DY
++    dst%TRUELAT1 = src%TRUELAT1
++    dst%TRUELAT2 = src%TRUELAT2
++    dst%CEN_LON = src%CEN_LON
++    dst%MAPPROJ = src%MAPPROJ
++    dst%LAT1 = src%LAT1
++    dst%LON1 = src%LON1
++    dst%INDIR = src%INDIR
++    dst%FORCING_TIMESTEP = src%FORCING_TIMESTEP
++    dst%NOAH_TIMESTEP = src%NOAH_TIMESTEP
++    dst%START_YEAR = src%START_YEAR
++    dst%START_MONTH = src%START_MONTH
++    dst%START_DAY = src%START_DAY
++    dst%START_HOUR = src%START_HOUR
++    dst%START_MIN = src%START_MIN
++    dst%OUTDIR = src%OUTDIR
++    dst%RESTART_FILENAME_REQUESTED = src%RESTART_FILENAME_REQUESTED
++    dst%RESTART_FREQUENCY_HOURS = src%RESTART_FREQUENCY_HOURS
++    dst%OUTPUT_TIMESTEP = src%OUTPUT_TIMESTEP
++    dst%SPINUP_LOOPS = src%SPINUP_LOOPS
++    dst%SF_URBAN_PHYSICS = src%SF_URBAN_PHYSICS
++    dst%USE_WUDAPT_LCZ = src%USE_WUDAPT_LCZ
++    dst%NUM_URBAN_NDM = src%NUM_URBAN_NDM
++    dst%NUM_URBAN_NG = src%NUM_URBAN_NG
++    dst%NUM_URBAN_NWR = src%NUM_URBAN_NWR
++    dst%NUM_URBAN_NGB = src%NUM_URBAN_NGB
++    dst%NUM_URBAN_NF = src%NUM_URBAN_NF
++    dst%NUM_URBAN_NZ = src%NUM_URBAN_NZ
++    dst%NUM_URBAN_NBUI = src%NUM_URBAN_NBUI
++    dst%NUM_URBAN_HI = src%NUM_URBAN_HI
++    dst%NUM_URBAN_NGR = src%NUM_URBAN_NGR
++    dst%URBAN_ATMOSPHERE_THICKNESS = src%URBAN_ATMOSPHERE_THICKNESS
++    dst%URBAN_MAP_ZRD = src%URBAN_MAP_ZRD
++    dst%URBAN_MAP_ZWD = src%URBAN_MAP_ZWD
++    dst%URBAN_MAP_GD = src%URBAN_MAP_GD
++    dst%URBAN_MAP_ZD = src%URBAN_MAP_ZD
++    dst%URBAN_MAP_ZDF = src%URBAN_MAP_ZDF
++    dst%URBAN_MAP_BD = src%URBAN_MAP_BD
++    dst%URBAN_MAP_WD = src%URBAN_MAP_WD
++    dst%URBAN_MAP_GBD = src%URBAN_MAP_GBD
++    dst%URBAN_MAP_FBD = src%URBAN_MAP_FBD
++    dst%URBAN_MAP_ZGRD = src%URBAN_MAP_ZGRD
++    dst%MAX_URBAN_DIM = src%MAX_URBAN_DIM
++    dst%FORCING_NAME_T = src%FORCING_NAME_T
++    dst%FORCING_NAME_Q = src%FORCING_NAME_Q
++    dst%FORCING_NAME_U = src%FORCING_NAME_U
++    dst%FORCING_NAME_V = src%FORCING_NAME_V
++    dst%FORCING_NAME_P = src%FORCING_NAME_P
++    dst%FORCING_NAME_LW = src%FORCING_NAME_LW
++    dst%FORCING_NAME_SW = src%FORCING_NAME_SW
++    dst%FORCING_NAME_PR = src%FORCING_NAME_PR
++    dst%FORCING_NAME_SN = src%FORCING_NAME_SN
++    dst%FORCING_NAME_DIRFRAC = src%FORCING_NAME_DIRFRAC
++    dst%FORCING_NAME_VISFRAC = src%FORCING_NAME_VISFRAC
++    dst%NOAHMP_OUTPUT = src%NOAHMP_OUTPUT
++    dst%SPLIT_OUTPUT_COUNT = src%SPLIT_OUTPUT_COUNT
++    dst%SKIP_FIRST_OUTPUT = src%SKIP_FIRST_OUTPUT
++    dst%KHOUR = src%KHOUR
++    dst%KDAY = src%KDAY
++    dst%ZLVL = src%ZLVL
++    dst%HRLDAS_SETUP_FILE = src%HRLDAS_SETUP_FILE
++    dst%SPATIAL_FILENAME = src%SPATIAL_FILENAME
++    dst%EXTERNAL_VEG_FILENAME_TEMPLATE = src%EXTERNAL_VEG_FILENAME_TEMPLATE
++    dst%EXTERNAL_LAI_FILENAME_TEMPLATE = src%EXTERNAL_LAI_FILENAME_TEMPLATE
++    dst%AGDATA_FLNM = src%AGDATA_FLNM
++    dst%TDINPUT_FLNM = src%TDINPUT_FLNM
++    dst%SNICAR_OPTIC_FLNM = src%SNICAR_OPTIC_FLNM
++    dst%SNICAR_AGE_FLNM = src%SNICAR_AGE_FLNM
++    dst%XSTART = src%XSTART
++    dst%YSTART = src%YSTART
++    dst%XEND = src%XEND
++    dst%YEND = src%YEND
++    dst%MAX_SOIL_LEVELS = src%MAX_SOIL_LEVELS
++    dst%VEG_DATASET_DESCRIPTION_TABLE = src%VEG_DATASET_DESCRIPTION_TABLE
++    dst%NVEG_TABLE = src%NVEG_TABLE
++    dst%ISURBAN_TABLE = src%ISURBAN_TABLE
++    dst%ISWATER_TABLE = src%ISWATER_TABLE
++    dst%ISBARREN_TABLE = src%ISBARREN_TABLE
++    dst%ISICE_TABLE = src%ISICE_TABLE
++    dst%ISCROP_TABLE = src%ISCROP_TABLE
++    dst%EBLFOREST_TABLE = src%EBLFOREST_TABLE
++    dst%NATURAL_TABLE = src%NATURAL_TABLE
++    dst%LCZ_1_TABLE = src%LCZ_1_TABLE
++    dst%LCZ_2_TABLE = src%LCZ_2_TABLE
++    dst%LCZ_3_TABLE = src%LCZ_3_TABLE
++    dst%LCZ_4_TABLE = src%LCZ_4_TABLE
++    dst%LCZ_5_TABLE = src%LCZ_5_TABLE
++    dst%LCZ_6_TABLE = src%LCZ_6_TABLE
++    dst%LCZ_7_TABLE = src%LCZ_7_TABLE
++    dst%LCZ_8_TABLE = src%LCZ_8_TABLE
++    dst%LCZ_9_TABLE = src%LCZ_9_TABLE
++    dst%LCZ_10_TABLE = src%LCZ_10_TABLE
++    dst%LCZ_11_TABLE = src%LCZ_11_TABLE
++    dst%BETADS_TABLE = src%BETADS_TABLE
++    dst%BETAIS_TABLE = src%BETAIS_TABLE
++    dst%EICE_TABLE = src%EICE_TABLE
++    dst%CO2_TABLE = src%CO2_TABLE
++    dst%O2_TABLE = src%O2_TABLE
++    dst%TIMEAN_TABLE = src%TIMEAN_TABLE
++    dst%FSATMX_TABLE = src%FSATMX_TABLE
++    dst%Z0SNO_TABLE = src%Z0SNO_TABLE
++    dst%SSI_TABLE = src%SSI_TABLE
++    dst%SNOW_RET_FAC_TABLE = src%SNOW_RET_FAC_TABLE
++    dst%SNOW_EMIS_TABLE = src%SNOW_EMIS_TABLE
++    dst%SWEMX_TABLE = src%SWEMX_TABLE
++    dst%TAU0_TABLE = src%TAU0_TABLE
++    dst%GRAIN_GROWTH_TABLE = src%GRAIN_GROWTH_TABLE
++    dst%EXTRA_GROWTH_TABLE = src%EXTRA_GROWTH_TABLE
++    dst%DIRT_SOOT_TABLE = src%DIRT_SOOT_TABLE
++    dst%BATS_COSZ_TABLE = src%BATS_COSZ_TABLE
++    dst%BATS_VIS_NEW_TABLE = src%BATS_VIS_NEW_TABLE
++    dst%BATS_NIR_NEW_TABLE = src%BATS_NIR_NEW_TABLE
++    dst%BATS_VIS_AGE_TABLE = src%BATS_VIS_AGE_TABLE
++    dst%BATS_NIR_AGE_TABLE = src%BATS_NIR_AGE_TABLE
++    dst%BATS_VIS_DIR_TABLE = src%BATS_VIS_DIR_TABLE
++    dst%BATS_NIR_DIR_TABLE = src%BATS_NIR_DIR_TABLE
++    dst%RSURF_SNOW_TABLE = src%RSURF_SNOW_TABLE
++    dst%RSURF_EXP_TABLE = src%RSURF_EXP_TABLE
++    dst%C2_SNOWCOMPACT_TABLE = src%C2_SNOWCOMPACT_TABLE
++    dst%C3_SNOWCOMPACT_TABLE = src%C3_SNOWCOMPACT_TABLE
++    dst%C4_SNOWCOMPACT_TABLE = src%C4_SNOWCOMPACT_TABLE
++    dst%C5_SNOWCOMPACT_TABLE = src%C5_SNOWCOMPACT_TABLE
++    dst%DM_SNOWCOMPACT_TABLE = src%DM_SNOWCOMPACT_TABLE
++    dst%ETA0_SNOWCOMPACT_TABLE = src%ETA0_SNOWCOMPACT_TABLE
++    dst%SNOWCOMPACTM_AR24_TABLE = src%SNOWCOMPACTM_AR24_TABLE
++    dst%SNOWCOMPACTB_AR24_TABLE = src%SNOWCOMPACTB_AR24_TABLE
++    dst%SNOWCOMPACT_P1_AR24_TABLE = src%SNOWCOMPACT_P1_AR24_TABLE
++    dst%SNOWCOMPACT_P2_AR24_TABLE = src%SNOWCOMPACT_P2_AR24_TABLE
++    dst%SNOWCOMPACT_P3_AR24_TABLE = src%SNOWCOMPACT_P3_AR24_TABLE
++    dst%SNOWCOMPACT_UP_AR24_TABLE = src%SNOWCOMPACT_UP_AR24_TABLE
++    dst%SCFM1_AR25_TABLE = src%SCFM1_AR25_TABLE
++    dst%SCFM2_AR25_TABLE = src%SCFM2_AR25_TABLE
++    dst%SCFAC1_AR25_TABLE = src%SCFAC1_AR25_TABLE
++    dst%SCFAC2_AR25_TABLE = src%SCFAC2_AR25_TABLE
++    dst%SNLIQMAXFRAC_TABLE = src%SNLIQMAXFRAC_TABLE
++    dst%SWEMAXGLA_TABLE = src%SWEMAXGLA_TABLE
++    dst%WSLMAX_TABLE = src%WSLMAX_TABLE
++    dst%ROUS_TABLE = src%ROUS_TABLE
++    dst%CMIC_TABLE = src%CMIC_TABLE
++    dst%SNOWDEN_MAX_TABLE = src%SNOWDEN_MAX_TABLE
++    dst%CLASS_ALB_REF_TABLE = src%CLASS_ALB_REF_TABLE
++    dst%CLASS_SNO_AGE_TABLE = src%CLASS_SNO_AGE_TABLE
++    dst%CLASS_ALB_NEW_TABLE = src%CLASS_ALB_NEW_TABLE
++    dst%PSIWLT_TABLE = src%PSIWLT_TABLE
++    dst%Z0SOIL_TABLE = src%Z0SOIL_TABLE
++    dst%Z0LAKE_TABLE = src%Z0LAKE_TABLE
++    dst%DEPBCHYDROPHO_TABLE = src%DEPBCHYDROPHO_TABLE
++    dst%DEPBCHYDROPHI_TABLE = src%DEPBCHYDROPHI_TABLE
++    dst%DEPOCHYDROPHO_TABLE = src%DEPOCHYDROPHO_TABLE
++    dst%DEPOCHYDROPHI_TABLE = src%DEPOCHYDROPHI_TABLE
++    dst%DEPDUST1_TABLE = src%DEPDUST1_TABLE
++    dst%DEPDUST2_TABLE = src%DEPDUST2_TABLE
++    dst%DEPDUST3_TABLE = src%DEPDUST3_TABLE
++    dst%DEPDUST4_TABLE = src%DEPDUST4_TABLE
++    dst%DEPDUST5_TABLE = src%DEPDUST5_TABLE
++    dst%SNOWRADIUSMIN_TABLE = src%SNOWRADIUSMIN_TABLE
++    dst%FRESHSNOWRADIUSMAX_TABLE = src%FRESHSNOWRADIUSMAX_TABLE
++    dst%SNOWRADIUSREFRZ_TABLE = src%SNOWRADIUSREFRZ_TABLE
++    dst%SCAVEFFMELTSCALE_TABLE = src%SCAVEFFMELTSCALE_TABLE
++    dst%SCAVEFFMELTBCPHI_TABLE = src%SCAVEFFMELTBCPHI_TABLE
++    dst%SCAVEFFMELTBCPHO_TABLE = src%SCAVEFFMELTBCPHO_TABLE
++    dst%SCAVEFFMELTOCPHI_TABLE = src%SCAVEFFMELTOCPHI_TABLE
++    dst%SCAVEFFMELTOCPHO_TABLE = src%SCAVEFFMELTOCPHO_TABLE
++    dst%SCAVEFFMELTDUST1_TABLE = src%SCAVEFFMELTDUST1_TABLE
++    dst%SCAVEFFMELTDUST2_TABLE = src%SCAVEFFMELTDUST2_TABLE
++    dst%SCAVEFFMELTDUST3_TABLE = src%SCAVEFFMELTDUST3_TABLE
++    dst%SCAVEFFMELTDUST4_TABLE = src%SCAVEFFMELTDUST4_TABLE
++    dst%SCAVEFFMELTDUST5_TABLE = src%SCAVEFFMELTDUST5_TABLE
++    dst%SNOWRADIUSMAX_TABLE = src%SNOWRADIUSMAX_TABLE
++    dst%SNOWWETAGEC1BRUN89_TABLE = src%SNOWWETAGEC1BRUN89_TABLE
++    dst%SNOWWETAGEC2BRUN89_TABLE = src%SNOWWETAGEC2BRUN89_TABLE
++    dst%SNOWAGESCALEFAC_TABLE = src%SNOWAGESCALEFAC_TABLE
++    dst%IRR_HAR_TABLE = src%IRR_HAR_TABLE
++    dst%IRR_FRAC_TABLE = src%IRR_FRAC_TABLE
++    dst%IRR_LAI_TABLE = src%IRR_LAI_TABLE
++    dst%IRR_MAD_TABLE = src%IRR_MAD_TABLE
++    dst%FILOSS_TABLE = src%FILOSS_TABLE
++    dst%SPRIR_RATE_TABLE = src%SPRIR_RATE_TABLE
++    dst%MICIR_RATE_TABLE = src%MICIR_RATE_TABLE
++    dst%FIRTFAC_TABLE = src%FIRTFAC_TABLE
++    dst%IR_RAIN_TABLE = src%IR_RAIN_TABLE
++    dst%DRAIN_LAYER_OPT_TABLE = src%DRAIN_LAYER_OPT_TABLE
++    dst%DEFAULT_CROP_TABLE = src%DEFAULT_CROP_TABLE
++    dst%WCAP_TABLE = src%WCAP_TABLE
++    dst%SLCATS_TABLE = src%SLCATS_TABLE
++    dst%CSOIL_TABLE = src%CSOIL_TABLE
++    dst%REFDK_TABLE = src%REFDK_TABLE
++    dst%REFKDT_TABLE = src%REFKDT_TABLE
++    dst%FRZK_TABLE = src%FRZK_TABLE
++    dst%ZBOT_TABLE = src%ZBOT_TABLE
++    dst%CZIL_TABLE = src%CZIL_TABLE
++    dst%SR2006_THETA_1500T_A_TABLE = src%SR2006_THETA_1500T_A_TABLE
++    dst%SR2006_THETA_1500T_B_TABLE = src%SR2006_THETA_1500T_B_TABLE
++    dst%SR2006_THETA_1500T_C_TABLE = src%SR2006_THETA_1500T_C_TABLE
++    dst%SR2006_THETA_1500T_D_TABLE = src%SR2006_THETA_1500T_D_TABLE
++    dst%SR2006_THETA_1500T_E_TABLE = src%SR2006_THETA_1500T_E_TABLE
++    dst%SR2006_THETA_1500T_F_TABLE = src%SR2006_THETA_1500T_F_TABLE
++    dst%SR2006_THETA_1500T_G_TABLE = src%SR2006_THETA_1500T_G_TABLE
++    dst%SR2006_THETA_1500_A_TABLE = src%SR2006_THETA_1500_A_TABLE
++    dst%SR2006_THETA_1500_B_TABLE = src%SR2006_THETA_1500_B_TABLE
++    dst%SR2006_THETA_33T_A_TABLE = src%SR2006_THETA_33T_A_TABLE
++    dst%SR2006_THETA_33T_B_TABLE = src%SR2006_THETA_33T_B_TABLE
++    dst%SR2006_THETA_33T_C_TABLE = src%SR2006_THETA_33T_C_TABLE
++    dst%SR2006_THETA_33T_D_TABLE = src%SR2006_THETA_33T_D_TABLE
++    dst%SR2006_THETA_33T_E_TABLE = src%SR2006_THETA_33T_E_TABLE
++    dst%SR2006_THETA_33T_F_TABLE = src%SR2006_THETA_33T_F_TABLE
++    dst%SR2006_THETA_33T_G_TABLE = src%SR2006_THETA_33T_G_TABLE
++    dst%SR2006_THETA_33_A_TABLE = src%SR2006_THETA_33_A_TABLE
++    dst%SR2006_THETA_33_B_TABLE = src%SR2006_THETA_33_B_TABLE
++    dst%SR2006_THETA_33_C_TABLE = src%SR2006_THETA_33_C_TABLE
++    dst%SR2006_THETA_S33T_A_TABLE = src%SR2006_THETA_S33T_A_TABLE
++    dst%SR2006_THETA_S33T_B_TABLE = src%SR2006_THETA_S33T_B_TABLE
++    dst%SR2006_THETA_S33T_C_TABLE = src%SR2006_THETA_S33T_C_TABLE
++    dst%SR2006_THETA_S33T_D_TABLE = src%SR2006_THETA_S33T_D_TABLE
++    dst%SR2006_THETA_S33T_E_TABLE = src%SR2006_THETA_S33T_E_TABLE
++    dst%SR2006_THETA_S33T_F_TABLE = src%SR2006_THETA_S33T_F_TABLE
++    dst%SR2006_THETA_S33T_G_TABLE = src%SR2006_THETA_S33T_G_TABLE
++    dst%SR2006_THETA_S33_A_TABLE = src%SR2006_THETA_S33_A_TABLE
++    dst%SR2006_THETA_S33_B_TABLE = src%SR2006_THETA_S33_B_TABLE
++    dst%SR2006_PSI_ET_A_TABLE = src%SR2006_PSI_ET_A_TABLE
++    dst%SR2006_PSI_ET_B_TABLE = src%SR2006_PSI_ET_B_TABLE
++    dst%SR2006_PSI_ET_C_TABLE = src%SR2006_PSI_ET_C_TABLE
++    dst%SR2006_PSI_ET_D_TABLE = src%SR2006_PSI_ET_D_TABLE
++    dst%SR2006_PSI_ET_E_TABLE = src%SR2006_PSI_ET_E_TABLE
++    dst%SR2006_PSI_ET_F_TABLE = src%SR2006_PSI_ET_F_TABLE
++    dst%SR2006_PSI_ET_G_TABLE = src%SR2006_PSI_ET_G_TABLE
++    dst%SR2006_PSI_E_A_TABLE = src%SR2006_PSI_E_A_TABLE
++    dst%SR2006_PSI_E_B_TABLE = src%SR2006_PSI_E_B_TABLE
++    dst%SR2006_PSI_E_C_TABLE = src%SR2006_PSI_E_C_TABLE
++    dst%SR2006_SMCMAX_A_TABLE = src%SR2006_SMCMAX_A_TABLE
++    dst%SR2006_SMCMAX_B_TABLE = src%SR2006_SMCMAX_B_TABLE
++  end subroutine BalCopyScalars
++
++  subroutine BalAllocHelperIO(rio, io, n)
++    type(NoahmpIO_type), intent(inout) :: rio
++    type(NoahmpIO_type), intent(in) :: io
++    integer, intent(in) :: n
++    call BalCopyScalars(rio, io)
++    rio%ims = 1; rio%ime = n; rio%its = 1; rio%ite = n; rio%ids = 1; rio%ide = n
++    rio%jms = 1; rio%jme = 1; rio%jts = 1; rio%jte = 1; rio%jds = 1; rio%jde = 1
++    allocate(rio%ACC_DWATERXY(1:n,1:1)); rio%ACC_DWATERXY = 0
++    allocate(rio%ACC_ECANXY(1:n,1:1)); rio%ACC_ECANXY = 0
++    allocate(rio%ACC_EDIRXY(1:n,1:1)); rio%ACC_EDIRXY = 0
++    allocate(rio%ACC_ETRANIXY(1:n,lbound(io%ACC_ETRANIXY,2):ubound(io%ACC_ETRANIXY,2),1:1)); rio%ACC_ETRANIXY = 0
++    allocate(rio%ACC_ETRANXY(1:n,1:1)); rio%ACC_ETRANXY = 0
++    allocate(rio%ACC_GLAFLWXY(1:n,1:1)); rio%ACC_GLAFLWXY = 0
++    allocate(rio%ACC_PRCPXY(1:n,1:1)); rio%ACC_PRCPXY = 0
++    allocate(rio%ACC_QINSURXY(1:n,1:1)); rio%ACC_QINSURXY = 0
++    allocate(rio%ACC_QSEVAXY(1:n,1:1)); rio%ACC_QSEVAXY = 0
++    allocate(rio%ACC_SSOILXY(1:n,1:1)); rio%ACC_SSOILXY = 0
++    allocate(rio%ACSNOM(1:n,1:1)); rio%ACSNOM = 0
++    allocate(rio%ACSNOW(1:n,1:1)); rio%ACSNOW = 0
++    allocate(rio%ALBEDO(1:n,1:1)); rio%ALBEDO = 0
++    allocate(rio%ALBOLDXY(1:n,1:1)); rio%ALBOLDXY = 0
++    allocate(rio%ALBSFCDIFXY(1:n,lbound(io%ALBSFCDIFXY,2):ubound(io%ALBSFCDIFXY,2),1:1)); rio%ALBSFCDIFXY = 0
++    allocate(rio%ALBSFCDIRXY(1:n,lbound(io%ALBSFCDIRXY,2):ubound(io%ALBSFCDIRXY,2),1:1)); rio%ALBSFCDIRXY = 0
++    allocate(rio%ALBSNOWDIFXY(1:n,lbound(io%ALBSNOWDIFXY,2):ubound(io%ALBSNOWDIFXY,2),1:1)); rio%ALBSNOWDIFXY = 0
++    allocate(rio%ALBSNOWDIRXY(1:n,lbound(io%ALBSNOWDIRXY,2):ubound(io%ALBSNOWDIRXY,2),1:1)); rio%ALBSNOWDIRXY = 0
++    allocate(rio%ALBSOILDIFXY(1:n,lbound(io%ALBSOILDIFXY,2):ubound(io%ALBSOILDIFXY,2),1:1)); rio%ALBSOILDIFXY = 0
++    allocate(rio%ALBSOILDIRXY(1:n,lbound(io%ALBSOILDIRXY,2):ubound(io%ALBSOILDIRXY,2),1:1)); rio%ALBSOILDIRXY = 0
++    allocate(rio%APARXY(1:n,1:1)); rio%APARXY = 0
++    allocate(rio%BGAPXY(1:n,1:1)); rio%BGAPXY = 0
++    allocate(rio%CANHSXY(1:n,1:1)); rio%CANHSXY = 0
++    allocate(rio%CANICEXY(1:n,1:1)); rio%CANICEXY = 0
++    allocate(rio%CANLIQXY(1:n,1:1)); rio%CANLIQXY = 0
++    allocate(rio%CANWAT(1:n,1:1)); rio%CANWAT = 0
++    allocate(rio%CHB2XY(1:n,1:1)); rio%CHB2XY = 0
++    allocate(rio%CHBXY(1:n,1:1)); rio%CHBXY = 0
++    allocate(rio%CHLEAFXY(1:n,1:1)); rio%CHLEAFXY = 0
++    allocate(rio%CHUCXY(1:n,1:1)); rio%CHUCXY = 0
++    allocate(rio%CHV2XY(1:n,1:1)); rio%CHV2XY = 0
++    allocate(rio%CHVXY(1:n,1:1)); rio%CHVXY = 0
++    allocate(rio%CHXY(1:n,1:1)); rio%CHXY = 0
++    allocate(rio%CMXY(1:n,1:1)); rio%CMXY = 0
++    allocate(rio%COSZEN(1:n,1:1)); rio%COSZEN = 0
++    allocate(rio%CROPCAT(1:n,1:1)); rio%CROPCAT = 0
++    allocate(rio%DEEPRECHXY(1:n,1:1)); rio%DEEPRECHXY = 0
++    allocate(rio%DZ8W(1:n,io%kts:io%kts+1,1:1)); rio%DZ8W = 0
++    allocate(rio%EAHXY(1:n,1:1)); rio%EAHXY = 0
++    allocate(rio%ECANXY(1:n,1:1)); rio%ECANXY = 0
++    allocate(rio%EDIRXY(1:n,1:1)); rio%EDIRXY = 0
++    allocate(rio%EFLXBXY(1:n,1:1)); rio%EFLXBXY = 0
++    allocate(rio%EMISS(1:n,1:1)); rio%EMISS = 0
++    allocate(rio%ETRANXY(1:n,1:1)); rio%ETRANXY = 0
++    allocate(rio%EVBXY(1:n,1:1)); rio%EVBXY = 0
++    allocate(rio%EVCXY(1:n,1:1)); rio%EVCXY = 0
++    allocate(rio%EVGXY(1:n,1:1)); rio%EVGXY = 0
++    allocate(rio%FASTCPXY(1:n,1:1)); rio%FASTCPXY = 0
++    allocate(rio%FIFRACT(1:n,1:1)); rio%FIFRACT = 0
++    allocate(rio%FIRAXY(1:n,1:1)); rio%FIRAXY = 0
++    allocate(rio%FORCPLSM(1:n,1:1)); rio%FORCPLSM = 0
++    allocate(rio%FORCQLSM(1:n,1:1)); rio%FORCQLSM = 0
++    allocate(rio%FORCTLSM(1:n,1:1)); rio%FORCTLSM = 0
++    allocate(rio%FORCWLSM(1:n,1:1)); rio%FORCWLSM = 0
++    allocate(rio%FORCZLSM(1:n,1:1)); rio%FORCZLSM = 0
++    allocate(rio%FPICEXY(1:n,1:1)); rio%FPICEXY = 0
++    allocate(rio%FSAXY(1:n,1:1)); rio%FSAXY = 0
++    allocate(rio%FVEGXY(1:n,1:1)); rio%FVEGXY = 0
++    allocate(rio%FWETXY(1:n,1:1)); rio%FWETXY = 0
++    allocate(rio%GDDXY(1:n,1:1)); rio%GDDXY = 0
++    allocate(rio%GHBXY(1:n,1:1)); rio%GHBXY = 0
++    allocate(rio%GHVXY(1:n,1:1)); rio%GHVXY = 0
++    allocate(rio%GLW(1:n,1:1)); rio%GLW = 0
++    allocate(rio%GPPXY(1:n,1:1)); rio%GPPXY = 0
++    allocate(rio%GRAINXY(1:n,1:1)); rio%GRAINXY = 0
++    allocate(rio%GRDFLX(1:n,1:1)); rio%GRDFLX = 0
++    allocate(rio%GVFMAX(1:n,1:1)); rio%GVFMAX = 0
++    allocate(rio%HFX(1:n,1:1)); rio%HFX = 0
++    allocate(rio%IRBXY(1:n,1:1)); rio%IRBXY = 0
++    allocate(rio%IRCXY(1:n,1:1)); rio%IRCXY = 0
++    allocate(rio%IRELOSS(1:n,1:1)); rio%IRELOSS = 0
++    allocate(rio%IRFIVOL(1:n,1:1)); rio%IRFIVOL = 0
++    allocate(rio%IRFRACT(1:n,1:1)); rio%IRFRACT = 0
++    allocate(rio%IRGXY(1:n,1:1)); rio%IRGXY = 0
++    allocate(rio%IRMIVOL(1:n,1:1)); rio%IRMIVOL = 0
++    allocate(rio%IRNUMFI(1:n,1:1)); rio%IRNUMFI = 0
++    allocate(rio%IRNUMMI(1:n,1:1)); rio%IRNUMMI = 0
++    allocate(rio%IRNUMSI(1:n,1:1)); rio%IRNUMSI = 0
++    allocate(rio%IRRSPLH(1:n,1:1)); rio%IRRSPLH = 0
++    allocate(rio%IRSIVOL(1:n,1:1)); rio%IRSIVOL = 0
++    allocate(rio%IRWATFI(1:n,1:1)); rio%IRWATFI = 0
++    allocate(rio%IRWATMI(1:n,1:1)); rio%IRWATMI = 0
++    allocate(rio%IRWATSI(1:n,1:1)); rio%IRWATSI = 0
++    allocate(rio%ISLTYP(1:n,1:1)); rio%ISLTYP = 0
++    allocate(rio%ISNOWXY(1:n,1:1)); rio%ISNOWXY = 0
++    allocate(rio%IVGTYP(1:n,1:1)); rio%IVGTYP = 0
++    allocate(rio%LAI(1:n,1:1)); rio%LAI = 0
++    allocate(rio%LFMASSXY(1:n,1:1)); rio%LFMASSXY = 0
++    allocate(rio%LH(1:n,1:1)); rio%LH = 0
++    allocate(rio%MIFRACT(1:n,1:1)); rio%MIFRACT = 0
++    allocate(rio%MP_GRAUP(1:n,1:1)); rio%MP_GRAUP = 0
++    allocate(rio%MP_HAIL(1:n,1:1)); rio%MP_HAIL = 0
++    allocate(rio%MP_RAINC(1:n,1:1)); rio%MP_RAINC = 0
++    allocate(rio%MP_RAINNC(1:n,1:1)); rio%MP_RAINNC = 0
++    allocate(rio%MP_SHCV(1:n,1:1)); rio%MP_SHCV = 0
++    allocate(rio%MP_SNOW(1:n,1:1)); rio%MP_SNOW = 0
++    allocate(rio%NEEXY(1:n,1:1)); rio%NEEXY = 0
++    allocate(rio%NPPXY(1:n,1:1)); rio%NPPXY = 0
++    allocate(rio%P8W(1:n,io%kts:io%kts+1,1:1)); rio%P8W = 0
++    allocate(rio%PAHBXY(1:n,1:1)); rio%PAHBXY = 0
++    allocate(rio%PAHGXY(1:n,1:1)); rio%PAHGXY = 0
++    allocate(rio%PAHVXY(1:n,1:1)); rio%PAHVXY = 0
++    allocate(rio%PAHXY(1:n,1:1)); rio%PAHXY = 0
++    allocate(rio%PGSXY(1:n,1:1)); rio%PGSXY = 0
++    allocate(rio%PONDINGXY(1:n,1:1)); rio%PONDINGXY = 0
++    allocate(rio%PSNXY(1:n,1:1)); rio%PSNXY = 0
++    allocate(rio%Q2MBXY(1:n,1:1)); rio%Q2MBXY = 0
++    allocate(rio%Q2MVXY(1:n,1:1)); rio%Q2MVXY = 0
++    allocate(rio%QDEWCXY(1:n,1:1)); rio%QDEWCXY = 0
++    allocate(rio%QDRIPRXY(1:n,1:1)); rio%QDRIPRXY = 0
++    allocate(rio%QDRIPSXY(1:n,1:1)); rio%QDRIPSXY = 0
++    allocate(rio%QEVACXY(1:n,1:1)); rio%QEVACXY = 0
++    allocate(rio%QFROCXY(1:n,1:1)); rio%QFROCXY = 0
++    allocate(rio%QFRZCXY(1:n,1:1)); rio%QFRZCXY = 0
++    allocate(rio%QFX(1:n,1:1)); rio%QFX = 0
++    allocate(rio%QINTRXY(1:n,1:1)); rio%QINTRXY = 0
++    allocate(rio%QINTSXY(1:n,1:1)); rio%QINTSXY = 0
++    allocate(rio%QMELTCXY(1:n,1:1)); rio%QMELTCXY = 0
++    allocate(rio%QMELTXY(1:n,1:1)); rio%QMELTXY = 0
++    allocate(rio%QRAINXY(1:n,1:1)); rio%QRAINXY = 0
++    allocate(rio%QSFC(1:n,1:1)); rio%QSFC = 0
++    allocate(rio%QSNBOTXY(1:n,1:1)); rio%QSNBOTXY = 0
++    allocate(rio%QSNFROXY(1:n,1:1)); rio%QSNFROXY = 0
++    allocate(rio%QSNOWXY(1:n,1:1)); rio%QSNOWXY = 0
++    allocate(rio%QSNSUBXY(1:n,1:1)); rio%QSNSUBXY = 0
++    allocate(rio%QSUBCXY(1:n,1:1)); rio%QSUBCXY = 0
++    allocate(rio%QTDRAIN(1:n,1:1)); rio%QTDRAIN = 0
++    allocate(rio%QTHRORXY(1:n,1:1)); rio%QTHRORXY = 0
++    allocate(rio%QTHROSXY(1:n,1:1)); rio%QTHROSXY = 0
++    allocate(rio%QV_CURR(1:n,io%kts:io%kts+1,1:1)); rio%QV_CURR = 0
++    allocate(rio%RADSWDIRFRAC(1:n,1:1)); rio%RADSWDIRFRAC = 0
++    allocate(rio%RADSWVISFRAC(1:n,1:1)); rio%RADSWVISFRAC = 0
++    allocate(rio%RAINBL(1:n,1:1)); rio%RAINBL = 0
++    allocate(rio%RAINLSM(1:n,1:1)); rio%RAINLSM = 0
++    allocate(rio%RECHXY(1:n,1:1)); rio%RECHXY = 0
++    allocate(rio%RS(1:n,1:1)); rio%RS = 0
++    allocate(rio%RSSHAXY(1:n,1:1)); rio%RSSHAXY = 0
++    allocate(rio%RSSUNXY(1:n,1:1)); rio%RSSUNXY = 0
++    allocate(rio%RTMASSXY(1:n,1:1)); rio%RTMASSXY = 0
++    allocate(rio%RUNSBXY(1:n,1:1)); rio%RUNSBXY = 0
++    allocate(rio%RUNSFXY(1:n,1:1)); rio%RUNSFXY = 0
++    allocate(rio%SAGXY(1:n,1:1)); rio%SAGXY = 0
++    allocate(rio%SAVXY(1:n,1:1)); rio%SAVXY = 0
++    allocate(rio%SFCRUNOFF(1:n,1:1)); rio%SFCRUNOFF = 0
++    allocate(rio%SH2O(1:n,lbound(io%SH2O,2):ubound(io%SH2O,2),1:1)); rio%SH2O = 0
++    allocate(rio%SHBXY(1:n,1:1)); rio%SHBXY = 0
++    allocate(rio%SHCXY(1:n,1:1)); rio%SHCXY = 0
++    allocate(rio%SHGXY(1:n,1:1)); rio%SHGXY = 0
++    allocate(rio%SIFRACT(1:n,1:1)); rio%SIFRACT = 0
++    allocate(rio%SMCWTDXY(1:n,1:1)); rio%SMCWTDXY = 0
++    allocate(rio%SMOIS(1:n,lbound(io%SMOIS,2):ubound(io%SMOIS,2),1:1)); rio%SMOIS = 0
++    allocate(rio%SMOISEQ(1:n,lbound(io%SMOISEQ,2):ubound(io%SMOISEQ,2),1:1)); rio%SMOISEQ = 0
++    allocate(rio%SMSTAV(1:n,1:1)); rio%SMSTAV = 0
++    allocate(rio%SMSTOT(1:n,1:1)); rio%SMSTOT = 0
++    allocate(rio%SNEQVOXY(1:n,1:1)); rio%SNEQVOXY = 0
++    allocate(rio%SNICEXY(1:n,lbound(io%SNICEXY,2):ubound(io%SNICEXY,2),1:1)); rio%SNICEXY = 0
++    allocate(rio%SNLIQXY(1:n,lbound(io%SNLIQXY,2):ubound(io%SNLIQXY,2),1:1)); rio%SNLIQXY = 0
++    allocate(rio%SNOW(1:n,1:1)); rio%SNOW = 0
++    allocate(rio%SNOWC(1:n,1:1)); rio%SNOWC = 0
++    allocate(rio%SNOWENERGY(1:n,1:1)); rio%SNOWENERGY = 0
++    allocate(rio%SNOWH(1:n,1:1)); rio%SNOWH = 0
++    allocate(rio%SNOWLSM(1:n,1:1)); rio%SNOWLSM = 0
++    allocate(rio%SOILENERGY(1:n,1:1)); rio%SOILENERGY = 0
++    allocate(rio%SR(1:n,1:1)); rio%SR = 0
++    allocate(rio%STBLCPXY(1:n,1:1)); rio%STBLCPXY = 0
++    allocate(rio%STMASSXY(1:n,1:1)); rio%STMASSXY = 0
++    allocate(rio%SWDOWN(1:n,1:1)); rio%SWDOWN = 0
++    allocate(rio%T2MBXY(1:n,1:1)); rio%T2MBXY = 0
++    allocate(rio%T2MVXY(1:n,1:1)); rio%T2MVXY = 0
++    allocate(rio%T_PHY(1:n,io%kts:io%kts+1,1:1)); rio%T_PHY = 0
++    allocate(rio%TAHXY(1:n,1:1)); rio%TAHXY = 0
++    allocate(rio%TAUSSXY(1:n,1:1)); rio%TAUSSXY = 0
++    allocate(rio%TD_FRACTION(1:n,1:1)); rio%TD_FRACTION = 0
++    allocate(rio%TGBXY(1:n,1:1)); rio%TGBXY = 0
++    allocate(rio%TGVXY(1:n,1:1)); rio%TGVXY = 0
++    allocate(rio%TGXY(1:n,1:1)); rio%TGXY = 0
++    allocate(rio%TMN(1:n,1:1)); rio%TMN = 0
++    allocate(rio%TRADXY(1:n,1:1)); rio%TRADXY = 0
++    allocate(rio%TRXY(1:n,1:1)); rio%TRXY = 0
++    allocate(rio%TSK(1:n,1:1)); rio%TSK = 0
++    allocate(rio%TSLB(1:n,lbound(io%TSLB,2):ubound(io%TSLB,2),1:1)); rio%TSLB = 0
++    allocate(rio%TSNOXY(1:n,lbound(io%TSNOXY,2):ubound(io%TSNOXY,2),1:1)); rio%TSNOXY = 0
++    allocate(rio%TVXY(1:n,1:1)); rio%TVXY = 0
++    allocate(rio%U_PHY(1:n,io%kts:io%kts+1,1:1)); rio%U_PHY = 0
++    allocate(rio%UDRUNOFF(1:n,1:1)); rio%UDRUNOFF = 0
++    allocate(rio%V_PHY(1:n,io%kts:io%kts+1,1:1)); rio%V_PHY = 0
++    allocate(rio%VEGFRA(1:n,1:1)); rio%VEGFRA = 0
++    allocate(rio%WAXY(1:n,1:1)); rio%WAXY = 0
++    allocate(rio%WGAPXY(1:n,1:1)); rio%WGAPXY = 0
++    allocate(rio%WOODXY(1:n,1:1)); rio%WOODXY = 0
++    allocate(rio%WSLAKEXY(1:n,1:1)); rio%WSLAKEXY = 0
++    allocate(rio%WTXY(1:n,1:1)); rio%WTXY = 0
++    allocate(rio%XICE(1:n,1:1)); rio%XICE = 0
++    allocate(rio%XLAT(1:n,1:1)); rio%XLAT = 0
++    allocate(rio%XSAIXY(1:n,1:1)); rio%XSAIXY = 0
++    allocate(rio%Z0(1:n,1:1)); rio%Z0 = 0
++    allocate(rio%ZNT(1:n,1:1)); rio%ZNT = 0
++    allocate(rio%ZSNSOXY(1:n,lbound(io%ZSNSOXY,2):ubound(io%ZSNSOXY,2),1:1)); rio%ZSNSOXY = 0
++    allocate(rio%ZWTXY(1:n,1:1)); rio%ZWTXY = 0
++    allocate(rio%ZSOIL(lbound(io%ZSOIL,1):ubound(io%ZSOIL,1))); rio%ZSOIL = io%ZSOIL
++    !$acc enter data copyin(rio)
++    !$acc enter data copyin(rio%ACC_DWATERXY, rio%ACC_ECANXY, rio%ACC_EDIRXY, rio%ACC_ETRANIXY)
++    !$acc enter data copyin(rio%ACC_ETRANXY, rio%ACC_GLAFLWXY, rio%ACC_PRCPXY, rio%ACC_QINSURXY)
++    !$acc enter data copyin(rio%ACC_QSEVAXY, rio%ACC_SSOILXY, rio%ACSNOM, rio%ACSNOW)
++    !$acc enter data copyin(rio%ALBEDO, rio%ALBOLDXY, rio%ALBSFCDIFXY, rio%ALBSFCDIRXY)
++    !$acc enter data copyin(rio%ALBSNOWDIFXY, rio%ALBSNOWDIRXY, rio%ALBSOILDIFXY, rio%ALBSOILDIRXY)
++    !$acc enter data copyin(rio%APARXY, rio%BGAPXY, rio%CANHSXY, rio%CANICEXY)
++    !$acc enter data copyin(rio%CANLIQXY, rio%CANWAT, rio%CHB2XY, rio%CHBXY)
++    !$acc enter data copyin(rio%CHLEAFXY, rio%CHUCXY, rio%CHV2XY, rio%CHVXY)
++    !$acc enter data copyin(rio%CHXY, rio%CMXY, rio%COSZEN, rio%CROPCAT)
++    !$acc enter data copyin(rio%DEEPRECHXY, rio%DZ8W, rio%EAHXY, rio%ECANXY)
++    !$acc enter data copyin(rio%EDIRXY, rio%EFLXBXY, rio%EMISS, rio%ETRANXY)
++    !$acc enter data copyin(rio%EVBXY, rio%EVCXY, rio%EVGXY, rio%FASTCPXY)
++    !$acc enter data copyin(rio%FIFRACT, rio%FIRAXY, rio%FORCPLSM, rio%FORCQLSM)
++    !$acc enter data copyin(rio%FORCTLSM, rio%FORCWLSM, rio%FORCZLSM, rio%FPICEXY)
++    !$acc enter data copyin(rio%FSAXY, rio%FVEGXY, rio%FWETXY, rio%GDDXY)
++    !$acc enter data copyin(rio%GHBXY, rio%GHVXY, rio%GLW, rio%GPPXY)
++    !$acc enter data copyin(rio%GRAINXY, rio%GRDFLX, rio%GVFMAX, rio%HFX)
++    !$acc enter data copyin(rio%IRBXY, rio%IRCXY, rio%IRELOSS, rio%IRFIVOL)
++    !$acc enter data copyin(rio%IRFRACT, rio%IRGXY, rio%IRMIVOL, rio%IRNUMFI)
++    !$acc enter data copyin(rio%IRNUMMI, rio%IRNUMSI, rio%IRRSPLH, rio%IRSIVOL)
++    !$acc enter data copyin(rio%IRWATFI, rio%IRWATMI, rio%IRWATSI, rio%ISLTYP)
++    !$acc enter data copyin(rio%ISNOWXY, rio%IVGTYP, rio%LAI, rio%LFMASSXY)
++    !$acc enter data copyin(rio%LH, rio%MIFRACT, rio%MP_GRAUP, rio%MP_HAIL)
++    !$acc enter data copyin(rio%MP_RAINC, rio%MP_RAINNC, rio%MP_SHCV, rio%MP_SNOW)
++    !$acc enter data copyin(rio%NEEXY, rio%NPPXY, rio%P8W, rio%PAHBXY)
++    !$acc enter data copyin(rio%PAHGXY, rio%PAHVXY, rio%PAHXY, rio%PGSXY)
++    !$acc enter data copyin(rio%PONDINGXY, rio%PSNXY, rio%Q2MBXY, rio%Q2MVXY)
++    !$acc enter data copyin(rio%QDEWCXY, rio%QDRIPRXY, rio%QDRIPSXY, rio%QEVACXY)
++    !$acc enter data copyin(rio%QFROCXY, rio%QFRZCXY, rio%QFX, rio%QINTRXY)
++    !$acc enter data copyin(rio%QINTSXY, rio%QMELTCXY, rio%QMELTXY, rio%QRAINXY)
++    !$acc enter data copyin(rio%QSFC, rio%QSNBOTXY, rio%QSNFROXY, rio%QSNOWXY)
++    !$acc enter data copyin(rio%QSNSUBXY, rio%QSUBCXY, rio%QTDRAIN, rio%QTHRORXY)
++    !$acc enter data copyin(rio%QTHROSXY, rio%QV_CURR, rio%RADSWDIRFRAC, rio%RADSWVISFRAC)
++    !$acc enter data copyin(rio%RAINBL, rio%RAINLSM, rio%RECHXY, rio%RS)
++    !$acc enter data copyin(rio%RSSHAXY, rio%RSSUNXY, rio%RTMASSXY, rio%RUNSBXY)
++    !$acc enter data copyin(rio%RUNSFXY, rio%SAGXY, rio%SAVXY, rio%SFCRUNOFF)
++    !$acc enter data copyin(rio%SH2O, rio%SHBXY, rio%SHCXY, rio%SHGXY)
++    !$acc enter data copyin(rio%SIFRACT, rio%SMCWTDXY, rio%SMOIS, rio%SMOISEQ)
++    !$acc enter data copyin(rio%SMSTAV, rio%SMSTOT, rio%SNEQVOXY, rio%SNICEXY)
++    !$acc enter data copyin(rio%SNLIQXY, rio%SNOW, rio%SNOWC, rio%SNOWENERGY)
++    !$acc enter data copyin(rio%SNOWH, rio%SNOWLSM, rio%SOILENERGY, rio%SR)
++    !$acc enter data copyin(rio%STBLCPXY, rio%STMASSXY, rio%SWDOWN, rio%T2MBXY)
++    !$acc enter data copyin(rio%T2MVXY, rio%T_PHY, rio%TAHXY, rio%TAUSSXY)
++    !$acc enter data copyin(rio%TD_FRACTION, rio%TGBXY, rio%TGVXY, rio%TGXY)
++    !$acc enter data copyin(rio%TMN, rio%TRADXY, rio%TRXY, rio%TSK)
++    !$acc enter data copyin(rio%TSLB, rio%TSNOXY, rio%TVXY, rio%U_PHY)
++    !$acc enter data copyin(rio%UDRUNOFF, rio%V_PHY, rio%VEGFRA, rio%WAXY)
++    !$acc enter data copyin(rio%WGAPXY, rio%WOODXY, rio%WSLAKEXY, rio%WTXY)
++    !$acc enter data copyin(rio%XICE, rio%XLAT, rio%XSAIXY, rio%Z0)
++    !$acc enter data copyin(rio%ZNT, rio%ZSNSOXY, rio%ZWTXY, rio%ZSOIL)
++  end subroutine BalAllocHelperIO
++
++  subroutine BalRefreshHelperScalars(rio, io, full)
++    ! Per-step host copy of every scalar, then device refresh of the scalars the column kernel reads.
++    type(NoahmpIO_type), intent(inout) :: rio
++    type(NoahmpIO_type), intent(in) :: io
++    logical, intent(in) :: full
++    integer :: ims, ime, its, ite, ids, ide, jms, jme, jts, jte, jds, jde
++    ims = rio%ims; ime = rio%ime; its = rio%its; ite = rio%ite; ids = rio%ids; ide = rio%ide
++    jms = rio%jms; jme = rio%jme; jts = rio%jts; jte = rio%jte; jds = rio%jds; jde = rio%jde
++    call BalCopyScalars(rio, io)
++    rio%ims = ims; rio%ime = ime; rio%its = its; rio%ite = ite; rio%ids = ids; rio%ide = ide
++    rio%jms = jms; rio%jme = jme; rio%jts = jts; rio%jte = jte; rio%jds = jds; rio%jde = jde
++    !$acc update device(rio%CALCULATE_SOIL, rio%JULIAN, rio%YEARLEN, rio%DTBL)
++    if (.not. full) return
++    !$acc update device(rio%DX, rio%DY, rio%IOPT_ALB, rio%IOPT_BTR)
++    !$acc update device(rio%IOPT_COMPACT, rio%IOPT_CROP, rio%IOPT_CRS, rio%IOPT_DVEG)
++    !$acc update device(rio%IOPT_FRZ, rio%IOPT_GLA, rio%IOPT_INF, rio%IOPT_INFDV)
++    !$acc update device(rio%IOPT_IRR, rio%IOPT_IRRM, rio%IOPT_PEDO, rio%IOPT_RAD)
++    !$acc update device(rio%IOPT_RSF, rio%IOPT_RUNSRF, rio%IOPT_RUNSUB, rio%IOPT_SCF)
++    !$acc update device(rio%IOPT_SFC, rio%IOPT_SNF, rio%IOPT_SOIL, rio%IOPT_STC)
++    !$acc update device(rio%IOPT_TBOT, rio%IOPT_TDRN, rio%IOPT_TKSNO, rio%IOPT_WETLAND)
++    !$acc update device(rio%KTS, rio%NSNOW, rio%NSOIL, rio%NUMRAD)
++    !$acc update device(rio%SF_URBAN_PHYSICS, rio%SLOPETYP, rio%SOIL_UPDATE_STEPS)
++  end subroutine BalRefreshHelperScalars
++  ! ---- END GENERATED ----
++
+   subroutine NoahmpGpuInitializeColumnConfig(NoahmpIO)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+     integer :: c
+--- /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/tracks/URBAN/tree/WRFV4.8.0/phys/Makefile	2026-10-02 17:22:52.000000000 -0600
++++ track/tree/WRFV4.8.0/phys/Makefile	2026-10-03 23:53:03.000000000 -0600
+@@ -848,7 +848,7 @@
+ noahmp/src/GpuRunoffSubSurfaceEquiWaterTableMod.o: noahmp/utility/Machine.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuWaterTableEquilibriumMod.o
+ noahmp/src/GpuTileDrainageHooghoudtMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuTileDrainageEquiDepthMod.o noahmp/src/GpuWaterTableDepthSearchMod.o noahmp/src/GpuWaterTableEquilibriumMod.o
+ noahmp/src/GpuWaterVarInitMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/GpuVarType.o
+-noahmp/drivers/wrf/NoahmpGpuDriverMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuSoaAllocMod.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o noahmp/drivers/wrf/GpuBiochemVarInTransferMod.o noahmp/drivers/wrf/GpuBiochemVarOutTransferMod.o noahmp/drivers/wrf/GpuConfigVarInTransferMod.o noahmp/drivers/wrf/GpuConfigVarOutTransferMod.o noahmp/drivers/wrf/GpuEnergyVarInTransferMod.o noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.o noahmp/drivers/wrf/GpuForcingVarInTransferMod.o noahmp/drivers/wrf/GpuForcingVarOutTransferMod.o noahmp/drivers/wrf/GpuWaterVarInTransferMod.o noahmp/drivers/wrf/GpuWaterVarOutTransferMod.o noahmp/src/GpuBiochemVarInitMod.o noahmp/src/GpuConfigVarInitMod.o noahmp/src/GpuEnergyVarInitMod.o noahmp/src/GpuForcingVarInitMod.o noahmp/src/GpuMainMod.o noahmp/src/GpuWaterVarInitMod.o ../frame/module_configure.o noahmp/src/GpuMainGlacierMod.o noahmp/src/GpuForcingSoaVarType.o
++noahmp/drivers/wrf/NoahmpGpuDriverMod.o: noahmp/utility/Machine.o noahmp/src/GpuStatusMod.o noahmp/drivers/wrf/GpuC4ParameterTypeMod.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuSoaAllocMod.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/src/GpuVarType.o noahmp/drivers/wrf/GpuBiochemVarInTransferMod.o noahmp/drivers/wrf/GpuBiochemVarOutTransferMod.o noahmp/drivers/wrf/GpuConfigVarInTransferMod.o noahmp/drivers/wrf/GpuConfigVarOutTransferMod.o noahmp/drivers/wrf/GpuEnergyVarInTransferMod.o noahmp/drivers/wrf/GpuEnergyVarOutTransferMod.o noahmp/drivers/wrf/GpuForcingVarInTransferMod.o noahmp/drivers/wrf/GpuForcingVarOutTransferMod.o noahmp/drivers/wrf/GpuWaterVarInTransferMod.o noahmp/drivers/wrf/GpuWaterVarOutTransferMod.o noahmp/src/GpuBiochemVarInitMod.o noahmp/src/GpuConfigVarInitMod.o noahmp/src/GpuEnergyVarInitMod.o noahmp/src/GpuForcingVarInitMod.o noahmp/src/GpuMainMod.o noahmp/src/GpuWaterVarInitMod.o ../frame/module_configure.o noahmp/src/GpuMainGlacierMod.o noahmp/src/GpuForcingSoaVarType.o ../frame/module_dm.o
+ noahmp/drivers/wrf/GpuDriverMainMod.o: noahmp/drivers/wrf/NoahmpGpuDriverMod.o
+ noahmp/src/GpuWetlandWaterZhang22Mod.o: noahmp/utility/Machine.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o
+ noahmp/utility/GpuCheckNanMod.o: noahmp/utility/Machine.o

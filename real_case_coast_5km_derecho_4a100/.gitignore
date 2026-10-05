@@ -1,0 +1,8 @@
+build/
+bin/
+runs/
+logs/
+inputs/
+run/
+.job.lock
+*.pbs.log

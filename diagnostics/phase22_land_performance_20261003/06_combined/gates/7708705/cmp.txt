@@ -1,0 +1,7 @@
+== ocean_old vs ocean_new: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== coast_old vs coast_new: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== glac_old vs glac_new: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== glac_new vs glac_new_rep: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== noah_old vs noah_new: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== noah_new vs noah_new_rep: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL GATE PASS 
+== coast_new vs noah_new: wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=False DIFFER: U ndiff=6340695 maxULP=1985350917; V ndiff=6347291 maxULP=1935611499; W ndiff=6713380 maxULP=1978992807; PH ndiff=6183780

@@ -1,0 +1,69 @@
+#!/bin/bash
+#PBS -N coast_wps
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=128:mpiprocs=64:mem=235GB
+#PBS -l job_priority=premium
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#
+# Coastal (half land / half ocean) inputs: geogrid -> metgrid -> real.exe for one grid.
+#   qsub -v RES=5km wps_real.pbs      (RES = 5km | 2.5km | 1km)
+# WPS: srahimi's build (the one that made the original 28N 130W inputs), same tables and
+# geog_data_res.  Met data: the same ERA5 intermediate files (global 0.25 deg).
+# real.exe: pristine WRF 4.8.0 CPU build (ifort), the same build as the C1b CPU reference.
+set -uo pipefail
+B=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_inputs
+W=/glade/derecho/scratch/srahimi/GPUTesting/5km/WPS
+ERA=/glade/derecho/scratch/srahimi/ERA5/Qbinaries/binary_files
+REALRUN=/glade/derecho/scratch/srahimi/wrf480/WRF/run
+[[ -n ${RES:-} && -d $B/$RES ]] || { echo "set RES (5km|2.5km|1km)" >&2; exit 1; }
+D=$B/$RES
+mkdir -p $D/logs
+exec > >(tee "$D/logs/wps_real.${PBS_JOBID:-manual}.log") 2>&1
+module --force purge
+module load ncarenv/23.06 intel-classic/2023.0.0 hdf5/1.12.2 cray-mpich/8.1.25 netcdf/4.9.2 ncarcompilers/1.0.0
+module list 2>&1
+cd $D || exit 1
+echo "== $RES  $(date)"
+
+# geogrid
+rm -f geo_em.d01.nc geogrid.log*
+mpiexec -n 16 -ppn 16 $W/geogrid.exe > logs/geogrid.out 2>&1
+grep -q 'Successful completion of geogrid' logs/geogrid.out || { tail -30 logs/geogrid.out; exit 1; }
+mv geogrid.log* logs/ 2>/dev/null
+echo "geogrid done $(date)"
+
+# metgrid: 2020-07-15_00 .. 2020-07-22_00, 6-hourly (29 times)
+rm -f FILE:* met_em.d01.*
+python3 - <<'PY' > times.txt
+import datetime as dt
+t=dt.datetime(2020,7,15)
+while t<=dt.datetime(2020,7,22):
+    print(t.strftime('%Y-%m-%d_%H')); t+=dt.timedelta(hours=6)
+PY
+while read t; do
+  [[ -s $ERA/FILE:$t ]] || { echo "missing $ERA/FILE:$t" >&2; exit 1; }
+  ln -sfn $ERA/FILE:$t FILE:$t
+done < times.txt
+mpiexec -n 32 -ppn 32 $W/metgrid.exe > logs/metgrid.out 2>&1
+grep -q 'Successful completion of metgrid' logs/metgrid.out || { tail -30 logs/metgrid.out; exit 1; }
+mv metgrid.log* logs/ 2>/dev/null
+echo "metgrid done: $(ls met_em.d01.* | wc -l) files $(date)"
+
+# real.exe
+mkdir -p real && cd real || exit 1
+rm -f wrfinput_d01 wrfbdy_d01 wrflowinp_d01 rsl.* met_em.d01.*
+for f in $REALRUN/*; do b=$(basename $f); [[ $b == namelist.input || $b == *.exe ]] || ln -sfn $(readlink -f $f) $b; done
+ln -sfn $D/met_em.d01.* .
+cp $D/namelist.input.real namelist.input
+cp --remove-destination $REALRUN/real.exe ./real.exe
+mpiexec -n 64 -ppn 64 ./real.exe
+grep -q 'SUCCESS COMPLETE REAL_EM' rsl.error.0000 || { tail -40 rsl.error.0000; exit 1; }
+mkdir -p ../logs/real_rsl && cp rsl.out.0000 rsl.error.0000 namelist.output ../logs/real_rsl/
+mv wrfinput_d01 wrfbdy_d01 wrflowinp_d01 $D/
+rm -f rsl.*
+cd $D
+md5sum wrfinput_d01 wrfbdy_d01 wrflowinp_d01 | tee logs/md5.txt
+ls -la wrfinput_d01 wrfbdy_d01 wrflowinp_d01
+echo "JOB END $(date)"

@@ -1,0 +1,5 @@
+RESULT K0_r1      steps  27  mean 0.11369  ordinary 0.09382  radiation 0.27270 (3)
+RESULT K115_r1    steps  27  mean 0.11194  ordinary 0.09251  radiation 0.26736 (3)
+RESULT K115_r2    steps  27  mean 0.11179  ordinary 0.09238  radiation 0.26707 (3)
+RESULT K0_r2      steps  27  mean 0.11242  ordinary 0.09258  radiation 0.27115 (3)
+RESULT acctime_K0 steps  27  mean 0.15834  ordinary 0.13696  radiation 0.32938 (3)

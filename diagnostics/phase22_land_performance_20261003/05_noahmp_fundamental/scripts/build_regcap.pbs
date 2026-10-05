@@ -1,0 +1,34 @@
+#!/bin/bash
+#PBS -N p22_05_regcap
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental/logs/build_regcap.pbs.log
+# Phase 22/05: register-cap variants of the instrumented track (all Noah-MP objects recompiled with
+# -gpu=...,maxregcount:N; everything else unchanged). One tree copy per cap: track_r<N>/tree.
+set -euo pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental
+CAPS=${CAPS:-"128 64"}
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh
+for N in $CAPS; do
+  T=$W/${PFX:-track}_r$N; B=$T/tree/WRFV4.8.0; OUT=$T/bin; LOG=$T/logs/build.$PBS_JOBID; mkdir -p $OUT $LOG
+  [[ -d $T/tree ]] || cp -a $W/${SRC:-track}/tree $T/tree
+  export WRF_SRC_ROOT_DIR="$B" GIT_CEILING_DIRECTORIES="$T/tree" TMPDIR=$LOG/tmp TMP=$LOG/tmp TEMP=$LOG/tmp; mkdir -p $TMPDIR
+  cd $B
+  sed -i "s/^  GPU_TARGET    =       -gpu=cuda12.9,cc80,lineinfo,mem:managed\$/  GPU_TARGET    =       -gpu=cuda12.9,cc80,lineinfo,mem:managed,maxregcount:$N/" configure.wrf
+  grep -n 'maxregcount' configure.wrf
+  find phys/noahmp -name '*.o' -delete
+  rm -f main/wrf.exe
+  t0=$(date +%s)
+  set +e; ./compile -j 8 em_real > $LOG/compile.log 2>&1; rc=$?; set -e
+  echo "r$N compile rc=$rc after $(( $(date +%s) - t0 )) s"
+  if [[ $rc -ne 0 || ! -s main/wrf.exe ]] || grep -Eq 'NVFORTRAN-[SF]-|undefined reference' $LOG/compile.log; then
+     grep -E 'NVFORTRAN-[SF]-|Error|undefined reference' $LOG/compile.log | head -20; echo "r$N BUILD FAILED"; continue; fi
+  cp -p main/wrf.exe $OUT/wrf.exe; ( cd $OUT && sha256sum wrf.exe > SHA256SUMS )
+  cuobjdump -res-usage $OUT/wrf.exe 2>/dev/null | grep -A1 'Function noahmpgpudrivermod' > $OUT/res_usage.txt
+  cat $OUT/res_usage.txt
+  echo "r$N BUILD OK"
+done

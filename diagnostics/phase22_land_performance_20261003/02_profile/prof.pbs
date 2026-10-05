@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N p22_prof
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 2: where do the 1.22 us per land column go (Noah-MP kernel vs host work in NoahmpGpuRun vs MPI wait)?
+# qsub -v GRID=1km,NG=8,TRACE_RANKS="4 1" -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB prof.pbs
+# Coastal and ocean case, same binary (cdec3cf4), arm namelist with run_minutes=10, unquilted, arm layout.
+# Traced ranks: the land-heaviest rank and an (almost) all-ocean rank.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase22_land_performance_20261003/02_profile
+NSYS=/glade/u/apps/common/25.10/spack/opt/spack/cuda/12.9.0/b74h/bin/nsys
+: "${GRID:?}" "${NG:?}" "${TRACE_RANKS:?}"; export TRACE_RANKS
+J=${PBS_JOBID%%.*}; R=$P/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+BIN=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100/bin/wrf.exe
+echo "GRID=$GRID NG=$NG TRACE_RANKS=$TRACE_RANKS binary=$(sha256sum "$BIN" | cut -c1-8)"
+pass () {  # CASE
+  local cs=$1 arm d r
+  [[ $cs == coast ]] && arm=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100 || arm=$ROOT/real_case_${GRID}_derecho_${NG}a100
+  d=$R/$cs; mkdir -p "$d/traces"; cd "$d" || return 1
+  for f in "$arm"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e 's/^ run_minutes .*/ run_minutes                         = 10,/' \
+      -e 's/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/' "$arm/namelist.input" > namelist.input
+  cp "$BIN" wrf.exe
+  (
+    source "$arm/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    # wrf_mpiexec checks ldd of its 4th argument, which would be rank_nsys.sh here (job 7705336): launch with PALS directly.
+    export WRF_PPN=4
+    mpiexec -n "$NG" --ppn 4 --cpu-bind core "$arm/gpu_bind_pbs.sh" "$P/rank_nsys.sh" ./wrf.exe > wrf.log 2>&1; echo "PASS $cs rc=$?"
+  )
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "  FAIL"; tail -20 rsl.error.0000; }
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  rm -rf wrfout_d01_* tmp
+  for r in $TRACE_RANKS; do
+    "$NSYS" export --type=sqlite --output traces/rank$r.sqlite traces/rank$r.nsys-rep > traces/export$r.log 2>&1
+    "$NSYS" stats --force-export=false --report cuda_gpu_kern_sum,cuda_api_sum,openacc_sum,um_sum,um_cpu_page_faults_sum \
+        --format csv --output traces/stats_rank$r traces/rank$r.sqlite > traces/stats$r.log 2>&1
+  done
+  ls traces
+}
+pass coast
+pass ocean
+echo "JOB END $(date)"

@@ -1,0 +1,58 @@
+#!/bin/bash
+#PBS -N p22_cb_ab
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 4 A/B: cdec3cf4 (coastal arm bin) vs the column-balance track binary with WRF_NOAHMP_BALANCE=1.
+# Palindrome A B B A (REPS=2: A B B A A B B A), the arm's own namelist (20 simulated minutes, adaptive dt), first 3 steps dropped.
+# qsub -v GRID=1km,NG=8 -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB -l walltime=01:00:00 ab.pbs
+# qsub -v GRID=5km,NG=4 -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB -l walltime=00:40:00 ab.pbs
+# Launch, environment and statistic copied from 01_decomp/ab.pbs (NG=8 quilted as the arm, NG=4 unquilted).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase22_land_performance_20261003/04_column_balance
+: "${GRID:?}" "${NG:?}"
+REPS=${REPS:-1}
+J=${PBS_JOBID%%.*}; R=$P/runs/ab_$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+ARM=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100
+echo "GRID=$GRID NG=$NG ARMS=${ARMS:-default} base=$(sha256sum "$ARM/bin/wrf.exe" | cut -c1-8) new=$(sha256sum "$P/track/bin/wrf.exe" | cut -c1-8) v2=$(sha256sum "$P/track/bin_v2/wrf.exe" 2>/dev/null | cut -c1-8) nodes=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+pass () {  # TAG BIN BAL
+  local tag=$1 bin=$2 bal=$3 d=$R/$1
+  mkdir -p "$d"; cd "$d" || return 1
+  for f in "$ARM"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  cp "$ARM/namelist.input" namelist.input
+  cp "$bin" wrf.exe
+  (
+    source "$ARM/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export WRF_NOAHMP_BALANCE=$bal WRF_NOAHMP_BALANCE_TIMING=1
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    if [[ $NG == 8 ]]; then wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    else sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input; export WRF_NRANKS=$NG WRF_RANKS_PER_NODE=$NG; fi
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$ARM/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $tag"; tail -20 rsl.error.0000; }
+  for f in rsl.error.0*; do grep -h NOAHMP_BALANCE_TIMING "$f" | tail -1; done > timing.txt
+  rm -rf wrfout_d01_* wrfrst_* tmp
+  python3 - "$tag" steps.txt <<'PY'
+import sys
+v=[float(x) for x in open(sys.argv[2])]; w=v[3:]
+if not w: print('RESULT', sys.argv[1], 'NO STEPS'); raise SystemExit
+cut=0.5*(min(w)+max(w)); f=[x for x in w if x<=cut]; s=[x for x in w if x>cut]
+print('RESULT %-8s steps %3d  mean %.5f  ordinary %.5f  radiation %.5f (%d)'%(sys.argv[1],len(w),sum(w)/len(w),sum(f)/len(f),(sum(s)/len(s)) if s else 0,len(s)))
+PY
+}
+# ARMS (optional): "label:bin:bal ..." with bin = cdec | col | col_v2, run as a palindrome; default A:cdec:0 B:col:1
+ARMS=${ARMS:-"A:cdec:0 B:col:1"}
+read -r -a AL <<< "$ARMS"
+binof () { case $1 in cdec) echo "$ARM/bin/wrf.exe" ;; col) echo "$P/track/bin/wrf.exe" ;; col_v2) echo "$P/track/bin_v2/wrf.exe" ;; esac; }
+for (( r = 1; r <= REPS; r++ )); do
+  for (( x = 0; x < ${#AL[@]}; x++ )); do IFS=: read -r l b v <<< "${AL[x]}"; pass "${l}_r${r}a" "$(binof "$b")" "$v"; done
+  for (( x = ${#AL[@]}-1; x >= 0; x-- )); do IFS=: read -r l b v <<< "${AL[x]}"; pass "${l}_r${r}b" "$(binof "$b")" "$v"; done
+done
+grep '^RESULT' "$R/job.log" > "$R/results.txt"
+echo "JOB END $(date)"

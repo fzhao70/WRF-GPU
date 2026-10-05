@@ -1,0 +1,63 @@
+#!/bin/bash
+#PBS -N p22_colbal
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 4 stage A measurements on the coastal case, binary cdec3cf4 (the coastal arm's bin/wrf.exe).
+#  1. palindrome over LATS (stock WRF namelist &domains lats_to_mic = K: the north process row gets K mass rows;
+#     0 = the even split): L0 L1 .. Ln Ln .. L1 L0. Tests whether moving rows (cells) from land ranks to ocean
+#     ranks pays, i.e. whether the step behaves as max-over-ranks-of-sum or sum-over-phases-of-max.
+#  2. if ACCTIME=1, one more run of the even split with NVCOMPILER_ACC_TIME=1: per-rank GPU kernel time per
+#     compute region (Noah-MP column kernel = NoahmpGpuRun), the movable part of the land penalty.
+# qsub -v GRID=1km,NG=8,LATS="0 410 450",ACCTIME=1 -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB -l walltime=01:30:00 meas.pbs
+# qsub -v GRID=5km,NG=4,LATS="0 115",ACCTIME=1 -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB -l walltime=00:45:00 meas.pbs
+# Copied from 01_decomp/ab.pbs (same launch, environment and statistic: 20 simulated minutes, first 3 steps dropped).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase22_land_performance_20261003/04_column_balance
+: "${GRID:?}" "${NG:?}" "${LATS:?}"
+ACCTIME=${ACCTIME:-0}
+J=${PBS_JOBID%%.*}; R=$P/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+ARM=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100
+BIN=$ARM/bin/wrf.exe
+echo "GRID=$GRID NG=$NG LATS=$LATS ACCTIME=$ACCTIME binary=$(sha256sum "$BIN" | cut -c1-8) nodes=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+read -r -a LS <<< "$LATS"
+pass () {  # TAG K ACC
+  local tag=$1 k=$2 acc=$3 d
+  d=$R/$tag
+  mkdir -p "$d"; cd "$d" || return 1
+  for f in "$ARM"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  if [[ $k == 0 ]]; then cp "$ARM/namelist.input" namelist.input
+  else sed -e "s/^ nproc_y .*/&\n lats_to_mic                         = $k,/" "$ARM/namelist.input" > namelist.input; fi
+  cp "$BIN" wrf.exe
+  (
+    source "$ARM/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    [[ $acc == 1 ]] && export NVCOMPILER_ACC_TIME=1
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    if [[ $NG == 8 ]]; then wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    else sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input; export WRF_NRANKS=$NG WRF_RANKS_PER_NODE=$NG; fi
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$ARM/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  for f in rsl.error.0*; do grep 'Timing for main' "$f" | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > "steps.${f#rsl.error.}"; done
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $tag"; tail -20 rsl.error.0000; }
+  grep -m3 -E 'ips|patch|lats_to_mic' rsl.error.0000 > patch.txt 2>/dev/null
+  rm -rf wrfout_d01_* wrfrst_* tmp
+  python3 - "$tag" steps.txt <<'PY'
+import sys
+v=[float(x) for x in open(sys.argv[2])]; w=v[3:]
+if not w: print('RESULT', sys.argv[1], 'NO STEPS'); raise SystemExit
+cut=0.5*(min(w)+max(w)); f=[x for x in w if x<=cut]; s=[x for x in w if x>cut]
+print('RESULT %-10s steps %3d  mean %.5f  ordinary %.5f  radiation %.5f (%d)'%(sys.argv[1],len(w),sum(w)/len(w),sum(f)/len(f),(sum(s)/len(s)) if s else 0,len(s)))
+PY
+}
+n=${#LS[@]}; rep=0
+for (( x = 0; x < n; x++ )); do pass "K${LS[x]}_r1" "${LS[x]}" 0; done
+for (( x = n-1; x >= 0; x-- )); do pass "K${LS[x]}_r2" "${LS[x]}" 0; done
+[[ $ACCTIME == 1 ]] && pass "acctime_K0" 0 1
+grep '^RESULT' "$R/job.log" > "$R/results.txt"
+echo "JOB END $(date)"

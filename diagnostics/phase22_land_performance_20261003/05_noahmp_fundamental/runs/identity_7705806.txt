@@ -1,0 +1,4 @@
+coast_5km base2 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+coast_5km r128 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+coast_5km r64 vs base frames=2/2 vars=264 differing=0  IDENTICAL
+coast_5km r128s2 vs base frames=2/2 vars=264 differing=0  IDENTICAL

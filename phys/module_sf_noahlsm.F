@@ -4541,7 +4541,9 @@ IF ( OPT_THCND == 1 .OR. ( OPT_THCND == 2 .AND. (SOILTYP /= 4 .AND. SOILTYP /= 3
       REAL     ETP1
       REAL     ETP1A
 !.....REAL PART(NSOIL)
-      REAL     GX (NROOT)
+!  phase22/06: was GX (NROOT), a run-time-sized automatic = device-heap malloc per call (NSOLD rule above;
+!  NROOT <= NSOIL <= NSOLD is checked in REDPRM / SFLX).
+      REAL     GX (NSOLD)
       REAL     PC
       REAL     Q2
       REAL     RTDIS (NSOIL)

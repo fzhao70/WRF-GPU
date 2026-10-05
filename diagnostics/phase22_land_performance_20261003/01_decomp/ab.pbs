@@ -1,0 +1,55 @@
+#!/bin/bash
+#PBS -N p22_decomp
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 1: does a layout that gives every rank part of the coast cut the land penalty?
+# qsub -v GRID=1km,NG=8,LAYOUTS="4x2 8x1" -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB ab.pbs
+# Same binary (coastal arm, cdec3cf4) for both cases; per case a palindrome L1 L2 L2 L1; the arm's own
+# namelist (20 simulated minutes, adaptive dt) with only nproc_x/nproc_y changed. NG=8 quilted as the arm, NG=4 unquilted.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase22_land_performance_20261003/01_decomp
+: "${GRID:?}" "${NG:?}" "${LAYOUTS:?}"
+CASES=${CASES:-coast ocean}
+J=${PBS_JOBID%%.*}; R=$P/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+BIN=${BIN:-$ROOT/real_case_coast_${GRID}_derecho_${NG}a100/bin/wrf.exe}   # BIN=<path> to test another binary
+echo "GRID=$GRID NG=$NG LAYOUTS=$LAYOUTS CASES=$CASES binary=$(sha256sum "$BIN" | cut -c1-8) nodes=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ')"
+read -r -a LS <<< "$LAYOUTS"
+pass () {  # CASE LAYOUT REP
+  local cs=$1 lay=$2 rep=$3 arm d px py
+  [[ $cs == coast ]] && arm=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100 || arm=$ROOT/real_case_${GRID}_derecho_${NG}a100
+  px=${lay%x*}; py=${lay#*x}; d=$R/${cs}_${lay}_r$rep
+  mkdir -p "$d"; cd "$d" || return 1
+  for f in "$arm"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e "s/^ nproc_x .*/ nproc_x                             = $px,/" \
+      -e "s/^ nproc_y .*/ nproc_y                             = $py,/" "$arm/namelist.input" > namelist.input
+  cp "$BIN" wrf.exe
+  (
+    source "$arm/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    # Quilting needs nio_tasks_per_group <= nproc_y (8x1 with 2 servers aborts in MPI_Comm_size, job 7705332): NOQUILT=1 for strips.
+    if [[ $NG == 8 && ${NOQUILT:-0} != 1 ]]; then wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    else sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input; export WRF_NRANKS=$NG WRF_RANKS_PER_NODE=$(( NG < 4 ? NG : 4 )); fi
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$arm/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $cs $lay r$rep"; tail -20 rsl.error.0000; }
+  rm -rf wrfout_d01_* wrfrst_* tmp
+  python3 - "$cs" "$lay" "$rep" steps.txt <<'PY'
+import sys
+v=[float(x) for x in open(sys.argv[4])]; w=v[3:]
+if not w: print(sys.argv[1:4],'NO STEPS'); raise SystemExit
+cut=0.5*(min(w)+max(w)); f=[x for x in w if x<=cut]; s=[x for x in w if x>cut]
+print('RESULT %-5s %-4s r%s  steps %3d  mean %.5f  ordinary %.5f  radiation %.5f (%d)'%(sys.argv[1],sys.argv[2],sys.argv[3],len(w),sum(w)/len(w),sum(f)/len(f),(sum(s)/len(s)) if s else 0,len(s)))
+PY
+}
+for cs in $CASES; do
+  pass "$cs" "${LS[0]}" 1; pass "$cs" "${LS[1]}" 1; pass "$cs" "${LS[1]}" 2; pass "$cs" "${LS[0]}" 2
+done
+grep '^RESULT' "$R/job.log" > "$R/results.txt"
+echo "JOB END $(date)"

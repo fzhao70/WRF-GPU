@@ -1,0 +1,4 @@
+RESULT coast base     r1  steps 147  mean 0.38947  ordinary 0.36162  radiation 1.72646 (3)
+RESULT coast new      r1  steps 147  mean 0.33449  ordinary 0.30677  radiation 1.66480 (3)
+RESULT coast new      r2  steps 147  mean 0.33560  ordinary 0.30796  radiation 1.66237 (3)
+RESULT coast base     r2  steps 147  mean 0.38851  ordinary 0.36075  radiation 1.72135 (3)

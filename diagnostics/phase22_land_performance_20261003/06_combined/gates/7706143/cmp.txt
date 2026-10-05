@@ -1,0 +1,12 @@
+== ocean_old vs ocean_new
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== coast_old vs coast_new
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== coast_new vs coast_new_rep
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== glac_old vs glac_new
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS

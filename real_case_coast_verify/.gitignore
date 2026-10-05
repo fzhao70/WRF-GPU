@@ -1,0 +1,4 @@
+_selftest/
+*.log
+__pycache__/
+.mplconfig/

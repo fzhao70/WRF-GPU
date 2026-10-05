@@ -1,0 +1,8 @@
+RESULT coast A        r1  steps  57  mean 0.23790  ordinary 0.20353  radiation 0.85653 (3)
+RESULT coast C        r1  steps  57  mean 0.14667  ordinary 0.11214  radiation 0.76827 (3)
+RESULT coast C        r2  steps  57  mean 0.14628  ordinary 0.11183  radiation 0.76640 (3)
+RESULT coast A        r2  steps  57  mean 0.23825  ordinary 0.20379  radiation 0.85847 (3)
+RESULT ocean A        r1  steps  57  mean 0.14242  ordinary 0.10798  radiation 0.76251 (3)
+RESULT ocean C        r1  steps  57  mean 0.14151  ordinary 0.10704  radiation 0.76187 (3)
+RESULT ocean C        r2  steps  57  mean 0.14133  ordinary 0.10684  radiation 0.76206 (3)
+RESULT ocean A        r2  steps  57  mean 0.14271  ordinary 0.10818  radiation 0.76431 (3)

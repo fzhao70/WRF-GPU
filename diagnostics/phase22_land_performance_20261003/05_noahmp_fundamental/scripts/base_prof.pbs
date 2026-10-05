@@ -1,0 +1,58 @@
+#!/bin/bash
+#PBS -N p22_nmp_base
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=2:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=05:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental/logs/base_prof.pbs.log
+# Phase 22 / 05: baseline A100 characterisation of the Noah-MP column kernel (noahmpgpurun_2043) in WRF binary
+# cdec3cf4 (track URBAN), coastal case, ONE process on ONE A100 (nproc 1x1, no quilting):
+#   5 km  (30,772 land columns, ~1.1 waves of the 8-warp/SM register ceiling)  on GPU 0
+#   2.5 km (123,410 land columns, ~4.5 waves)                                   on GPU 1
+# 1) plain run (timing), 2) nsys (kernel durations per step), 3) ncu --replay-mode application --set full on
+# launch 5 of the column kernel (valid dynamic metrics: no device-memory save/restore under mem:managed).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0; W=$ROOT/diagnostics/phase22_land_performance_20261003/05_noahmp_fundamental
+BIN=${BIN:-$ROOT/diagnostics/coast_land_perf_20261002/tracks/URBAN/bin/wrf.exe}; TAG=${TAG:-base}
+KSKIP=${KSKIP:-4}; MIN=${MIN:-4}
+source $ROOT/real_case_coast_5km_derecho_4a100/environment.sh
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=1 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+hostname; nvidia-smi --query-gpu=index,name,uuid --format=csv,noheader
+one () {  # grid gpu
+  local g=$1 gpu=$2 CASE=$ROOT/real_case_coast_${1}_derecho_4a100
+  local D=$W/runs/${TAG}_${g}.$PBS_JOBID; mkdir -p $D/tmp; cd $D
+  for f in $CASE/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  sed -e "s/^ run_minutes .*/ run_minutes                         = $MIN,/" \
+      -e 's/^ history_interval .*/ history_interval                    = 600, 600, 600, 600,/' \
+      -e 's/^ *nio_tasks_per_group *=.*/ nio_tasks_per_group = 0,/' -e 's/^ *nio_groups *=.*/ nio_groups = 1,/' \
+      -e 's/^ nproc_x .*/ nproc_x                             = 1,/' -e 's/^ nproc_y .*/ nproc_y                             = 1,/' \
+      $CASE/namelist.input > namelist.input
+  grep -E "^ (run_minutes|nio_tasks_per_group|nproc_x|nproc_y|history_interval) " namelist.input
+  cp $BIN wrf.exe; sha256sum wrf.exe > sha.txt
+  export CUDA_VISIBLE_DEVICES=$gpu TMPDIR=$D/tmp TMP=$D/tmp TEMP=$D/tmp CUDA_CACHE_PATH=$D/tmp/cc
+  # 1) plain singleton
+  /usr/bin/time -v ./wrf.exe > wrf_plain.log 2> time_plain.txt
+  if ! grep -q 'SUCCESS COMPLETE' rsl.error.0000 2>/dev/null; then echo "$g: singleton FAILED"; tail -20 wrf_plain.log; tail -20 rsl.error.0000; return 1; fi
+  mkdir -p plain; mv rsl.* plain/; rm -f wrfout_d01_*
+  grep 'Timing for main' plain/rsl.error.0000 | awk '{print $(NF-2)}' > plain/steps.txt
+  # 2) nsys, CUDA trace only
+  nsys profile --trace=cuda,openacc --sample=none --cpuctxsw=none -o nsys_$g ./wrf.exe > wrf_nsys.log 2>&1
+  nsys export --type=sqlite -o nsys_$g.sqlite nsys_$g.nsys-rep > /dev/null 2>&1
+  mkdir -p nsysrun; mv rsl.* nsysrun/; rm -f wrfout_d01_*
+  # 3) ncu application replay, one launch of the column kernel
+  ncu --replay-mode application -k regex:${KREGEX:-noahmpgpurun_2043} --launch-skip $KSKIP --launch-count 1 --set full \
+      --import-source yes -f -o ncu_$g ./wrf.exe > wrf_ncu.log 2>&1
+  grep -E "==PROF==|==ERROR==|==WARNING==" wrf_ncu.log | sort | uniq -c | head -20
+  rm -f rsl.* wrfout_d01_*
+  ncu -i ncu_$g.ncu-rep --page details > details.txt 2>&1
+  ncu -i ncu_$g.ncu-rep --page details --csv > details.csv 2>&1
+  ncu -i ncu_$g.ncu-rep --page raw --csv > raw.csv 2>&1
+  ncu -i ncu_$g.ncu-rep --page source --csv --print-source sass > source_sass.csv 2>/dev/null
+  echo "$g done $(date)"
+}
+one 5km 0 > $W/logs/base_5km.$PBS_JOBID.log 2>&1 &
+one 2.5km 1 > $W/logs/base_2.5km.$PBS_JOBID.log 2>&1 &
+wait
+echo "JOB END $(date)"
