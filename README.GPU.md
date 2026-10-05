@@ -5,6 +5,28 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 [README_Current_States.md](README_Current_States.md); configure, build, run and verify:
 [README_Build_Run.md](README_Build_Run.md); overview and GPU sizing: [README.md](README.md).
 
+## Performance of the production binary
+
+Production `806196dd` (2026-10-04) = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land
+driver costs; no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP
+stages 01-09, ADVF2 advection, 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
+
+All-ocean case (28N 130W). `806196dd` is byte identical to `b526870f` here (5 km 7-day 43/43, job 7711658), so the
+README table holds for both. Timings from the byte-identical tested build faa3ab67, jobs 7689046 (1 node) and 7689047
+(2 nodes), 20-min windows, two or three passes each; the same jobs measured the previous production 42fe1a2e at
+0.07359 / 0.14914 / 0.40907 / 0.22914 s (5 km / 2.5 km / 1 km 4 A100 / 1 km 8 A100).
+
+Half-land coastal case (29.5N 91.5W, same grids, dates and namelists; `diagnostics/phase22_land_performance_20261003/`).
+Phase 22 cut the GPU land penalty from +56..80% to +3.5..5.4% (5 km coastal 7-day byte identical to the tested build,
+job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7706144-7706147:
+
+| coastal case | before (cdec3cf4) | `806196dd` | GPU vs CPU (WRF 4.8.0 ifort) |
+|---|---:|---:|---|
+| 5 km, 4 A100 vs 1 CPU node | 0.1127 s | 0.0759 s | 1.90x -> **2.83x** |
+| 2.5 km, 4 A100 vs 2 CPU nodes | 0.2381 s | 0.1465 s | 1.84x -> **2.99x** |
+| 1 km, 4 A100 vs 8 CPU nodes | 0.6969 s | 0.4003 s | 0.59x -> **1.03x** |
+| 1 km, 8 A100 vs 8 CPU nodes | 0.3905 s | 0.2253 s | 1.05x -> **1.82x** |
+
 ## Acceptance rule (from 2026-09-27)
 
 A change may differ from the build before it by **at most

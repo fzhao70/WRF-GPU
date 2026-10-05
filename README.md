@@ -21,7 +21,7 @@
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
 This is WRF v4.8.0 with an OpenACC GPU port. It was developed on NVIDIA V100s (NCAR Casper) and is
-now measured on NVIDIA A100s (NCAR Derecho). The driving case since phase 13 is a **real case with
+now measured on NVIDIA A100s (NCAR Derecho). The driving case is a **real case with
 specified lateral boundaries** at 5, 2.5 and 1 km. The upstream WRF readme is preserved at the bottom
 of this file.
 
@@ -31,27 +31,10 @@ of this file.
 | [README_Current_States.md](README_Current_States.md) | the production binary, its performance and verification, open items |
 | [README.GPU.md](README.GPU.md) | development record: every phase, acceptance rule, Noah-MP option details, upstream defects fixed, records by phase |
 
-#### Performance: GPU vs CPU (2026-10-02, phase 21 kernel fusion + radiation)  ####
+#### Performance: GPU vs CPU (production `806196dd`)  ####
 
-**2026-10-04 update: production is now `806196dd`** = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on
-the GPU; land driver costs; no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. Byte identical to `b526870f` on
-the all-ocean case (5 km 7-day 43/43, job 7711658), so the ocean tables below are unchanged. On a half-land coastal case
-(29.5N 91.5W, same grids and dates; `diagnostics/phase22_land_performance_20261003/`) the GPU land penalty fell from
-+56..80% to +3.5..5.4% (5 km coastal 7-day byte identical to the tested build, job 7711659):
-
-| coastal case | before (cdec3cf4) | `806196dd` | GPU vs CPU (WRF 4.8.0 ifort) |
-|---|---:|---:|---|
-| 5 km, 4 A100 vs 1 CPU node | 0.1127 s | 0.0759 s | 1.90x -> **2.83x** |
-| 2.5 km, 4 A100 vs 2 CPU nodes | 0.2381 s | 0.1465 s | 1.84x -> **2.99x** |
-| 1 km, 4 A100 vs 8 CPU nodes | 0.6969 s | 0.4003 s | 0.59x -> **1.03x** |
-| 1 km, 8 A100 vs 8 CPU nodes | 0.3905 s | 0.2253 s | 1.05x -> **1.82x** |
-
-(Timings measured on the byte-identical tested build d87a3cd0, jobs 7706144-7706147.)
-
-Production binary `b526870f` (Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection, 64-bit quilt output, phase 21
-dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096; timings from the byte-identical tested build faa3ab67), 4 x A100 40 GB
-per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CPU nodes (128 cores,
-128 MPI ranks each), pristine WRF built with ifort, same case, same dt and same window.
+All-ocean real case, 4 x A100 40 GB per node, radiation on (`radt=5`), adaptive dt, whole-step mean over a 20-min window.
+CPU: Derecho CPU nodes (128 MPI ranks each), pristine WRF 4.8.0 built with ifort, same case, dt and window.
 
 | case | GPU | GPU mean step | CPU | CPU mean step | GPU vs CPU |
 | --- | --- | ---: | --- | ---: | --- |
@@ -60,10 +43,7 @@ per node, radiation on (`radt=5`), adaptive dt, whole-step mean. CPU: Derecho CP
 | 1 km, 1000x1000x60 | 4 A100 (1 node) | **0.38686 s** | 8 nodes | 0.39676 s | 1.03x faster |
 | 1 km, 1000x1000x60 | 8 A100 (2 nodes) | **0.21849 s** | 8 nodes | 0.39676 s | **1.82x faster** |
 
-All rows: jobs 7689046 (1 node) and 7689047 (2 nodes), 20-min windows, two or three passes each; the same jobs
-measured the previous production 42fe1a2e at 0.07359 / 0.14914 / 0.40907 / 0.22914 s.
-
-Measurement details and the history by phase: [README.GPU.md](README.GPU.md#performance-by-phase-4-x-a100-per-node-whole-step-mean).
+The half-land coastal case and measurement details: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
 
 #### Choosing GPUs for a grid  ####
 
