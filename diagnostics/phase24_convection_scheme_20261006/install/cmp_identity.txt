@@ -1,0 +1,15 @@
+install/gates/7737795/ocean_old vs install/gates/7737795/ocean_new GATE PASS
+install/gates/7737795/coast_old vs install/gates/7737795/coast_new GATE PASS
+install/gates/7737795/coast_new vs install/gates/7737795/coast_new_rep GATE PASS
+install/gates/7737795/glac_old vs install/gates/7737795/glac_new GATE PASS
+install/gates/7737795/noah_old vs install/gates/7737795/noah_new GATE PASS
+install/gates/7737795/noah_new vs install/gates/7737795/noah_new_rep GATE PASS
+tracks/C_combined/gates/7736100/kf_comb vs install/gates/7737796/kf_new GATE PASS
+tracks/C_combined/gates/7736100/bmj_comb vs install/gates/7737796/bmj_new GATE PASS
+tracks/C_combined/gates/7736100/kf_moist_ocean_comb vs install/gates/7737796/kf_moist_ocean_new GATE PASS
+tracks/C_combined/gates/7736100/kf_moist_coast_comb vs install/gates/7737796/kf_moist_coast_new GATE PASS
+tracks/C_combined/gates/7736100/bmj_moist_coast_comb vs install/gates/7737796/bmj_moist_coast_new GATE PASS
+install/runs/7737797/ocean_A_r1 vs install/runs/7737797/ocean_C_r1 GATE PASS
+install/runs/7737797/ocean_C_r1 vs install/runs/7737797/ocean_C_r2 GATE PASS
+install/runs/7737797/coast_A_r1 vs install/runs/7737797/coast_C_r1 GATE PASS
+install/runs/7737797/coast_C_r1 vs install/runs/7737797/coast_C_r2 GATE PASS

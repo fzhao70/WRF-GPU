@@ -34,7 +34,7 @@ nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the b
 
 #### Performance: GPU vs CPU  ####
 
-Production binary `46b9c755` (2026-10-04). Mean time per model step, radiation on, 20-minute window. GPU nodes
+Production binary `a51ed82d` (2026-10-07; these cases measured on `46b9c755`, whose output and speed it matches). Mean time per model step, radiation on, 20-minute window. GPU nodes
 have 4 A100 40 GB each; the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
 Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
 

@@ -1,4 +1,4 @@
-# Current state (2026-10-04: production 46b9c755, phase 23 sync reduction)
+# Current state (2026-10-07: production a51ed82d, phase 24 KF-Eta + BMJ on the GPU)
 
 What production is, how fast it is, what it has been verified against, and what is open. How to build
 and run it: [README_Build_Run.md](README_Build_Run.md). How it got here: [README.GPU.md](README.GPU.md).
@@ -8,12 +8,12 @@ Overview: [README.md](README.md).
 
 | item | state |
 | --- | --- |
-| Production binary | `wrf.exe` `46b9c755` (installed 2026-10-04, build 7713158) = `806196dd` + **phase 23 sync reduction** (WSM6 on one async queue with persistent scratch; dynamics async batches per RK stage; `zero_tend2d` on the GPU; `q_ref2m` host zeroing only for CLM; RRTMG SW data movement removed). `806196dd` = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU, no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f` = B10 persistent scratch + Noah-MP stages 01-09 + ADVF2 + 64-bit quilt buffer + phase 21 kernel fusion + RAD4 SW inputs + `RRTMG_LW_COLMAX` 4096. Built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
-| Built in | `real_case_multires_derecho_build/` (frozen `provenance/configure.wrf.a100_derecho_craympich`; per-file hashes of the phase 22 and 23 installs in `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`) |
+| Production binary | `wrf.exe` `a51ed82d` (installed 2026-10-07, build 7737785) = `46b9c755` + **phase 24 cumulus port** (KF-Eta `cu_physics=1` and BMJ `cu_physics=2` on the GPU; cumulus decoupling loops and `set_tend` on the GPU; output with `cu_physics=0` byte identical to `46b9c755`). `46b9c755` = `806196dd` + **phase 23 sync reduction** (WSM6 on one async queue with persistent scratch; dynamics async batches per RK stage; `zero_tend2d` on the GPU; `q_ref2m` host zeroing only for CLM; RRTMG SW data movement removed). `806196dd` = `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU, no device malloc) + `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f` = B10 persistent scratch + Noah-MP stages 01-09 + ADVF2 + 64-bit quilt buffer + phase 21 kernel fusion + RAD4 SW inputs + `RRTMG_LW_COLMAX` 4096. Built against Cray MPICH 8.1.32 (`libmpi_nvidia` + `libmpi_gtl_cuda`) |
+| Built in | `real_case_multires_derecho_build/` (frozen `provenance/configure.wrf.a100_derecho_craympich`; per-file hashes of the phase 22, 23 and 24 installs in `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`) |
 | Staged in | all 11 arms: ocean 5 km 1/2/4 A100, 2.5 km 2/4 A100, 1 km 4 A100, 1 km 8 A100 (2 nodes, `nproc 4x2`); coastal 5 km, 2.5 km, 1 km 4 A100, 1 km 8 A100 |
 | Output (1 km, 8 A100) | one quilt I/O server per node (`wrf_quilt_setup` in `environment.sh`: `nio_tasks_per_group = 2`, 10 ranks, `MPICH_RANK_ORDER`); the compute ranks hand a history frame off in 1.35 s instead of writing it for 10.9 s. Open MPI runs stay unquilted. Other arms: 5 / 2.5 km 1 I/O server, 1 km 4 A100 unquilted |
 | MPI stack | `environment.sh` loads Cray MPICH by default and Open MPI 5.0.9 only when `cray-mpich` is unavailable or `WRF_MPI=openmpi` is set; every run script launches through `wrf_mpiexec`, which refuses a binary linked against the other MPI ([README_Build_Run.md §1](README_Build_Run.md#1-environment), [§4b](README_Build_Run.md#4b-every-multi-rank-run-must-go-through-a-gpu-binder)) |
-| Previous production | `806196dd` (phase 22), kept in `real_case_multires_derecho_build/{bin,build}.806196dd`; before it `b526870f`, `42fe1a2e`, `8a877747`, `7f5b7c88`, `65f32017`, `21d319b2` |
+| Previous production | `46b9c755` (phase 23), kept in `real_case_multires_derecho_build/{bin,build}.46b9c755`; before it `806196dd`, `b526870f`, `42fe1a2e`, `8a877747`, `7f5b7c88`, `65f32017`, `21d319b2` |
 | Noah-MP in the binary | carrier stages 01–11: runoff options (07; VIC `opt_runsrf=6` stays on the CPU path), `opt_rad` 1-3 (08), soil/snow options `opt_tksno`/`btr`/`inf`/`stc`/`gla`/`rsf`/`snf` (09), urban and glacier columns on the GPU (10), land driver costs and no device malloc (11). Stage 09 still needs the 48 h accuracy test (see [README.GPU.md](README.GPU.md#noah-mp-on-the-gpu-port-finished-2026-10-01-production-7f5b7c88)) |
 | Required environment | `NVCOMPILER_ACC_POOL_THRESHOLD=100` in the shared `environment.sh` (values above 100 are silently ignored; [README_Build_Run.md §4e](README_Build_Run.md#4e-nvcompiler_acc_pool_threshold--required-at-1-km)) |
 
@@ -40,6 +40,7 @@ Cray MPICH with ADVF2 8,290 s (job 7670278; -15%), against 11,427 s for the phas
 
 ## Verification
 
+* **Phase 24 (a51ed82d):** vs `46b9c755`: 5 km ocean, coastal, glacier and Noah LSM byte identical with repeats (7737795), 1 km 8 A100 at 20 min byte identical (7737797), 5 km ocean 7-day 43/43 (7737798), coastal 7-day 37/37 (7737799); KF/BMJ runs byte identical to the tested 661d5e39 (7737796). Convective columns are gated GPU vs GPU (user decision 2026-10-06): GPU vs CPU differs by more than 1 ULP because the schemes amplify 1-ULP changes (the CPU base differs from itself that much under FMA/vectorization changes). Record: `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`.
 * **Phase 23 (46b9c755):** each track and the combination byte identical to `d87a3cd0` (5 km ocean/coastal gates,
   1 km 8 A100 with history at 20 min) and 7-day 43/43; RRTMG SW change: 7-day bitwise oracle 0 mismatches in 3.6e12
   McICA and 4.4e12 solver-input values. Installed `46b9c755` vs `806196dd`: 5 km ocean, coastal, glacier and Noah LSM

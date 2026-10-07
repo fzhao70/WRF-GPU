@@ -7,7 +7,7 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `46b9c755` (installed 2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `a51ed82d` (installed 2026-10-07, build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
