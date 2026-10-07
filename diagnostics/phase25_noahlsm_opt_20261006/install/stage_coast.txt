@@ -1,0 +1,4 @@
+staged -> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_1km_derecho_4a100/bin
+staged -> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_1km_derecho_8a100/bin
+staged -> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_2.5km_derecho_4a100/bin
+staged -> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/bin

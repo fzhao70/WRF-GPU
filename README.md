@@ -34,7 +34,7 @@ nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the b
 
 #### Performance: GPU vs CPU  ####
 
-Production binary `a51ed82d` (2026-10-07; these cases measured on `46b9c755`, whose output and speed it matches). Mean time per model step, radiation on, 20-minute window. GPU nodes
+Production binary `0db34dbe` (2026-10-07; these cases measured on `46b9c755`; `0db34dbe` gives byte-identical output and is 0.5% faster at 1 km on 8 A100). Mean time per model step, radiation on, 20-minute window. GPU nodes
 have 4 A100 40 GB each; the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
 Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
 
@@ -102,16 +102,21 @@ Measured memory and step times per GPU count, and the reasoning behind the V100/
 
 #### What is ported  ####
 
-| component | where the code lives |
-| --- | --- |
-| EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `dyn_em/`, `share/` |
-| Asynchronous dycore and halo unpack | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
-| Microphysics: Kessler, WSM5, WSM6, WSM7 | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
-| RRTMG longwave + shortwave, full chain | `phys/` |
-| Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `phys/` |
-| Slab and Noah LSM | `phys/` |
-| **Noah-MP LSM** | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–11); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
-| **YSU PBL** | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
+| component | namelist option | where the code lives |
+| --- | --- | --- |
+| EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y` or `specified = .true.`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
+| Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
+| Microphysics: Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
+| RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
+| **Cumulus: Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F` |
+| Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
+| Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
+| **Noah-MP LSM** | `sf_surface_physics = 4` | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–11); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
+
+Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
+and PBL schemes); they run their CPU code under managed memory. Before phase 24, KF-Eta and BMJ on that path made the
+5 km step about 7x slower (0.46 vs 0.065 s).
 
 **Submodules:** `phys/noahmp` and `phys/physics_mmm` are git submodules, so changes inside them are not stored
 in this repository and are lost on a submodule update. Apply and check the patches in `patches/` before every build.
