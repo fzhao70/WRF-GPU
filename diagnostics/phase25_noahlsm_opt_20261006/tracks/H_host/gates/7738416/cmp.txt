@@ -1,0 +1,32 @@
+== noah_base vs noah_trk
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== noah_base vs noah_trk_rep
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== noah_trk vs noah_trk_rep
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== noah_base vs noah_T1
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== noah_base vs noah_T12
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== noah_ocn_base vs noah_ocn_trk
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== nmp_coast_base vs nmp_coast_trk
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== nmp_ocean_base vs nmp_ocean_trk
+wrfout_d01_2020-07-15_00:00:00 frames=4 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== NOAH_PATH lines
+noah_base: 4 DEVICE, 0 FALLBACK
+noah_ocn_base: 4 DEVICE, 0 FALLBACK
+noah_ocn_trk: 4 DEVICE, 0 FALLBACK
+noah_T1: 4 DEVICE, 0 FALLBACK
+noah_T12: 4 DEVICE, 0 FALLBACK
+noah_trk: 4 DEVICE, 0 FALLBACK
+noah_trk_rep: 4 DEVICE, 0 FALLBACK

@@ -1,0 +1,188 @@
+--- base/tree/WRFV4.8.0/phys/module_sf_noahdrv.F	2026-10-04 21:30:17.000000000 -0600
++++ tracks/H_host/tree/WRFV4.8.0/phys/module_sf_noahdrv.F	2026-10-06 23:24:04.000000000 -0600
+@@ -742,6 +742,7 @@
+ !  ------------------------------------------------------------------------------------
+    LOGICAL :: NOAH_USE_GPU, NOAH_ON_HOST, NOAH_SMCREL_W, NOAH_DID_SFLX
+    INTEGER :: NOAH_IERR_TILE, NOAH_IERR_COL, NOAH_IERR_HOST
++   INTEGER :: NOAH_FALLBACK_ANY
+    REAL    :: NOAH_RC_COL
+ !  Per-column soil work arrays.  Dimensioned by the compile-time NSOLD, never by the
+ !  run-time num_soil_layers: a run-time-sized array cannot be named in an OpenACC
+@@ -778,9 +779,8 @@
+ 
+       NSOIL=num_soil_layers
+ 
+-     DO NS=1,NSOIL
+-     SLDPTH(NS)=DZS(NS)
+-     ENDDO
++!  GPU path passes DZS to NOAH_COL and never reads SLDPTH; copy only in the host fall-back.
++!  The unconditional host copy pulled the DZS page to the host each step.
+ 
+ 
+ !=========================================================================================
+@@ -840,21 +840,28 @@
+ !  configuration NOAH_COL implements, and a single non-zero entry is not.  Scan for one,
+ !  the same way the land-ice exclusion below is a scan and not an assumption.
+ !  ------------------------------------------------------------------------------------
+-      IF ( NOAH_USE_GPU .AND. PRESENT(IRR_CHAN) ) THEN
+-         DO J = jts,jte
+-         DO I = its,ite
+-            IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_USE_GPU = .FALSE.
+-         ENDDO
+-         ENDDO
+-      ENDIF
+-
++!  Both scans now use one device reduction so the host never touches IRR_CHAN/XLAND/XICE/IVGTYP.
+       IF ( NOAH_USE_GPU ) THEN
+-         DO J = jts,jte
+-         DO I = its,ite
+-            IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+-                 .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_USE_GPU = .FALSE.
+-         ENDDO
+-         ENDDO
++         NOAH_FALLBACK_ANY = 0
++         IF ( PRESENT(IRR_CHAN) ) THEN
++!$acc parallel loop gang vector collapse(2) reduction(max:NOAH_FALLBACK_ANY) if(.NOT. NOAH_ON_HOST)
++            DO J = jts,jte
++            DO I = its,ite
++               IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_FALLBACK_ANY = 1
++               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
++                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_FALLBACK_ANY = 1
++            ENDDO
++            ENDDO
++         ELSE
++!$acc parallel loop gang vector collapse(2) reduction(max:NOAH_FALLBACK_ANY) if(.NOT. NOAH_ON_HOST)
++            DO J = jts,jte
++            DO I = its,ite
++               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
++                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_FALLBACK_ANY = 1
++            ENDDO
++            ENDDO
++         ENDIF
++         IF ( NOAH_FALLBACK_ANY .NE. 0 ) NOAH_USE_GPU = .FALSE.
+       ENDIF
+ 
+ !  ------------------------------------------------------------------------------------
+@@ -973,6 +980,11 @@
+ !  configuration NOAH_COL does not implement.
+ !=========================================================================================
+ 
++!  GPU path passes DZS to NOAH_COL and never reads SLDPTH; copy only in the host fall-back.
++!  The unconditional host copy pulled the DZS page to the host each step.
++     DO NS=1,NSOIL
++     SLDPTH(NS)=DZS(NS)
++     ENDDO
+      JLOOP : DO J=jts,jte
+ 
+       IF(ITIMESTEP.EQ.1)THEN
+--- base/tree/WRFV4.8.0/phys/module_surface_driver.F	2026-10-04 21:30:29.000000000 -0600
++++ tracks/H_host/tree/WRFV4.8.0/phys/module_surface_driver.F	2026-10-06 23:24:04.000000000 -0600
+@@ -4,6 +4,7 @@
+   real, private, parameter :: QVAPOR_MIN = 0.0, SMOIS_MIN = 0.0, SMOIS_MAX = 1.0
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp
++  PRIVATE :: noah_tile_has_seaice, noah_seaice_nonice_zero
+ 
+ CONTAINS
+ 
+@@ -3118,6 +3119,7 @@
+ ! added RA population for WRF/Noah-CMAQ RS Consistency
+ ! following Garland et al. (1977) and Nemitz et al., 2009
+          IF ( PRESENT(RA) ) THEN
++         !$acc parallel loop gang vector collapse(2)
+          DO j=j_start(ij),j_end(ij)
+          DO i=i_start(ij),i_end(ij)
+             RA(I,J) = WSPD(I,J)/UST(I,J)**2.0
+@@ -3388,6 +3390,8 @@
+            deallocate (smois_tmp)
+          end if
+ 
++         IF ( noah_tile_has_seaice( xice, xice_threshold, ims,ime, jms,jme, &
++              i_start(ij),i_end(ij), j_start(ij),j_end(ij) ) ) THEN
+          call seaice_noah( SEAICE_ALBEDO_OPT, SEAICE_ALBEDO_DEFAULT, SEAICE_THICKNESS_OPT, &
+               &            SEAICE_THICKNESS_DEFAULT, SEAICE_SNOWDEPTH_OPT,             &
+               &            SEAICE_SNOWDEPTH_MAX, SEAICE_SNOWDEPTH_MIN,                 &
+@@ -3402,6 +3406,10 @@
+               &            ids,ide, jds,jde, kds,kde,                                  &
+               &            ims,ime, jms,jme, kms,kme,                                  &
+               &            i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte )
++         ELSE
++            CALL noah_seaice_nonice_zero( SEAICE_THICKNESS_OPT, SEAICE_SNOWDEPTH_OPT, icedepth, snowsi, &
++                 ims,ime, jms,jme, i_start(ij),i_end(ij), j_start(ij),j_end(ij) )
++         ENDIF
+ 
+          IF ( FRACTIONAL_SEAICE == 1 ) THEN
+             ! LSM Returns full land/ice values, no fractional values.
+@@ -3792,6 +3800,8 @@
+      END IF
+   END IF
+ 
++         IF ( noah_tile_has_seaice( xice, xice_threshold, ims,ime, jms,jme, &
++              i_start(ij),i_end(ij), j_start(ij),j_end(ij) ) ) THEN
+          call seaice_noah( SEAICE_ALBEDO_OPT, SEAICE_ALBEDO_DEFAULT, SEAICE_THICKNESS_OPT, &
+               &            SEAICE_THICKNESS_DEFAULT, SEAICE_SNOWDEPTH_OPT,             &
+               &            SEAICE_SNOWDEPTH_MAX, SEAICE_SNOWDEPTH_MIN,                 &
+@@ -3806,6 +3816,10 @@
+               &            ids,ide, jds,jde, kds,kde,                                  &
+               &            ims,ime, jms,jme, kms,kme,                                  &
+               &            i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte )
++         ELSE
++            CALL noah_seaice_nonice_zero( SEAICE_THICKNESS_OPT, SEAICE_SNOWDEPTH_OPT, icedepth, snowsi, &
++                 ims,ime, jms,jme, i_start(ij),i_end(ij), j_start(ij),j_end(ij) )
++         ENDIF
+ 
+          IF ( FRACTIONAL_SEAICE == 1 ) THEN
+             ! LSM Returns full land/ice values, no fractional values.
+@@ -5090,6 +5104,52 @@
+ 
+    END SUBROUTINE surface_driver
+ 
++!  seaice_noah (module_sf_noah_seaice_drv.F) only does the two conditional zero writes
++!  and CYCLEs at every point with XICE < XICE_THRESHOLD. A tile without a sea-ice point
++!  (NaN counts as sea ice, as there) skips the host loop and its automatic-array allocation
++!  with the same results.
++   LOGICAL FUNCTION noah_tile_has_seaice( xice, xice_threshold, ims,ime,jms,jme, its,ite,jts,jte )
++      IMPLICIT NONE
++      INTEGER, INTENT(IN) :: ims,ime,jms,jme,its,ite,jts,jte
++      REAL, DIMENSION(ims:ime,jms:jme), INTENT(IN) :: xice
++      REAL, INTENT(IN) :: xice_threshold
++      INTEGER :: i, j, nice
++
++      nice = 0
++      !$acc parallel loop gang vector collapse(2) reduction(max:nice)
++      DO j=jts,jte
++      DO i=its,ite
++         IF ( .NOT. ( XICE(i,j) < XICE_THRESHOLD ) ) nice = 1
++      ENDDO
++      ENDDO
++      noah_tile_has_seaice = ( nice .NE. 0 )
++   END FUNCTION noah_tile_has_seaice
++
++   SUBROUTINE noah_seaice_nonice_zero( seaice_thickness_opt, seaice_snowdepth_opt, icedepth, snowsi, &
++                                     ims,ime,jms,jme, its,ite,jts,jte )
++      IMPLICIT NONE
++      INTEGER, INTENT(IN) :: seaice_thickness_opt, seaice_snowdepth_opt, ims,ime,jms,jme,its,ite,jts,jte
++      REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: icedepth, snowsi
++      INTEGER :: i, j
++
++      IF ( seaice_thickness_opt == 1 ) THEN
++         !$acc parallel loop gang vector collapse(2)
++         DO j=jts,jte
++         DO i=its,ite
++            icedepth(i,j) = 0.0
++         ENDDO
++         ENDDO
++      ENDIF
++      IF ( seaice_snowdepth_opt == 1 ) THEN
++         !$acc parallel loop gang vector collapse(2)
++         DO j=jts,jte
++         DO i=its,ite
++            snowsi(i,j) = 0.0
++         ENDDO
++         ENDDO
++      ENDIF
++   END SUBROUTINE noah_seaice_nonice_zero
++
+ !-------------------------------------------------------------------------
+ !-------------------------------------------------------------------------
+ 

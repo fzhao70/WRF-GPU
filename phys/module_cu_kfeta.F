@@ -20,11 +20,384 @@ MODULE module_cu_kfeta
       REAL, DIMENSION(KFNP),PRIVATE, SAVE :: THE0K
       REAL, DIMENSION(200),PRIVATE, SAVE :: ALU
       REAL, PRIVATE, SAVE :: RDPR,RDTHK,PLUTOP
+      !$acc declare create(TTAB, QSTAB, THE0K, ALU, RDPR, RDTHK, PLUTOP)
 ! Note:  KF Lookup table is used by subroutines KF_eta_PARA, TPMIX2,
 !        TPMIX2DD, ENVIRTHT
 ! End of Lookup table variables:
 
+! Per-column workspace: slot first, vertical level second.
+! Omitted as unreferenced in executable code: THTES, W0, RATIO.
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_q0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_z0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tv0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tvu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tz(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tvd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qes(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tvg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_wu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_wd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ems(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_emsd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_umf(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_uer(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_udr(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dmf(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_der(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ddr(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_umf2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_uer2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_udr2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dmf2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_der2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ddr2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dza(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thta0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thetee(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thtau(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_theteu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thtad(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_theted(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qliq(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qice(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qlqout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qicout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_pptliq(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_pptice(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_detlq(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_detic(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_detlq2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_detic2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ratio2(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_domgdp(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_exn(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tvqu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dp(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_rh(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_eqfrc(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_wspd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qdt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_fxm(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thtag(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thpa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thfxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thfxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qpa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qfxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qfxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qlpa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qlfxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qlfxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qipa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qifxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qifxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qrpa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qrfxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qrfxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qspa(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qsfxin(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qsfxout(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ql0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qlg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qi0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qig(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qr0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qrg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qs0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qsg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_omg(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_rainfb(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_snowfb(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_cldhgt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qsd(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dilfrc(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_ddilfrc(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tke(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tgu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qgu(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_thteeg(:,:)
+   INTEGER, ALLOCATABLE, PRIVATE, SAVE :: kw_kcheck(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_u0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_v0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tpart_h0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_tpart_v0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_t0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_qv0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_p0(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_rhoe(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dzq(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_w0avg1d(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dqdt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dqidt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dqcdt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dqrdt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dqsdt(:,:)
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kw_dtdt(:,:)
+   !$acc declare create( &
+   !$acc& kw_q0, kw_z0, kw_tv0, kw_tu, kw_tvu, kw_qu, &
+   !$acc& kw_tz, kw_tvd, kw_qd, kw_qes, kw_tg, kw_tvg, &
+   !$acc& kw_qg, kw_wu, kw_wd, kw_ems, kw_emsd, kw_umf, &
+   !$acc& kw_uer, kw_udr, kw_dmf, kw_der, kw_ddr, kw_umf2, &
+   !$acc& kw_uer2, kw_udr2, kw_dmf2, kw_der2, kw_ddr2, kw_dza, &
+   !$acc& kw_thta0, kw_thetee, kw_thtau, kw_theteu, kw_thtad, kw_theted, &
+   !$acc& kw_qliq, kw_qice, kw_qlqout, kw_qicout, kw_pptliq, kw_pptice, &
+   !$acc& kw_detlq, kw_detic, kw_detlq2, kw_detic2, kw_ratio2, kw_domgdp, &
+   !$acc& kw_exn, kw_tvqu, kw_dp, kw_rh, kw_eqfrc, kw_wspd, &
+   !$acc& kw_qdt, kw_fxm, kw_thtag, kw_thpa, kw_thfxout, kw_thfxin, &
+   !$acc& kw_qpa, kw_qfxout, kw_qfxin, kw_qlpa, kw_qlfxin, kw_qlfxout, &
+   !$acc& kw_qipa, kw_qifxin, kw_qifxout, kw_qrpa, kw_qrfxin, kw_qrfxout, &
+   !$acc& kw_qspa, kw_qsfxin, kw_qsfxout, kw_ql0, kw_qlg, kw_qi0, &
+   !$acc& kw_qig, kw_qr0, kw_qrg, kw_qs0, kw_qsg, kw_omg, &
+   !$acc& kw_rainfb, kw_snowfb, kw_cldhgt, kw_qsd, kw_dilfrc, kw_ddilfrc, &
+   !$acc& kw_tke, kw_tgu, kw_qgu, kw_thteeg, kw_kcheck, kw_u0, &
+   !$acc& kw_v0, kw_tpart_h0, kw_tpart_v0, kw_t0, kw_qv0, kw_p0, &
+   !$acc& kw_rhoe, kw_dzq, kw_w0avg1d, kw_dqdt, kw_dqidt, kw_dqcdt, &
+   !$acc& kw_dqrdt, kw_dqsdt, kw_dtdt)
+   INTEGER, PRIVATE, SAVE :: kf_ws_nslot=0, kf_ws_kts=0, kf_ws_kte=-1
+   REAL, ALLOCATABLE, PRIVATE, SAVE :: kf_tpart_h(:,:,:), kf_tpart_v(:,:,:)
+   PRIVATE :: kf_ws_alloc
+
 CONTAINS
+
+   SUBROUTINE kf_ws_alloc(kts, kte, nslot)
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: kts, kte, nslot
+
+      IF (ALLOCATED(kw_q0)) THEN
+         IF (kf_ws_kts == kts .AND. kf_ws_kte == kte .AND. kf_ws_nslot >= nslot) RETURN
+      ENDIF
+      IF (ALLOCATED(kw_q0)) DEALLOCATE(kw_q0)
+      IF (ALLOCATED(kw_z0)) DEALLOCATE(kw_z0)
+      IF (ALLOCATED(kw_tv0)) DEALLOCATE(kw_tv0)
+      IF (ALLOCATED(kw_tu)) DEALLOCATE(kw_tu)
+      IF (ALLOCATED(kw_tvu)) DEALLOCATE(kw_tvu)
+      IF (ALLOCATED(kw_qu)) DEALLOCATE(kw_qu)
+      IF (ALLOCATED(kw_tz)) DEALLOCATE(kw_tz)
+      IF (ALLOCATED(kw_tvd)) DEALLOCATE(kw_tvd)
+      IF (ALLOCATED(kw_qd)) DEALLOCATE(kw_qd)
+      IF (ALLOCATED(kw_qes)) DEALLOCATE(kw_qes)
+      IF (ALLOCATED(kw_tg)) DEALLOCATE(kw_tg)
+      IF (ALLOCATED(kw_tvg)) DEALLOCATE(kw_tvg)
+      IF (ALLOCATED(kw_qg)) DEALLOCATE(kw_qg)
+      IF (ALLOCATED(kw_wu)) DEALLOCATE(kw_wu)
+      IF (ALLOCATED(kw_wd)) DEALLOCATE(kw_wd)
+      IF (ALLOCATED(kw_ems)) DEALLOCATE(kw_ems)
+      IF (ALLOCATED(kw_emsd)) DEALLOCATE(kw_emsd)
+      IF (ALLOCATED(kw_umf)) DEALLOCATE(kw_umf)
+      IF (ALLOCATED(kw_uer)) DEALLOCATE(kw_uer)
+      IF (ALLOCATED(kw_udr)) DEALLOCATE(kw_udr)
+      IF (ALLOCATED(kw_dmf)) DEALLOCATE(kw_dmf)
+      IF (ALLOCATED(kw_der)) DEALLOCATE(kw_der)
+      IF (ALLOCATED(kw_ddr)) DEALLOCATE(kw_ddr)
+      IF (ALLOCATED(kw_umf2)) DEALLOCATE(kw_umf2)
+      IF (ALLOCATED(kw_uer2)) DEALLOCATE(kw_uer2)
+      IF (ALLOCATED(kw_udr2)) DEALLOCATE(kw_udr2)
+      IF (ALLOCATED(kw_dmf2)) DEALLOCATE(kw_dmf2)
+      IF (ALLOCATED(kw_der2)) DEALLOCATE(kw_der2)
+      IF (ALLOCATED(kw_ddr2)) DEALLOCATE(kw_ddr2)
+      IF (ALLOCATED(kw_dza)) DEALLOCATE(kw_dza)
+      IF (ALLOCATED(kw_thta0)) DEALLOCATE(kw_thta0)
+      IF (ALLOCATED(kw_thetee)) DEALLOCATE(kw_thetee)
+      IF (ALLOCATED(kw_thtau)) DEALLOCATE(kw_thtau)
+      IF (ALLOCATED(kw_theteu)) DEALLOCATE(kw_theteu)
+      IF (ALLOCATED(kw_thtad)) DEALLOCATE(kw_thtad)
+      IF (ALLOCATED(kw_theted)) DEALLOCATE(kw_theted)
+      IF (ALLOCATED(kw_qliq)) DEALLOCATE(kw_qliq)
+      IF (ALLOCATED(kw_qice)) DEALLOCATE(kw_qice)
+      IF (ALLOCATED(kw_qlqout)) DEALLOCATE(kw_qlqout)
+      IF (ALLOCATED(kw_qicout)) DEALLOCATE(kw_qicout)
+      IF (ALLOCATED(kw_pptliq)) DEALLOCATE(kw_pptliq)
+      IF (ALLOCATED(kw_pptice)) DEALLOCATE(kw_pptice)
+      IF (ALLOCATED(kw_detlq)) DEALLOCATE(kw_detlq)
+      IF (ALLOCATED(kw_detic)) DEALLOCATE(kw_detic)
+      IF (ALLOCATED(kw_detlq2)) DEALLOCATE(kw_detlq2)
+      IF (ALLOCATED(kw_detic2)) DEALLOCATE(kw_detic2)
+      IF (ALLOCATED(kw_ratio2)) DEALLOCATE(kw_ratio2)
+      IF (ALLOCATED(kw_domgdp)) DEALLOCATE(kw_domgdp)
+      IF (ALLOCATED(kw_exn)) DEALLOCATE(kw_exn)
+      IF (ALLOCATED(kw_tvqu)) DEALLOCATE(kw_tvqu)
+      IF (ALLOCATED(kw_dp)) DEALLOCATE(kw_dp)
+      IF (ALLOCATED(kw_rh)) DEALLOCATE(kw_rh)
+      IF (ALLOCATED(kw_eqfrc)) DEALLOCATE(kw_eqfrc)
+      IF (ALLOCATED(kw_wspd)) DEALLOCATE(kw_wspd)
+      IF (ALLOCATED(kw_qdt)) DEALLOCATE(kw_qdt)
+      IF (ALLOCATED(kw_fxm)) DEALLOCATE(kw_fxm)
+      IF (ALLOCATED(kw_thtag)) DEALLOCATE(kw_thtag)
+      IF (ALLOCATED(kw_thpa)) DEALLOCATE(kw_thpa)
+      IF (ALLOCATED(kw_thfxout)) DEALLOCATE(kw_thfxout)
+      IF (ALLOCATED(kw_thfxin)) DEALLOCATE(kw_thfxin)
+      IF (ALLOCATED(kw_qpa)) DEALLOCATE(kw_qpa)
+      IF (ALLOCATED(kw_qfxout)) DEALLOCATE(kw_qfxout)
+      IF (ALLOCATED(kw_qfxin)) DEALLOCATE(kw_qfxin)
+      IF (ALLOCATED(kw_qlpa)) DEALLOCATE(kw_qlpa)
+      IF (ALLOCATED(kw_qlfxin)) DEALLOCATE(kw_qlfxin)
+      IF (ALLOCATED(kw_qlfxout)) DEALLOCATE(kw_qlfxout)
+      IF (ALLOCATED(kw_qipa)) DEALLOCATE(kw_qipa)
+      IF (ALLOCATED(kw_qifxin)) DEALLOCATE(kw_qifxin)
+      IF (ALLOCATED(kw_qifxout)) DEALLOCATE(kw_qifxout)
+      IF (ALLOCATED(kw_qrpa)) DEALLOCATE(kw_qrpa)
+      IF (ALLOCATED(kw_qrfxin)) DEALLOCATE(kw_qrfxin)
+      IF (ALLOCATED(kw_qrfxout)) DEALLOCATE(kw_qrfxout)
+      IF (ALLOCATED(kw_qspa)) DEALLOCATE(kw_qspa)
+      IF (ALLOCATED(kw_qsfxin)) DEALLOCATE(kw_qsfxin)
+      IF (ALLOCATED(kw_qsfxout)) DEALLOCATE(kw_qsfxout)
+      IF (ALLOCATED(kw_ql0)) DEALLOCATE(kw_ql0)
+      IF (ALLOCATED(kw_qlg)) DEALLOCATE(kw_qlg)
+      IF (ALLOCATED(kw_qi0)) DEALLOCATE(kw_qi0)
+      IF (ALLOCATED(kw_qig)) DEALLOCATE(kw_qig)
+      IF (ALLOCATED(kw_qr0)) DEALLOCATE(kw_qr0)
+      IF (ALLOCATED(kw_qrg)) DEALLOCATE(kw_qrg)
+      IF (ALLOCATED(kw_qs0)) DEALLOCATE(kw_qs0)
+      IF (ALLOCATED(kw_qsg)) DEALLOCATE(kw_qsg)
+      IF (ALLOCATED(kw_omg)) DEALLOCATE(kw_omg)
+      IF (ALLOCATED(kw_rainfb)) DEALLOCATE(kw_rainfb)
+      IF (ALLOCATED(kw_snowfb)) DEALLOCATE(kw_snowfb)
+      IF (ALLOCATED(kw_cldhgt)) DEALLOCATE(kw_cldhgt)
+      IF (ALLOCATED(kw_qsd)) DEALLOCATE(kw_qsd)
+      IF (ALLOCATED(kw_dilfrc)) DEALLOCATE(kw_dilfrc)
+      IF (ALLOCATED(kw_ddilfrc)) DEALLOCATE(kw_ddilfrc)
+      IF (ALLOCATED(kw_tke)) DEALLOCATE(kw_tke)
+      IF (ALLOCATED(kw_tgu)) DEALLOCATE(kw_tgu)
+      IF (ALLOCATED(kw_qgu)) DEALLOCATE(kw_qgu)
+      IF (ALLOCATED(kw_thteeg)) DEALLOCATE(kw_thteeg)
+      IF (ALLOCATED(kw_kcheck)) DEALLOCATE(kw_kcheck)
+      IF (ALLOCATED(kw_u0)) DEALLOCATE(kw_u0)
+      IF (ALLOCATED(kw_v0)) DEALLOCATE(kw_v0)
+      IF (ALLOCATED(kw_tpart_h0)) DEALLOCATE(kw_tpart_h0)
+      IF (ALLOCATED(kw_tpart_v0)) DEALLOCATE(kw_tpart_v0)
+      IF (ALLOCATED(kw_t0)) DEALLOCATE(kw_t0)
+      IF (ALLOCATED(kw_qv0)) DEALLOCATE(kw_qv0)
+      IF (ALLOCATED(kw_p0)) DEALLOCATE(kw_p0)
+      IF (ALLOCATED(kw_rhoe)) DEALLOCATE(kw_rhoe)
+      IF (ALLOCATED(kw_dzq)) DEALLOCATE(kw_dzq)
+      IF (ALLOCATED(kw_w0avg1d)) DEALLOCATE(kw_w0avg1d)
+      IF (ALLOCATED(kw_dqdt)) DEALLOCATE(kw_dqdt)
+      IF (ALLOCATED(kw_dqidt)) DEALLOCATE(kw_dqidt)
+      IF (ALLOCATED(kw_dqcdt)) DEALLOCATE(kw_dqcdt)
+      IF (ALLOCATED(kw_dqrdt)) DEALLOCATE(kw_dqrdt)
+      IF (ALLOCATED(kw_dqsdt)) DEALLOCATE(kw_dqsdt)
+      IF (ALLOCATED(kw_dtdt)) DEALLOCATE(kw_dtdt)
+
+      ALLOCATE(kw_q0(nslot,kts:kte))
+      ALLOCATE(kw_z0(nslot,kts:kte))
+      ALLOCATE(kw_tv0(nslot,kts:kte))
+      ALLOCATE(kw_tu(nslot,kts:kte))
+      ALLOCATE(kw_tvu(nslot,kts:kte))
+      ALLOCATE(kw_qu(nslot,kts:kte))
+      ALLOCATE(kw_tz(nslot,kts:kte))
+      ALLOCATE(kw_tvd(nslot,kts:kte))
+      ALLOCATE(kw_qd(nslot,kts:kte))
+      ALLOCATE(kw_qes(nslot,kts:kte))
+      ALLOCATE(kw_tg(nslot,kts:kte))
+      ALLOCATE(kw_tvg(nslot,kts:kte))
+      ALLOCATE(kw_qg(nslot,kts:kte))
+      ALLOCATE(kw_wu(nslot,kts:kte))
+      ALLOCATE(kw_wd(nslot,kts:kte))
+      ALLOCATE(kw_ems(nslot,kts:kte))
+      ALLOCATE(kw_emsd(nslot,kts:kte))
+      ALLOCATE(kw_umf(nslot,kts:kte))
+      ALLOCATE(kw_uer(nslot,kts:kte))
+      ALLOCATE(kw_udr(nslot,kts:kte))
+      ALLOCATE(kw_dmf(nslot,kts:kte))
+      ALLOCATE(kw_der(nslot,kts:kte))
+      ALLOCATE(kw_ddr(nslot,kts:kte))
+      ALLOCATE(kw_umf2(nslot,kts:kte))
+      ALLOCATE(kw_uer2(nslot,kts:kte))
+      ALLOCATE(kw_udr2(nslot,kts:kte))
+      ALLOCATE(kw_dmf2(nslot,kts:kte))
+      ALLOCATE(kw_der2(nslot,kts:kte))
+      ALLOCATE(kw_ddr2(nslot,kts:kte))
+      ALLOCATE(kw_dza(nslot,kts:kte))
+      ALLOCATE(kw_thta0(nslot,kts:kte))
+      ALLOCATE(kw_thetee(nslot,kts:kte))
+      ALLOCATE(kw_thtau(nslot,kts:kte))
+      ALLOCATE(kw_theteu(nslot,kts:kte))
+      ALLOCATE(kw_thtad(nslot,kts:kte))
+      ALLOCATE(kw_theted(nslot,kts:kte))
+      ALLOCATE(kw_qliq(nslot,kts:kte))
+      ALLOCATE(kw_qice(nslot,kts:kte))
+      ALLOCATE(kw_qlqout(nslot,kts:kte))
+      ALLOCATE(kw_qicout(nslot,kts:kte))
+      ALLOCATE(kw_pptliq(nslot,kts:kte))
+      ALLOCATE(kw_pptice(nslot,kts:kte))
+      ALLOCATE(kw_detlq(nslot,kts:kte))
+      ALLOCATE(kw_detic(nslot,kts:kte))
+      ALLOCATE(kw_detlq2(nslot,kts:kte))
+      ALLOCATE(kw_detic2(nslot,kts:kte))
+      ALLOCATE(kw_ratio2(nslot,kts:kte))
+      ALLOCATE(kw_domgdp(nslot,kts:kte))
+      ALLOCATE(kw_exn(nslot,kts:kte))
+      ALLOCATE(kw_tvqu(nslot,kts:kte))
+      ALLOCATE(kw_dp(nslot,kts:kte))
+      ALLOCATE(kw_rh(nslot,kts:kte))
+      ALLOCATE(kw_eqfrc(nslot,kts:kte))
+      ALLOCATE(kw_wspd(nslot,kts:kte))
+      ALLOCATE(kw_qdt(nslot,kts:kte))
+      ALLOCATE(kw_fxm(nslot,kts:kte))
+      ALLOCATE(kw_thtag(nslot,kts:kte))
+      ALLOCATE(kw_thpa(nslot,kts:kte))
+      ALLOCATE(kw_thfxout(nslot,kts:kte))
+      ALLOCATE(kw_thfxin(nslot,kts:kte))
+      ALLOCATE(kw_qpa(nslot,kts:kte))
+      ALLOCATE(kw_qfxout(nslot,kts:kte))
+      ALLOCATE(kw_qfxin(nslot,kts:kte))
+      ALLOCATE(kw_qlpa(nslot,kts:kte))
+      ALLOCATE(kw_qlfxin(nslot,kts:kte))
+      ALLOCATE(kw_qlfxout(nslot,kts:kte))
+      ALLOCATE(kw_qipa(nslot,kts:kte))
+      ALLOCATE(kw_qifxin(nslot,kts:kte))
+      ALLOCATE(kw_qifxout(nslot,kts:kte))
+      ALLOCATE(kw_qrpa(nslot,kts:kte))
+      ALLOCATE(kw_qrfxin(nslot,kts:kte))
+      ALLOCATE(kw_qrfxout(nslot,kts:kte))
+      ALLOCATE(kw_qspa(nslot,kts:kte))
+      ALLOCATE(kw_qsfxin(nslot,kts:kte))
+      ALLOCATE(kw_qsfxout(nslot,kts:kte))
+      ALLOCATE(kw_ql0(nslot,kts:kte))
+      ALLOCATE(kw_qlg(nslot,kts:kte))
+      ALLOCATE(kw_qi0(nslot,kts:kte))
+      ALLOCATE(kw_qig(nslot,kts:kte))
+      ALLOCATE(kw_qr0(nslot,kts:kte))
+      ALLOCATE(kw_qrg(nslot,kts:kte))
+      ALLOCATE(kw_qs0(nslot,kts:kte))
+      ALLOCATE(kw_qsg(nslot,kts:kte))
+      ALLOCATE(kw_omg(nslot,kts:kte+1))
+      ALLOCATE(kw_rainfb(nslot,kts:kte))
+      ALLOCATE(kw_snowfb(nslot,kts:kte))
+      ALLOCATE(kw_cldhgt(nslot,kts:kte))
+      ALLOCATE(kw_qsd(nslot,kts:kte))
+      ALLOCATE(kw_dilfrc(nslot,kts:kte))
+      ALLOCATE(kw_ddilfrc(nslot,kts:kte))
+      ALLOCATE(kw_tke(nslot,kts:kte))
+      ALLOCATE(kw_tgu(nslot,kts:kte))
+      ALLOCATE(kw_qgu(nslot,kts:kte))
+      ALLOCATE(kw_thteeg(nslot,kts:kte))
+      ALLOCATE(kw_kcheck(nslot,kts:kte))
+      ALLOCATE(kw_u0(nslot,kts:kte))
+      ALLOCATE(kw_v0(nslot,kts:kte))
+      ALLOCATE(kw_tpart_h0(nslot,kts:kte))
+      ALLOCATE(kw_tpart_v0(nslot,kts:kte))
+      ALLOCATE(kw_t0(nslot,kts:kte))
+      ALLOCATE(kw_qv0(nslot,kts:kte))
+      ALLOCATE(kw_p0(nslot,kts:kte))
+      ALLOCATE(kw_rhoe(nslot,kts:kte))
+      ALLOCATE(kw_dzq(nslot,kts:kte))
+      ALLOCATE(kw_w0avg1d(nslot,kts:kte))
+      ALLOCATE(kw_dqdt(nslot,kts:kte))
+      ALLOCATE(kw_dqidt(nslot,kts:kte))
+      ALLOCATE(kw_dqcdt(nslot,kts:kte))
+      ALLOCATE(kw_dqrdt(nslot,kts:kte))
+      ALLOCATE(kw_dqsdt(nslot,kts:kte))
+      ALLOCATE(kw_dtdt(nslot,kts:kte))
+      kf_ws_nslot = nslot
+      kf_ws_kts = kts
+      kf_ws_kte = kte
+   END SUBROUTINE kf_ws_alloc
 
    SUBROUTINE KF_eta_CPS(                                    &
               ids,ide, jds,jde, kds,kde                      &
@@ -163,32 +536,15 @@ CONTAINS
 ! LOCAL VARS
 
    LOGICAL :: flag_qr, flag_qi, flag_qs
+   LOGICAL :: l_thqv, l_qrqc, l_qi, l_qs, l_shall
 
-   REAL, DIMENSION( kts:kte ) ::                             &
-                                                        U1D, &
-                                                        V1D, &
-                                                        T1D, &
-                                                       DZ1D, &
-                                                       QV1D, &
-                                                        P1D, &
-                                                      RHO1D, &
-                                                  tpart_v1D, &
-                                                  tpart_h1D, &
-                                                    W0AVG1D
 
-   REAL, DIMENSION( kts:kte )::                              &
-                                                       DQDT, &
-                                                      DQIDT, &
-                                                      DQCDT, &
-                                                      DQRDT, &
-                                                      DQSDT, &
-                                                       DTDT
 
   REAL, DIMENSION (its-1:ite+1,kts:kte,jts-1:jte+1) ::  aveh_t, aveh_q
   REAL, DIMENSION (its:ite,kts:kte,jts:jte) :: aveh_qmax, aveh_qmin
   REAL, DIMENSION (its:ite,kts:kte,jts:jte) ::  avev_t, avev_q 
   REAL, DIMENSION (its:ite,kts:kte,jts:jte) :: avev_qmax, avev_qmin
-  REAL, DIMENSION (its:ite,kts:kte,jts:jte) ::  coef_v, coef_h, tpart_h, tpart_v
+  REAL, DIMENSION (its:ite,kts:kte,jts:jte) ::  coef_v, coef_h
   INTEGER :: ii,jj,kk
 
   REAL :: ttop
@@ -199,6 +555,7 @@ CONTAINS
    integer :: istart,iend,jstart,jend
    INTEGER :: i,j,k,NTST
    INTEGER :: ishall !BSINGH -  For WRFCuP Scheme
+   INTEGER :: islot, ierr_col, kferr
    REAL    :: lastdt = -1.0
    REAL    :: W0AVGfctr, W0fctr, W0den
    
@@ -229,6 +586,32 @@ CONTAINS
       W0den = TST
    endif
 
+   l_thqv  = PRESENT(rthcuten) .AND. PRESENT(rqvcuten)
+   l_qrqc  = PRESENT(rqrcuten) .AND. PRESENT(rqccuten)
+   l_qi    = PRESENT(rqicuten)
+   l_qs    = PRESENT(rqscuten)
+   l_shall = PRESENT(shall)
+   CALL kf_ws_alloc(kts, kte, (ite-its+1)*(jte-jts+1))
+   ! kf_tpart_h/v are always tile-shaped (managed; untouched unless trigger=2) so that the
+   ! implicit present test of the column kernel sees a valid managed section for every trigger.
+   IF (ALLOCATED(kf_tpart_h)) THEN
+      IF (LBOUND(kf_tpart_h,1) /= its .OR. UBOUND(kf_tpart_h,1) /= ite .OR. &
+          LBOUND(kf_tpart_h,2) /= kts .OR. UBOUND(kf_tpart_h,2) /= kte .OR. &
+          LBOUND(kf_tpart_h,3) /= jts .OR. UBOUND(kf_tpart_h,3) /= jte) THEN
+         DEALLOCATE(kf_tpart_h)
+      ENDIF
+   ENDIF
+   IF (.NOT. ALLOCATED(kf_tpart_h)) ALLOCATE(kf_tpart_h(its:ite,kts:kte,jts:jte))
+   IF (ALLOCATED(kf_tpart_v)) THEN
+      IF (LBOUND(kf_tpart_v,1) /= its .OR. UBOUND(kf_tpart_v,1) /= ite .OR. &
+          LBOUND(kf_tpart_v,2) /= kts .OR. UBOUND(kf_tpart_v,2) /= kte .OR. &
+          LBOUND(kf_tpart_v,3) /= jts .OR. UBOUND(kf_tpart_v,3) /= jte) THEN
+         DEALLOCATE(kf_tpart_v)
+      ENDIF
+   ENDIF
+   IF (.NOT. ALLOCATED(kf_tpart_v)) ALLOCATE(kf_tpart_v(its:ite,kts:kte,jts:jte))
+
+   !$acc parallel loop gang vector collapse(3) private(W0)
   DO J = jts,jte
       DO K=kts,kte
          DO I= its,ite
@@ -263,8 +646,8 @@ CONTAINS
      avev_qmin=0
      aveh_qmax=0
      aveh_qmin=0
-     tpart_h=0
-     tpart_v=0
+     kf_tpart_h=0
+     kf_tpart_v=0
      coef_h=0
      coef_v=0
      ibegh=max(its-1, ids+1)   ! start from 2
@@ -350,7 +733,7 @@ CONTAINS
           endif
           coef_h(i,k,j)=amin1(coef_h(i,k,j),1.0)
           coef_h(i,k,j)=amax1(coef_h(i,k,j),0.0)
-          tpart_h(i,k,j)=coef_h(i,k,j)*(T(i,k,j)-aveh_t(i,k,j))
+          kf_tpart_h(i,k,j)=coef_h(i,k,j)*(T(i,k,j)-aveh_t(i,k,j))
         ENDDO
         ENDDO
         ENDDO
@@ -389,22 +772,21 @@ CONTAINS
          else
          coef_v(i,k,j)=0
          endif
-         tpart_v(i,k,j)=coef_v(i,k,j)*(T(i,k,j)-avev_t(i,k,j))
+         kf_tpart_v(i,k,j)=coef_v(i,k,j)*(T(i,k,j)-avev_t(i,k,j))
         ENDDO
-         tpart_v(i,kts,j)= tpart_v(i,kts+1,j)    ! lowest level
-         tpart_v(i,kte,j)= tpart_v(i,kte-1,j)    ! highest level
+         kf_tpart_v(i,kts,j)= kf_tpart_v(i,kts+1,j)    ! lowest level
+         kf_tpart_v(i,kte,j)= kf_tpart_v(i,kte-1,j)    ! highest level
         ENDDO
         ENDDO
      ENDIF       ! endif (trigger.eq.2)          
 !
-     DO J = jts,jte
-     DO I= its,ite
-        CU_ACT_FLAG(i,j) = .true.
-     ENDDO
-     ENDDO
 
+     kferr = 0
+     !$acc parallel loop gang vector collapse(2) private(islot, ishall, ierr_col, k) reduction(max:kferr)
      DO J = jts,jte
        DO I=its,ite
+         islot = (J-jts)*(ite-its+1) + (I-its) + 1
+         CU_ACT_FLAG(i,j) = .true.
           
 
          IF ( NCA(I,J) .ge. 0.5*DT ) then
@@ -412,12 +794,12 @@ CONTAINS
          ELSE
 
             DO k=kts,kte
-               DQDT(k)=0.
-               DQIDT(k)=0.
-               DQCDT(k)=0.
-               DQRDT(k)=0.
-               DQSDT(k)=0.
-               DTDT(k)=0.
+               kw_dqdt(islot,k)=0.
+               kw_dqidt(islot,k)=0.
+               kw_dqcdt(islot,k)=0.
+               kw_dqrdt(islot,k)=0.
+               kw_dqsdt(islot,k)=0.
+               kw_dtdt(islot,k)=0.
 !ckay
                cldfra_dp_KF(I,k,J)=0.
                cldfra_sh_KF(I,k,J)=0.
@@ -442,30 +824,28 @@ CONTAINS
 ! assign vars from 3D to 1D
 
             DO K=kts,kte
-               U1D(K) =U(I,K,J)
-               V1D(K) =V(I,K,J)
-               T1D(K) =T(I,K,J)
-               RHO1D(K) =rho(I,K,J)
-               QV1D(K)=QV(I,K,J)
-               P1D(K) =Pcps(I,K,J)
-               W0AVG1D(K) =W0AVG(I,K,J)
-               DZ1D(k)=dz8w(I,K,J)
+               kw_u0(islot,K) =U(I,K,J)
+               kw_v0(islot,K) =V(I,K,J)
+               kw_t0(islot,K) =T(I,K,J)
+               kw_rhoe(islot,K) =rho(I,K,J)
+               kw_qv0(islot,K)=QV(I,K,J)
+               kw_p0(islot,K) =Pcps(I,K,J)
+               kw_w0avg1d(islot,K) =W0AVG(I,K,J)
+               kw_dzq(islot,k)=dz8w(I,K,J)
                IF (trigger.eq.2) THEN
-                  tpart_h1D(K) =tpart_h(I,K,J)
-                  tpart_v1D(K) =tpart_v(I,K,J)
+                  kw_tpart_h0(islot,K) =kf_tpart_h(I,K,J)
+                  kw_tpart_v0(islot,K) =kf_tpart_v(I,K,J)
                ELSE
-                  tpart_h1D(K) = 0.
-                  tpart_v1D(K) = 0.
+                  kw_tpart_h0(islot,K) = 0.
+                  kw_tpart_v0(islot,K) = 0.
                ENDIF
             ENDDO
-            CALL KF_eta_PARA(I, J,                  &
-                 U1D,V1D,T1D,QV1D,P1D,DZ1D,W0AVG1D, &
-                 tpart_h1D,tpart_v1D,               &
+            ierr_col = 0
+            CALL KF_eta_PARA(I, J, islot,                  &
                  trigger,                           &
-                 DT,DX,DXSQ,RHO1D,                  &
+                 DT,DX,DXSQ,                  &
                  XLV0,XLV1,XLS0,XLS1,CP,R,G,        &
                  EP2,SVP1,SVP2,SVP3,SVPT0,          &
-                 DQDT,DQIDT,DQCDT,DQRDT,DQSDT,DTDT, &
                  RAINCV,PRATEC,NCA,                 &
                  flag_QI,flag_QS,warm_rain,         &
                  CUTOP,CUBOT,ishall,CUDT,           & !BSINGH -  Added ishall as arg for WRFCuP
@@ -478,28 +858,29 @@ CONTAINS
 !kf_edrates
                  UDR_KF,DDR_KF,                     &
                  UER_KF,DER_KF,                     &
-                 TIMEC_KF,KF_EDRATES                )
-            if(present(shall))shall(i,j) = ishall !,BSINGH -  For WRFCuP scheme
+                 TIMEC_KF,KF_EDRATES,ierr_col                )
+            kferr = MAX(kferr, ierr_col)
+            if(l_shall)shall(i,j) = ishall !,BSINGH -  For WRFCuP scheme
 
 
-            IF(PRESENT(rthcuten).AND.PRESENT(rqvcuten)) THEN
+            IF(l_thqv) THEN
               DO K=kts,kte
-                 RTHCUTEN(I,K,J)=DTDT(K)/pi(I,K,J)
-                 RQVCUTEN(I,K,J)=DQDT(K)
+                 RTHCUTEN(I,K,J)=kw_dtdt(islot,K)/pi(I,K,J)
+                 RQVCUTEN(I,K,J)=kw_dqdt(islot,K)
               ENDDO
             ENDIF
 
-            IF(PRESENT(rqrcuten).AND.PRESENT(rqccuten)) THEN
-              IF( F_QR )THEN
+            IF(l_qrqc) THEN
+              IF( flag_qr )THEN
                 DO K=kts,kte
-                   RQRCUTEN(I,K,J)=DQRDT(K)
-                   RQCCUTEN(I,K,J)=DQCDT(K)
+                   RQRCUTEN(I,K,J)=kw_dqrdt(islot,K)
+                   RQCCUTEN(I,K,J)=kw_dqcdt(islot,K)
                 ENDDO
               ELSE
 ! This is the case for Eta microphysics without 3d rain field
                 DO K=kts,kte
                    RQRCUTEN(I,K,J)=0.
-                   RQCCUTEN(I,K,J)=DQRDT(K)+DQCDT(K)
+                   RQCCUTEN(I,K,J)=kw_dqrdt(islot,K)+kw_dqcdt(islot,K)
                 ENDDO
               ENDIF
             ENDIF
@@ -507,18 +888,18 @@ CONTAINS
 !......     QSTEN STORES GRAUPEL TENDENCY IF IT EXISTS, OTHERISE SNOW (V2)
 
 
-            IF(PRESENT( rqicuten )) THEN
-              IF ( F_QI ) THEN
+            IF(l_qi) THEN
+              IF ( flag_qi ) THEN
                 DO K=kts,kte
-                   RQICUTEN(I,K,J)=DQIDT(K)
+                   RQICUTEN(I,K,J)=kw_dqidt(islot,K)
                 ENDDO
               ENDIF
             ENDIF
 
-            IF(PRESENT( rqscuten )) THEN
-              IF ( F_QS ) THEN
+            IF(l_qs) THEN
+              IF ( flag_qs ) THEN
                 DO K=kts,kte
-                   RQSCUTEN(I,K,J)=DQSDT(K)
+                   RQSCUTEN(I,K,J)=kw_dqsdt(islot,K)
                 ENDDO
               ENDIF
             ENDIF
@@ -526,18 +907,18 @@ CONTAINS
          ENDIF 
        ENDDO     ! i-loop
      ENDDO       ! j-loop
+     IF (kferr == 1) CALL wrf_error_fatal('QG, QG(NK).LT.0')
+     IF (kferr == 2) CALL wrf_error_fatal('KAIN-FRITSCH, istop=1, diags')
+     IF (kferr == 3) CALL wrf_error_fatal('KAIN-FRITSCH, THIS MICROPHYSICS CHOICE IS NOT ALLOWED')
 !
    END SUBROUTINE KF_eta_CPS
 ! ****************************************************************************
 !-----------------------------------------------------------
-   SUBROUTINE KF_eta_PARA (I, J,                           &
-                      U0,V0,T0,QV0,P0,DZQ,W0AVG1D,         &
-                      TPART_H0,TPART_V0,                   &
+   SUBROUTINE KF_eta_PARA (I, J, islot,                           &
                       trigger,                             &
-                      DT,DX,DXSQ,rhoe,                     &
+                      DT,DX,DXSQ,                     &
                       XLV0,XLV1,XLS0,XLS1,CP,R,G,          &
                       EP2,SVP1,SVP2,SVP3,SVPT0,            &
-                      DQDT,DQIDT,DQCDT,DQRDT,DQSDT,DTDT,   &
                       RAINCV,PRATEC,NCA,                   &
                       F_QI,F_QS,warm_rain,                 &
                       CUTOP,CUBOT,ishall,CUDT,             & !BSINGH - For WRFCuP scheme
@@ -550,7 +931,8 @@ CONTAINS
 !kf_edrates
                       UDR_KF,DDR_KF,                       &
                       UER_KF,DER_KF,                       &
-                      TIMEC_KF,KF_EDRATES                  )
+                      TIMEC_KF,KF_EDRATES,kferr                  )
+   !$acc routine seq
 !-----------------------------------------------------------
 !***** The KF scheme that is currently used in experimental runs of EMCs 
 !***** Eta model....jsk 8/00
@@ -563,22 +945,13 @@ CONTAINS
                                 I,J
           ! ,P_QI,P_QS,P_FIRST_SCALAR
       INTEGER, INTENT(IN   ) ::  trigger
+      INTEGER, INTENT(IN) :: islot
+      INTEGER, INTENT(OUT) :: kferr
 
       LOGICAL, INTENT(IN   ) :: F_QI, F_QS
 
       LOGICAL, INTENT(IN   ) :: warm_rain
 !
-      REAL, DIMENSION( kts:kte ),                          &
-            INTENT(IN   ) ::                           U0, &
-                                                       V0, &
-                                                 TPART_H0, &
-                                                 TPART_V0, &
-                                                       T0, &
-                                                      QV0, &
-                                                       P0, &
-                                                     rhoe, &
-                                                      DZQ, &
-                                                  W0AVG1D
 !
       REAL,  INTENT(IN   ) :: DT,DX,DXSQ
 !
@@ -588,13 +961,6 @@ CONTAINS
 
 !
       INTEGER, INTENT(INOUT) :: ISHALL
-      REAL, DIMENSION( kts:kte ), INTENT(INOUT) ::         &
-                                                     DQDT, &
-                                                    DQIDT, &
-                                                    DQCDT, &
-                                                    DQRDT, &
-                                                    DQSDT, &
-                                                     DTDT
 
       REAL,    DIMENSION( ims:ime , jms:jme ),             &
             INTENT(INOUT) ::                          NCA
@@ -630,34 +996,13 @@ CONTAINS
 !
 !...DEFINE LOCAL VARIABLES...
 !
-      REAL, DIMENSION( kts:kte ) ::                        &
-            Q0,Z0,TV0,TU,TVU,QU,TZ,TVD,                    &
-            QD,QES,THTES,TG,TVG,QG,WU,WD,W0,EMS,EMSD,      &
-            UMF,UER,UDR,DMF,DER,DDR,UMF2,UER2,             &
-            UDR2,DMF2,DER2,DDR2,DZA,THTA0,THETEE,          &
-            THTAU,THETEU,THTAD,THETED,QLIQ,QICE,           &
-            QLQOUT,QICOUT,PPTLIQ,PPTICE,DETLQ,DETIC,       &
-            DETLQ2,DETIC2,RATIO,RATIO2
 
 
-      REAL, DIMENSION( kts:kte ) ::                        &
-            DOMGDP,EXN,TVQU,DP,RH,EQFRC,WSPD,              &
-            QDT,FXM,THTAG,THPA,THFXOUT,                    &
-            THFXIN,QPA,QFXOUT,QFXIN,QLPA,QLFXIN,           &
-            QLFXOUT,QIPA,QIFXIN,QIFXOUT,QRPA,              &
-            QRFXIN,QRFXOUT,QSPA,QSFXIN,QSFXOUT,            &
-            QL0,QLG,QI0,QIG,QR0,QRG,QS0,QSG
 
 
-      REAL, DIMENSION( kts:kte+1 ) :: OMG
-      REAL, DIMENSION( kts:kte ) :: RAINFB,SNOWFB
-      REAL, DIMENSION( kts:kte ) ::                        &
-            CLDHGT,QSD,DILFRC,DDILFRC,TKE,TGU,QGU,THTEEG
 
 ! LOCAL VARS
 
-      REAL    :: P00,T00,RLF,RHIC,RHBC,PIE,         &
-                 TTFRZ,TBFRZ,C5,RATE
       REAL    :: GDRY,ROCP,ALIQ,BLIQ,                      &
                  CLIQ,DLIQ
       REAL    :: FBFRC,P300,DPTHMX,THMIX,QMIX,ZMIX,PMIX,   &
@@ -694,7 +1039,6 @@ CONTAINS
       INTEGER :: KX,K,KL
 !
       INTEGER :: NCHECK
-      INTEGER, DIMENSION (kts:kte) :: KCHECK
 
       INTEGER :: ISTOP,ML,L5,KMIX,LOW,                     &
                  LC,MXLAYR,LLFC,NLAYRS,NK,                 &
@@ -706,16 +1050,16 @@ CONTAINS
                  NSTEP,NTC,NCHM,NSHALL
       LOGICAL :: IPRNT
       REAL :: u00,qslcl,rhlcl,dqssdt    !jfb
-      CHARACTER*1024 message
 !
-      DATA P00,T00/1.E5,273.16/
-      DATA RLF/3.339E5/
-      DATA RHIC,RHBC/1.,0.90/
-      DATA PIE,TTFRZ,TBFRZ,C5/3.141592654,268.16,248.16,1.0723E-3/
-      DATA RATE/0.03/   ! wrf default
+      REAL, PARAMETER :: P00=1.E5, T00=273.16
+      REAL, PARAMETER :: RLF=3.339E5
+      REAL, PARAMETER :: RHIC=1., RHBC=0.90
+      REAL, PARAMETER :: PIE=3.141592654, TTFRZ=268.16, TBFRZ=248.16, C5=1.0723E-3
+      REAL, PARAMETER :: RATE=0.03   ! wrf default
 !      DATA RATE/0.01/  ! value used in NRCM
 !      DATA RATE/0.001/  ! effectively turn off autoconversion
 !-----------------------------------------------------------
+      kferr = 0
       IPRNT=.FALSE.
       GDRY=-G/CP
       ROCP=R/CP
@@ -745,7 +1089,7 @@ CONTAINS
       ISHALL = 0
       DPMIN = 5.E3
 !...
-      P300=P0(1)-30000.
+      P300=kw_p0(islot,1)-30000.
 !
 !...PRESSURE PERTURBATION TERM IS ONLY DEFINED AT MID-POINT OF
 !...VERTICAL LAYERS...SINCE TOTAL PRESSURE IS NEEDED AT THE TOP AND
@@ -763,38 +1107,38 @@ CONTAINS
 !  Saturation vapor pressure (ES) is calculated following Buck (1981)
 !...IF Q0 IS ABOVE SATURATION VALUE, REDUCE IT TO SATURATION LEVEL...
 !
-         ES=ALIQ*EXP((BLIQ*T0(K)-CLIQ)/(T0(K)-DLIQ))
-         QES(K)=0.622*ES/(P0(K)-ES)
-         Q0(K)=AMIN1(QES(K),QV0(K))
-         Q0(K)=AMAX1(0.000001,Q0(K))
-         QL0(K)=0.
-         QI0(K)=0.
-         QR0(K)=0.
-         QS0(K)=0.
-         RH(K) = Q0(K)/QES(K)
-         DILFRC(K) = 1.
-         TV0(K)=T0(K)*(1.+0.608*Q0(K))
+         ES=ALIQ*EXP((BLIQ*kw_t0(islot,K)-CLIQ)/(kw_t0(islot,K)-DLIQ))
+         kw_qes(islot,K)=0.622*ES/(kw_p0(islot,K)-ES)
+         kw_q0(islot,K)=AMIN1(kw_qes(islot,K),kw_qv0(islot,K))
+         kw_q0(islot,K)=AMAX1(0.000001,kw_q0(islot,K))
+         kw_ql0(islot,K)=0.
+         kw_qi0(islot,K)=0.
+         kw_qr0(islot,K)=0.
+         kw_qs0(islot,K)=0.
+         kw_rh(islot,K) = kw_q0(islot,K)/kw_qes(islot,K)
+         kw_dilfrc(islot,K) = 1.
+         kw_tv0(islot,K)=kw_t0(islot,K)*(1.+0.608*kw_q0(islot,K))
 !        RHOE(K)=P0(K)/(R*TV0(K))
 !   DP IS THE PRESSURE INTERVAL BETWEEN FULL SIGMA LEVELS...
-         DP(K)=rhoe(k)*g*DZQ(k)
+         kw_dp(islot,K)=kw_rhoe(islot,k)*g*kw_dzq(islot,k)
 ! IF Turbulent Kinetic Energy (TKE) is available from turbulent mixing scheme
 ! use it for shallow convection...For now, assume it is not available....
 !         TKE(K) = Q2(I,J,NK)
-         TKE(K) = 0.
-         CLDHGT(K) = 0.
+         kw_tke(islot,K) = 0.
+         kw_cldhgt(islot,K) = 0.
 !        IF(P0(K).GE.500E2)L5=K
-         IF(P0(K).GE.0.5*P0(1))L5=K
-         IF(P0(K).GE.P300)LLFC=K
+         IF(kw_p0(islot,K).GE.0.5*kw_p0(islot,1))L5=K
+         IF(kw_p0(islot,K).GE.P300)LLFC=K
       ENDDO
 !
 !...DZQ IS DZ BETWEEN SIGMA SURFACES, DZA IS DZ BETWEEN MODEL HALF LEVEL
-        Z0(1)=.5*DZQ(1)
+        kw_z0(islot,1)=.5*kw_dzq(islot,1)
 !cdir novector
         DO K=2,KL
-          Z0(K)=Z0(K-1)+.5*(DZQ(K)+DZQ(K-1))
-          DZA(K-1)=Z0(K)-Z0(K-1)
+          kw_z0(islot,K)=kw_z0(islot,K-1)+.5*(kw_dzq(islot,K)+kw_dzq(islot,K-1))
+          kw_dza(islot,K-1)=kw_z0(islot,K)-kw_z0(islot,K-1)
         ENDDO   
-        DZA(KL)=0.
+        kw_dza(islot,KL)=0.
 !
 !
 !  To save time, specify a pressure interval to move up in sequential
@@ -805,12 +1149,12 @@ CONTAINS
 !  (CHMIN)...For now, set interval at 15 mb...
 !
        NCHECK = 1
-       KCHECK(NCHECK)=1
-       PM15 = P0(1)-15.E2
+       kw_kcheck(islot,NCHECK)=1
+       PM15 = kw_p0(islot,1)-15.E2
        DO K=2,LLFC
-         IF(P0(K).LT.PM15)THEN
+         IF(kw_p0(islot,K).LT.PM15)THEN
            NCHECK = NCHECK+1
-           KCHECK(NCHECK) = K
+           kw_kcheck(islot,NCHECK) = K
            PM15 = PM15-15.E2
          ENDIF
        ENDDO
@@ -824,11 +1168,11 @@ usl:   DO
                CHMAX = 0.
                NCHM = 0
                DO NK = 1,NCHECK
-                 NNN=KCHECK(NK)
-                 IF(CLDHGT(NNN).GT.CHMAX)THEN
+                 NNN=kw_kcheck(islot,NK)
+                 IF(kw_cldhgt(islot,NNN).GT.CHMAX)THEN
                    NCHM = NNN
                    NUCHM = NK
-                   CHMAX = CLDHGT(NNN)
+                   CHMAX = kw_cldhgt(islot,NNN)
                  ENDIF
                ENDDO
                NU = NUCHM-1
@@ -843,7 +1187,7 @@ usl:   DO
                RETURN
              ENDIF
            ENDIF      
-           KMIX = KCHECK(NU)
+           KMIX = kw_kcheck(islot,NU)
            LOW=KMIX
 !...
            LC = LOW
@@ -857,17 +1201,14 @@ usl:   DO
            DPTHMX=0.
            NK=LC-1
            IF ( NK+1 .LT. KTS ) THEN
-             WRITE(message,*)'WOULD GO OFF BOTTOM: KF_ETA_PARA I,J,NK',I,J,NK
-             CALL wrf_message (TRIM(message)) 
+             CONTINUE
            ELSE
              DO 
                NK=NK+1   
                IF ( NK .GT. KTE ) THEN
-                 WRITE(message,*)'WOULD GO OFF TOP: KF_ETA_PARA I,J,DPTHMX,DPMIN',I,J,DPTHMX,DPMIN
-                 CALL wrf_message (TRIM(message))
                  EXIT
                ENDIF
-               DPTHMX=DPTHMX+DP(NK)
+               DPTHMX=DPTHMX+kw_dp(islot,NK)
                NLAYRS=NLAYRS+1
                IF(DPTHMX.GT.DPMIN)THEN
                  EXIT 
@@ -899,10 +1240,10 @@ usl:   DO
 !
 !cdir novector
            DO NK=LC,KPBL
-             TMIX=TMIX+DP(NK)*T0(NK)
-             QMIX=QMIX+DP(NK)*Q0(NK)
-             ZMIX=ZMIX+DP(NK)*Z0(NK)
-             PMIX=PMIX+DP(NK)*P0(NK)
+             TMIX=TMIX+kw_dp(islot,NK)*kw_t0(islot,NK)
+             QMIX=QMIX+kw_dp(islot,NK)*kw_q0(islot,NK)
+             ZMIX=ZMIX+kw_dp(islot,NK)*kw_z0(islot,NK)
+             PMIX=PMIX+kw_dp(islot,NK)*kw_p0(islot,NK)
            ENDDO   
 !         THMIX=THMIX/DPTHMX
           TMIX=TMIX/DPTHMX
@@ -943,9 +1284,9 @@ usl:   DO
 
        DO NK = LC, KL
          KLCL = NK
-         IF ( ZLCL.LE.Z0(NK) )  EXIT
+         IF ( ZLCL.LE.kw_z0(islot,NK) )  EXIT
      END DO
-     IF ( ZLCL.GT.Z0(KL) ) then
+     IF ( ZLCL.GT.kw_z0(islot,KL) ) then
         !BSINGH - For WRFCuP scheme 
         !BSINGH - Improvised based on the following reason
         !Before every "RETURN" statement assign ishall=2
@@ -957,12 +1298,12 @@ usl:   DO
 
           K=KLCL-1
 ! calculate DLP using Z instead of log(P)
-          DLP=(ZLCL-Z0(K))/(Z0(KLCL)-Z0(K))
+          DLP=(ZLCL-kw_z0(islot,K))/(kw_z0(islot,KLCL)-kw_z0(islot,K))
 !     
 !...ESTIMATE ENVIRONMENTAL TEMPERATURE AND MIXING RATIO AT THE LCL...
 !     
-          TENV=T0(K)+(T0(KLCL)-T0(K))*DLP
-          QENV=Q0(K)+(Q0(KLCL)-Q0(K))*DLP
+          TENV=kw_t0(islot,K)+(kw_t0(islot,KLCL)-kw_t0(islot,K))*DLP
+          QENV=kw_q0(islot,K)+(kw_q0(islot,KLCL)-kw_q0(islot,K))*DLP
           TVEN=TENV*(1.+0.608*QENV)
 !     
 !...CHECK TO SEE IF CLOUD IS BUOYANT USING FRITSCH-CHAPPELL TRIGGER
@@ -980,7 +1321,7 @@ usl:   DO
           ELSE
             WKLCL=0.02                ! units of m/s
           ENDIF
-          WKL=(W0AVG1D(K)+(W0AVG1D(KLCL)-W0AVG1D(K))*DLP)*DX/25.E3-WKLCL
+          WKL=(kw_w0avg1d(islot,K)+(kw_w0avg1d(islot,KLCL)-kw_w0avg1d(islot,K))*DLP)*DX/25.E3-WKLCL
           IF(WKL.LT.0.0001)THEN
             DTLCL=0.
           ELSE 
@@ -989,7 +1330,7 @@ usl:   DO
 
 ! New trigger function
            IF(trigger.eq.2) then
-              DTLCL=amax1(TPART_H0(KLCL)+TPART_V0(KLCL),0.0)
+              DTLCL=amax1(kw_tpart_h0(islot,KLCL)+kw_tpart_v0(islot,KLCL),0.0)
            ENDIF
 ! end for trigger function
 !
@@ -1003,7 +1344,7 @@ usl:   DO
 !...!!!!!! for MM5, SET DTRH = 0. !!!!!!!!
           U00 = 0.75
           IF(U00.lt.1.)THEN
-            QSLCL=QES(K)+(QES(KLCL)-QES(K))*DLP
+            QSLCL=kw_qes(islot,K)+(kw_qes(islot,KLCL)-kw_qes(islot,K))*DLP
             RHLCL = QENV/QSLCL
             DQSSDT = QMIX*(CLIQ-BLIQ*DLIQ)/((TLCL-DLIQ)*(TLCL-DLIQ))
             IF(RHLCL.ge.0.75 .and. RHLCL.le.0.95)then
@@ -1031,7 +1372,7 @@ trigger2:  IF(TLCL+DTLCL+DTRH.LT.TENV)THEN
 !...EQUIVALENT POTENTIAL TEMPERATURE
 !...(THETEU) AND VERTICAL VELOCITY OF THE RISING PARCEL AT THE LCL...
 !     
-            CALL ENVIRTHT(PMIX,TMIX,QMIX,THETEU(K),ALIQ,BLIQ,CLIQ,DLIQ)
+            CALL ENVIRTHT(PMIX,TMIX,QMIX,kw_theteu(islot,K),ALIQ,BLIQ,CLIQ,DLIQ)
 !
 !...modify calculation of initial parcel vertical velocity...jsk 11/26/97
 !
@@ -1043,7 +1384,7 @@ trigger2:  IF(TLCL+DTLCL+DTRH.LT.TENV)THEN
             ELSE
               WLCL=1.
             ENDIF
-            PLCL=P0(K)+(P0(KLCL)-P0(K))*DLP
+            PLCL=kw_p0(islot,K)+(kw_p0(islot,KLCL)-kw_p0(islot,K))*DLP
             WTW=WLCL*WLCL
 !
             TVLCL=TLCL*(1.+0.608*QMIX)
@@ -1070,10 +1411,10 @@ trigger2:  IF(TLCL+DTLCL+DTRH.LT.TENV)THEN
 !...
 !...ESTIMATE INITIAL UPDRAFT MASS FLUX (UMF(K))...
 !     
-            WU(K)=WLCL
+            kw_wu(islot,K)=WLCL
             AU0=0.01*DXSQ
-            UMF(K)=RHOLCL*AU0
-            VMFLCL=UMF(K)
+            kw_umf(islot,K)=RHOLCL*AU0
+            VMFLCL=kw_umf(islot,K)
             UPOLD=VMFLCL
             UPNEW=UPOLD
 !     
@@ -1082,22 +1423,22 @@ trigger2:  IF(TLCL+DTLCL+DTRH.LT.TENV)THEN
 !...BUOYANT ENERGY, TRPPT IS THE TOTAL RATE OF PRECIPITATION
 !...PRODUCTION...
 !     
-            RATIO2(K)=0.
-            UER(K)=0.
+            kw_ratio2(islot,K)=0.
+            kw_uer(islot,K)=0.
             ABE=0.
             TRPPT=0.
-            TU(K)=TLCL
-            TVU(K)=TVLCL
-            QU(K)=QMIX
-            EQFRC(K)=1.
-            QLIQ(K)=0.
-            QICE(K)=0.
-            QLQOUT(K)=0.
-            QICOUT(K)=0.
-            DETLQ(K)=0.
-            DETIC(K)=0.
-            PPTLIQ(K)=0.
-            PPTICE(K)=0.
+            kw_tu(islot,K)=TLCL
+            kw_tvu(islot,K)=TVLCL
+            kw_qu(islot,K)=QMIX
+            kw_eqfrc(islot,K)=1.
+            kw_qliq(islot,K)=0.
+            kw_qice(islot,K)=0.
+            kw_qlqout(islot,K)=0.
+            kw_qicout(islot,K)=0.
+            kw_detlq(islot,K)=0.
+            kw_detic(islot,K)=0.
+            kw_pptliq(islot,K)=0.
+            kw_pptice(islot,K)=0.
             IFLAG=0
 !     
 !...TTEMP IS USED DURING CALCULATION OF THE LINEAR GLACIATION
@@ -1121,15 +1462,15 @@ trigger2:  IF(TLCL+DTLCL+DTRH.LT.TENV)THEN
             DILBE = 0.
 updraft:    DO NK=K,KL-1
               NK1=NK+1
-              RATIO2(NK1)=RATIO2(NK)
+              kw_ratio2(islot,NK1)=kw_ratio2(islot,NK)
               FRC1=0.
-              TU(NK1)=T0(NK1)
-              THETEU(NK1)=THETEU(NK)
-              QU(NK1)=QU(NK)
-              QLIQ(NK1)=QLIQ(NK)
-              QICE(NK1)=QICE(NK)
-              call tpmix2(p0(nk1),theteu(nk1),tu(nk1),qu(nk1),qliq(nk1),        &
-                     qice(nk1),qnewlq,qnewic,XLV1,XLV0)
+              kw_tu(islot,NK1)=kw_t0(islot,NK1)
+              kw_theteu(islot,NK1)=kw_theteu(islot,NK)
+              kw_qu(islot,NK1)=kw_qu(islot,NK)
+              kw_qliq(islot,NK1)=kw_qliq(islot,NK)
+              kw_qice(islot,NK1)=kw_qice(islot,NK)
+              call tpmix2(kw_p0(islot,nk1),kw_theteu(islot,nk1),kw_tu(islot,nk1),kw_qu(islot,nk1),kw_qliq(islot,nk1),        &
+                     kw_qice(islot,nk1),qnewlq,qnewic,XLV1,XLV0)
 !
 !
 !...CHECK TO SEE IF UPDRAFT TEMP IS ABOVE THE TEMPERATURE AT WHICH
@@ -1138,44 +1479,44 @@ updraft:    DO NK=K,KL-1
 !...TEMP AT WHICH FREEZING BEGINS, TBFRZ THE TEMP BELOW WHICH ALL
 !...LIQUID WATER IS FROZEN AT EACH LEVEL...
 !
-              IF(TU(NK1).LE.TTFRZ)THEN
-                IF(TU(NK1).GT.TBFRZ)THEN
+              IF(kw_tu(islot,NK1).LE.TTFRZ)THEN
+                IF(kw_tu(islot,NK1).GT.TBFRZ)THEN
                   IF(TTEMP.GT.TTFRZ)TTEMP=TTFRZ
-                  FRC1=(TTEMP-TU(NK1))/(TTEMP-TBFRZ)
+                  FRC1=(TTEMP-kw_tu(islot,NK1))/(TTEMP-TBFRZ)
                 ELSE
                   FRC1=1.
                   IFLAG=1
                 ENDIF
-                TTEMP=TU(NK1)
+                TTEMP=kw_tu(islot,NK1)
 !
 !  DETERMINE THE EFFECTS OF LIQUID WATER FREEZING WHEN TEMPERATURE
 !...IS BELOW TTFRZ...
 !
-                QFRZ = (QLIQ(NK1)+QNEWLQ)*FRC1
+                QFRZ = (kw_qliq(islot,NK1)+QNEWLQ)*FRC1
                 QNEWIC=QNEWIC+QNEWLQ*FRC1
                 QNEWLQ=QNEWLQ-QNEWLQ*FRC1
-                QICE(NK1) = QICE(NK1)+QLIQ(NK1)*FRC1
-                QLIQ(NK1) = QLIQ(NK1)-QLIQ(NK1)*FRC1
-                CALL DTFRZNEW(TU(NK1),P0(NK1),THETEU(NK1),QU(NK1),QFRZ,         &
-                          QICE(NK1),ALIQ,BLIQ,CLIQ,DLIQ)
+                kw_qice(islot,NK1) = kw_qice(islot,NK1)+kw_qliq(islot,NK1)*FRC1
+                kw_qliq(islot,NK1) = kw_qliq(islot,NK1)-kw_qliq(islot,NK1)*FRC1
+                CALL DTFRZNEW(kw_tu(islot,NK1),kw_p0(islot,NK1),kw_theteu(islot,NK1),kw_qu(islot,NK1),QFRZ,         &
+                          kw_qice(islot,NK1),ALIQ,BLIQ,CLIQ,DLIQ)
               ENDIF
-              TVU(NK1)=TU(NK1)*(1.+0.608*QU(NK1))
+              kw_tvu(islot,NK1)=kw_tu(islot,NK1)*(1.+0.608*kw_qu(islot,NK1))
 !
 !  CALCULATE UPDRAFT VERTICAL VELOCITY AND PRECIPITATION FALLOUT...
 !
               IF(NK.EQ.K)THEN
-                BE=(TVLCL+TVU(NK1))/(TVEN+TV0(NK1))-1.
-                BOTERM=2.*(Z0(NK1)-ZLCL)*G*BE/1.5
-                DZZ=Z0(NK1)-ZLCL
+                BE=(TVLCL+kw_tvu(islot,NK1))/(TVEN+kw_tv0(islot,NK1))-1.
+                BOTERM=2.*(kw_z0(islot,NK1)-ZLCL)*G*BE/1.5
+                DZZ=kw_z0(islot,NK1)-ZLCL
               ELSE
-                BE=(TVU(NK)+TVU(NK1))/(TV0(NK)+TV0(NK1))-1.
-                BOTERM=2.*DZA(NK)*G*BE/1.5
-                DZZ=DZA(NK)
+                BE=(kw_tvu(islot,NK)+kw_tvu(islot,NK1))/(kw_tv0(islot,NK)+kw_tv0(islot,NK1))-1.
+                BOTERM=2.*kw_dza(islot,NK)*G*BE/1.5
+                DZZ=kw_dza(islot,NK)
               ENDIF
               ENTERM=2.*REI*WTW/UPOLD
 
-              CALL CONDLOAD(QLIQ(NK1),QICE(NK1),WTW,DZZ,BOTERM,ENTERM,      &
-                        RATE,QNEWLQ,QNEWIC,QLQOUT(NK1),QICOUT(NK1),G)
+              CALL CONDLOAD(kw_qliq(islot,NK1),kw_qice(islot,NK1),WTW,DZZ,BOTERM,ENTERM,      &
+                        RATE,QNEWLQ,QNEWIC,kw_qlqout(islot,NK1),kw_qicout(islot,NK1),G)
 !
 !...IF VERT VELOCITY IS LESS THAN ZERO, EXIT THE UPDRAFT LOOP AND,
 !...IF CLOUD IS TALL ENOUGH, FINALIZE UPDRAFT CALCULATIONS...
@@ -1183,72 +1524,72 @@ updraft:    DO NK=K,KL-1
               IF(WTW.LT.1.E-3)THEN
                 EXIT
               ELSE
-                WU(NK1)=SQRT(WTW)
+                kw_wu(islot,NK1)=SQRT(WTW)
               ENDIF
 !...Calculate value of THETA-E in environment to entrain into updraft...
 !
-              CALL ENVIRTHT(P0(NK1),T0(NK1),Q0(NK1),THETEE(NK1),ALIQ,BLIQ,CLIQ,DLIQ)
+              CALL ENVIRTHT(kw_p0(islot,NK1),kw_t0(islot,NK1),kw_q0(islot,NK1),kw_thetee(islot,NK1),ALIQ,BLIQ,CLIQ,DLIQ)
 !
 !...REI IS THE RATE OF ENVIRONMENTAL INFLOW...
 !
-              REI=VMFLCL*DP(NK1)*0.03/RAD          !    KF (1990) Eq. 1; Kain (2004) Eq. 5
-              TVQU(NK1)=TU(NK1)*(1.+0.608*QU(NK1)-QLIQ(NK1)-QICE(NK1))
+              REI=VMFLCL*kw_dp(islot,NK1)*0.03/RAD          !    KF (1990) Eq. 1; Kain (2004) Eq. 5
+              kw_tvqu(islot,NK1)=kw_tu(islot,NK1)*(1.+0.608*kw_qu(islot,NK1)-kw_qliq(islot,NK1)-kw_qice(islot,NK1))
               IF(NK.EQ.K)THEN
-                DILBE=((TVLCL+TVQU(NK1))/(TVEN+TV0(NK1))-1.)*DZZ
+                DILBE=((TVLCL+kw_tvqu(islot,NK1))/(TVEN+kw_tv0(islot,NK1))-1.)*DZZ
               ELSE
-                DILBE=((TVQU(NK)+TVQU(NK1))/(TV0(NK)+TV0(NK1))-1.)*DZZ
+                DILBE=((kw_tvqu(islot,NK)+kw_tvqu(islot,NK1))/(kw_tv0(islot,NK)+kw_tv0(islot,NK1))-1.)*DZZ
               ENDIF
               IF(DILBE.GT.0.)ABE=ABE+DILBE*G
 !
 !...IF CLOUD PARCELS ARE VIRTUALLY COLDER THAN THE ENVIRONMENT, MINIMAL 
 !...ENTRAINMENT (0.5*REI) IS IMPOSED...
 !
-              IF(TVQU(NK1).LE.TV0(NK1))THEN    ! Entrain/Detrain IF BLOCK
+              IF(kw_tvqu(islot,NK1).LE.kw_tv0(islot,NK1))THEN    ! Entrain/Detrain IF BLOCK
                 EE2=0.5       ! Kain (2004)  Eq. 4
                 UD2=1.
-                EQFRC(NK1)=0.
+                kw_eqfrc(islot,NK1)=0.
               ELSE
                 LET=NK1
-                TTMP=TVQU(NK1)
+                TTMP=kw_tvqu(islot,NK1)
 !
 !...DETERMINE THE CRITICAL MIXED FRACTION OF UPDRAFT AND ENVIRONMENTAL AIR...
 !
                 F1=0.95
                 F2=1.-F1
-                THTTMP=F1*THETEE(NK1)+F2*THETEU(NK1)
-                QTMP=F1*Q0(NK1)+F2*QU(NK1)
-                TMPLIQ=F2*QLIQ(NK1)
-                TMPICE=F2*QICE(NK1)
-                call tpmix2(p0(nk1),thttmp,ttmp,qtmp,tmpliq,tmpice,        &
+                THTTMP=F1*kw_thetee(islot,NK1)+F2*kw_theteu(islot,NK1)
+                QTMP=F1*kw_q0(islot,NK1)+F2*kw_qu(islot,NK1)
+                TMPLIQ=F2*kw_qliq(islot,NK1)
+                TMPICE=F2*kw_qice(islot,NK1)
+                call tpmix2(kw_p0(islot,nk1),thttmp,ttmp,qtmp,tmpliq,tmpice,        &
                            qnewlq,qnewic,XLV1,XLV0)
                 TU95=TTMP*(1.+0.608*QTMP-TMPLIQ-TMPICE)
-                IF(TU95.GT.TV0(NK1))THEN
+                IF(TU95.GT.kw_tv0(islot,NK1))THEN
                   EE2=1.
                   UD2=0.
-                  EQFRC(NK1)=1.0
+                  kw_eqfrc(islot,NK1)=1.0
                 ELSE
                   F1=0.10
                   F2=1.-F1
-                  THTTMP=F1*THETEE(NK1)+F2*THETEU(NK1)
-                  QTMP=F1*Q0(NK1)+F2*QU(NK1)
-                  TMPLIQ=F2*QLIQ(NK1)
-                  TMPICE=F2*QICE(NK1)
-                  call tpmix2(p0(nk1),thttmp,ttmp,qtmp,tmpliq,tmpice,        &
+                  THTTMP=F1*kw_thetee(islot,NK1)+F2*kw_theteu(islot,NK1)
+                  QTMP=F1*kw_q0(islot,NK1)+F2*kw_qu(islot,NK1)
+                  TMPLIQ=F2*kw_qliq(islot,NK1)
+                  TMPICE=F2*kw_qice(islot,NK1)
+                  call tpmix2(kw_p0(islot,nk1),thttmp,ttmp,qtmp,tmpliq,tmpice,        &
                                qnewlq,qnewic,XLV1,XLV0)
                   TU10=TTMP*(1.+0.608*QTMP-TMPLIQ-TMPICE)
-                  TVDIFF = ABS(TU10-TVQU(NK1))
+                  TVDIFF = ABS(TU10-kw_tvqu(islot,NK1))
                   IF(TVDIFF.LT.1.e-3)THEN
                     EE2=1.
                     UD2=0.
-                    EQFRC(NK1)=1.0
+                    kw_eqfrc(islot,NK1)=1.0
                   ELSE
-                    EQFRC(NK1)=(TV0(NK1)-TVQU(NK1))*F1/(TU10-TVQU(NK1))
-                    EQFRC(NK1)=AMAX1(0.0,EQFRC(NK1))
-                    EQFRC(NK1)=AMIN1(1.0,EQFRC(NK1))
-                    IF(EQFRC(NK1).EQ.1)THEN
+                    kw_eqfrc(islot,NK1)=(kw_tv0(islot,NK1)-kw_tvqu(islot,NK1))*F1/(TU10-kw_tvqu(islot,NK1))
+                    kw_eqfrc(islot,NK1)=AMAX1(0.0,kw_eqfrc(islot,NK1))
+                    kw_eqfrc(islot,NK1)=AMIN1(1.0,kw_eqfrc(islot,NK1))
+                    IF(kw_eqfrc(islot,NK1).EQ.1)THEN
                       EE2=1.
                       UD2=0.
-                    ELSEIF(EQFRC(NK1).EQ.0.)THEN
+                    ELSEIF(kw_eqfrc(islot,NK1).EQ.0.)THEN
                       EE2=0.
                       UD2=1.
                     ELSE
@@ -1256,7 +1597,7 @@ updraft:    DO NK=K,KL-1
 !...SUBROUTINE PROF5 INTEGRATES OVER THE GAUSSIAN DIST TO DETERMINE THE
 !   FRACTIONAL ENTRAINMENT AND DETRAINMENT RATES...
 !
-                      CALL PROF5(EQFRC(NK1),EE2,UD2)
+                      CALL PROF5(kw_eqfrc(islot,NK1),EE2,UD2)
                     ENDIF
                   ENDIF
                 ENDIF
@@ -1268,13 +1609,13 @@ updraft:    DO NK=K,KL-1
 !
               EE2 = AMAX1(EE2,0.5)
               UD2 = 1.5*UD2
-              UER(NK1)=0.5*REI*(EE1+EE2)
-              UDR(NK1)=0.5*REI*(UD1+UD2)
+              kw_uer(islot,NK1)=0.5*REI*(EE1+EE2)
+              kw_udr(islot,NK1)=0.5*REI*(UD1+UD2)
 !
 !...IF THE CALCULATED UPDRAFT DETRAINMENT RATE IS GREATER THAN THE TOTAL
 !   UPDRAFT MASS FLUX, ALL CLOUD MASS DETRAINS, EXIT UPDRAFT CALCULATIONS...
 !
-              IF(UMF(NK)-UDR(NK1).LT.10.)THEN
+              IF(kw_umf(islot,NK)-kw_udr(islot,NK1).LT.10.)THEN
 !
 !...IF THE CALCULATED DETRAINED MASS FLUX IS GREATER THAN THE TOTAL UPD MASS
 !   FLUX, IMPOSE TOTAL DETRAINMENT OF UPDRAFT MASS AT THE PREVIOUS MODEL LVL..
@@ -1289,32 +1630,32 @@ updraft:    DO NK=K,KL-1
               ELSE
                 EE1=EE2
                 UD1=UD2
-                UPOLD=UMF(NK)-UDR(NK1)
-                UPNEW=UPOLD+UER(NK1)
-                UMF(NK1)=UPNEW
-                DILFRC(NK1) = UPNEW/UPOLD
+                UPOLD=kw_umf(islot,NK)-kw_udr(islot,NK1)
+                UPNEW=UPOLD+kw_uer(islot,NK1)
+                kw_umf(islot,NK1)=UPNEW
+                kw_dilfrc(islot,NK1) = UPNEW/UPOLD
 !
 !...DETLQ AND DETIC ARE THE RATES OF DETRAINMENT OF LIQUID AND
 !...ICE IN THE DETRAINING UPDRAFT MASS...
 !
-                DETLQ(NK1)=QLIQ(NK1)*UDR(NK1)
-                DETIC(NK1)=QICE(NK1)*UDR(NK1)
-                QDT(NK1)=QU(NK1)
-                QU(NK1)=(UPOLD*QU(NK1)+UER(NK1)*Q0(NK1))/UPNEW
-                THETEU(NK1)=(THETEU(NK1)*UPOLD+THETEE(NK1)*UER(NK1))/UPNEW
-                QLIQ(NK1)=QLIQ(NK1)*UPOLD/UPNEW
-                QICE(NK1)=QICE(NK1)*UPOLD/UPNEW
+                kw_detlq(islot,NK1)=kw_qliq(islot,NK1)*kw_udr(islot,NK1)
+                kw_detic(islot,NK1)=kw_qice(islot,NK1)*kw_udr(islot,NK1)
+                kw_qdt(islot,NK1)=kw_qu(islot,NK1)
+                kw_qu(islot,NK1)=(UPOLD*kw_qu(islot,NK1)+kw_uer(islot,NK1)*kw_q0(islot,NK1))/UPNEW
+                kw_theteu(islot,NK1)=(kw_theteu(islot,NK1)*UPOLD+kw_thetee(islot,NK1)*kw_uer(islot,NK1))/UPNEW
+                kw_qliq(islot,NK1)=kw_qliq(islot,NK1)*UPOLD/UPNEW
+                kw_qice(islot,NK1)=kw_qice(islot,NK1)*UPOLD/UPNEW
 !
 !...PPTLIQ IS THE RATE OF GENERATION (FALLOUT) OF
 !...LIQUID PRECIP AT A GIVEN MODEL LVL, PPTICE THE SAME FOR ICE,
 !...TRPPT IS THE TOTAL RATE OF PRODUCTION OF PRECIP UP TO THE
 !...CURRENT MODEL LEVEL...
 !
-                PPTLIQ(NK1)=QLQOUT(NK1)*UMF(NK)
-                PPTICE(NK1)=QICOUT(NK1)*UMF(NK)
+                kw_pptliq(islot,NK1)=kw_qlqout(islot,NK1)*kw_umf(islot,NK)
+                kw_pptice(islot,NK1)=kw_qicout(islot,NK1)*kw_umf(islot,NK)
 !
-                TRPPT=TRPPT+PPTLIQ(NK1)+PPTICE(NK1)
-                IF(NK1.LE.KPBL)UER(NK1)=UER(NK1)+VMFLCL*DP(NK1)/DPTHMX
+                TRPPT=TRPPT+kw_pptliq(islot,NK1)+kw_pptice(islot,NK1)
+                IF(NK1.LE.KPBL)kw_uer(islot,NK1)=kw_uer(islot,NK1)+VMFLCL*kw_dp(islot,NK1)/DPTHMX
               ENDIF
 !
             END DO updraft
@@ -1328,7 +1669,7 @@ updraft:    DO NK=K,KL-1
 !   FIRST BECOMES NEGATIVE...
 !     
             LTOP=NK
-            CLDHGT(LC)=Z0(LTOP)-ZLCL 
+            kw_cldhgt(islot,LC)=kw_z0(islot,LTOP)-ZLCL 
 !
 !...Instead of using the same minimum cloud height (for deep convection)
 !...everywhere, try specifying minimum cloud depth as a function of TLCL...
@@ -1344,8 +1685,8 @@ updraft:    DO NK=K,KL-1
             ENDIF
 !ckay
             DO NK=K,LTOP
-              qc_KF(I,NK,J)=QLIQ(NK)
-              qi_KF(I,NK,J)=QICE(NK)
+              qc_KF(I,NK,J)=kw_qliq(islot,NK)
+              qi_KF(I,NK,J)=kw_qice(islot,NK)
             END DO
 
 !     
@@ -1365,15 +1706,15 @@ updraft:    DO NK=K,KL-1
 !...                updraft source layer.
 !
             IF(LTOP.LE.KLCL .or. LTOP.LE.KPBL .or. LET+1.LE.KPBL)THEN  ! No Convection Allowed
-              CLDHGT(LC)=0.
+              kw_cldhgt(islot,LC)=0.
               DO NK=K,LTOP
-                UMF(NK)=0.
-                UDR(NK)=0.
-                UER(NK)=0.
-                DETLQ(NK)=0.
-                DETIC(NK)=0.
-                PPTLIQ(NK)=0.
-                PPTICE(NK)=0.
+                kw_umf(islot,NK)=0.
+                kw_udr(islot,NK)=0.
+                kw_uer(islot,NK)=0.
+                kw_detlq(islot,NK)=0.
+                kw_detic(islot,NK)=0.
+                kw_pptliq(islot,NK)=0.
+                kw_pptice(islot,NK)=0.
 !ckay
                 cldfra_dp_KF(I,NK,J)=0.
                 cldfra_sh_KF(I,NK,J)=0.
@@ -1381,7 +1722,7 @@ updraft:    DO NK=K,KL-1
                 qi_KF(I,NK,J)=0.
               ENDDO
 !        
-            ELSEIF(CLDHGT(LC).GT.CHMIN .and. ABE.GT.1)THEN      ! Deep Convection allowed
+            ELSEIF(kw_cldhgt(islot,LC).GT.CHMIN .and. ABE.GT.1)THEN      ! Deep Convection allowed
               ISHALL=0
 !ckay
               DO NK=K,LTOP
@@ -1401,13 +1742,13 @@ updraft:    DO NK=K,KL-1
               ELSE
 ! Remember this layer (by virtue of non-zero CLDHGT) as potential shallow-cloud layer
                 DO NK=K,LTOP
-                  UMF(NK)=0.
-                  UDR(NK)=0.
-                  UER(NK)=0.
-                  DETLQ(NK)=0.
-                  DETIC(NK)=0.
-                  PPTLIQ(NK)=0.
-                  PPTICE(NK)=0.
+                  kw_umf(islot,NK)=0.
+                  kw_udr(islot,NK)=0.
+                  kw_uer(islot,NK)=0.
+                  kw_detlq(islot,NK)=0.
+                  kw_detic(islot,NK)=0.
+                  kw_pptliq(islot,NK)=0.
+                  kw_pptice(islot,NK)=0.
 !ckay
                   cldfra_dp_KF(I,NK,J)=0.
                   cldfra_sh_KF(I,NK,J)=0.
@@ -1427,20 +1768,20 @@ updraft:    DO NK=K,KL-1
 !   THIS LEVEL...
 !     
     IF(LET.EQ.LTOP)THEN
-      UDR(LTOP)=UMF(LTOP)+UDR(LTOP)-UER(LTOP)
-      DETLQ(LTOP)=QLIQ(LTOP)*UDR(LTOP)*UPNEW/UPOLD
-      DETIC(LTOP)=QICE(LTOP)*UDR(LTOP)*UPNEW/UPOLD
-      UER(LTOP)=0.
-      UMF(LTOP)=0.
+      kw_udr(islot,LTOP)=kw_umf(islot,LTOP)+kw_udr(islot,LTOP)-kw_uer(islot,LTOP)
+      kw_detlq(islot,LTOP)=kw_qliq(islot,LTOP)*kw_udr(islot,LTOP)*UPNEW/UPOLD
+      kw_detic(islot,LTOP)=kw_qice(islot,LTOP)*kw_udr(islot,LTOP)*UPNEW/UPOLD
+      kw_uer(islot,LTOP)=0.
+      kw_umf(islot,LTOP)=0.
     ELSE 
 !     
 !   BEGIN TOTAL DETRAINMENT AT THE LEVEL ABOVE THE LET...
 !     
       DPTT=0.
       DO NJ=LET+1,LTOP
-        DPTT=DPTT+DP(NJ)
+        DPTT=DPTT+kw_dp(islot,NJ)
       ENDDO
-      DUMFDP=UMF(LET)/DPTT
+      DUMFDP=kw_umf(islot,LET)/DPTT
 !     
 !...ADJUST MASS FLUX PROFILES, DETRAINMENT RATES, AND PRECIPITATION FALL
 !   RATES TO REFLECT THE LINEAR DECREASE IN MASS FLX BETWEEN THE LET AND
@@ -1454,22 +1795,22 @@ updraft:    DO NK=K,KL-1
 !...detrainment in this layer...
 !
         IF(NK.EQ.LTOP)THEN
-          UDR(NK) = UMF(NK-1)
-          UER(NK) = 0.
-          DETLQ(NK) = UDR(NK)*QLIQ(NK)*DILFRC(NK)
-          DETIC(NK) = UDR(NK)*QICE(NK)*DILFRC(NK)
+          kw_udr(islot,NK) = kw_umf(islot,NK-1)
+          kw_uer(islot,NK) = 0.
+          kw_detlq(islot,NK) = kw_udr(islot,NK)*kw_qliq(islot,NK)*kw_dilfrc(islot,NK)
+          kw_detic(islot,NK) = kw_udr(islot,NK)*kw_qice(islot,NK)*kw_dilfrc(islot,NK)
         ELSE
-          UMF(NK)=UMF(NK-1)-DP(NK)*DUMFDP
-          UER(NK)=UMF(NK)*(1.-1./DILFRC(NK))
-          UDR(NK)=UMF(NK-1)-UMF(NK)+UER(NK)
-          DETLQ(NK)=UDR(NK)*QLIQ(NK)*DILFRC(NK)
-          DETIC(NK)=UDR(NK)*QICE(NK)*DILFRC(NK)
+          kw_umf(islot,NK)=kw_umf(islot,NK-1)-kw_dp(islot,NK)*DUMFDP
+          kw_uer(islot,NK)=kw_umf(islot,NK)*(1.-1./kw_dilfrc(islot,NK))
+          kw_udr(islot,NK)=kw_umf(islot,NK-1)-kw_umf(islot,NK)+kw_uer(islot,NK)
+          kw_detlq(islot,NK)=kw_udr(islot,NK)*kw_qliq(islot,NK)*kw_dilfrc(islot,NK)
+          kw_detic(islot,NK)=kw_udr(islot,NK)*kw_qice(islot,NK)*kw_dilfrc(islot,NK)
         ENDIF
         IF(NK.GE.LET+2)THEN
-          TRPPT=TRPPT-PPTLIQ(NK)-PPTICE(NK)
-          PPTLIQ(NK)=UMF(NK-1)*QLQOUT(NK)
-          PPTICE(NK)=UMF(NK-1)*QICOUT(NK)
-          TRPPT=TRPPT+PPTLIQ(NK)+PPTICE(NK)
+          TRPPT=TRPPT-kw_pptliq(islot,NK)-kw_pptice(islot,NK)
+          kw_pptliq(islot,NK)=kw_umf(islot,NK-1)*kw_qlqout(islot,NK)
+          kw_pptice(islot,NK)=kw_umf(islot,NK-1)*kw_qicout(islot,NK)
+          TRPPT=TRPPT+kw_pptliq(islot,NK)+kw_pptice(islot,NK)
         ENDIF
       ENDDO
     ENDIF
@@ -1477,48 +1818,48 @@ updraft:    DO NK=K,KL-1
 ! Initialize some arrays below cloud base and above cloud top...
 !
     DO NK=1,LTOP
-      IF(T0(NK).GT.T00)ML=NK
+      IF(kw_t0(islot,NK).GT.T00)ML=NK
     ENDDO
     DO NK=1,K
       IF(NK.GE.LC)THEN
         IF(NK.EQ.LC)THEN
-          UMF(NK)=VMFLCL*DP(NK)/DPTHMX
-          UER(NK)=VMFLCL*DP(NK)/DPTHMX
+          kw_umf(islot,NK)=VMFLCL*kw_dp(islot,NK)/DPTHMX
+          kw_uer(islot,NK)=VMFLCL*kw_dp(islot,NK)/DPTHMX
         ELSEIF(NK.LE.KPBL)THEN
-          UER(NK)=VMFLCL*DP(NK)/DPTHMX
-          UMF(NK)=UMF(NK-1)+UER(NK)
+          kw_uer(islot,NK)=VMFLCL*kw_dp(islot,NK)/DPTHMX
+          kw_umf(islot,NK)=kw_umf(islot,NK-1)+kw_uer(islot,NK)
         ELSE
-          UMF(NK)=VMFLCL
-          UER(NK)=0.
+          kw_umf(islot,NK)=VMFLCL
+          kw_uer(islot,NK)=0.
         ENDIF
-        TU(NK)=TMIX+(Z0(NK)-ZMIX)*GDRY
-        QU(NK)=QMIX
-        WU(NK)=WLCL
+        kw_tu(islot,NK)=TMIX+(kw_z0(islot,NK)-ZMIX)*GDRY
+        kw_qu(islot,NK)=QMIX
+        kw_wu(islot,NK)=WLCL
       ELSE
-        TU(NK)=0.
-        QU(NK)=0.
-        UMF(NK)=0.
-        WU(NK)=0.
-        UER(NK)=0.
+        kw_tu(islot,NK)=0.
+        kw_qu(islot,NK)=0.
+        kw_umf(islot,NK)=0.
+        kw_wu(islot,NK)=0.
+        kw_uer(islot,NK)=0.
 !ckay
         cldfra_dp_KF(I,NK,J)=0.
         cldfra_sh_KF(I,NK,J)=0.
         qc_KF(I,NK,J)=0.
         qi_KF(I,NK,J)=0.
       ENDIF
-      UDR(NK)=0.
-      QDT(NK)=0.
-      QLIQ(NK)=0.
-      QICE(NK)=0.
-      QLQOUT(NK)=0.
-      QICOUT(NK)=0.
-      PPTLIQ(NK)=0.
-      PPTICE(NK)=0.
-      DETLQ(NK)=0.
-      DETIC(NK)=0.
-      RATIO2(NK)=0.
-      CALL ENVIRTHT(P0(NK),T0(NK),Q0(NK),THETEE(NK),ALIQ,BLIQ,CLIQ,DLIQ)
-      EQFRC(NK)=1.0
+      kw_udr(islot,NK)=0.
+      kw_qdt(islot,NK)=0.
+      kw_qliq(islot,NK)=0.
+      kw_qice(islot,NK)=0.
+      kw_qlqout(islot,NK)=0.
+      kw_qicout(islot,NK)=0.
+      kw_pptliq(islot,NK)=0.
+      kw_pptice(islot,NK)=0.
+      kw_detlq(islot,NK)=0.
+      kw_detic(islot,NK)=0.
+      kw_ratio2(islot,NK)=0.
+      CALL ENVIRTHT(kw_p0(islot,NK),kw_t0(islot,NK),kw_q0(islot,NK),kw_thetee(islot,NK),ALIQ,BLIQ,CLIQ,DLIQ)
+      kw_eqfrc(islot,NK)=1.0
     ENDDO
 !     
       LTOP1=LTOP+1
@@ -1527,53 +1868,53 @@ updraft:    DO NK=K,KL-1
 !...DEFINE VARIABLES ABOVE CLOUD TOP...
 !     
       DO NK=LTOP1,KX
-        UMF(NK)=0.
-        UDR(NK)=0.
-        UER(NK)=0.
-        QDT(NK)=0.
-        QLIQ(NK)=0.
-        QICE(NK)=0.
-        QLQOUT(NK)=0.
-        QICOUT(NK)=0.
-        DETLQ(NK)=0.
-        DETIC(NK)=0.
-        PPTLIQ(NK)=0.
-        PPTICE(NK)=0.
+        kw_umf(islot,NK)=0.
+        kw_udr(islot,NK)=0.
+        kw_uer(islot,NK)=0.
+        kw_qdt(islot,NK)=0.
+        kw_qliq(islot,NK)=0.
+        kw_qice(islot,NK)=0.
+        kw_qlqout(islot,NK)=0.
+        kw_qicout(islot,NK)=0.
+        kw_detlq(islot,NK)=0.
+        kw_detic(islot,NK)=0.
+        kw_pptliq(islot,NK)=0.
+        kw_pptice(islot,NK)=0.
         IF(NK.GT.LTOP1)THEN
-          TU(NK)=0.
-          QU(NK)=0.
-          WU(NK)=0.
+          kw_tu(islot,NK)=0.
+          kw_qu(islot,NK)=0.
+          kw_wu(islot,NK)=0.
 !ckay
           cldfra_dp_KF(I,NK,J)=0.
           cldfra_sh_KF(I,NK,J)=0.
           qc_KF(I,NK,J)=0.
           qi_KF(I,NK,J)=0.
         ENDIF
-        THTA0(NK)=0.
-        THTAU(NK)=0.
-        EMS(NK)=0.
-        EMSD(NK)=0.
-        TG(NK)=T0(NK)
-        QG(NK)=Q0(NK)
-        QLG(NK)=0.
-        QIG(NK)=0.
-        QRG(NK)=0.
-        QSG(NK)=0.
-        OMG(NK)=0.
+        kw_thta0(islot,NK)=0.
+        kw_thtau(islot,NK)=0.
+        kw_ems(islot,NK)=0.
+        kw_emsd(islot,NK)=0.
+        kw_tg(islot,NK)=kw_t0(islot,NK)
+        kw_qg(islot,NK)=kw_q0(islot,NK)
+        kw_qlg(islot,NK)=0.
+        kw_qig(islot,NK)=0.
+        kw_qrg(islot,NK)=0.
+        kw_qsg(islot,NK)=0.
+        kw_omg(islot,NK)=0.
       ENDDO
-        OMG(KX+1)=0.
+        kw_omg(islot,KX+1)=0.
         DO NK=1,LTOP
-          EMS(NK)=DP(NK)*DXSQ/G
-          EMSD(NK)=1./EMS(NK)
+          kw_ems(islot,NK)=kw_dp(islot,NK)*DXSQ/G
+          kw_emsd(islot,NK)=1./kw_ems(islot,NK)
 !     
 !...INITIALIZE SOME VARIABLES TO BE USED LATER IN THE VERT ADVECTION SCHEME
 !     
-          EXN(NK)=(P00/P0(NK))**(0.2854*(1.-0.28*QDT(NK)))
-          THTAU(NK)=TU(NK)*EXN(NK)
-          EXN(NK)=(P00/P0(NK))**(0.2854*(1.-0.28*Q0(NK)))
-          THTA0(NK)=T0(NK)*EXN(NK)
-          DDILFRC(NK) = 1./DILFRC(NK)
-          OMG(NK)=0.
+          kw_exn(islot,NK)=(P00/kw_p0(islot,NK))**(0.2854*(1.-0.28*kw_qdt(islot,NK)))
+          kw_thtau(islot,NK)=kw_tu(islot,NK)*kw_exn(islot,NK)
+          kw_exn(islot,NK)=(P00/kw_p0(islot,NK))**(0.2854*(1.-0.28*kw_q0(islot,NK)))
+          kw_thta0(islot,NK)=kw_t0(islot,NK)*kw_exn(islot,NK)
+          kw_ddilfrc(islot,NK) = 1./kw_dilfrc(islot,NK)
+          kw_omg(islot,NK)=0.
         ENDDO
 !     IF (XTIME.LT.10.)THEN
 !      WRITE(98,1025)KLCL,ZLCL,DTLCL,LTOP,P0(LTOP),IFLAG,
@@ -1585,10 +1926,10 @@ updraft:    DO NK=K,KL-1
 !...COMPUTE CONVECTIVE TIME SCALE(TIMEC). THE MEAN WIND AT THE LCL
 !...AND MIDTROPOSPHERE IS USED.
 !     
-        WSPD(KLCL)=SQRT(U0(KLCL)*U0(KLCL)+V0(KLCL)*V0(KLCL))
-        WSPD(L5)=SQRT(U0(L5)*U0(L5)+V0(L5)*V0(L5))
-        WSPD(LTOP)=SQRT(U0(LTOP)*U0(LTOP)+V0(LTOP)*V0(LTOP))
-        VCONV=.5*(WSPD(KLCL)+WSPD(L5))
+        kw_wspd(islot,KLCL)=SQRT(kw_u0(islot,KLCL)*kw_u0(islot,KLCL)+kw_v0(islot,KLCL)*kw_v0(islot,KLCL))
+        kw_wspd(islot,L5)=SQRT(kw_u0(islot,L5)*kw_u0(islot,L5)+kw_v0(islot,L5)*kw_v0(islot,L5))
+        kw_wspd(islot,LTOP)=SQRT(kw_u0(islot,LTOP)*kw_u0(islot,LTOP)+kw_v0(islot,LTOP)*kw_v0(islot,LTOP))
+        VCONV=.5*(kw_wspd(islot,KLCL)+kw_wspd(islot,L5))
 !...for ETA model, DX is a function of location...
 !       TIMEC=DX(I,J)/VCONV
         TIMEC=DX/VCONV
@@ -1601,21 +1942,21 @@ updraft:    DO NK=K,KL-1
 !     
 !...COMPUTE WIND SHEAR AND PRECIPITATION EFFICIENCY.
 !     
-        IF(WSPD(LTOP).GT.WSPD(KLCL))THEN
+        IF(kw_wspd(islot,LTOP).GT.kw_wspd(islot,KLCL))THEN
           SHSIGN=1.
         ELSE
           SHSIGN=-1.
         ENDIF
-        VWS=(U0(LTOP)-U0(KLCL))*(U0(LTOP)-U0(KLCL))+(V0(LTOP)-V0(KLCL))*   &
-            (V0(LTOP)-V0(KLCL))
-        VWS=1.E3*SHSIGN*SQRT(VWS)/(Z0(LTOP)-Z0(LCL))
+        VWS=(kw_u0(islot,LTOP)-kw_u0(islot,KLCL))*(kw_u0(islot,LTOP)-kw_u0(islot,KLCL))+(kw_v0(islot,LTOP)-kw_v0(islot,KLCL))*   &
+            (kw_v0(islot,LTOP)-kw_v0(islot,KLCL))
+        VWS=1.E3*SHSIGN*SQRT(VWS)/(kw_z0(islot,LTOP)-kw_z0(islot,LCL))
         PEF=1.591+VWS*(-.639+VWS*(9.53E-2-VWS*4.96E-3))
         PEF=AMAX1(PEF,.2)
         PEF=AMIN1(PEF,.9)
 !     
 !...PRECIPITATION EFFICIENCY IS A FUNCTION OF THE HEIGHT OF CLOUD BASE.
 !     
-        CBH=(ZLCL-Z0(1))*3.281E-3
+        CBH=(ZLCL-kw_z0(islot,1))*3.281E-3
         IF(CBH.LT.3.)THEN
           RCBH=.02
         ELSE
@@ -1630,12 +1971,8 @@ updraft:    DO NK=K,KL-1
 !     
         PEFF=.5*(PEF+PEFCBH)
         PEFF2 = PEFF                                ! JSK MODS
-       IF(IPRNT)THEN  
 !         WRITE(98,1035)PEF,PEFCBH,LC,LET,WKL,VWS
-         WRITE(message,1035)PEF,PEFCBH,LC,LET,WKL,VWS
-         CALL wrf_message( message )
 !       flush(98)   
-       endif     
 !        WRITE(98,1035)PEF,PEFCBH,LC,LET,WKL,VWS
 !*****************************************************************
 !                                                                *
@@ -1656,7 +1993,7 @@ updraft:    DO NK=K,KL-1
          KSTART=KPBL+1                                ! Changed 7/23/99
          KLFS = LET-1
          DO NK = KSTART+1,KL
-           DPPP = P0(KSTART)-P0(NK)
+           DPPP = kw_p0(islot,KSTART)-kw_p0(islot,NK)
 !          IF(DPPP.GT.200.E2)THEN
            IF(DPPP.GT.150.E2)THEN
              KLFS = NK
@@ -1670,34 +2007,34 @@ updraft:    DO NK=K,KL-1
 !...level of equil temp, LET, is just above cloud base) do not allow a
 !...downdraft...
 !
-        IF((P0(KSTART)-P0(LFS)).GT.50.E2)THEN
-          THETED(LFS) = THETEE(LFS)
-          QD(LFS) = Q0(LFS)
+        IF((kw_p0(islot,KSTART)-kw_p0(islot,LFS)).GT.50.E2)THEN
+          kw_theted(islot,LFS) = kw_thetee(islot,LFS)
+          kw_qd(islot,LFS) = kw_q0(islot,LFS)
 !
 !...call tpmix2dd to find wet-bulb temp, qv...
 !
-          call tpmix2dd(p0(lfs),theted(lfs),tz(lfs),qss,i,j)
-          THTAD(LFS)=TZ(LFS)*(P00/P0(LFS))**(0.2854*(1.-0.28*QSS))
+          call tpmix2dd(kw_p0(islot,lfs),kw_theted(islot,lfs),kw_tz(islot,lfs),qss,i,j)
+          kw_thtad(islot,LFS)=kw_tz(islot,LFS)*(P00/kw_p0(islot,LFS))**(0.2854*(1.-0.28*QSS))
 !     
 !...TAKE A FIRST GUESS AT THE INITIAL DOWNDRAFT MASS FLUX...
 !     
-          TVD(LFS)=TZ(LFS)*(1.+0.608*QSS)
-          RDD=P0(LFS)/(R*TVD(LFS))
+          kw_tvd(islot,LFS)=kw_tz(islot,LFS)*(1.+0.608*QSS)
+          RDD=kw_p0(islot,LFS)/(R*kw_tvd(islot,LFS))
           A1=(1.-PEFF)*AU0
-          DMF(LFS)=-A1*RDD
-          DER(LFS)=DMF(LFS)
-          DDR(LFS)=0.
-          RHBAR = RH(LFS)*DP(LFS)
-          DPTT = DP(LFS)
+          kw_dmf(islot,LFS)=-A1*RDD
+          kw_der(islot,LFS)=kw_dmf(islot,LFS)
+          kw_ddr(islot,LFS)=0.
+          RHBAR = kw_rh(islot,LFS)*kw_dp(islot,LFS)
+          DPTT = kw_dp(islot,LFS)
           DO ND = LFS-1,KSTART,-1
             ND1 = ND+1
-            DER(ND)=DER(LFS)*EMS(ND)/EMS(LFS)
-            DDR(ND)=0.
-            DMF(ND)=DMF(ND1)+DER(ND)
-            THETED(ND)=(THETED(ND1)*DMF(ND1)+THETEE(ND)*DER(ND))/DMF(ND)
-            QD(ND)=(QD(ND1)*DMF(ND1)+Q0(ND)*DER(ND))/DMF(ND)    
-            DPTT = DPTT+DP(ND)
-            RHBAR = RHBAR+RH(ND)*DP(ND)
+            kw_der(islot,ND)=kw_der(islot,LFS)*kw_ems(islot,ND)/kw_ems(islot,LFS)
+            kw_ddr(islot,ND)=0.
+            kw_dmf(islot,ND)=kw_dmf(islot,ND1)+kw_der(islot,ND)
+            kw_theted(islot,ND)=(kw_theted(islot,ND1)*kw_dmf(islot,ND1)+kw_thetee(islot,ND)*kw_der(islot,ND))/kw_dmf(islot,ND)
+            kw_qd(islot,ND)=(kw_qd(islot,ND1)*kw_dmf(islot,ND1)+kw_q0(islot,ND)*kw_der(islot,ND))/kw_dmf(islot,ND)    
+            DPTT = DPTT+kw_dp(islot,ND)
+            RHBAR = RHBAR+kw_rh(islot,ND)*kw_dp(islot,ND)
           ENDDO
           RHBAR = RHBAR/DPTT
           DMFFRC = 2.*(1.-RHBAR)    ! Kain (2004) eq. 11
@@ -1707,77 +2044,77 @@ updraft:    DO NK=K,KL-1
 !
           pptmlt = 0.
           DO NK = KLCL,LTOP
-            PPTMLT = PPTMLT+PPTICE(NK)
+            PPTMLT = PPTMLT+kw_pptice(islot,NK)
           ENDDO
           if(lc.lt.ml)then
 !...For now, calculate melting effect as if DMF = -UMF at KLCL, i.e., as
 !...if DMFFRC=1.  Otherwise, for small DMFFRC, DTMELT gets too large!
 !...12/14/98 jsk...
-            DTMELT = RLF*PPTMLT/(CP*UMF(KLCL))
+            DTMELT = RLF*PPTMLT/(CP*kw_umf(islot,KLCL))
           else
             DTMELT = 0.
           endif
           LDT = MIN0(LFS-1,KSTART-1)
 !
-          call tpmix2dd(p0(kstart),theted(kstart),tz(kstart),qss,i,j)
+          call tpmix2dd(kw_p0(islot,kstart),kw_theted(islot,kstart),kw_tz(islot,kstart),qss,i,j)
 !
-          tz(kstart) = tz(kstart)-dtmelt
-          ES=ALIQ*EXP((BLIQ*TZ(KSTART)-CLIQ)/(TZ(KSTART)-DLIQ))
-          QSS=0.622*ES/(P0(KSTART)-ES)
-          THETED(KSTART)=TZ(KSTART)*(1.E5/P0(KSTART))**(0.2854*(1.-0.28*QSS))*    &
-                EXP((3374.6525/TZ(KSTART)-2.5403)*QSS*(1.+0.81*QSS))
+          kw_tz(islot,kstart) = kw_tz(islot,kstart)-dtmelt
+          ES=ALIQ*EXP((BLIQ*kw_tz(islot,KSTART)-CLIQ)/(kw_tz(islot,KSTART)-DLIQ))
+          QSS=0.622*ES/(kw_p0(islot,KSTART)-ES)
+          kw_theted(islot,KSTART)=kw_tz(islot,KSTART)*(1.E5/kw_p0(islot,KSTART))**(0.2854*(1.-0.28*QSS))*    &
+                EXP((3374.6525/kw_tz(islot,KSTART)-2.5403)*QSS*(1.+0.81*QSS))
 !....  
           LDT = MIN0(LFS-1,KSTART-1)
           DO ND = LDT,1,-1
-            DPDD = DPDD+DP(ND)
-            THETED(ND) = THETED(KSTART)
-            QD(ND)     = QD(KSTART)       
+            DPDD = DPDD+kw_dp(islot,ND)
+            kw_theted(islot,ND) = kw_theted(islot,KSTART)
+            kw_qd(islot,ND)     = kw_qd(islot,KSTART)       
 !
 !...call tpmix2dd to find wet bulb temp, saturation mixing ratio...
 !
-            call tpmix2dd(p0(nd),theted(nd),tz(nd),qss,i,j)
-            qsd(nd) = qss
+            call tpmix2dd(kw_p0(islot,nd),kw_theted(islot,nd),kw_tz(islot,nd),qss,i,j)
+            kw_qsd(islot,nd) = qss
 !
 !...specify RH decrease of 20%/km in downdraft...
 !
-            RHH = 1.-0.2/1000.*(Z0(KSTART)-Z0(ND))
+            RHH = 1.-0.2/1000.*(kw_z0(islot,KSTART)-kw_z0(islot,ND))
 !
 !...adjust downdraft TEMP, Q to specified RH:
 !
             IF(RHH.LT.1.)THEN
-              DSSDT=(CLIQ-BLIQ*DLIQ)/((TZ(ND)-DLIQ)*(TZ(ND)-DLIQ))
-              RL=XLV0-XLV1*TZ(ND)
+              DSSDT=(CLIQ-BLIQ*DLIQ)/((kw_tz(islot,ND)-DLIQ)*(kw_tz(islot,ND)-DLIQ))
+              RL=XLV0-XLV1*kw_tz(islot,ND)
               DTMP=RL*QSS*(1.-RHH)/(CP+RL*RHH*QSS*DSSDT)
-              T1RH=TZ(ND)+DTMP
+              T1RH=kw_tz(islot,ND)+DTMP
               ES=RHH*ALIQ*EXP((BLIQ*T1RH-CLIQ)/(T1RH-DLIQ))
-              QSRH=0.622*ES/(P0(ND)-ES)
+              QSRH=0.622*ES/(kw_p0(islot,ND)-ES)
 !
 !...CHECK TO SEE IF MIXING RATIO AT SPECIFIED RH IS LESS THAN ACTUAL
 !...MIXING RATIO...IF SO, ADJUST TO GIVE ZERO EVAPORATION...
 !
-              IF(QSRH.LT.QD(ND))THEN
-                QSRH=QD(ND)
-                T1RH=TZ(ND)+(QSS-QSRH)*RL/CP
+              IF(QSRH.LT.kw_qd(islot,ND))THEN
+                QSRH=kw_qd(islot,ND)
+                T1RH=kw_tz(islot,ND)+(QSS-QSRH)*RL/CP
               ENDIF
-              TZ(ND)=T1RH
+              kw_tz(islot,ND)=T1RH
               QSS=QSRH
-              QSD(ND) = QSS
+              kw_qsd(islot,ND) = QSS
             ENDIF         
-            TVD(nd) = tz(nd)*(1.+0.608*qsd(nd))
-            IF(TVD(ND).GT.TV0(ND).OR.ND.EQ.1)THEN
+            kw_tvd(islot,nd) = kw_tz(islot,nd)*(1.+0.608*kw_qsd(islot,nd))
+            IF(kw_tvd(islot,ND).GT.kw_tv0(islot,ND).OR.ND.EQ.1)THEN
               LDB=ND
               EXIT
             ENDIF
           ENDDO
-          IF((P0(LDB)-P0(LFS)) .gt. 50.E2)THEN   ! minimum Downdraft depth! 
+          IF((kw_p0(islot,LDB)-kw_p0(islot,LFS)) .gt. 50.E2)THEN   ! minimum Downdraft depth! 
             DO ND=LDT,LDB,-1
               ND1 = ND+1
-              DDR(ND) = -DMF(KSTART)*DP(ND)/DPDD
-              DER(ND) = 0.
-              DMF(ND) = DMF(ND1)+DDR(ND)
-              TDER=TDER+(QSD(nd)-QD(ND))*DDR(ND)
-              QD(ND)=QSD(nd)
-              THTAD(ND)=TZ(ND)*(P00/P0(ND))**(0.2854*(1.-0.28*QD(ND)))
+              kw_ddr(islot,ND) = -kw_dmf(islot,KSTART)*kw_dp(islot,ND)/DPDD
+              kw_der(islot,ND) = 0.
+              kw_dmf(islot,ND) = kw_dmf(islot,ND1)+kw_ddr(islot,ND)
+              TDER=TDER+(kw_qsd(islot,nd)-kw_qd(islot,ND))*kw_ddr(islot,ND)
+              kw_qd(islot,ND)=kw_qsd(islot,nd)
+              kw_thtad(islot,ND)=kw_tz(islot,ND)*(P00/kw_p0(islot,ND))**(0.2854*(1.-0.28*kw_qd(islot,ND)))
             ENDDO
           ENDIF
         ENDIF
@@ -1796,36 +2133,32 @@ d_mf:   IF(TDER.LT.1.)THEN
           UPDINC=1.
           LDB=LFS
           DO NDK=1,LTOP
-            DMF(NDK)=0.
-            DER(NDK)=0.
-            DDR(NDK)=0.
-            THTAD(NDK)=0.
-            WD(NDK)=0.
-            TZ(NDK)=0.
-            QD(NDK)=0.
+            kw_dmf(islot,NDK)=0.
+            kw_der(islot,NDK)=0.
+            kw_ddr(islot,NDK)=0.
+            kw_thtad(islot,NDK)=0.
+            kw_wd(islot,NDK)=0.
+            kw_tz(islot,NDK)=0.
+            kw_qd(islot,NDK)=0.
           ENDDO
           AINCM2=100.
         ELSE 
-          DDINC = -DMFFRC*UMF(KLCL)/DMF(KSTART)
+          DDINC = -DMFFRC*kw_umf(islot,KLCL)/kw_dmf(islot,KSTART)
           UPDINC=1.
           IF(TDER*DDINC.GT.TRPPT)THEN
             DDINC = TRPPT/TDER
           ENDIF
           TDER = TDER*DDINC
           DO NK=LDB,LFS
-            DMF(NK)=DMF(NK)*DDINC
-            DER(NK)=DER(NK)*DDINC
-            DDR(NK)=DDR(NK)*DDINC
+            kw_dmf(islot,NK)=kw_dmf(islot,NK)*DDINC
+            kw_der(islot,NK)=kw_der(islot,NK)*DDINC
+            kw_ddr(islot,NK)=kw_ddr(islot,NK)*DDINC
           ENDDO
          CPR=TRPPT
          PPTFLX = TRPPT-TDER
          PEFF=PPTFLX/TRPPT
-         IF(IPRNT)THEN
 !           write(98,*)'PRECIP EFFICIENCY =',PEFF
-           write(message,*)'PRECIP EFFICIENCY =',PEFF
-           CALL wrf_message(message)
 !          flush(98)   
-         ENDIF
 !
 !
 !...ADJUST UPDRAFT MASS FLUX, MASS DETRAINMENT RATE, AND LIQUID WATER AN
@@ -1847,28 +2180,28 @@ d_mf:   IF(TDER.LT.1.)THEN
 !     
          IF(LDB.GT.1)THEN
            DO NK=1,LDB-1
-             DMF(NK)=0.
-             DER(NK)=0.
-             DDR(NK)=0.
-             WD(NK)=0.
-             TZ(NK)=0.
-             QD(NK)=0.
-             THTAD(NK)=0.
+             kw_dmf(islot,NK)=0.
+             kw_der(islot,NK)=0.
+             kw_ddr(islot,NK)=0.
+             kw_wd(islot,NK)=0.
+             kw_tz(islot,NK)=0.
+             kw_qd(islot,NK)=0.
+             kw_thtad(islot,NK)=0.
            ENDDO
          ENDIF
          DO NK=LFS+1,KX
-           DMF(NK)=0.
-           DER(NK)=0.
-           DDR(NK)=0.
-           WD(NK)=0.
-           TZ(NK)=0.
-           QD(NK)=0.
-           THTAD(NK)=0.
+           kw_dmf(islot,NK)=0.
+           kw_der(islot,NK)=0.
+           kw_ddr(islot,NK)=0.
+           kw_wd(islot,NK)=0.
+           kw_tz(islot,NK)=0.
+           kw_qd(islot,NK)=0.
+           kw_thtad(islot,NK)=0.
          ENDDO
          DO NK=LDT+1,LFS-1
-           TZ(NK)=0.
-           QD(NK)=0.
-           THTAD(NK)=0.
+           kw_tz(islot,NK)=0.
+           kw_qd(islot,NK)=0.
+           kw_thtad(islot,NK)=0.
          ENDDO
        ENDIF d_mf
 !
@@ -1879,8 +2212,8 @@ d_mf:   IF(TDER.LT.1.)THEN
        AINCMX=1000.
        LMAX=MAX0(KLCL,LFS)
        DO NK=LC,LMAX
-         IF((UER(NK)-DER(NK)).GT.1.e-3)THEN
-           AINCM1=EMS(NK)/((UER(NK)-DER(NK))*TIMEC)
+         IF((kw_uer(islot,NK)-kw_der(islot,NK)).GT.1.e-3)THEN
+           AINCM1=kw_ems(islot,NK)/((kw_uer(islot,NK)-kw_der(islot,NK))*TIMEC)
            AINCMX=AMIN1(AINCMX,AINCM1)
          ENDIF
        ENDDO
@@ -1894,14 +2227,14 @@ d_mf:   IF(TDER.LT.1.)THEN
        TDER2=TDER
        PPTFL2=PPTFLX
        DO NK=1,LTOP
-         DETLQ2(NK)=DETLQ(NK)
-         DETIC2(NK)=DETIC(NK)
-         UDR2(NK)=UDR(NK)
-         UER2(NK)=UER(NK)
-         DDR2(NK)=DDR(NK)
-         DER2(NK)=DER(NK)
-         UMF2(NK)=UMF(NK)
-         DMF2(NK)=DMF(NK)
+         kw_detlq2(islot,NK)=kw_detlq(islot,NK)
+         kw_detic2(islot,NK)=kw_detic(islot,NK)
+         kw_udr2(islot,NK)=kw_udr(islot,NK)
+         kw_uer2(islot,NK)=kw_uer(islot,NK)
+         kw_ddr2(islot,NK)=kw_ddr(islot,NK)
+         kw_der2(islot,NK)=kw_der(islot,NK)
+         kw_umf2(islot,NK)=kw_umf(islot,NK)
+         kw_dmf2(islot,NK)=kw_dmf(islot,NK)
        ENDDO
        FABE=1.
        STAB=0.95
@@ -1936,14 +2269,14 @@ d_mf:   IF(TDER.LT.1.)THEN
           TDER=TDER2*AINC
           PPTFLX=PPTFL2*AINC
           DO NK=1,LTOP
-            UMF(NK)=UMF2(NK)*AINC
-            DMF(NK)=DMF2(NK)*AINC
-            DETLQ(NK)=DETLQ2(NK)*AINC
-            DETIC(NK)=DETIC2(NK)*AINC
-            UDR(NK)=UDR2(NK)*AINC
-            UER(NK)=UER2(NK)*AINC
-            DER(NK)=DER2(NK)*AINC
-            DDR(NK)=DDR2(NK)*AINC
+            kw_umf(islot,NK)=kw_umf2(islot,NK)*AINC
+            kw_dmf(islot,NK)=kw_dmf2(islot,NK)*AINC
+            kw_detlq(islot,NK)=kw_detlq2(islot,NK)*AINC
+            kw_detic(islot,NK)=kw_detic2(islot,NK)*AINC
+            kw_udr(islot,NK)=kw_udr2(islot,NK)*AINC
+            kw_uer(islot,NK)=kw_uer2(islot,NK)*AINC
+            kw_der(islot,NK)=kw_der2(islot,NK)*AINC
+            kw_ddr(islot,NK)=kw_ddr2(islot,NK)*AINC
           ENDDO
         ENDIF                                           ! Otherwise for deep convection
 ! use iterative procedure to find mass fluxes...
@@ -1960,12 +2293,12 @@ iter:     DO NCOUNT=1,10
 !     
             DTT=TIMEC
             DO NK=1,LTOP
-              DOMGDP(NK)=-(UER(NK)-DER(NK)-UDR(NK)-DDR(NK))*EMSD(NK)
+              kw_domgdp(islot,NK)=-(kw_uer(islot,NK)-kw_der(islot,NK)-kw_udr(islot,NK)-kw_ddr(islot,NK))*kw_emsd(islot,NK)
               IF(NK.GT.1)THEN
-                OMG(NK)=OMG(NK-1)-DP(NK-1)*DOMGDP(NK-1)
-                ABSOMG = ABS(OMG(NK))
+                kw_omg(islot,NK)=kw_omg(islot,NK-1)-kw_dp(islot,NK-1)*kw_domgdp(islot,NK-1)
+                ABSOMG = ABS(kw_omg(islot,NK))
                 ABSOMGTC = ABSOMG*TIMEC
-                FRDP = 0.75*DP(NK-1)
+                FRDP = 0.75*kw_dp(islot,NK-1)
                 IF(ABSOMGTC.GT.FRDP)THEN
                   DTT1 = FRDP/ABSOMG
                   DTT=AMIN1(DTT,DTT1)
@@ -1973,11 +2306,11 @@ iter:     DO NCOUNT=1,10
               ENDIF
             ENDDO
             DO NK=1,LTOP
-              THPA(NK)=THTA0(NK)
-              QPA(NK)=Q0(NK)
+              kw_thpa(islot,NK)=kw_thta0(islot,NK)
+              kw_qpa(islot,NK)=kw_q0(islot,NK)
               NSTEP=NINT(TIMEC/DTT+1)
               DTIME=TIMEC/FLOAT(NSTEP)
-              FXM(NK)=OMG(NK)*DXSQ/G
+              kw_fxm(islot,NK)=kw_omg(islot,NK)*DXSQ/G
             ENDDO
 !     
 !...DO AN UPSTREAM/FORWARD-IN-TIME ADVECTION OF THETA, QV...
@@ -1988,63 +2321,65 @@ iter:     DO NCOUNT=1,10
 !...SIGN OF OMEGA...
 !     
             DO  NK=1,LTOP
-              THFXIN(NK)=0.
-              THFXOUT(NK)=0.
-              QFXIN(NK)=0.
-              QFXOUT(NK)=0.
+              kw_thfxin(islot,NK)=0.
+              kw_thfxout(islot,NK)=0.
+              kw_qfxin(islot,NK)=0.
+              kw_qfxout(islot,NK)=0.
             ENDDO
             DO NK=2,LTOP
-              IF(OMG(NK).LE.0.)THEN
-                THFXIN(NK)=-FXM(NK)*THPA(NK-1)
-                QFXIN(NK)=-FXM(NK)*QPA(NK-1)
-                THFXOUT(NK-1)=THFXOUT(NK-1)+THFXIN(NK)
-                QFXOUT(NK-1)=QFXOUT(NK-1)+QFXIN(NK)
+              IF(kw_omg(islot,NK).LE.0.)THEN
+                kw_thfxin(islot,NK)=-kw_fxm(islot,NK)*kw_thpa(islot,NK-1)
+                kw_qfxin(islot,NK)=-kw_fxm(islot,NK)*kw_qpa(islot,NK-1)
+                kw_thfxout(islot,NK-1)=kw_thfxout(islot,NK-1)+kw_thfxin(islot,NK)
+                kw_qfxout(islot,NK-1)=kw_qfxout(islot,NK-1)+kw_qfxin(islot,NK)
               ELSE
-                THFXOUT(NK)=FXM(NK)*THPA(NK)
-                QFXOUT(NK)=FXM(NK)*QPA(NK)
-                THFXIN(NK-1)=THFXIN(NK-1)+THFXOUT(NK)
-                QFXIN(NK-1)=QFXIN(NK-1)+QFXOUT(NK)
+                kw_thfxout(islot,NK)=kw_fxm(islot,NK)*kw_thpa(islot,NK)
+                kw_qfxout(islot,NK)=kw_fxm(islot,NK)*kw_qpa(islot,NK)
+                kw_thfxin(islot,NK-1)=kw_thfxin(islot,NK-1)+kw_thfxout(islot,NK)
+                kw_qfxin(islot,NK-1)=kw_qfxin(islot,NK-1)+kw_qfxout(islot,NK)
               ENDIF
             ENDDO
 !     
 !...UPDATE THE THETA AND QV VALUES AT EACH LEVEL...
 !     
             DO NK=1,LTOP
-              THPA(NK)=THPA(NK)+(THFXIN(NK)+UDR(NK)*THTAU(NK)+DDR(NK)*      &
-                       THTAD(NK)-THFXOUT(NK)-(UER(NK)-DER(NK))*THTA0(NK))*  &
-                       DTIME*EMSD(NK)
-              QPA(NK)=QPA(NK)+(QFXIN(NK)+UDR(NK)*QDT(NK)+DDR(NK)*QD(NK)-    &
-                      QFXOUT(NK)-(UER(NK)-DER(NK))*Q0(NK))*DTIME*EMSD(NK)
+              kw_thpa(islot,NK)=kw_thpa(islot,NK)+(kw_thfxin(islot,NK)+kw_udr(islot,NK)*kw_thtau(islot,NK)+kw_ddr(islot,NK)*      &
+                       kw_thtad(islot,NK)-kw_thfxout(islot,NK)-(kw_uer(islot,NK)-kw_der(islot,NK))*kw_thta0(islot,NK))*  &
+                       DTIME*kw_emsd(islot,NK)
+              kw_qpa(islot,NK)=kw_qpa(islot,NK)+(kw_qfxin(islot,NK)+kw_udr(islot,NK)*kw_qdt(islot,NK)+kw_ddr(islot, &
+                NK)*kw_qd(islot,NK)-    &
+                      kw_qfxout(islot,NK)-(kw_uer(islot,NK)-kw_der(islot,NK))*kw_q0(islot,NK))*DTIME*kw_emsd(islot,NK)
             ENDDO   
           ENDDO   
           DO NK=1,LTOP
-            THTAG(NK)=THPA(NK)
-            QG(NK)=QPA(NK)
+            kw_thtag(islot,NK)=kw_thpa(islot,NK)
+            kw_qg(islot,NK)=kw_qpa(islot,NK)
           ENDDO
 !     
 !...CHECK TO SEE IF MIXING RATIO DIPS BELOW ZERO ANYWHERE;  IF SO, BORROW
 !...MOISTURE FROM ADJACENT LAYERS TO BRING IT BACK UP ABOVE ZERO...
 !     
         DO NK=1,LTOP
-          IF(QG(NK).LT.0.)THEN
+          IF(kw_qg(islot,NK).LT.0.)THEN
             IF(NK.EQ.1)THEN                             ! JSK MODS
 !              PRINT *,' PROBLEM WITH KF SCHEME:  ' ! JSK MODS
 !              PRINT *,'QG = 0 AT THE SURFACE!!!!!!!'    ! JSK MODS
-              CALL wrf_error_fatal ( 'QG, QG(NK).LT.0') ! JSK MODS
+              kferr = 1 ! JSK MODS
+              RETURN
             ENDIF                                       ! JSK MODS
             NK1=NK+1
             IF(NK.EQ.LTOP)THEN
               NK1=KLCL
             ENDIF
-            TMA=QG(NK1)*EMS(NK1)
-            TMB=QG(NK-1)*EMS(NK-1)
-            TMM=(QG(NK)-1.E-9)*EMS(NK  )
+            TMA=kw_qg(islot,NK1)*kw_ems(islot,NK1)
+            TMB=kw_qg(islot,NK-1)*kw_ems(islot,NK-1)
+            TMM=(kw_qg(islot,NK)-1.E-9)*kw_ems(islot,NK  )
             BCOEFF=-TMM/((TMA*TMA)/TMB+TMB)
             ACOEFF=BCOEFF*TMA/TMB
             TMB=TMB*(1.-BCOEFF)
             TMA=TMA*(1.-ACOEFF)
             IF(NK.EQ.LTOP)THEN
-              QVDIFF=(QG(NK1)-TMA*EMSD(NK1))*100./QG(NK1)
+              QVDIFF=(kw_qg(islot,NK1)-TMA*kw_emsd(islot,NK1))*100./kw_qg(islot,NK1)
 !              IF(ABS(QVDIFF).GT.1.)THEN
 !             PRINT *,'!!!WARNING!!! CLOUD BASE WATER VAPOR CHANGES BY ',     &
 !                      QVDIFF,                                                &
@@ -2052,13 +2387,13 @@ iter:     DO NCOUNT=1,10
 !                     'VALUES IN KAIN-FRITSCH'
 !              ENDIF
             ENDIF
-            QG(NK)=1.E-9
-            QG(NK1)=TMA*EMSD(NK1)
-            QG(NK-1)=TMB*EMSD(NK-1)
+            kw_qg(islot,NK)=1.E-9
+            kw_qg(islot,NK1)=TMA*kw_emsd(islot,NK1)
+            kw_qg(islot,NK-1)=TMB*kw_emsd(islot,NK-1)
           ENDIF
         ENDDO
-        TOPOMG=(UDR(LTOP)-UER(LTOP))*DP(LTOP)*EMSD(LTOP)
-        IF(ABS(TOPOMG-OMG(LTOP)).GT.1.E-3)THEN
+        TOPOMG=(kw_udr(islot,LTOP)-kw_uer(islot,LTOP))*kw_dp(islot,LTOP)*kw_emsd(islot,LTOP)
+        IF(ABS(TOPOMG-kw_omg(islot,LTOP)).GT.1.E-3)THEN
 !       WRITE(99,*)'ERROR:  MASS DOES NOT BALANCE IN KF SCHEME;            &
 !      TOPOMG, OMG =',TOPOMG,OMG(LTOP)
 !      TOPOMG, OMG =',TOPOMG,OMG(LTOP)
@@ -2070,9 +2405,9 @@ iter:     DO NCOUNT=1,10
 !...CONVERT THETA TO T...
 !     
         DO NK=1,LTOP
-          EXN(NK)=(P00/P0(NK))**(0.2854*(1.-0.28*QG(NK)))
-          TG(NK)=THTAG(NK)/EXN(NK)
-          TVG(NK)=TG(NK)*(1.+0.608*QG(NK))
+          kw_exn(islot,NK)=(P00/kw_p0(islot,NK))**(0.2854*(1.-0.28*kw_qg(islot,NK)))
+          kw_tg(islot,NK)=kw_thtag(islot,NK)/kw_exn(islot,NK)
+          kw_tvg(islot,NK)=kw_tg(islot,NK)*(1.+0.608*kw_qg(islot,NK))
         ENDDO
         IF(ISHALL.EQ.1)THEN
           EXIT iter
@@ -2095,8 +2430,8 @@ iter:     DO NCOUNT=1,10
 !...LAYERS...
 !
           DO NK=LC,KPBL
-            TMIX=TMIX+DP(NK)*TG(NK)
-            QMIX=QMIX+DP(NK)*QG(NK)  
+            TMIX=TMIX+kw_dp(islot,NK)*kw_tg(islot,NK)
+            QMIX=QMIX+kw_dp(islot,NK)*kw_qg(islot,NK)  
           ENDDO
           TMIX=TMIX/DPTHMX
           QMIX=QMIX/DPTHMX
@@ -2132,20 +2467,20 @@ iter:     DO NCOUNT=1,10
           ZLCL = ZMIX+(TLCL-TMIX)/GDRY
           DO NK = LC,KL
             KLCL=NK
-            IF(ZLCL.LE.Z0(NK))THEN
+            IF(ZLCL.LE.kw_z0(islot,NK))THEN
               EXIT 
             ENDIF
           ENDDO
           K=KLCL-1
-          DLP=(ZLCL-Z0(K))/(Z0(KLCL)-Z0(K))
+          DLP=(ZLCL-kw_z0(islot,K))/(kw_z0(islot,KLCL)-kw_z0(islot,K))
 !     
 !...ESTIMATE ENVIRONMENTAL TEMPERATURE AND MIXING RATIO AT THE LCL...
 !     
-          TENV=TG(K)+(TG(KLCL)-TG(K))*DLP
-          QENV=QG(K)+(QG(KLCL)-QG(K))*DLP
+          TENV=kw_tg(islot,K)+(kw_tg(islot,KLCL)-kw_tg(islot,K))*DLP
+          QENV=kw_qg(islot,K)+(kw_qg(islot,KLCL)-kw_qg(islot,K))*DLP
           TVEN=TENV*(1.+0.608*QENV)
-          PLCL=P0(K)+(P0(KLCL)-P0(K))*DLP
-          THETEU(K)=TMIX*(1.E5/PMIX)**(0.2854*(1.-0.28*QMIX))*             &
+          PLCL=kw_p0(islot,K)+(kw_p0(islot,KLCL)-kw_p0(islot,K))*DLP
+          kw_theteu(islot,K)=TMIX*(1.E5/PMIX)**(0.2854*(1.-0.28*QMIX))*             &
                   EXP((3374.6525/TLCL-2.5403)*QMIX*(1.+0.81*QMIX))
 !     
 !...COMPUTE ADJUSTED ABE(ABEG).
@@ -2153,24 +2488,24 @@ iter:     DO NCOUNT=1,10
           ABEG=0.
           DO NK=K,LTOPM1
             NK1=NK+1
-            THETEU(NK1) = THETEU(NK)
+            kw_theteu(islot,NK1) = kw_theteu(islot,NK)
 !
-            call tpmix2dd(p0(nk1),theteu(nk1),tgu(nk1),qgu(nk1),i,j)
+            call tpmix2dd(kw_p0(islot,nk1),kw_theteu(islot,nk1),kw_tgu(islot,nk1),kw_qgu(islot,nk1),i,j)
 !
-            TVQU(NK1)=TGU(NK1)*(1.+0.608*QGU(NK1)-QLIQ(NK1)-QICE(NK1))
+            kw_tvqu(islot,NK1)=kw_tgu(islot,NK1)*(1.+0.608*kw_qgu(islot,NK1)-kw_qliq(islot,NK1)-kw_qice(islot,NK1))
             IF(NK.EQ.K)THEN
-              DZZ=Z0(KLCL)-ZLCL
-              DILBE=((TVLCL+TVQU(NK1))/(TVEN+TVG(NK1))-1.)*DZZ
+              DZZ=kw_z0(islot,KLCL)-ZLCL
+              DILBE=((TVLCL+kw_tvqu(islot,NK1))/(TVEN+kw_tvg(islot,NK1))-1.)*DZZ
             ELSE
-              DZZ=DZA(NK)
-              DILBE=((TVQU(NK)+TVQU(NK1))/(TVG(NK)+TVG(NK1))-1.)*DZZ
+              DZZ=kw_dza(islot,NK)
+              DILBE=((kw_tvqu(islot,NK)+kw_tvqu(islot,NK1))/(kw_tvg(islot,NK)+kw_tvg(islot,NK1))-1.)*DZZ
             ENDIF
             IF(DILBE.GT.0.)ABEG=ABEG+DILBE*G
 !
 !...DILUTE BY ENTRAINMENT BY THE RATE AS ORIGINAL UPDRAFT...
 !
-            CALL ENVIRTHT(P0(NK1),TG(NK1),QG(NK1),THTEEG(NK1),ALIQ,BLIQ,CLIQ,DLIQ)
-            THETEU(NK1)=THETEU(NK1)*DDILFRC(NK1)+THTEEG(NK1)*(1.-DDILFRC(NK1))
+            CALL ENVIRTHT(kw_p0(islot,NK1),kw_tg(islot,NK1),kw_qg(islot,NK1),kw_thteeg(islot,NK1),ALIQ,BLIQ,CLIQ,DLIQ)
+            kw_theteu(islot,NK1)=kw_theteu(islot,NK1)*kw_ddilfrc(islot,NK1)+kw_thteeg(islot,NK1)*(1.-kw_ddilfrc(islot,NK1))
           ENDDO
 !     
 !...ASSUME AT LEAST 90% OF CAPE (ABE) IS REMOVED BY CONVECTION DURING
@@ -2265,14 +2600,14 @@ iter:     DO NCOUNT=1,10
 !          *              FABEOLD,AINCOLD 
 !           ENDIF
             DO NK=1,LTOP
-              UMF(NK)=UMF2(NK)*AINC
-              DMF(NK)=DMF2(NK)*AINC
-              DETLQ(NK)=DETLQ2(NK)*AINC
-              DETIC(NK)=DETIC2(NK)*AINC
-              UDR(NK)=UDR2(NK)*AINC
-              UER(NK)=UER2(NK)*AINC
-              DER(NK)=DER2(NK)*AINC
-              DDR(NK)=DDR2(NK)*AINC
+              kw_umf(islot,NK)=kw_umf2(islot,NK)*AINC
+              kw_dmf(islot,NK)=kw_dmf2(islot,NK)*AINC
+              kw_detlq(islot,NK)=kw_detlq2(islot,NK)*AINC
+              kw_detic(islot,NK)=kw_detic2(islot,NK)*AINC
+              kw_udr(islot,NK)=kw_udr2(islot,NK)*AINC
+              kw_uer(islot,NK)=kw_uer2(islot,NK)*AINC
+              kw_der(islot,NK)=kw_der2(islot,NK)*AINC
+              kw_ddr(islot,NK)=kw_ddr2(islot,NK)*AINC
             ENDDO
 !     
 !...GO BACK UP FOR ANOTHER ITERATION...
@@ -2283,14 +2618,14 @@ iter:     DO NCOUNT=1,10
 ! get the cloud fraction for layer NK+1=NK1
         IF(ISHALL.EQ.1) THEN
           DO NK=KLCL-1, LTOP1
-            UMF_new = UMF(NK)/DXSQ
+            UMF_new = kw_umf(islot,NK)/DXSQ
             xcldfra = 0.07*alog(1.+(500.*UMF_new))
             xcldfra = amax1(0.01,xcldfra)
             cldfra_sh_KF(I,NK,J) = amin1(0.2,xcldfra)
           ENDDO
         ELSE 
           DO NK=KLCL-1, LTOP1
-            UMF_new = UMF(NK)/DXSQ
+            UMF_new = kw_umf(islot,NK)/DXSQ
             xcldfra = 0.14*alog(1.+(500.*UMF_new))
             xcldfra = amax1(0.01,xcldfra)
             cldfra_dp_KF(I,NK,J) = amin1(0.6,xcldfra)
@@ -2301,10 +2636,10 @@ iter:     DO NCOUNT=1,10
 !Save up/down entrainment/detrainment rates as 3D variables
         IF (KF_EDRATES == 1) THEN
            DO NK=1,LTOP
-             UDR_KF(I,NK,J)=UDR(NK)
-             DDR_KF(I,NK,J)=DDR(NK)
-             UER_KF(I,NK,J)=UER(NK)
-             DER_KF(I,NK,J)=DER(NK)
+             UDR_KF(I,NK,J)=kw_udr(islot,NK)
+             DDR_KF(I,NK,J)=kw_ddr(islot,NK)
+             UER_KF(I,NK,J)=kw_uer(islot,NK)
+             DER_KF(I,NK,J)=kw_der(islot,NK)
            ENDDO
         ENDIF
 !     
@@ -2321,12 +2656,12 @@ iter:     DO NCOUNT=1,10
            FRC2=0.
         ENDIF
         DO NK=1,LTOP
-          QLPA(NK)=QL0(NK)
-          QIPA(NK)=QI0(NK)
-          QRPA(NK)=QR0(NK)
-          QSPA(NK)=QS0(NK)
-          RAINFB(NK)=PPTLIQ(NK)*AINC*FBFRC*FRC2   !  PPT FB MODS
-          SNOWFB(NK)=PPTICE(NK)*AINC*FBFRC*FRC2   !  PPT FB MODS
+          kw_qlpa(islot,NK)=kw_ql0(islot,NK)
+          kw_qipa(islot,NK)=kw_qi0(islot,NK)
+          kw_qrpa(islot,NK)=kw_qr0(islot,NK)
+          kw_qspa(islot,NK)=kw_qs0(islot,NK)
+          kw_rainfb(islot,NK)=kw_pptliq(islot,NK)*AINC*FBFRC*FRC2   !  PPT FB MODS
+          kw_snowfb(islot,NK)=kw_pptice(islot,NK)*AINC*FBFRC*FRC2   !  PPT FB MODS
         ENDDO
         DO NTC=1,NSTEP
 !     
@@ -2334,51 +2669,55 @@ iter:     DO NCOUNT=1,10
 !...BASED ON THE SIGN OF OMEGA...
 !     
           DO NK=1,LTOP
-            QLFXIN(NK)=0.
-            QLFXOUT(NK)=0.
-            QIFXIN(NK)=0.
-            QIFXOUT(NK)=0.
-            QRFXIN(NK)=0.
-            QRFXOUT(NK)=0.
-            QSFXIN(NK)=0.
-            QSFXOUT(NK)=0.
+            kw_qlfxin(islot,NK)=0.
+            kw_qlfxout(islot,NK)=0.
+            kw_qifxin(islot,NK)=0.
+            kw_qifxout(islot,NK)=0.
+            kw_qrfxin(islot,NK)=0.
+            kw_qrfxout(islot,NK)=0.
+            kw_qsfxin(islot,NK)=0.
+            kw_qsfxout(islot,NK)=0.
           ENDDO   
           DO NK=2,LTOP
-            IF(OMG(NK).LE.0.)THEN
-              QLFXIN(NK)=-FXM(NK)*QLPA(NK-1)
-              QIFXIN(NK)=-FXM(NK)*QIPA(NK-1)
-              QRFXIN(NK)=-FXM(NK)*QRPA(NK-1)
-              QSFXIN(NK)=-FXM(NK)*QSPA(NK-1)
-              QLFXOUT(NK-1)=QLFXOUT(NK-1)+QLFXIN(NK)
-              QIFXOUT(NK-1)=QIFXOUT(NK-1)+QIFXIN(NK)
-              QRFXOUT(NK-1)=QRFXOUT(NK-1)+QRFXIN(NK)
-              QSFXOUT(NK-1)=QSFXOUT(NK-1)+QSFXIN(NK)
+            IF(kw_omg(islot,NK).LE.0.)THEN
+              kw_qlfxin(islot,NK)=-kw_fxm(islot,NK)*kw_qlpa(islot,NK-1)
+              kw_qifxin(islot,NK)=-kw_fxm(islot,NK)*kw_qipa(islot,NK-1)
+              kw_qrfxin(islot,NK)=-kw_fxm(islot,NK)*kw_qrpa(islot,NK-1)
+              kw_qsfxin(islot,NK)=-kw_fxm(islot,NK)*kw_qspa(islot,NK-1)
+              kw_qlfxout(islot,NK-1)=kw_qlfxout(islot,NK-1)+kw_qlfxin(islot,NK)
+              kw_qifxout(islot,NK-1)=kw_qifxout(islot,NK-1)+kw_qifxin(islot,NK)
+              kw_qrfxout(islot,NK-1)=kw_qrfxout(islot,NK-1)+kw_qrfxin(islot,NK)
+              kw_qsfxout(islot,NK-1)=kw_qsfxout(islot,NK-1)+kw_qsfxin(islot,NK)
             ELSE
-              QLFXOUT(NK)=FXM(NK)*QLPA(NK)
-              QIFXOUT(NK)=FXM(NK)*QIPA(NK)
-              QRFXOUT(NK)=FXM(NK)*QRPA(NK)
-              QSFXOUT(NK)=FXM(NK)*QSPA(NK)
-              QLFXIN(NK-1)=QLFXIN(NK-1)+QLFXOUT(NK)
-              QIFXIN(NK-1)=QIFXIN(NK-1)+QIFXOUT(NK)
-              QRFXIN(NK-1)=QRFXIN(NK-1)+QRFXOUT(NK)
-              QSFXIN(NK-1)=QSFXIN(NK-1)+QSFXOUT(NK)
+              kw_qlfxout(islot,NK)=kw_fxm(islot,NK)*kw_qlpa(islot,NK)
+              kw_qifxout(islot,NK)=kw_fxm(islot,NK)*kw_qipa(islot,NK)
+              kw_qrfxout(islot,NK)=kw_fxm(islot,NK)*kw_qrpa(islot,NK)
+              kw_qsfxout(islot,NK)=kw_fxm(islot,NK)*kw_qspa(islot,NK)
+              kw_qlfxin(islot,NK-1)=kw_qlfxin(islot,NK-1)+kw_qlfxout(islot,NK)
+              kw_qifxin(islot,NK-1)=kw_qifxin(islot,NK-1)+kw_qifxout(islot,NK)
+              kw_qrfxin(islot,NK-1)=kw_qrfxin(islot,NK-1)+kw_qrfxout(islot,NK)
+              kw_qsfxin(islot,NK-1)=kw_qsfxin(islot,NK-1)+kw_qsfxout(islot,NK)
             ENDIF
           ENDDO   
 !     
 !...UPDATE THE HYDROMETEOR CONCENTRATION VALUES AT EACH LEVEL...
 !     
           DO NK=1,LTOP
-            QLPA(NK)=QLPA(NK)+(QLFXIN(NK)+DETLQ(NK)-QLFXOUT(NK))*DTIME*EMSD(NK)
-            QIPA(NK)=QIPA(NK)+(QIFXIN(NK)+DETIC(NK)-QIFXOUT(NK))*DTIME*EMSD(NK)
-            QRPA(NK)=QRPA(NK)+(QRFXIN(NK)-QRFXOUT(NK)+RAINFB(NK))*DTIME*EMSD(NK)         !  PPT FB MODS
-            QSPA(NK)=QSPA(NK)+(QSFXIN(NK)-QSFXOUT(NK)+SNOWFB(NK))*DTIME*EMSD(NK)         !  PPT FB MODS
+            kw_qlpa(islot,NK)=kw_qlpa(islot,NK)+(kw_qlfxin(islot,NK)+kw_detlq(islot,NK)-kw_qlfxout(islot, &
+              NK))*DTIME*kw_emsd(islot,NK)
+            kw_qipa(islot,NK)=kw_qipa(islot,NK)+(kw_qifxin(islot,NK)+kw_detic(islot,NK)-kw_qifxout(islot, &
+              NK))*DTIME*kw_emsd(islot,NK)
+            kw_qrpa(islot,NK)=kw_qrpa(islot,NK)+(kw_qrfxin(islot,NK)-kw_qrfxout(islot,NK)+kw_rainfb(islot, &
+              NK))*DTIME*kw_emsd(islot,NK)         !  PPT FB MODS
+            kw_qspa(islot,NK)=kw_qspa(islot,NK)+(kw_qsfxin(islot,NK)-kw_qsfxout(islot,NK)+kw_snowfb(islot, &
+              NK))*DTIME*kw_emsd(islot,NK)         !  PPT FB MODS
           ENDDO     
         ENDDO
         DO NK=1,LTOP
-          QLG(NK)=QLPA(NK)
-          QIG(NK)=QIPA(NK)
-          QRG(NK)=QRPA(NK)
-          QSG(NK)=QSPA(NK)
+          kw_qlg(islot,NK)=kw_qlpa(islot,NK)
+          kw_qig(islot,NK)=kw_qipa(islot,NK)
+          kw_qrg(islot,NK)=kw_qrpa(islot,NK)
+          kw_qsg(islot,NK)=kw_qspa(islot,NK)
         ENDDO   
 
 !kf_edrates
@@ -2393,87 +2732,22 @@ iter:     DO NCOUNT=1,10
 !     IF (XTIME.LT.10.)THEN
 !     WRITE(98,1080)LFS,LDB,LDT,TIMEC,TADVEC,NSTEP,NCOUNT,FABE,AINC 
 !     ENDIF
-       IF(IPRNT)THEN  
+       IF (IPRNT) THEN
+          kferr = 2
+          RETURN
+       ENDIF
 !         WRITE(98,1080)LFS,LDB,LDT,TIMEC,TADVEC,NSTEP,NCOUNT,FABE,AINC
-         WRITE(message,1080)LFS,LDB,LDT,TIMEC,TADVEC,NSTEP,NCOUNT,FABE,AINC
-         CALL wrf_message(message)
 !        flush(98)   
-       endif  
 !     
 !...SEND FINAL PARAMETERIZED VALUES TO OUTPUT FILES...
 !     
 !297   IF(IPRNT)then 
-       IF(IPRNT)then 
 !    if(I.eq.16 .and. J.eq.41)then
 !      IF(ISTOP.EQ.1)THEN
-         write(98,*)
 !        write(98,*)'At t(h), I, J =',float(NTSD)*72./3600.,I,J
-         write(message,*)'P(LC), DTP, WKL, WKLCL =',p0(LC)/100.,       &
-                     TLCL+DTLCL+dtrh-TENV,WKL,WKLCL
-         call wrf_message(message)
-         write(message,*)'TLCL, DTLCL, DTRH, TENV =',TLCL,DTLCL,       &
-                      DTRH,TENV   
-         call wrf_message(message)
-         WRITE(message,1025)KLCL,ZLCL,DTLCL,LTOP,P0(LTOP),IFLAG,       &
-         TMIX-T00,PMIX,QMIX,ABE
-         call wrf_message(message)
-         WRITE(message,1030)P0(LET)/100.,P0(LTOP)/100.,VMFLCL,PLCL/100.,  &
-         WLCL,CLDHGT(LC)
-         call wrf_message(message)
-         WRITE(message,1035)PEF,PEFCBH,LC,LET,WKL,VWS 
-         call wrf_message(message)
-         write(message,*)'PRECIP EFFICIENCY =',PEFF 
-         call wrf_message(message)
-      WRITE(message,1080)LFS,LDB,LDT,TIMEC,TADVEC,NSTEP,NCOUNT,FABE,AINC
-         call wrf_message(message)
 !      ENDIF
 !!!!! HERE !!!!!!!
-           WRITE(message,1070)'  P  ','   DP ',' DT K/D ',' DR K/D ','   OMG  ',        &
-          ' DOMGDP ','   UMF  ','   UER  ','   UDR  ','   DMF  ','   DER  '        &
-          ,'   DDR  ','   EMS  ','    W0  ','  DETLQ ',' DETIC '
-         call wrf_message(message)
-           write(message,*)'just before DO 300...'
-         call wrf_message(message)
 !          flush(98)
-           DO NK=1,LTOP
-             K=LTOP-NK+1
-             DTT=(TG(K)-T0(K))*86400./TIMEC
-             RL=XLV0-XLV1*TG(K)
-             DR=-(QG(K)-Q0(K))*RL*86400./(TIMEC*CP)
-             UDFRC=UDR(K)*TIMEC*EMSD(K)
-             UEFRC=UER(K)*TIMEC*EMSD(K)
-             DDFRC=DDR(K)*TIMEC*EMSD(K)
-             DEFRC=-DER(K)*TIMEC*EMSD(K)
-             WRITE(message,1075)P0(K)/100.,DP(K)/100.,DTT,DR,OMG(K),DOMGDP(K)*1.E4,       &
-             UMF(K)/1.E6,UEFRC,UDFRC,DMF(K)/1.E6,DEFRC,DDFRC,EMS(K)/1.E11,           &
-             W0AVG1D(K)*1.E2,DETLQ(K)*TIMEC*EMSD(K)*1.E3,DETIC(K)*                   &
-             TIMEC*EMSD(K)*1.E3
-         call wrf_message(message)
-           ENDDO
-           WRITE(message,1085)'K','P','Z','T0','TG','DT','TU','TD','Q0','QG',             &
-                  'DQ','QU','QD','QLG','QIG','QRG','QSG','RH0','RHG'
-         call wrf_message(message)
-           DO NK=1,KL
-             K=KX-NK+1
-             DTT=TG(K)-T0(K)
-             TUC=TU(K)-T00
-             IF(K.LT.LC.OR.K.GT.LTOP)TUC=0.
-             TDC=TZ(K)-T00
-             IF((K.LT.LDB.OR.K.GT.LDT).AND.K.NE.LFS)TDC=0.
-             IF(T0(K).LT.T00)THEN
-               ES=ALIQ*EXP((BLIQ*TG(K)-CLIQ)/(TG(K)-DLIQ))
-             ELSE
-               ES=ALIQ*EXP((BLIQ*TG(K)-CLIQ)/(TG(K)-DLIQ))
-             ENDIF  
-             QGS=ES*0.622/(P0(K)-ES)
-             RH0=Q0(K)/QES(K)
-             RHG=QG(K)/QGS
-             WRITE(message,1090)K,P0(K)/100.,Z0(K),T0(K)-T00,TG(K)-T00,DTT,TUC,            &
-             TDC,Q0(K)*1000.,QG(K)*1000.,(QG(K)-Q0(K))*1000.,QU(K)*                   &
-             1000.,QD(K)*1000.,QLG(K)*1000.,QIG(K)*1000.,QRG(K)*1000.,                &
-             QSG(K)*1000.,RH0,RHG
-         call wrf_message(message)
-           ENDDO
 !     
 !...IF CALCULATIONS ABOVE SHOW AN ERROR IN THE MASS BUDGET, PRINT OUT A
 !...TO BE USED LATER FOR DIAGNOSTIC PURPOSES, THEN ABORT RUN...
@@ -2486,27 +2760,16 @@ iter:     DO NCOUNT=1,10
 ! 4421       format(7i4)
 !            write(98,4422)kl
 ! 4422       format(i6) 
-            DO 310 NK = 1,KL
-              k = kl - nk + 1
-              write(98,4455) p0(k)/100.,t0(k)-273.16,q0(k)*1000.,       &
-                       u0(k),v0(k),W0AVG1D(K),dp(k),tke(k)
 !             write(98) p0,t0,q0,u0,v0,w0,dp,tke
 !           WRITE(98,1115)Z0(K),P0(K)/100.,T0(K)-273.16,Q0(K)*1000.,
 !    *               U0(K),V0(K),DP(K)/100.,W0AVG(I,J,K)
- 310        CONTINUE
-            IF(ISTOP.EQ.1)THEN
-              CALL wrf_error_fatal ( 'KAIN-FRITSCH, istop=1, diags' )
-            ENDIF
 !         ENDIF
-  4455  format(8f11.3) 
-       ENDIF
-        CNDTNF=(1.-EQFRC(LFS))*(QLIQ(LFS)+QICE(LFS))*DMF(LFS)
+        CNDTNF=(1.-kw_eqfrc(islot,LFS))*(kw_qliq(islot,LFS)+kw_qice(islot,LFS))*kw_dmf(islot,LFS)
         PRATEC(I,J)=PPTFLX*(1.-FBFRC)/DXSQ
         RAINCV(I,J)=DT*PRATEC(I,J)     !  PPT FB MODS
 !        RAINCV(I,J)=.1*.5*DT*PPTFLX/DXSQ               !  PPT FB MODS
 !         RNC=0.1*TIMEC*PPTFLX/DXSQ
         RNC=RAINCV(I,J)*NIC
-       IF(ISHALL.EQ.0.AND.IPRNT)write (98,909)I,J,RNC
 
 !     WRITE(98,1095)CPR*AINC,TDER+PPTFLX+CNDTNF
 !     
@@ -2517,49 +2780,34 @@ iter:     DO NCOUNT=1,10
         QFNL=0.
         DPT=0.
         DO 315 NK=1,LTOP
-          DPT=DPT+DP(NK)
-          QINIT=QINIT+Q0(NK)*EMS(NK)
-          QFNL=QFNL+QG(NK)*EMS(NK)
-          QFNL=QFNL+(QLG(NK)+QIG(NK)+QRG(NK)+QSG(NK))*EMS(NK)
+          DPT=DPT+kw_dp(islot,NK)
+          QINIT=QINIT+kw_q0(islot,NK)*kw_ems(islot,NK)
+          QFNL=QFNL+kw_qg(islot,NK)*kw_ems(islot,NK)
+          QFNL=QFNL+(kw_qlg(islot,NK)+kw_qig(islot,NK)+kw_qrg(islot,NK)+kw_qsg(islot,NK))*kw_ems(islot,NK)
   315   CONTINUE
         QFNL=QFNL+PPTFLX*TIMEC*(1.-FBFRC)       !  PPT FB MODS
 !        QFNL=QFNL+PPTFLX*TIMEC                 !  PPT FB MODS
         ERR2=(QFNL-QINIT)*100./QINIT
-       IF(IPRNT)WRITE(98,1110)QINIT,QFNL,ERR2
       IF(ABS(ERR2).GT.0.05 .AND. ISTOP.EQ.0)THEN 
 !       write(99,*)'!!!!!!!! MOISTURE BUDGET ERROR IN KFPARA !!!'
 !       WRITE(99,1110)QINIT,QFNL,ERR2
         IPRNT=.TRUE.
         ISTOP=1
-            write(98,4422)kl
- 4422       format(i6)
-            DO 311 NK = 1,KL
-              k = kl - nk + 1
 !             write(99,4455) p0(k)/100.,t0(k)-273.16,q0(k)*1000.,       &
 !                      u0(k),v0(k),W0AVG1D(K),dp(k)
 !             write(98) p0,t0,q0,u0,v0,w0,dp,tke
 !           WRITE(98,1115)P0(K)/100.,T0(K)-273.16,Q0(K)*1000.,          &
 !                    U0(K),V0(K),W0AVG1D(K),dp(k)/100.,tke(k)
-            WRITE(98,4456)P0(K)/100.,T0(K)-273.16,Q0(K)*1000.,          &
-                     U0(K),V0(K),W0AVG1D(K),dp(k)/100.,tke(k)
- 311        CONTINUE
 !           flush(98)
 
 !        GOTO 297
 !         STOP 'QVERR'
       ENDIF
- 1115 FORMAT (2X,F7.2,2X,F5.1,2X,F6.3,2(2X,F5.1),2X,F7.2,2X,F7.4)
- 4456  format(8f12.3)
         IF(PPTFLX.GT.0.)THEN
           RELERR=ERR2*QINIT/(PPTFLX*TIMEC)
         ELSE
           RELERR=0.
         ENDIF
-     IF(IPRNT)THEN
-        WRITE(98,1120)RELERR
-        WRITE(98,*)'TDER, CPR, TRPPT =',              &
-          TDER,CPR*AINC,TRPPT*AINC
-     ENDIF
 !     
 !...FEEDBACK TO RESOLVABLE SCALE TENDENCIES.
 !     
@@ -2598,88 +2846,63 @@ iter:     DO NCOUNT=1,10
 !
           IF(warm_rain)THEN
 
-            CPM=CP*(1.+0.887*QG(K))
-            TG(K)=TG(K)-(QIG(K)+QSG(K))*RLF/CPM
-            DQCDT(K)=(QLG(K)+QIG(K)-QL0(K)-QI0(K))/TIMEC
-            DQIDT(K)=0.
-            DQRDT(K)=(QRG(K)+QSG(K)-QR0(K)-QS0(K))/TIMEC
-            DQSDT(K)=0.
+            CPM=CP*(1.+0.887*kw_qg(islot,K))
+            kw_tg(islot,K)=kw_tg(islot,K)-(kw_qig(islot,K)+kw_qsg(islot,K))*RLF/CPM
+            kw_dqcdt(islot,K)=(kw_qlg(islot,K)+kw_qig(islot,K)-kw_ql0(islot,K)-kw_qi0(islot,K))/TIMEC
+            kw_dqidt(islot,K)=0.
+            kw_dqrdt(islot,K)=(kw_qrg(islot,K)+kw_qsg(islot,K)-kw_qr0(islot,K)-kw_qs0(islot,K))/TIMEC
+            kw_dqsdt(islot,K)=0.
           ELSEIF(.NOT. F_QS)THEN
 !
 !...IF ICE PHASE IS ALLOWED, BUT MIXED PHASE IS NOT, MELT FROZEN HYDROMETEORS
 !...BELOW THE MELTING LEVEL, FREEZE LIQUID WATER ABOVE THE MELTING LEVEL
 !
-            CPM=CP*(1.+0.887*QG(K))
+            CPM=CP*(1.+0.887*kw_qg(islot,K))
             IF(K.LE.ML)THEN
-              TG(K)=TG(K)-(QIG(K)+QSG(K))*RLF/CPM
+              kw_tg(islot,K)=kw_tg(islot,K)-(kw_qig(islot,K)+kw_qsg(islot,K))*RLF/CPM
             ELSEIF(K.GT.ML)THEN
-              TG(K)=TG(K)+(QLG(K)+QRG(K))*RLF/CPM
+              kw_tg(islot,K)=kw_tg(islot,K)+(kw_qlg(islot,K)+kw_qrg(islot,K))*RLF/CPM
             ENDIF
-            DQCDT(K)=(QLG(K)+QIG(K)-QL0(K)-QI0(K))/TIMEC
-            DQIDT(K)=0.
-            DQRDT(K)=(QRG(K)+QSG(K)-QR0(K)-QS0(K))/TIMEC
-            DQSDT(K)=0.
+            kw_dqcdt(islot,K)=(kw_qlg(islot,K)+kw_qig(islot,K)-kw_ql0(islot,K)-kw_qi0(islot,K))/TIMEC
+            kw_dqidt(islot,K)=0.
+            kw_dqrdt(islot,K)=(kw_qrg(islot,K)+kw_qsg(islot,K)-kw_qr0(islot,K)-kw_qs0(islot,K))/TIMEC
+            kw_dqsdt(islot,K)=0.
           ELSEIF(F_QS) THEN
 !
 !...IF MIXED PHASE HYDROMETEORS ARE ALLOWED, FEED BACK CONVECTIVE TENDENCIES
 !...OF HYDROMETEORS DIRECTLY...
 !
-            DQCDT(K)=(QLG(K)-QL0(K))/TIMEC
-            DQSDT(K)=(QSG(K)-QS0(K))/TIMEC
-            DQRDT(K)=(QRG(K)-QR0(K))/TIMEC
+            kw_dqcdt(islot,K)=(kw_qlg(islot,K)-kw_ql0(islot,K))/TIMEC
+            kw_dqsdt(islot,K)=(kw_qsg(islot,K)-kw_qs0(islot,K))/TIMEC
+            kw_dqrdt(islot,K)=(kw_qrg(islot,K)-kw_qr0(islot,K))/TIMEC
             IF (F_QI) THEN
-               DQIDT(K)=(QIG(K)-QI0(K))/TIMEC
+               kw_dqidt(islot,K)=(kw_qig(islot,K)-kw_qi0(islot,K))/TIMEC
             ELSE
-               DQSDT(K)=DQSDT(K)+(QIG(K)-QI0(K))/TIMEC
+               kw_dqsdt(islot,K)=kw_dqsdt(islot,K)+(kw_qig(islot,K)-kw_qi0(islot,K))/TIMEC
             ENDIF
           ELSE
 !              PRINT *,'THIS COMBINATION OF IMOIST, IEXICE, IICE NOT ALLOWED!'
-              CALL wrf_error_fatal ( 'KAIN-FRITSCH, THIS MICROPHYSICS CHOICE IS NOT ALLOWED' )
+              kferr = 3
+              RETURN
           ENDIF
-          DTDT(K)=(TG(K)-T0(K))/TIMEC
-          DQDT(K)=(QG(K)-Q0(K))/TIMEC
+          kw_dtdt(islot,K)=(kw_tg(islot,K)-kw_t0(islot,K))/TIMEC
+          kw_dqdt(islot,K)=(kw_qg(islot,K)-kw_q0(islot,K))/TIMEC
         ENDDO
         PRATEC(I,J)=PPTFLX*(1.-FBFRC)/DXSQ
         RAINCV(I,J)=DT*PRATEC(I,J)
 !        RAINCV(I,J)=.1*.5*DT*PPTFLX/DXSQ               !  PPT FB MODS
 !         RNC=0.1*TIMEC*PPTFLX/DXSQ
         RNC=RAINCV(I,J)*NIC
- 909     FORMAT('AT I, J =',i3,1x,i3,' CONVECTIVE RAINFALL =',F8.4,' mm')
 !      write (98,909)I,J,RNC
 !      write (6,909)I,J,RNC
 !      WRITE(98,*)'at NTSD =',NTSD,',No. of KF points activated =',
 !     *            NCCNT
 !      flush(98)
-1000  FORMAT(' ',10A8)
-1005  FORMAT(' ',F6.0,2X,F6.4,2X,F7.3,1X,F6.4,2X,4(F6.3,2X),2(F7.3,1X))
-1010  FORMAT(' ',' VERTICAL VELOCITY IS NEGATIVE AT ',F4.0,' MB')
-1015   FORMAT(' ','ALL REMAINING MASS DETRAINS BELOW ',F4.0,' MB')
-1025   FORMAT(5X,' KLCL=',I2,' ZLCL=',F7.1,'M',                         &
-        ' DTLCL=',F5.2,' LTOP=',I2,' P0(LTOP)=',-2PF5.1,'MB FRZ LV=',   &
-        I2,' TMIX=',0PF4.1,1X,'PMIX=',-2PF6.1,' QMIX=',3PF5.1,          &
-        ' CAPE=',0PF7.1)
-1030   FORMAT(' ',' P0(LET) = ',F6.1,' P0(LTOP) = ',F6.1,' VMFLCL =',   &
-      E12.3,' PLCL =',F6.1,' WLCL =',F6.3,' CLDHGT =',                  &
-      F8.1)
-1035  FORMAT(1X,'PEF(WS)=',F4.2,'(CB)=',F4.2,'LC,LET=',2I3,'WKL='       &
-      ,F6.3,'VWS=',F5.2)
 !1055  FORMAT('*** DEGREE OF STABILIZATION =',F5.3,                  &
 !      ', NO MORE MASS FLUX IS ALLOWED!')
 !1060     FORMAT(' ITERATION DOES NOT CONVERGE TO GIVE THE SPECIFIED    &
 !      &DEGREE OF STABILIZATION!  FABE= ',F6.4) 
- 1070 FORMAT (16A8) 
- 1075 FORMAT (F8.2,3(F8.2),2(F8.3),F8.2,2F8.3,F8.2,6F8.3) 
- 1080 FORMAT(2X,'LFS,LDB,LDT =',3I3,' TIMEC, TADVEC, NSTEP=',           &
-              2(1X,F5.0),I3,'NCOUNT, FABE, AINC=',I2,1X,F5.3,F6.2) 
- 1085 FORMAT (A3,16A7,2A8) 
- 1090 FORMAT (I3,F7.2,F7.0,10F7.2,4F7.3,2F8.3) 
- 1095 FORMAT(' ','  PPT PRODUCTION RATE= ',F10.0,' TOTAL EVAP+PPT= ',F10.0)
-1105   FORMAT(' ','NET LATENT HEAT RELEASE =',E12.5,' ACTUAL HEATING =',&
-       E12.5,' J/KG-S, DIFFERENCE = ',F9.3,'%')
-1110   FORMAT(' ','INITIAL WATER =',E12.5,' FINAL WATER =',E12.5,       &
-       ' TOTAL WATER CHANGE =',F8.2,'%')
 ! 1115 FORMAT (2X,F6.0,2X,F7.2,2X,F5.1,2X,F6.3,2(2X,F5.1),2X,F7.2,2X,F7.4)
-1120   FORMAT(' ','MOISTURE ERROR AS FUNCTION OF TOTAL PPT =',F9.3,'%')
 !
 !-----------------------------------------------------------------------
 !--------------SAVE CLOUD TOP AND BOTTOM FOR RADIATION------------------
@@ -2693,6 +2916,7 @@ iter:     DO NCOUNT=1,10
 !********************************************************************
 ! ***********************************************************************
    SUBROUTINE TPMIX2(p,thes,tu,qu,qliq,qice,qnewlq,qnewic,XLV1,XLV0)
+   !$acc routine seq
 !
 ! Lookup table variables:
 !     INTEGER, PARAMETER :: (KFNT=250,KFNP=220)
@@ -2737,10 +2961,7 @@ iter:     DO NCOUNT=1,10
       tth=(thes-bth)*rdthk
       pp   =tth-aint(tth)
       ithtb=int(tth)+1
-       IF(IPTB.GE.220 .OR. IPTB.LE.1 .OR. ITHTB.GE.250 .OR. ITHTB.LE.1)THEN
-         write(98,*)'**** OUT OF BOUNDS *********'
 !        flush(98)
-       ENDIF
 !
       t00=ttab(ithtb  ,iptb  )
       t10=ttab(ithtb+1,iptb  )
@@ -2815,6 +3036,7 @@ iter:     DO NCOUNT=1,10
    END SUBROUTINE TPMIX2
 !******************************************************************************
       SUBROUTINE DTFRZNEW(TU,P,THTEU,QU,QFRZ,QICE,ALIQ,BLIQ,CLIQ,DLIQ)
+   !$acc routine seq
 !-----------------------------------------------------------------------
    IMPLICIT NONE
 !-----------------------------------------------------------------------
@@ -2862,6 +3084,7 @@ iter:     DO NCOUNT=1,10
 
       SUBROUTINE CONDLOAD(QLIQ,QICE,WTW,DZ,BOTERM,ENTERM,RATE,QNEWLQ,           &
                           QNEWIC,QLQOUT,QICOUT,G)
+   !$acc routine seq
 
 !-----------------------------------------------------------------------
    IMPLICIT NONE
@@ -2928,6 +3151,7 @@ iter:     DO NCOUNT=1,10
 
 ! ----------------------------------------------------------------------
    SUBROUTINE PROF5(EQ,EE,UD)                                        
+   !$acc routine seq
 !
 !***********************************************************************
 !*****    GAUSSIAN TYPE MIXING PROFILE....******************************
@@ -2947,10 +3171,10 @@ iter:     DO NCOUNT=1,10
 !-----------------------------------------------------------------------
    REAL,         INTENT(IN   )   :: EQ
    REAL,         INTENT(INOUT)   :: EE,UD
-   REAL ::       SQRT2P,A1,A2,A3,P,SIGMA,FE,X,Y,EY,E45,T1,T2,C1,C2
+   REAL ::       X,Y,EY,E45,T1,T2,C1,C2
 
-      DATA SQRT2P,A1,A2,A3,P,SIGMA,FE/2.506628,0.4361836,-0.1201676,       &
-           0.9372980,0.33267,0.166666667,0.202765151/                        
+      REAL, PARAMETER :: SQRT2P=2.506628, A1=0.4361836, A2=-0.1201676, &
+                         A3=0.9372980, P=0.33267, SIGMA=0.166666667, FE=0.202765151
       X=(EQ-0.5)/SIGMA                                                  
       Y=6.*EQ-3.                                                        
       EY=EXP(Y*Y/(-2))                                                  
@@ -2975,6 +3199,7 @@ iter:     DO NCOUNT=1,10
 
 ! ------------------------------------------------------------------------
    SUBROUTINE TPMIX2DD(p,thes,ts,qs,i,j)
+   !$acc routine seq
 !
 ! Lookup table variables:
 !     INTEGER, PARAMETER :: (KFNT=250,KFNP=220)
@@ -2991,7 +3216,6 @@ iter:     DO NCOUNT=1,10
    INTEGER,      INTENT(IN   )   :: i,j     ! avail for debugging
    REAL    ::    TP,QQ,BTH,TTH,PP,T00,T10,T01,T11,Q00,Q10,Q01,Q11
    INTEGER ::    IPTB,ITHTB
-   CHARACTER*256 :: MESS
 !-----------------------------------------------------------------------
 
 !
@@ -3042,18 +3266,18 @@ iter:     DO NCOUNT=1,10
 
 ! -----------------------------------------------------------------------
   SUBROUTINE ENVIRTHT(P1,T1,Q1,THT1,ALIQ,BLIQ,CLIQ,DLIQ)                       
+   !$acc routine seq
 !
 !-----------------------------------------------------------------------
    IMPLICIT NONE
 !-----------------------------------------------------------------------
    REAL,         INTENT(IN   )   :: P1,T1,Q1,ALIQ,BLIQ,CLIQ,DLIQ
    REAL,         INTENT(INOUT)   :: THT1
-   REAL    ::    EE,TLOG,ASTRT,AINC,A1,TP,VALUE,AINTRP,TDPT,TSAT,THT,      &
-                 T00,P00,C1,C2,C3,C4,C5
+   REAL    ::    EE,TLOG,ASTRT,AINC,A1,TP,VALUE,AINTRP,TDPT,TSAT,THT
    INTEGER ::    INDLU
 !-----------------------------------------------------------------------
-      DATA T00,P00,C1,C2,C3,C4,C5/273.16,1.E5,3374.6525,2.5403,3114.834,   &
-           0.278296,1.0723E-3/                                          
+      REAL, PARAMETER :: T00=273.16, P00=1.E5, C1=3374.6525, C2=2.5403, C3=3114.834, &
+                         C4=0.278296, C5=1.0723E-3
 !                                                                       
 !  CALCULATE ENVIRONMENTAL EQUIVALENT POTENTIAL TEMPERATURE...          
 !                                                                       
@@ -3166,6 +3390,7 @@ iter:     DO NCOUNT=1,10
    endif
  
    CALL KF_LUTAB(SVP1,SVP2,SVP3,SVPT0)
+   !$acc update device(TTAB, QSTAB, THE0K, ALU, RDPR, RDTHK, PLUTOP)
 
    END SUBROUTINE kf_eta_init
 

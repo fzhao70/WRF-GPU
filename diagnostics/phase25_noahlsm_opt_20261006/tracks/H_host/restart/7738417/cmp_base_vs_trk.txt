@@ -1,0 +1,17 @@
+== wrfout base/cont vs trk/cont
+wrfout_d01_2020-07-15_00:00:00 frames=1 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:01:00 frames=1 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:02:00 frames=1 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== wrfout base/rst vs trk/rst
+wrfout_d01_2020-07-15_00:01:00 frames=1 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:02:00 frames=1 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== wrfrst (cont) base vs trk
+wrfout_d01_RST_2020-07-15_00:01:00 frames=1 vars=635 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_RST_2020-07-15_00:02:00 frames=1 vars=635 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== wrfrst (rst) base vs trk
+wrfout_d01_RST_2020-07-15_00:01:00 frames=1 vars=635 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_RST_2020-07-15_00:02:00 frames=1 vars=635 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS

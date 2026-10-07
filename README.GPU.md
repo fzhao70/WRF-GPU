@@ -7,7 +7,7 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `46b9c755` (installed 2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `0db34dbe` (installed 2026-10-07, build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
@@ -28,6 +28,44 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 25: Noah LSM host loops (2026-10-07)
+
+Noah LSM (`sf_surface_physics = 2`) was ported in August but never tuned in the real cases. The profile
+(`diagnostics/phase25_noahlsm_opt_20261006/tracks/P0_profile/RESULT.md`) showed that the column kernel's own compute
+is small (0.125 ms per call on the busiest 5 km rank, 0.689 ms at 1 km); the cost was four host loops on managed
+arrays before the kernel and the GPU page faults they caused (141 per launch at 5 km, 222 at 1 km), plus the host
+`seaice_noah` loop after it. Track H_host moved the IRR_CHAN and glacier scans into one device reduction, the
+`SLDPTH=DZS` copy onto the CPU-fallback path only, the RA loop onto the GPU, and skips `seaice_noah` when a tile has
+no sea ice (also on the Noah-MP path). Faults per launch fell to 5 / 0; output byte identical, restart included.
+Kernel-level changes (registers, stack) were measured to be below A/B noise and not made (`tracks/K_kernel/RESULT.md`).
+
+| mean s/step (A C C A) | `a51ed82d` | `0db34dbe` | change |
+| --- | ---: | ---: | ---: |
+| Noah LSM 5 km 4 A100 coastal / ocean | 0.0654 / 0.0636 | 0.0618 / 0.0612 | -5.5% / -3.8% |
+| Noah LSM 1 km 8 A100 coastal | 0.2016 | 0.1951 | -3.2% |
+| production Noah-MP 1 km 8 A100 ocean / coastal | 0.2006 / 0.2080 | 0.1995 / 0.2070 | -0.6% / -0.5% |
+
+### Phase 24: KF-Eta and BMJ cumulus on the GPU (2026-10-06/07)
+
+KF-Eta (`cu_physics = 1`) and BMJ (`cu_physics = 2`) ran on the CPU side of the GPU build (0 OpenACC lines).
+Each is now one column kernel (`collapse(2)` over i,j calling `routine seq` column code) with a slot-first
+persistent scratch pool, lookup tables on the device, no device I/O (KF fatal errors become a device error code
+checked on the host), and zero device malloc. The cumulus decoupling loops in `phy_prep_part2` and `set_tend`
+(RQVFTEN for KF) moved to the GPU too (`diagnostics/phase24_convection_scheme_20261006/`, `tracks/*/RESULT.md`).
+
+| 5 km ocean, 4 A100, mean s/step | CPU-side scheme (`46b9c755`) | scheme ported | + decoupling loops (installed) |
+| --- | ---: | ---: | ---: |
+| KF-Eta | 0.468 | 0.113 | 0.076 |
+| BMJ | 0.438 | 0.097 | 0.070 |
+
+Cumulus off: 0.0646. Identity: with the production inputs neither scheme fires (QVAPOR in every production
+`wrfinput_d01` is at most 6e-6 kg/kg), and the ports are byte identical to the CPU-side schemes there. With synthetic moist inputs
+(`tracks/KFETA/moist/`) the GPU schemes differ from the CPU ones by more than 1 ULP; column harnesses show the
+CPU code differs from itself by the same amount under FMA, vectorization or a 1-ULP temperature change, and
+device vs host `exp`/`**` alone does too. The user accepted GPU-vs-GPU gating for convective columns
+(2026-10-06): repeat byte identity, and the decoupling-loop change byte identical to the single-scheme ports with
+the schemes firing.
 
 ### Phase 23: sync reduction (2026-10-04)
 

@@ -1,0 +1,5 @@
+phase 25 install (2026-10-07, user-approved): production tree = a51ed82d tree (kept as build.a51ed82d) + 2 files from diagnostics/phase25_noahlsm_opt_20261006/tracks/H_host/tree (tested binary bd8e5625 on 661d5e39 = a51ed82d sources)
+repo: branch phase25_noahlsm_opt, commit 06ae775cc
+path                                               sha256_before    sha256_after    
+phys/module_sf_noahdrv.F                           b1943f0b221a4a39 dce38b8c5d56a031
+phys/module_surface_driver.F                       53127e259135f8d1 db4197ab9ba15b17

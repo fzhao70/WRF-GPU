@@ -4,6 +4,7 @@ MODULE module_surface_driver
   real, private, parameter :: QVAPOR_MIN = 0.0, SMOIS_MIN = 0.0, SMOIS_MAX = 1.0
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp
+  PRIVATE :: noah_tile_has_seaice, noah_seaice_nonice_zero
 
 CONTAINS
 
@@ -3118,6 +3119,7 @@ CONTAINS
 ! added RA population for WRF/Noah-CMAQ RS Consistency
 ! following Garland et al. (1977) and Nemitz et al., 2009
          IF ( PRESENT(RA) ) THEN
+         !$acc parallel loop gang vector collapse(2)
          DO j=j_start(ij),j_end(ij)
          DO i=i_start(ij),i_end(ij)
             RA(I,J) = WSPD(I,J)/UST(I,J)**2.0
@@ -3388,6 +3390,8 @@ CONTAINS
            deallocate (smois_tmp)
          end if
 
+         IF ( noah_tile_has_seaice( xice, xice_threshold, ims,ime, jms,jme, &
+              i_start(ij),i_end(ij), j_start(ij),j_end(ij) ) ) THEN
          call seaice_noah( SEAICE_ALBEDO_OPT, SEAICE_ALBEDO_DEFAULT, SEAICE_THICKNESS_OPT, &
               &            SEAICE_THICKNESS_DEFAULT, SEAICE_SNOWDEPTH_OPT,             &
               &            SEAICE_SNOWDEPTH_MAX, SEAICE_SNOWDEPTH_MIN,                 &
@@ -3402,6 +3406,10 @@ CONTAINS
               &            ids,ide, jds,jde, kds,kde,                                  &
               &            ims,ime, jms,jme, kms,kme,                                  &
               &            i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte )
+         ELSE
+            CALL noah_seaice_nonice_zero( SEAICE_THICKNESS_OPT, SEAICE_SNOWDEPTH_OPT, icedepth, snowsi, &
+                 ims,ime, jms,jme, i_start(ij),i_end(ij), j_start(ij),j_end(ij) )
+         ENDIF
 
          IF ( FRACTIONAL_SEAICE == 1 ) THEN
             ! LSM Returns full land/ice values, no fractional values.
@@ -3792,6 +3800,8 @@ CONTAINS
      END IF
   END IF
 
+         IF ( noah_tile_has_seaice( xice, xice_threshold, ims,ime, jms,jme, &
+              i_start(ij),i_end(ij), j_start(ij),j_end(ij) ) ) THEN
          call seaice_noah( SEAICE_ALBEDO_OPT, SEAICE_ALBEDO_DEFAULT, SEAICE_THICKNESS_OPT, &
               &            SEAICE_THICKNESS_DEFAULT, SEAICE_SNOWDEPTH_OPT,             &
               &            SEAICE_SNOWDEPTH_MAX, SEAICE_SNOWDEPTH_MIN,                 &
@@ -3806,6 +3816,10 @@ CONTAINS
               &            ids,ide, jds,jde, kds,kde,                                  &
               &            ims,ime, jms,jme, kms,kme,                                  &
               &            i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte )
+         ELSE
+            CALL noah_seaice_nonice_zero( SEAICE_THICKNESS_OPT, SEAICE_SNOWDEPTH_OPT, icedepth, snowsi, &
+                 ims,ime, jms,jme, i_start(ij),i_end(ij), j_start(ij),j_end(ij) )
+         ENDIF
 
          IF ( FRACTIONAL_SEAICE == 1 ) THEN
             ! LSM Returns full land/ice values, no fractional values.
@@ -5089,6 +5103,52 @@ CONTAINS
    ENDIF run_param_if
 
    END SUBROUTINE surface_driver
+
+!  seaice_noah (module_sf_noah_seaice_drv.F) only does the two conditional zero writes
+!  and CYCLEs at every point with XICE < XICE_THRESHOLD. A tile without a sea-ice point
+!  (NaN counts as sea ice, as there) skips the host loop and its automatic-array allocation
+!  with the same results.
+   LOGICAL FUNCTION noah_tile_has_seaice( xice, xice_threshold, ims,ime,jms,jme, its,ite,jts,jte )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: ims,ime,jms,jme,its,ite,jts,jte
+      REAL, DIMENSION(ims:ime,jms:jme), INTENT(IN) :: xice
+      REAL, INTENT(IN) :: xice_threshold
+      INTEGER :: i, j, nice
+
+      nice = 0
+      !$acc parallel loop gang vector collapse(2) reduction(max:nice)
+      DO j=jts,jte
+      DO i=its,ite
+         IF ( .NOT. ( XICE(i,j) < XICE_THRESHOLD ) ) nice = 1
+      ENDDO
+      ENDDO
+      noah_tile_has_seaice = ( nice .NE. 0 )
+   END FUNCTION noah_tile_has_seaice
+
+   SUBROUTINE noah_seaice_nonice_zero( seaice_thickness_opt, seaice_snowdepth_opt, icedepth, snowsi, &
+                                     ims,ime,jms,jme, its,ite,jts,jte )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: seaice_thickness_opt, seaice_snowdepth_opt, ims,ime,jms,jme,its,ite,jts,jte
+      REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: icedepth, snowsi
+      INTEGER :: i, j
+
+      IF ( seaice_thickness_opt == 1 ) THEN
+         !$acc parallel loop gang vector collapse(2)
+         DO j=jts,jte
+         DO i=its,ite
+            icedepth(i,j) = 0.0
+         ENDDO
+         ENDDO
+      ENDIF
+      IF ( seaice_snowdepth_opt == 1 ) THEN
+         !$acc parallel loop gang vector collapse(2)
+         DO j=jts,jte
+         DO i=its,ite
+            snowsi(i,j) = 0.0
+         ENDDO
+         ENDDO
+      ENDIF
+   END SUBROUTINE noah_seaice_nonice_zero
 
 !-------------------------------------------------------------------------
 !-------------------------------------------------------------------------

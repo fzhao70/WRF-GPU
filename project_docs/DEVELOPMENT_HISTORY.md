@@ -2102,3 +2102,25 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 **Records.** `diagnostics/phase23_sync_reduction_20261004/README.md`; `diagnostics/phase23_sync_reduction_20261004/tracks/*/RESULT.md`; `diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md`.
 <!-- src: diagnostics/phase23_sync_reduction_20261004/tracks/C_combined/RESULT.md; diagnostics/phase23_sync_reduction_20261004/INSTALL_46b9c755.md -->
+
+### 2026-10-06 to 2026-10-07: Phase 24 cumulus port and production `a51ed82d`
+
+**What.** KF-Eta (`cu_physics = 1`) and BMJ (`cu_physics = 2`) moved from the CPU side of the GPU build to the GPU: one column kernel each, slot-first persistent scratch, lookup tables on the device, device I/O removed, zero device malloc; the `phy_prep_part2` cumulus decoupling loops and `set_tend` also on the GPU.
+
+**Why.** Coarse-grid configurations need a convection scheme; on the CPU side KF/BMJ made the 5 km step about 7x slower.
+
+**Result.** 5 km ocean, 4 A100: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070 (cumulus off 0.0646). Neither scheme fires with the production inputs (QVAPOR in every production `wrfinput_d01` is at most 6e-6 kg/kg); there the ports are byte identical to the CPU-side schemes. With synthetic moist inputs GPU vs CPU differs by more than 1 ULP, which the column harnesses trace to the schemes' own sensitivity (the CPU code differs from itself as much under FMA/vectorization changes); the user accepted GPU-vs-GPU gating for convective columns. Installed `a51ed82d`: byte identical to `46b9c755` with cumulus off (5 km 4 cases, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37), speed unchanged. RRTM (`ra_lw_physics = 1`) remains unported.
+
+**Records.** `diagnostics/phase24_convection_scheme_20261006/README.md`; `diagnostics/phase24_convection_scheme_20261006/tracks/*/RESULT.md`; `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`
+<!-- src: diagnostics/phase24_convection_scheme_20261006/tracks/C_combined/RESULT.md; diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md -->
+
+### 2026-10-06 to 2026-10-07: Phase 25 Noah LSM host loops and production `0db34dbe`
+
+**What.** Noah LSM (`sf_surface_physics = 2`): the IRR_CHAN and glacier scans became one device reduction, the `SLDPTH=DZS` copy moved to the CPU-fallback path only, the RA loop moved to the GPU, and the host `seaice_noah` loop is skipped when a tile has no sea ice (Noah LSM and Noah-MP call sites).
+
+**Why.** Noah LSM had been ported (August) but never tuned in the real cases. The profile showed the column kernel computes in 0.125 ms (5 km) / 0.689 ms (1 km) per call; the rest of its time was GPU page faults (141 / 222 per launch) caused by host loops touching managed arrays before it.
+
+**Result.** Faults per launch 5 / 0; output byte identical (restart included). Noah LSM coastal -5.5% at 5 km 4 A100 and -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%. Kernel register/stack changes were bounded below A/B noise and not made. Installed `0db34dbe`: byte identical to `a51ed82d` (5 km 4 cases, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37). A glacier column anywhere in a tile still sends the whole tile's Noah LSM to the CPU.
+
+**Records.** `diagnostics/phase25_noahlsm_opt_20261006/README.md`; `diagnostics/phase25_noahlsm_opt_20261006/tracks/*/RESULT.md`; `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`
+<!-- src: diagnostics/phase25_noahlsm_opt_20261006/tracks/H_host/RESULT.md; diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md -->

@@ -1,0 +1,6 @@
+phase 24 install (2026-10-06, user-approved): production tree = 46b9c755 tree (kept as build.46b9c755) + 3 files from diagnostics/phase24_convection_scheme_20261006/tracks/C_combined/tree (tested binary 661d5e39 on 46b9c755)
+repo: branch phase24_convection_scheme
+path                                               sha256_before    sha256_after    
+phys/module_cu_kfeta.F                             e6376c2d85c45470 d315990ce9cdc474
+phys/module_cu_bmj.F                               62d2805aae152b58 dd18af709ee47fb2
+dyn_em/module_big_step_utilities_em.F              ad0fa883c9e85da2 9abd7b09698854c1

@@ -5461,7 +5461,7 @@ END SUBROUTINE phy_prep
 
    IF (config_flags%cu_physics .gt. 0) THEN
 
-      !$acc wait(1)
+      !$acc parallel loop collapse(3) async(1)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5473,6 +5473,7 @@ END SUBROUTINE phy_prep
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5483,6 +5484,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5493,6 +5495,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5503,6 +5506,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5513,6 +5517,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5521,6 +5526,8 @@ END SUBROUTINE phy_prep
          ENDDO
          ENDDO
       ENDIF
+
+      !$acc wait(1)
 
    ENDIF
 
@@ -6216,6 +6223,7 @@ SUBROUTINE set_tend ( field, field_adv_tend, msf,       &
       jtf = MIN(jte,jde-1)
       ktf = MIN(kte,kde-1)
       itf = MIN(ite,ide-1)
+      !$acc parallel loop collapse(3) async(1)
       DO j = jts, jtf
       DO k = kts, ktf
       DO i = its, itf
@@ -6223,6 +6231,7 @@ SUBROUTINE set_tend ( field, field_adv_tend, msf,       &
       ENDDO
       ENDDO
       ENDDO
+      !$acc wait(1)
 
 END SUBROUTINE set_tend
 
