@@ -1,0 +1,4 @@
+coast A    n=2 mean 0.20796 (range 0.20792-0.20799)  vs A +0.00 ms +0.00%   ordinary 0.18451 (+0.00 ms)
+coast B    n=2 mean 0.20685 (range 0.20671-0.20698)  vs A -1.11 ms -0.53%   ordinary 0.18342 (-1.09 ms)
+ocean A    n=2 mean 0.20049 (range 0.20048-0.20051)  vs A +0.00 ms +0.00%   ordinary 0.17704 (+0.00 ms)
+ocean B    n=2 mean 0.19967 (range 0.19959-0.19975)  vs A -0.82 ms -0.41%   ordinary 0.17622 (-0.82 ms)

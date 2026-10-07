@@ -742,6 +742,7 @@ CONTAINS
 !  ------------------------------------------------------------------------------------
    LOGICAL :: NOAH_USE_GPU, NOAH_ON_HOST, NOAH_SMCREL_W, NOAH_DID_SFLX
    INTEGER :: NOAH_IERR_TILE, NOAH_IERR_COL, NOAH_IERR_HOST
+   INTEGER :: NOAH_FALLBACK_ANY
    REAL    :: NOAH_RC_COL
 !  Per-column soil work arrays.  Dimensioned by the compile-time NSOLD, never by the
 !  run-time num_soil_layers: a run-time-sized array cannot be named in an OpenACC
@@ -778,9 +779,8 @@ CONTAINS
 
       NSOIL=num_soil_layers
 
-     DO NS=1,NSOIL
-     SLDPTH(NS)=DZS(NS)
-     ENDDO
+!  GPU path passes DZS to NOAH_COL and never reads SLDPTH; copy only in the host fall-back.
+!  The unconditional host copy pulled the DZS page to the host each step.
 
 
 !=========================================================================================
@@ -840,21 +840,28 @@ CONTAINS
 !  configuration NOAH_COL implements, and a single non-zero entry is not.  Scan for one,
 !  the same way the land-ice exclusion below is a scan and not an assumption.
 !  ------------------------------------------------------------------------------------
-      IF ( NOAH_USE_GPU .AND. PRESENT(IRR_CHAN) ) THEN
-         DO J = jts,jte
-         DO I = its,ite
-            IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_USE_GPU = .FALSE.
-         ENDDO
-         ENDDO
-      ENDIF
-
+!  Both scans now use one device reduction so the host never touches IRR_CHAN/XLAND/XICE/IVGTYP.
       IF ( NOAH_USE_GPU ) THEN
-         DO J = jts,jte
-         DO I = its,ite
-            IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
-                 .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_USE_GPU = .FALSE.
-         ENDDO
-         ENDDO
+         NOAH_FALLBACK_ANY = 0
+         IF ( PRESENT(IRR_CHAN) ) THEN
+!$acc parallel loop gang vector collapse(2) reduction(max:NOAH_FALLBACK_ANY) if(.NOT. NOAH_ON_HOST)
+            DO J = jts,jte
+            DO I = its,ite
+               IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_FALLBACK_ANY = 1
+               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_FALLBACK_ANY = 1
+            ENDDO
+            ENDDO
+         ELSE
+!$acc parallel loop gang vector collapse(2) reduction(max:NOAH_FALLBACK_ANY) if(.NOT. NOAH_ON_HOST)
+            DO J = jts,jte
+            DO I = its,ite
+               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_FALLBACK_ANY = 1
+            ENDDO
+            ENDDO
+         ENDIF
+         IF ( NOAH_FALLBACK_ANY .NE. 0 ) NOAH_USE_GPU = .FALSE.
       ENDIF
 
 !  ------------------------------------------------------------------------------------
@@ -973,6 +980,11 @@ CONTAINS
 !  configuration NOAH_COL does not implement.
 !=========================================================================================
 
+!  GPU path passes DZS to NOAH_COL and never reads SLDPTH; copy only in the host fall-back.
+!  The unconditional host copy pulled the DZS page to the host each step.
+     DO NS=1,NSOIL
+     SLDPTH(NS)=DZS(NS)
+     ENDDO
      JLOOP : DO J=jts,jte
 
       IF(ITIMESTEP.EQ.1)THEN

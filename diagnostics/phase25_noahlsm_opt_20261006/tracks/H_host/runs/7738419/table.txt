@@ -1,0 +1,8 @@
+coast A    n=2 mean 0.20138 (range 0.20133-0.20143)  vs A +0.00 ms +0.00%   ordinary 0.17793 (+0.00 ms)
+coast T1   n=2 mean 0.19768 (range 0.19757-0.19780)  vs A -3.70 ms -1.83%   ordinary 0.17424 (-3.69 ms)
+coast T12  n=2 mean 0.19606 (range 0.19599-0.19614)  vs A -5.32 ms -2.64%   ordinary 0.17259 (-5.34 ms)
+coast B    n=2 mean 0.19521 (range 0.19514-0.19528)  vs A -6.17 ms -3.06%   ordinary 0.17177 (-6.16 ms)
+ocean A    n=2 mean 0.20118 (range 0.20107-0.20129)  vs A +0.00 ms +0.00%   ordinary 0.17778 (+0.00 ms)
+ocean T1   n=2 mean 0.19706 (range 0.19702-0.19710)  vs A -4.12 ms -2.05%   ordinary 0.17366 (-4.12 ms)
+ocean T12  n=2 mean 0.19529 (range 0.19513-0.19546)  vs A -5.89 ms -2.93%   ordinary 0.17188 (-5.90 ms)
+ocean B    n=2 mean 0.19452 (range 0.19440-0.19464)  vs A -6.66 ms -3.31%   ordinary 0.17111 (-6.67 ms)
