@@ -1,0 +1,1246 @@
+--- a/phys/module_cu_bmj.F
++++ b/phys/module_cu_bmj.F
+@@ -55,6 +55,28 @@
+       REAL,DIMENSION(ITB,JTB),PRIVATE,SAVE :: PTBL
+       REAL,DIMENSION(JTB,ITB),PRIVATE,SAVE :: TTBL
+       REAL,DIMENSION(JTBQ,ITBQ),PRIVATE,SAVE :: TTBLQ
++!$acc declare create(STHE,THE0,QS0,SQS,STHEQ,THE0Q,PTBL,TTBL,TTBLQ)
++!
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_DPCOL,WS_DQDT,WS_DTDT,WS_PCOL
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_QCOL,WS_TCOL,WS_PVPR,WS_JPR
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_APEK,WS_APESK,WS_EL,WS_FPK
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_PK,WS_PSK,WS_QK,WS_QREFK
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_QSATK,WS_THERK,WS_THSK,WS_THVREF
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_TK,WS_TREFK,WS_APE,WS_DIFQ
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_DIFT,WS_THES,WS_TREF,WS_CPE
++      REAL,DIMENSION(:,:),PRIVATE,SAVE,ALLOCATABLE :: &
++     &    WS_CPECNV,WS_DTV,WS_DTVCNV,WS_THESCNV
++!$acc declare create(WS_DPCOL,WS_DQDT,WS_DTDT,WS_PCOL,WS_QCOL,WS_TCOL,WS_PVPR,WS_JPR, &
++!$acc&               WS_APEK,WS_APESK,WS_EL,WS_FPK,WS_PK,WS_PSK,WS_QK,WS_QREFK, &
++!$acc&               WS_QSATK,WS_THERK,WS_THSK,WS_THVREF,WS_TK,WS_TREFK,WS_APE,WS_DIFQ, &
++!$acc&               WS_DIFT,WS_THES,WS_TREF,WS_CPE,WS_CPECNV,WS_DTV,WS_DTVCNV,WS_THESCNV)
+ 
+ !***  SHARE COPIES FOR MODULE_BL_MYJPBL
+ !
+@@ -73,6 +95,67 @@
+ CONTAINS
+ !
+ !-----------------------------------------------------------------------
++      SUBROUTINE BMJ_WS_ALLOC(NSLOT,KTS,KTE)
++      IMPLICIT NONE
++      INTEGER,INTENT(IN) :: NSLOT,KTS,KTE
++!
++      IF(ALLOCATED(WS_DPCOL))THEN
++        IF(SIZE(WS_DPCOL,1)>=NSLOT.AND.LBOUND(WS_DPCOL,2)==KTS.AND. &
++     &     UBOUND(WS_DPCOL,2)==KTE)RETURN
++      ENDIF
++!
++      IF(ALLOCATED(WS_DPCOL))DEALLOCATE(WS_DPCOL)
++      IF(ALLOCATED(WS_DQDT))DEALLOCATE(WS_DQDT)
++      IF(ALLOCATED(WS_DTDT))DEALLOCATE(WS_DTDT)
++      IF(ALLOCATED(WS_PCOL))DEALLOCATE(WS_PCOL)
++      IF(ALLOCATED(WS_QCOL))DEALLOCATE(WS_QCOL)
++      IF(ALLOCATED(WS_TCOL))DEALLOCATE(WS_TCOL)
++      IF(ALLOCATED(WS_PVPR))DEALLOCATE(WS_PVPR)
++      IF(ALLOCATED(WS_JPR))DEALLOCATE(WS_JPR)
++      IF(ALLOCATED(WS_APEK))DEALLOCATE(WS_APEK)
++      IF(ALLOCATED(WS_APESK))DEALLOCATE(WS_APESK)
++      IF(ALLOCATED(WS_EL))DEALLOCATE(WS_EL)
++      IF(ALLOCATED(WS_FPK))DEALLOCATE(WS_FPK)
++      IF(ALLOCATED(WS_PK))DEALLOCATE(WS_PK)
++      IF(ALLOCATED(WS_PSK))DEALLOCATE(WS_PSK)
++      IF(ALLOCATED(WS_QK))DEALLOCATE(WS_QK)
++      IF(ALLOCATED(WS_QREFK))DEALLOCATE(WS_QREFK)
++      IF(ALLOCATED(WS_QSATK))DEALLOCATE(WS_QSATK)
++      IF(ALLOCATED(WS_THERK))DEALLOCATE(WS_THERK)
++      IF(ALLOCATED(WS_THSK))DEALLOCATE(WS_THSK)
++      IF(ALLOCATED(WS_THVREF))DEALLOCATE(WS_THVREF)
++      IF(ALLOCATED(WS_TK))DEALLOCATE(WS_TK)
++      IF(ALLOCATED(WS_TREFK))DEALLOCATE(WS_TREFK)
++      IF(ALLOCATED(WS_APE))DEALLOCATE(WS_APE)
++      IF(ALLOCATED(WS_DIFQ))DEALLOCATE(WS_DIFQ)
++      IF(ALLOCATED(WS_DIFT))DEALLOCATE(WS_DIFT)
++      IF(ALLOCATED(WS_THES))DEALLOCATE(WS_THES)
++      IF(ALLOCATED(WS_TREF))DEALLOCATE(WS_TREF)
++      IF(ALLOCATED(WS_CPE))DEALLOCATE(WS_CPE)
++      IF(ALLOCATED(WS_CPECNV))DEALLOCATE(WS_CPECNV)
++      IF(ALLOCATED(WS_DTV))DEALLOCATE(WS_DTV)
++      IF(ALLOCATED(WS_DTVCNV))DEALLOCATE(WS_DTVCNV)
++      IF(ALLOCATED(WS_THESCNV))DEALLOCATE(WS_THESCNV)
++!
++      ALLOCATE(WS_DPCOL(NSLOT,KTS:KTE),WS_DQDT(NSLOT,KTS:KTE), &
++     &         WS_DTDT(NSLOT,KTS:KTE),WS_PCOL(NSLOT,KTS:KTE), &
++     &         WS_QCOL(NSLOT,KTS:KTE),WS_TCOL(NSLOT,KTS:KTE), &
++     &         WS_PVPR(NSLOT,KTS:KTE),WS_JPR(NSLOT,KTS:KTE), &
++     &         WS_APEK(NSLOT,KTS:KTE),WS_APESK(NSLOT,KTS:KTE), &
++     &         WS_EL(NSLOT,KTS:KTE),WS_FPK(NSLOT,KTS:KTE), &
++     &         WS_PK(NSLOT,KTS:KTE),WS_PSK(NSLOT,KTS:KTE), &
++     &         WS_QK(NSLOT,KTS:KTE),WS_QREFK(NSLOT,KTS:KTE), &
++     &         WS_QSATK(NSLOT,KTS:KTE),WS_THERK(NSLOT,KTS:KTE), &
++     &         WS_THSK(NSLOT,KTS:KTE),WS_THVREF(NSLOT,KTS:KTE), &
++     &         WS_TK(NSLOT,KTS:KTE),WS_TREFK(NSLOT,KTS:KTE), &
++     &         WS_APE(NSLOT,KTS:KTE),WS_DIFQ(NSLOT,KTS:KTE), &
++     &         WS_DIFT(NSLOT,KTS:KTE),WS_THES(NSLOT,KTS:KTE), &
++     &         WS_TREF(NSLOT,KTS:KTE),WS_CPE(NSLOT,KTS:KTE), &
++     &         WS_CPECNV(NSLOT,KTS:KTE),WS_DTV(NSLOT,KTS:KTE), &
++     &         WS_DTVCNV(NSLOT,KTS:KTE),WS_THESCNV(NSLOT,KTS:KTE))
++      END SUBROUTINE BMJ_WS_ALLOC
++!
++!-----------------------------------------------------------------------
+       SUBROUTINE BMJDRV(                                                &
+      &                  IDS,IDE,JDS,JDE,KDS,KDE                         &
+      &                 ,IMS,IME,JMS,JME,KMS,KME                         &
+@@ -135,15 +218,12 @@
+       REAL :: CUMX,QCIS,RRP,PRRT,MCOL,MPVPR,FACTL
+       INTEGER :: BBOT,TTOP
+ ! 
+-      REAL,DIMENSION(KTS:KTE) :: DPCOL,DQDT,DTDT,PCOL,QCOL,TCOL
+-      REAL,DIMENSION(KTS:KTE) :: PVPR,JPR
+ !
+       INTEGER :: I,J,K,KFLIP,LMH
++      INTEGER :: NI,NSLOT,IS
++      LOGICAL :: L_TEND
+ 
+ !***  Begin debugging convection
+-      REAL :: DELQ,DELT,PLYR
+-      INTEGER :: IMD,JMD
+-      LOGICAL :: PRINT_DIAG
+ !***  End debugging convection
+ !
+ !-----------------------------------------------------------------------
+@@ -155,29 +235,30 @@
+ !-----------------------------------------------------------------------
+ 
+ !***  Begin debugging convection
+-      IMD=(IMS+IME)/2
+-      JMD=(JMS+JME)/2
+-      PRINT_DIAG=.FALSE.
+ !***  End debugging convection
+ 
+ !
+-        DO J=JTS,JTE
+-        DO I=ITS,ITE
+-          CU_ACT_FLAG(I,J)=.TRUE.
+-        ENDDO
+-        ENDDO
+ 
+ !
+         DTCNVC=DT*STEPCU
+-!
++        NI=ITE-ITS+1
++        NSLOT=NI*(JTE-JTS+1)
++        CALL BMJ_WS_ALLOC(NSLOT,KTS,KTE)
++        L_TEND=PRESENT(RTHCUTEN).AND.PRESENT(RQVCUTEN)
++!
++!$acc parallel loop gang vector collapse(2) &
++!$acc& private(IS,K,KFLIP,LBOT,LTOP,LPBL,LMH,LANDMASK,PCPCOL,PSFC,PTOP,PAVG,PWCOL,DQCOL,DQCOLMIN, &
++!$acc&         CUMX,QCIS,RRP,PRRT,MCOL,MPVPR,FACTL,BBOT,TTOP)
+         DO J=JTS,JTE  
+         DO I=ITS,ITE
++          IS=(J-JTS)*NI+(I-ITS)+1
++          CU_ACT_FLAG(I,J)=.TRUE.
+ !
+           DO K=KTS,KTE
+-            DQDT(K)=0.
+-            DTDT(K)=0.
+-            JPR(K)=0.
+-            PVPR(K)=0.
++            WS_DQDT(IS,K)=0.
++            WS_DTDT(IS,K)=0.
++            WS_JPR(IS,K)=0.
++            WS_PVPR(IS,K)=0.
+             QCCONV(I,K,J)=0.
+             QICONV(I,K,J)=0.
+             CCLDFRA(I,K,J)=0.
+@@ -206,11 +287,11 @@
+ !
+ !***  CONVERT FROM MIXING RATIO TO SPECIFIC HUMIDITY
+ !
+-            QCOL(K)=MAX(EPSQ,QV(I,KFLIP,J)/(1.+QV(I,KFLIP,J)))
+-            TCOL(K)=T(I,KFLIP,J)
+-            PCOL(K)=PMID(I,KFLIP,J)
++            WS_QCOL(IS,K)=MAX(EPSQ,QV(I,KFLIP,J)/(1.+QV(I,KFLIP,J)))
++            WS_TCOL(IS,K)=T(I,KFLIP,J)
++            WS_PCOL(IS,K)=PMID(I,KFLIP,J)
+ !           DPCOL(K)=PINT(I,KFLIP,J)-PINT(I,KFLIP+1,J)
+-            DPCOL(K)=RHO(I,KFLIP,J)*G*DZ8W(I,KFLIP,J)
++            WS_DPCOL(IS,K)=RHO(I,KFLIP,J)*G*DZ8W(I,KFLIP,J)
+           ENDDO
+ !
+ !***  LOWEST LAYER ABOVE GROUND MUST ALSO BE FLIPPED
+@@ -227,12 +308,11 @@
+ !         IF(I==IMD.AND.J==JMD)PRINT_DIAG=.TRUE.
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+-          CALL BMJ(ITIMESTEP,I,J,DTCNVC,LMH,LANDMASK,CLDEFI(I,J)        &
+-     &            ,DPCOL,PCOL,QCOL,TCOL,PSFC,PTOP                       &
+-     &            ,DQDT,DTDT,PCPCOL,LBOT,LTOP,LPBL                      &
++          CALL BMJ(IS,ITIMESTEP,I,J,DTCNVC,LMH,LANDMASK,CLDEFI(I,J)        &
++     &            ,PSFC,PTOP                       &
++     &            ,PCPCOL,LBOT,LTOP,LPBL                      &
+      &            ,PWCOL,DQCOL,DQCOLMIN                                 &
+      &            ,CP,R,ELWV,ELIV,G,TFRZ,D608                           &   
+-     &            ,PRINT_DIAG                                           &   
+      &            ,IDS,IDE,JDS,JDE,KDS,KDE                              &     
+      &            ,IMS,IME,JMS,JME,KMS,KME                              &
+      &            ,ITS,ITE,JTS,JTE,KTS,KTE)
+@@ -240,14 +320,14 @@
+ ! 
+ !***  COMPUTE HEATING AND MOISTENING TENDENCIES
+ !
+-          IF ( PRESENT( RTHCUTEN ) .AND. PRESENT( RQVCUTEN )) THEN
++          IF (L_TEND) THEN
+             DO K=KTS,KTE
+               KFLIP=KTE+1-K
+-              RTHCUTEN(I,K,J)=DTDT(KFLIP)/PI(I,K,J)
++              RTHCUTEN(I,K,J)=WS_DTDT(IS,KFLIP)/PI(I,K,J)
+ !
+ !***  CONVERT FROM SPECIFIC HUMIDTY BACK TO MIXING RATIO
+ !
+-              RQVCUTEN(I,K,J)=DQDT(KFLIP)/(1.-QCOL(KFLIP))**2
++              RQVCUTEN(I,K,J)=WS_DQDT(IS,KFLIP)/(1.-WS_QCOL(IS,KFLIP))**2
+             ENDDO
+           ENDIF
+ !
+@@ -294,32 +374,35 @@
+              PAVG=1./(PEPS*3.)**2
+              DO K=KTS,KTE
+               IF (K.GE.BBOT.AND.K.LE.TTOP) THEN
+-                JPR(K)=(1./PEPS)*((PMID(I,K,J)-PMID(I,TTOP,J))/(PMID(I,BBOT,J)-PMID(I,TTOP,J)))
++                WS_JPR(IS,K)=(1./PEPS)*((PMID(I,K,J)-PMID(I,TTOP,J))/(PMID(I,BBOT,J)-PMID(I,TTOP,J)))
+               ELSE
+-                JPR(K)=0.0
++                WS_JPR(IS,K)=0.0
+               ENDIF
+              ENDDO
+ !
+              DO K=KTS,KTE
+-               PVPR(K)=0.
++               WS_PVPR(IS,K)=0.
+              ENDDO
+-             IF (JPR(BBOT).LT.17) THEN
++             IF (WS_JPR(IS,BBOT).LT.17) THEN
+               DO K=BBOT,TTOP
+-                PVPR(K)=(PAVG)**(JPR(K))/GAMMA(JPR(K)+1.)
++                WS_PVPR(IS,K)=(PAVG)**(WS_JPR(IS,K))/GAMMA(WS_JPR(IS,K)+1.)
+               ENDDO 
+              ELSE
+               DO K=BBOT,TTOP
+-                FACTL=JPR(K)*LOG(JPR(K))-JPR(K)+1./2.*LOG(2.*JPR(K)*ACOS(-1.))+ &
+-                     LOG(1.+1./(12.*JPR(K))+1./(288.*JPR(K)**2))
+-                PVPR(K)=EXP((JPR(K))*LOG(1.*PAVG)-FACTL)
++                FACTL=WS_JPR(IS,K)*LOG(WS_JPR(IS,K))-WS_JPR(IS,K)+1./2.*LOG(2.*WS_JPR(IS,K)*ACOS(-1.))+ &
++                     LOG(1.+1./(12.*WS_JPR(IS,K))+1./(288.*WS_JPR(IS,K)**2))
++                WS_PVPR(IS,K)=EXP((WS_JPR(IS,K))*LOG(1.*PAVG)-FACTL)
+               ENDDO
+              ENDIF
+-             MPVPR=MAXVAL(PVPR)
++             MPVPR=WS_PVPR(IS,KTS)
++             DO K=KTS+1,KTE
++               MPVPR=MAX(MPVPR,WS_PVPR(IS,K))
++             ENDDO
+              DO K=BBOT,TTOP
+-               PVPR(K)=PVPR(K)/MPVPR
++               WS_PVPR(IS,K)=WS_PVPR(IS,K)/MPVPR
+              ENDDO
+              DO K=KTS,KTE
+-               CCLDFRA(I,K,J)=CUMX*PVPR(K)
++               CCLDFRA(I,K,J)=CUMX*WS_PVPR(IS,K)
+              ENDDO
+ !
+ !***  COMPUTE THE CONVECTIVE CLOUD CONDENSATES (QCCONV,QICONV). PLEASE NOTE THAT
+@@ -327,19 +410,19 @@
+ !
+              QCIS=0.
+              MCOL=0.
+-             DO K=CUBOT(I,J),CUTOP(I,J)
++             DO K=INT(CUBOT(I,J)),INT(CUTOP(I,J))
+                KFLIP=KTE+1-K
+-               MCOL=RHO(I,K,J)*DZ8W(I,K,J)*QCOL(KFLIP)*CCLDFRA(I,K,J)+MCOL
++               MCOL=RHO(I,K,J)*DZ8W(I,K,J)*WS_QCOL(IS,KFLIP)*CCLDFRA(I,K,J)+MCOL
+              ENDDO
+              CONVCLD(I,J)=PWCOL**GAM*(DQCOL-DQCOLMIN)**(1.-GAM)
+              QCIS=CONVCLD(I,J)/MCOL
+              DO K=KTS,KTE
+               KFLIP=KTE+1-K
+-              IF (TCOL(KFLIP)>=TFRZ) THEN
++              IF (WS_TCOL(IS,KFLIP)>=TFRZ) THEN
+                 QICONV(I,K,J)=0.
+-                QCCONV(I,K,J)=(QCIS*QCOL(KFLIP)*CCLDFRA(I,K,J))/(1.-QCOL(KFLIP))
++                QCCONV(I,K,J)=(QCIS*WS_QCOL(IS,KFLIP)*CCLDFRA(I,K,J))/(1.-WS_QCOL(IS,KFLIP))
+               ELSE
+-                QICONV(I,K,J)=(QCIS*QCOL(KFLIP)*CCLDFRA(I,K,J))/(1.-QCOL(KFLIP))
++                QICONV(I,K,J)=(QCIS*WS_QCOL(IS,KFLIP)*CCLDFRA(I,K,J))/(1.-WS_QCOL(IS,KFLIP))
+                 QCCONV(I,K,J)=0.
+               ENDIF
+              ENDDO
+@@ -350,34 +433,8 @@
+ !
+ !-----------------------------------------------------------------------
+ !***  Begin debugging convection
+-          IF(PRINT_DIAG)THEN
+-            DELT=0.
+-            DELQ=0.
+-            PLYR=0.
+-            IF(LBOT>0.AND.LTOP<LBOT)THEN
+-              DO K=LTOP,LBOT
+-                PLYR=PLYR+DPCOL(K)
+-                DELQ=DELQ+DPCOL(K)*DTCNVC*ABS(DQDT(K))
+-                DELT=DELT+DPCOL(K)*DTCNVC*ABS(DTDT(K))
+-              ENDDO
+-              DELQ=DELQ/PLYR
+-              DELT=DELT/PLYR
+-            ENDIF
+ !
+-            WRITE(6,"(2a,2i4,3e12.4,f7.2,4i3)") &
+-                 '{cu3 i,j,PCPCOL,DTavg,DQavg,PLYR,'  &
+-                 ,'LBOT,LTOP,CUBOT,CUTOP = '  &
+-                 ,i,j, PCPCOL,DELT,1000.*DELQ,.01*PLYR  &
+-                 ,LBOT,LTOP,NINT(CUBOT(I,J)),NINT(CUTOP(I,J))
+-!
+-            IF(PLYR> 0.)THEN
+-              DO K=LBOT,LTOP,-1
+-                KFLIP=KTE+1-K
+-                WRITE(6,"(a,i3,2e12.4,f7.2)") '{cu3a KFLIP,DT,DQ,DP = ' &
+-                     ,KFLIP,DTCNVC*DTDT(K),1000.*DTCNVC*DQDT(K),.01*DPCOL(K)
+-              ENDDO
+-            ENDIF
+-          ENDIF
++!
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+ !
+@@ -390,15 +447,15 @@
+ !-----------------------------------------------------------------------
+                           SUBROUTINE BMJ                                &
+ !-----------------------------------------------------------------------
+-     & (ITIMESTEP,I,J,DTCNVC,LMH,SM,CLDEFI                              &
+-     & ,DPRS,PRSMID,Q,T,PSFC,PT                                         &
+-     & ,DQDT,DTDT,PCPCOL,LBOT,LTOP,LPBL                                 &
++     & (IS,ITIMESTEP,I,J,DTCNVC,LMH,SM,CLDEFI                              &
++     & ,PSFC,PT                                         &
++     & ,PCPCOL,LBOT,LTOP,LPBL                                 &
+      & ,PWCOL,DQCOL,DQCOLMIN                                            &
+      & ,CP,R,ELWV,ELIV,G,TFRZ,D608                                      &
+-     & ,PRINT_DIAG                                                      &   
+      & ,IDS,IDE,JDS,JDE,KDS,KDE                                         &
+      & ,IMS,IME,JMS,JME,KMS,KME                                         &
+      & ,ITS,ITE,JTS,JTE,KTS,KTE)
++!$acc routine seq
+ !-----------------------------------------------------------------------
+       IMPLICIT NONE
+ !-----------------------------------------------------------------------
+@@ -407,34 +464,26 @@
+                            ,ITS,ITE,JTS,JTE,KTS,KTE                     &
+                            ,I,J,ITIMESTEP
+ ! 
++      INTEGER,INTENT(IN) :: IS
+       INTEGER,INTENT(IN) :: LMH,LPBL
+ !
+       INTEGER,INTENT(OUT) :: LBOT,LTOP
+ !
+       REAL,INTENT(IN) :: CP,D608,DTCNVC,ELIV,ELWV,G,PSFC,PT,R,SM,TFRZ
+ !
+-      REAL,DIMENSION(KTS:KTE),INTENT(IN) :: DPRS,PRSMID,Q,T
+ !
+       REAL,INTENT(INOUT) :: CLDEFI,PCPCOL,PWCOL,DQCOL,DQCOLMIN
+ !
+-      REAL,DIMENSION(KTS:KTE),INTENT(INOUT) :: DQDT,DTDT
+ !
+ !-----------------------------------------------------------------------
+ !***  DEFINE LOCAL VARIABLES
+ !-----------------------------------------------------------------------
+ !                                                            
+-      REAL,DIMENSION(KTS:KTE) :: APEK,APESK,EL,FPK                      &
+-                                ,PK,PSK,QK,QREFK,QSATK                  &
+-                                ,THERK,THEVRF,THSK                      &
+-                                ,THVMOD,THVREF,TK,TREFK
+-      REAL,DIMENSION(KTS:KTE) :: APE,DIFQ,DIFT,THEE,THES,TREF
+ !
+-      REAL,DIMENSION(KTS:KTE) :: CPE,CPEcnv,DTV,DTVcnv,THEScnv    !<-- CPE for shallow convection buoyancy check (24 Aug 2006)
+ !
+       LOGICAL :: DEEP,SHALLOW
+ !
+ !***  Begin debugging convection
+-      LOGICAL :: PRINT_DIAG
+ !***  End debugging convection
+ !
+ !-----------------------------------------------------------------------
+@@ -516,23 +565,23 @@
+       PWCOL=0.
+       PCPCOL=0.
+       DQCOLMIN=0.
+-      TREF(KTS)=T(KTS)
++      WS_TREF(IS,KTS)=WS_TCOL(IS,KTS)
+ !
+       DO L=KTS,LMH
+-        APESTS=PRSMID(L)
+-        APE(L)=(1.E5/APESTS)**CAPA
+-        CPEcnv(L)=0.
+-        DTVcnv(L)=0.
+-        THEScnv(L)=0.
++        APESTS=WS_PCOL(IS,L)
++        WS_APE(IS,L)=(1.E5/APESTS)**CAPA
++        WS_CPECNV(IS,L)=0.
++        WS_DTVCNV(IS,L)=0.
++        WS_THESCNV(IS,L)=0.
+       ENDDO
+ !
+ !-----------------------------------------------------------------------
+ !----------------SEARCH FOR MAXIMUM BUOYANCY LEVEL----------------------
+ !-----------------------------------------------------------------------
+ !
+-      PLMH=PRSMID(LMH)
++      PLMH=WS_PCOL(IS,LMH)
+       PELEVFC=PLMH*ELEVFC
+-      PBTmx=PRSMID(LMH)-PONE
++      PBTmx=WS_PCOL(IS,LMH)-PONE
+       CAPEcnv=0.
+       PSPcnv=0.
+       THBTcnv=0.
+@@ -547,7 +596,7 @@
+ !
+ !-----------------------------------------------------------------------
+ !
+-        PKL=PRSMID(KB)
++        PKL=WS_PCOL(IS,KB)
+ !       IF (PKL<PELEVFC .OR. T(KB)<=TFRZ) EXIT
+         IF (PKL<PELEVFC) EXIT
+         LBOT=LMH
+@@ -558,8 +607,8 @@
+ !***  WITH THE MAX THETA-E 
+ !-----------------------------------------------------------------------
+ !
+-        QBT=Q(KB)
+-        THBT=T(KB)*APE(KB)
++        QBT=WS_QCOL(IS,KB)
++        THBT=WS_TCOL(IS,KB)*WS_APE(IS,KB)
+         TTH=(THBT-THL)*RDTH
+         QQ1=TTH-AINT(TTH)
+         ITTB=INT(TTH)+1
+@@ -611,20 +660,20 @@
+ !-----------------------------------------------------------------------
+ !
+         DO L=KTS,LMH-1
+-          P=PRSMID(L)
++          P=WS_PCOL(IS,L)
+           IF(P<PSP.AND.P>=PQM)LBOT=L+1
+         ENDDO
+ !***
+ !*** WARNING: LBOT MUST NOT BE > LMH-1 IN SHALLOW CONVECTION
+ !*** MAKE SURE CLOUD BASE IS AT LEAST PONE ABOVE THE SURFACE
+ !***
+-        PBOT=PRSMID(LBOT)
++        PBOT=WS_PCOL(IS,LBOT)
+         IF(PBOT>=PBTmx.OR.LBOT>=LMH)THEN
+           DO L=KTS,LMH-1
+-            P=PRSMID(L)
++            P=WS_PCOL(IS,L)
+             IF(P<PBTmx)LBOT=L
+           ENDDO
+-          PBOT=PRSMID(LBOT)
++          PBOT=WS_PCOL(IS,LBOT)
+         ENDIF 
+ !
+ !-----------------------------------------------------------------------
+@@ -634,7 +683,7 @@
+         LTOP=LBOT
+         PTOP=PBOT
+         DO L=LMH,KTS,-1
+-          THES(L)=THESP
++          WS_THES(IS,L)=THESP
+         ENDDO
+ !
+ !-----------------------------------------------------------------------
+@@ -717,8 +766,8 @@
+ !------------------FIRST ENTROPY CHECK----------------------------------
+ !
+         DO L=KTS,LMH
+-          CPE(L)=0.
+-          DTV(L)=0.
++          WS_CPE(IS,L)=0.
++          WS_DTV(IS,L)=0.
+         ENDDO
+ !-----------------------------------------------------------------------
+ !       lbot_ltop: IF(LBOT>LTOP)THEN
+@@ -727,34 +776,34 @@
+ !-----------------------------------------------------------------------
+           DENTPY=0.
+           L=KB
+-          PLO=PRSMID(L)
++          PLO=WS_PCOL(IS,L)
+           TRMLO=0.
+-          CAPEtrigr=DTPtrigr/T(LBOT)
++          CAPEtrigr=DTPtrigr/WS_TCOL(IS,LBOT)
+ !
+ !--- Below cloud base
+ !
+           IF(KB>LBOT) THEN
+             DO L=KB-1,LBOT+1,-1
+-              PUP=PRSMID(L)
+-              TUP=THBT/APE(L)
++              PUP=WS_PCOL(IS,L)
++              TUP=THBT/WS_APE(IS,L)
+               DP=PLO-PUP
+               TRMUP=(TUP*(QBT*0.608+1.)                                 &
+-     &            -T(L)*(Q(L)*0.608+1.))*0.5                            &
+-     &             /(T(L)*(Q(L)*0.608+1.))
+-              DTV(L)=TRMLO+TRMUP
+-              DENTPY=DTV(L)*DP+DENTPY
+-              CPE(L)=DENTPY
++     &            -WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))*0.5                            &
++     &             /(WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))
++              WS_DTV(IS,L)=TRMLO+TRMUP
++              DENTPY=WS_DTV(IS,L)*DP+DENTPY
++              WS_CPE(IS,L)=DENTPY
+               IF (DENTPY < CAPEtrigr) GO TO 170
+               PLO=PUP
+               TRMLO=TRMUP
+             ENDDO
+           ELSE
+             L=LBOT+1
+-            PLO=PRSMID(L)
+-            TUP=THBT/APE(L)
++            PLO=WS_PCOL(IS,L)
++            TUP=THBT/WS_APE(IS,L)
+             TRMLO=(TUP*(QBT*0.608+1.)                                   &
+-     &            -T(L)*(Q(L)*0.608+1.))*0.5                            &
+-     &             /(T(L)*(Q(L)*0.608+1.))
++     &            -WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))*0.5                            &
++     &             /(WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))
+           ENDIF  ! IF(KB>LBOT) THEN
+ !
+ !--- At cloud base
+@@ -762,41 +811,41 @@
+           L=LBOT
+           PUP=PSP
+           TUP=THBT/APES
+-          TSP=(T(L+1)-T(L))/(PLO-PBOT)                                  &
+-     &       *(PUP-PBOT)+T(L)
+-          QSP=(Q(L+1)-Q(L))/(PLO-PBOT)                                  &
+-     &       *(PUP-PBOT)+Q(L)
++          TSP=(WS_TCOL(IS,L+1)-WS_TCOL(IS,L))/(PLO-PBOT)                                  &
++     &       *(PUP-PBOT)+WS_TCOL(IS,L)
++          QSP=(WS_QCOL(IS,L+1)-WS_QCOL(IS,L))/(PLO-PBOT)                                  &
++     &       *(PUP-PBOT)+WS_QCOL(IS,L)
+           DP=PLO-PUP
+           TRMUP=(TUP*(QBT*0.608+1.)                                     &
+      &          -TSP*(QSP*0.608+1.))*0.5                                &
+      &         /(TSP*(QSP*0.608+1.))
+-          DTV(L)=TRMLO+TRMUP
+-          DENTPY=DTV(L)*DP+DENTPY
+-          CPE(L)=DENTPY
+-          DTV(L)=DTV(L)*DP
++          WS_DTV(IS,L)=TRMLO+TRMUP
++          DENTPY=WS_DTV(IS,L)*DP+DENTPY
++          WS_CPE(IS,L)=DENTPY
++          WS_DTV(IS,L)=WS_DTV(IS,L)*DP
+           PLO=PUP
+           TRMLO=TRMUP
+-          PUP=PRSMID(L)
++          PUP=WS_PCOL(IS,L)
+ !
+ !--- Calculate updraft temperature along moist adiabat (TUP)
+ !
+           IF(PUP<PLQ)THEN
+             CALL TTBLEX(ITB,JTB,PL,PUP,RDP,RDTHE                        &
+-     &                 ,STHE,THE0,THES(L),TTBL,TUP)
++     &                 ,STHE,THE0,WS_THES(IS,L),TTBL,TUP)
+           ELSE
+             CALL TTBLEX(ITBQ,JTBQ,PLQ,PUP,RDPQ,RDTHEQ                   &
+-     &                 ,STHEQ,THE0Q,THES(L),TTBLQ,TUP)
++     &                 ,STHEQ,THE0Q,WS_THES(IS,L),TTBLQ,TUP)
+           ENDIF
+ !
+           QUP=PQ0/PUP*EXP(A2*(TUP-A3)/(TUP-A4))
+           QWAT=QBT-QUP  !-- Water loading effects, reversible adiabat
+           DP=PLO-PUP
+           TRMUP=(TUP*(QUP*0.608+1.-QWAT)                                &
+-     &          -T(L)*(Q(L)*0.608+1.))*0.5                              &
+-     &         /(T(L)*(Q(L)*0.608+1.))
++     &          -WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))*0.5                              &
++     &         /(WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))
+           DENTPY=(TRMLO+TRMUP)*DP+DENTPY
+-          CPE(L)=DENTPY
+-          DTV(L)=(DTV(L)+(TRMLO+TRMUP)*DP)/(PRSMID(LBOT+1)-PRSMID(LBOT))
++          WS_CPE(IS,L)=DENTPY
++          WS_DTV(IS,L)=(WS_DTV(IS,L)+(TRMLO+TRMUP)*DP)/(WS_PCOL(IS,LBOT+1)-WS_PCOL(IS,LBOT))
+ !
+           IF (DENTPY < CAPEtrigr) GO TO 170
+ !
+@@ -808,27 +857,27 @@
+ !-----------------------------------------------------------------------
+ !
+           DO L=LBOT-1,KTS,-1
+-            PUP=PRSMID(L)
++            PUP=WS_PCOL(IS,L)
+ !
+ !--- Calculate updraft temperature along moist adiabat (TUP)
+ !
+             IF(PUP<PLQ)THEN
+               CALL TTBLEX(ITB,JTB,PL,PUP,RDP,RDTHE                      &
+-       &                 ,STHE,THE0,THES(L),TTBL,TUP)
++       &                 ,STHE,THE0,WS_THES(IS,L),TTBL,TUP)
+             ELSE
+               CALL TTBLEX(ITBQ,JTBQ,PLQ,PUP,RDPQ,RDTHEQ                 &
+-       &                 ,STHEQ,THE0Q,THES(L),TTBLQ,TUP)
++       &                 ,STHEQ,THE0Q,WS_THES(IS,L),TTBLQ,TUP)
+             ENDIF
+ !
+             QUP=PQ0/PUP*EXP(A2*(TUP-A3)/(TUP-A4))
+             QWAT=QBT-QUP  !-- Water loading effects, reversible adiabat
+             DP=PLO-PUP
+             TRMUP=(TUP*(QUP*0.608+1.-QWAT)                              &
+-     &            -T(L)*(Q(L)*0.608+1.))*0.5                            &
+-     &           /(T(L)*(Q(L)*0.608+1.))
+-            DTV(L)=TRMLO+TRMUP
+-            DENTPY=DTV(L)*DP+DENTPY
+-            CPE(L)=DENTPY
++     &            -WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))*0.5                            &
++     &           /(WS_TCOL(IS,L)*(WS_QCOL(IS,L)*0.608+1.))
++            WS_DTV(IS,L)=TRMLO+TRMUP
++            DENTPY=WS_DTV(IS,L)*DP+DENTPY
++            WS_CPE(IS,L)=DENTPY
+ !
+             IF (DENTPY < CAPEtrigr) GO TO 170
+ !
+@@ -847,11 +896,11 @@
+ !-----------------------------------------------------------------------
+ !
+           DO L=KB,KTS,-1
+-            IF (CPE(L) < CAPEtrigr) THEN
++            IF (WS_CPE(IS,L) < CAPEtrigr) THEN
+               EXIT
+-            ELSE IF (CPE(L) > CAPE) THEN
++            ELSE IF (WS_CPE(IS,L) > CAPE) THEN
+               LTP1=L
+-              CAPE=CPE(L)
++              CAPE=WS_CPE(IS,L)
+             ENDIF
+           ENDDO      !-- End DO L=KB,KTS,-1
+ !
+@@ -867,9 +916,9 @@
+             LBOTcnv=LBOT
+             LTOPcnv=LTOP
+             DO L=LMH,KTS,-1
+-              CPEcnv(L)=CPE(L)
+-              DTVcnv(L)=DTV(L)
+-              THEScnv(L)=THES(L)
++              WS_CPECNV(IS,L)=WS_CPE(IS,L)
++              WS_DTVCNV(IS,L)=WS_DTV(IS,L)
++              WS_THESCNV(IS,L)=WS_THES(IS,L)
+             ENDDO
+           ENDIF    ! End IF(CAPE > CAPEcnv) THEN
+ !
+@@ -888,13 +937,13 @@
+         THBT=THBTcnv
+         LBOT=LBOTcnv
+         LTOP=LTOPcnv
+-        PBOT=PRSMID(LBOT)
+-        PTOP=PRSMID(LTOP)
++        PBOT=WS_PCOL(IS,LBOT)
++        PTOP=WS_PCOL(IS,LTOP)
+ !
+         DO L=LMH,KTS,-1
+-          CPE(L)=CPEcnv(L)
+-          DTV(L)=DTVcnv(L)
+-          THES(L)=THEScnv(L)
++          WS_CPE(IS,L)=WS_CPECNV(IS,L)
++          WS_DTV(IS,L)=WS_DTVCNV(IS,L)
++          WS_THES(IS,L)=WS_THESCNV(IS,L)
+         ENDDO
+ !
+       ENDIF
+@@ -906,7 +955,7 @@
+       IF(PTOP>PBOT-PNO.OR.LTOP>LBOT-2.OR.CAPEcnv<=0.)THEN
+         LBOT=0
+         LTOP=KTE
+-        PBOT=PRSMID(LMH)
++        PBOT=WS_PCOL(IS,LMH)
+         PTOP=PBOT
+         CLDEFI=AVGEFI*SM+STEFI*(1.-SM)
+ !       CLDEFI=(EFIMN-0.2)*SM+(1.+0.2)*(1.-SM)
+@@ -953,63 +1002,63 @@
+ !***  REFERENCE TEMPERATURE PROFILE.
+ !***
+       DO L=KTS,LMH
+-        DIFT  (L)=0.
+-        DIFQ  (L)=0.
+-        TKL      =T(L)
+-        TK    (L)=TKL
+-        TREFK (L)=TKL
+-        QKL      =Q(L)
+-        QK    (L)=QKL
+-        QREFK (L)=QKL
+-        PKL      =PRSMID(L)
+-        PK    (L)=PKL
+-        PSK   (L)=PKL
+-        APEKL    =APE(L)
+-        APEK  (L)=APEKL
++        WS_DIFT  (IS,L)=0.
++        WS_DIFQ  (IS,L)=0.
++        TKL      =WS_TCOL(IS,L)
++        WS_TK    (IS,L)=TKL
++        WS_TREFK (IS,L)=TKL
++        QKL      =WS_QCOL(IS,L)
++        WS_QK    (IS,L)=QKL
++        WS_QREFK (IS,L)=QKL
++        PKL      =WS_PCOL(IS,L)
++        WS_PK    (IS,L)=PKL
++        WS_PSK   (IS,L)=PKL
++        APEKL    =WS_APE(IS,L)
++        WS_APEK  (IS,L)=APEKL
+ !
+ !--- Calculate temperature along moist adiabat (TREF)
+ !
+         IF(PKL<PLQ)THEN
+           CALL TTBLEX(ITB,JTB,PL,PKL,RDP,RDTHE                          &
+-     &               ,STHE,THE0,THES(L),TTBL,TREF(L))
++     &               ,STHE,THE0,WS_THES(IS,L),TTBL,WS_TREF(IS,L))
+         ELSE
+           CALL TTBLEX(ITBQ,JTBQ,PLQ,PKL,RDPQ,RDTHEQ                     &
+-     &               ,STHEQ,THE0Q,THES(L),TTBLQ,TREF(L))
++     &               ,STHEQ,THE0Q,WS_THES(IS,L),TTBLQ,WS_TREF(IS,L))
+         ENDIF
+-        THERK (L)=TREF(L)*APEKL
++        WS_THERK (IS,L)=WS_TREF(IS,L)*APEKL
+       ENDDO
+ !
+ !------------DEEP CONVECTION REFERENCE TEMPERATURE PROFILE------------
+ !
+       LTP1=LTOP+1
+       LBM1=LB-1
+-      PKB=PK(LB)
+-      PKT=PK(LTOP)
++      PKB=WS_PK(IS,LB)
++      PKT=WS_PK(IS,LTOP)
+       STABDL=(EFI-EFIMN)*SLOPST+STABDS
+ !
+ !------------TEMPERATURE REFERENCE PROFILE BELOW FREEZING LEVEL-------
+ !
+-      EL(LB) = ELWV    
++      WS_EL(IS,LB) = ELWV    
+       L0=LB
+-      PK0=PK(LB)
+-      TREFKX=TREFK(LB)
+-      THERKX=THERK(LB)
+-      APEKXX=APEK(LB)
+-      THERKY=THERK(LBM1)
+-      APEKXY=APEK(LBM1)
++      PK0=WS_PK(IS,LB)
++      TREFKX=WS_TREFK(IS,LB)
++      THERKX=WS_THERK(IS,LB)
++      APEKXX=WS_APEK(IS,LB)
++      THERKY=WS_THERK(IS,LBM1)
++      APEKXY=WS_APEK(IS,LBM1)
+ !
+       DO L=LBM1,LTOP,-1
+-        IF(T(L+1)<TFRZ)GO TO 430
++        IF(WS_TCOL(IS,L+1)<TFRZ)GO TO 430
+         TREFKX=((THERKY-THERKX)*STABDL                                  &
+      &          +TREFKX*APEKXX)/APEKXY
+-        TREFK(L)=TREFKX
+-        EL(L)=ELWV
++        WS_TREFK(IS,L)=TREFKX
++        WS_EL(IS,L)=ELWV
+         APEKXX=APEKXY
+         THERKX=THERKY
+-        APEKXY=APEK(L-1)
+-        THERKY=THERK(L-1)
++        APEKXY=WS_APEK(IS,L-1)
++        THERKY=WS_THERK(IS,L-1)
+         L0=L
+-        PK0=PK(L0)
++        PK0=WS_PK(IS,L0)
+       ENDDO
+ !
+ !--------------FREEZING LEVEL AT OR ABOVE THE CLOUD TOP-----------------
+@@ -1020,11 +1069,11 @@
+ !
+   430 L0M1=L0-1
+       RDP0T=1./(PK0-PKT)
+-      DTHEM=THERK(L0)-TREFK(L0)*APEK(L0)
++      DTHEM=WS_THERK(IS,L0)-WS_TREFK(IS,L0)*WS_APEK(IS,L0)
+ !
+       DO L=LTOP,L0M1
+-        TREFK(L)=(THERK(L)-(PK(L)-PKT)*DTHEM*RDP0T)/APEK(L)
+-        EL(L)=ELWV !ELIV
++        WS_TREFK(IS,L)=(WS_THERK(IS,L)-(WS_PK(IS,L)-PKT)*DTHEM*RDP0T)/WS_APEK(IS,L)
++        WS_EL(IS,L)=ELWV !ELIV
+       ENDDO
+ !
+ !-----------------------------------------------------------------------
+@@ -1079,28 +1128,28 @@
+ !***
+           IF(DEPWL>=DEPTH)THEN
+             IF(L<L0)THEN
+-              DSP=((PK0-PK(L))*DSPTK+(PK(L)-PKT)*DSP0K)/(PK0-PKT)
++              DSP=((PK0-WS_PK(IS,L))*DSPTK+(WS_PK(IS,L)-PKT)*DSP0K)/(PK0-PKT)
+             ELSE
+-              DSP=((PKB-PK(L))*DSP0K+(PK(L)-PK0)*DSPBK)/(PKB-PK0)
++              DSP=((PKB-WS_PK(IS,L))*DSP0K+(WS_PK(IS,L)-PK0)*DSPBK)/(PKB-PK0)
+             ENDIF
+           ELSE
+             DSP=DSP0K
+             IF(L<L0)THEN
+-              DSP=((PK0-PK(L))*DSPTK+(PK(L)-PKT)*DSP0K)/(PK0-PKT)
++              DSP=((PK0-WS_PK(IS,L))*DSPTK+(WS_PK(IS,L)-PKT)*DSP0K)/(PK0-PKT)
+             ENDIF
+           ENDIF
+ !***
+ !***  HUMIDITY PROFILE
+ !***
+-          PSK(L)=PK(L)+DSP
+-          APESK(L)=(1.E5/PSK(L))**CAPA
++          WS_PSK(IS,L)=WS_PK(IS,L)+DSP
++          WS_APESK(IS,L)=(1.E5/WS_PSK(IS,L))**CAPA
+ 
+-          IF(PK(L)>PQM)THEN
+-            THSK(L)=TREFK(L)*APEK(L)
+-            QREFK(L)=PQ0/PSK(L)*EXP(A2*(THSK(L)-A3*APESK(L))            &
+-     &                                /(THSK(L)-A4*APESK(L)))
++          IF(WS_PK(IS,L)>PQM)THEN
++            WS_THSK(IS,L)=WS_TREFK(IS,L)*WS_APEK(IS,L)
++            WS_QREFK(IS,L)=PQ0/WS_PSK(IS,L)*EXP(A2*(WS_THSK(IS,L)-A3*WS_APESK(IS,L))            &
++     &                                /(WS_THSK(IS,L)-A4*WS_APESK(IS,L)))
+           ELSE
+-            QREFK(L)=QK(L)
++            WS_QREFK(IS,L)=WS_QK(IS,L)
+           ENDIF
+ !
+         ENDDO
+@@ -1116,29 +1165,29 @@
+           DHDT =0.
+ !
+           DO L=LTOP,LB
+-            SUMDE=((TK(L)-TREFK(L))*CP+(QK(L)-QREFK(L))*EL(L))*DPRS(L)  &
++            SUMDE=((WS_TK(IS,L)-WS_TREFK(IS,L))*CP+(WS_QK(IS,L)-WS_QREFK(IS,L))*WS_EL(IS,L))*WS_DPCOL(IS,L)  &
+      &            +SUMDE
+-            DHDT=(QREFK(L)*A23M4L/((TREFK(L)*APEK(L)/APESK(L))-A4)**2+CP)*DPRS(L) &
++            DHDT=(WS_QREFK(IS,L)*A23M4L/((WS_TREFK(IS,L)*WS_APEK(IS,L)/WS_APESK(IS,L))-A4)**2+CP)*WS_DPCOL(IS,L) &
+      &            +DHDT
+-            SUMDP=SUMDP+DPRS(L)
++            SUMDP=SUMDP+WS_DPCOL(IS,L)
+           ENDDO
+ !
+-          HCORR=SUMDE/(SUMDP-DPRS(LTOP))
+-          DHDT=DHDT/(SUMDP-DPRS(LTOP))
++          HCORR=SUMDE/(SUMDP-WS_DPCOL(IS,LTOP))
++          DHDT=DHDT/(SUMDP-WS_DPCOL(IS,LTOP))
+           LCOR=LTOP+1
+ !***
+ !***  FIND LQM
+ !***
+           LQM=1
+           DO L=KTS,LB
+-            IF(PK(L)<=PQM)LQM=L
++            IF(WS_PK(IS,L)<=PQM)LQM=L
+           ENDDO
+ !***
+ !***  ABOVE LQM CORRECT TEMPERATURE ONLY
+ !***
+           IF(LCOR<=LQM)THEN
+             DO L=LCOR,LQM
+-              TREFK(L)=TREFK(L)+HCORR*RCP
++              WS_TREFK(IS,L)=WS_TREFK(IS,L)+HCORR*RCP
+             ENDDO
+             LCOR=LQM+1
+           ENDIF
+@@ -1146,10 +1195,10 @@
+ !***  BELOW LQM CORRECT BOTH TEMPERATURE AND MOISTURE
+ !***
+           DO L=LCOR,LB
+-            TREFK(L)=HCORR/DHDT+TREFK(L)
+-            THSKL=TREFK(L)*APEK(L)
+-            QREFK(L)=PQ0/PSK(L)*EXP(A2*(THSKL-A3*APESK(L))              &
+-     &                                /(THSKL-A4*APESK(L)))
++            WS_TREFK(IS,L)=HCORR/DHDT+WS_TREFK(IS,L)
++            THSKL=WS_TREFK(IS,L)*WS_APEK(IS,L)
++            WS_QREFK(IS,L)=PQ0/WS_PSK(IS,L)*EXP(A2*(THSKL-A3*WS_APESK(IS,L))              &
++     &                                /(THSKL-A4*WS_APESK(IS,L)))
+           ENDDO
+ !
+         ENDDO  enthalpy_conservation
+@@ -1166,19 +1215,19 @@
+         DST=0.
+ !
+         DO L=LTOP,LB
+-          TKL=TK(L)
+-          DIFTL=(TREFK(L)-TKL  )*TAUK
+-          DIFQL=(QREFK(L)-QK(L))*TAUK
++          TKL=WS_TK(IS,L)
++          DIFTL=(WS_TREFK(IS,L)-TKL  )*TAUK
++          DIFQL=(WS_QREFK(IS,L)-WS_QK(IS,L))*TAUK
+           AVRGTL=(TKL+TKL+DIFTL)
+-          DPOT=DPRS(L)/AVRGTL
++          DPOT=WS_DPCOL(IS,L)/AVRGTL
+           DST=DIFTL*DPOT+DST
+-          DSQ=DIFQL*EL(L)*DPOT+DSQ
+-          AVRGT=AVRGTL*DPRS(L)+AVRGT
+-          PRECK=DIFTL*DPRS(L)+PRECK
+-          PDQD=(QK(L)-QREFK(L))*DPRS(L)+PDQD
+-          PRWD=QK(L)*DPRS(L)+PRWD
+-          DIFT(L)=DIFTL
+-          DIFQ(L)=DIFQL
++          DSQ=DIFQL*WS_EL(IS,L)*DPOT+DSQ
++          AVRGT=AVRGTL*WS_DPCOL(IS,L)+AVRGT
++          PRECK=DIFTL*WS_DPCOL(IS,L)+PRECK
++          PDQD=(WS_QK(IS,L)-WS_QREFK(IS,L))*WS_DPCOL(IS,L)+PDQD
++          PRWD=WS_QK(IS,L)*WS_DPCOL(IS,L)+PRWD
++          WS_DIFT(IS,L)=DIFTL
++          WS_DIFQ(IS,L)=DIFQL
+         ENDDO
+ !
+         DST=(DST+DST)*CP
+@@ -1219,8 +1268,8 @@
+         DQCOLMIN=(CRMN*TREL)/(FEFI*86400.)
+ !
+         DO L=LTOP,LB
+-          DTDT(L)=DIFT(L)*FEFI*RDTCNVC
+-          DQDT(L)=DIFQ(L)*FEFI*RDTCNVC
++          WS_DTDT(IS,L)=WS_DIFT(IS,L)*FEFI*RDTCNVC
++          WS_DQDT(IS,L)=WS_DIFQ(IS,L)*FEFI*RDTCNVC
+         ENDDO
+ !
+       ELSE
+@@ -1251,12 +1300,12 @@
+ !        PBTK=PK(LBOT)
+ !        DEPMIN=PSH*PSFC*RSFCP
+ !        PTPK=PBTK-DEPMIN
+-        PTPK=MAX(PSHU, PK(LBOT)-DEPMIN)
++        PTPK=MAX(PSHU, WS_PK(IS,LBOT)-DEPMIN)
+ !***
+ !***  CLOUD TOP IS THE LEVEL JUST BELOW PBTK-PSH or JUST BELOW PSHU
+ !***
+         DO L=KTS,LMH
+-          IF(PK(L)<=PTPK)LTOP=L+1
++          IF(WS_PK(IS,L)<=PTPK)LTOP=L+1
+         ENDDO
+ !
+ !        PTPK=PK(LTOP)
+@@ -1311,7 +1360,7 @@
+ !
+         LTP1=LBOT
+         DO L=LBOT-1,LTOP,-1
+-          IF (DTV(L) > 0.) THEN
++          IF (WS_DTV(IS,L) > 0.) THEN
+             LTP1=L
+           ELSE
+             EXIT
+@@ -1325,7 +1374,7 @@
+ !
+ !-- End: Buoyancy check (24 Aug 2006)
+ !
+-        PTOP=PK(LTOP)
++        PTOP=WS_PK(IS,LTOP)
+         SHALLOW=.TRUE.
+         DEEP=.FALSE.
+ !
+@@ -1358,11 +1407,6 @@
+ !***********************************************************************
+ !-----------------------------------------------------------------------
+ !***  Begin debugging convection
+-      IF(PRINT_DIAG)THEN
+-        WRITE(6,"(a,2i3,L2,3e12.4)")  &
+-             '{cu2a lbot,ltop,shallow,pbot,ptop,depmin = ' &
+-             ,lbot,ltop,shallow,pbot,ptop,depmin
+-      ENDIF
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+ !
+@@ -1376,22 +1420,22 @@
+ !SCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCSCS
+ !-----------------------------------------------------------------------
+       DO L=KTS,LMH
+-        TKL      =T(L)
+-        TK   (L) =TKL
+-        TREFK(L) =TKL
+-        QKL      =Q(L)
+-        QK   (L) =QKL
+-        QREFK(L) =QKL
+-        PKL      =PRSMID(L)
+-        PK   (L) =PKL
+-        QSATK(L) =PQ0/PK(L)*EXP(A2*(TK(L)-A3)/(TK(L)-A4))
+-        APEKL    =APE(L)
+-        APEK (L) =APEKL
++        TKL      =WS_TCOL(IS,L)
++        WS_TK   (IS,L) =TKL
++        WS_TREFK(IS,L) =TKL
++        QKL      =WS_QCOL(IS,L)
++        WS_QK   (IS,L) =QKL
++        WS_QREFK(IS,L) =QKL
++        PKL      =WS_PCOL(IS,L)
++        WS_PK   (IS,L) =PKL
++        WS_QSATK(IS,L) =PQ0/WS_PK(IS,L)*EXP(A2*(WS_TK(IS,L)-A3)/(WS_TK(IS,L)-A4))
++        APEKL    =WS_APE(IS,L)
++        WS_APEK (IS,L) =APEKL
+         THVMKL   =TKL*APEKL*(QKL*D608+1.)
+-        THVREF(L)=THVMKL
++        WS_THVREF(IS,L)=THVMKL
+ !
+ !        IF(TKL>=TFRZ)THEN
+-          EL(L)=ELWV
++          WS_EL(IS,L)=ELWV
+ !        ELSE
+ !          EL(L)=ELIV
+ !        ENDIF
+@@ -1402,30 +1446,30 @@
+ !   RHSHmax=RH at cloud base associated with a DSP of PONE
+ !-----------------------------------------------------------------------
+ !
+-      TLEV2=T(LBOT)*((PK(LBOT)-PONE)/PK(LBOT))**CAPA
+-      QSAT1=PQ0/PK(LBOT)*EXP(A2*(T(LBOT)-A3)/(TK(LBOT)-A4))
+-      QSAT2=PQ0/(PK(LBOT)-PONE)*EXP(A2*(TLEV2-A3)/(TLEV2-A4))
++      TLEV2=WS_TCOL(IS,LBOT)*((WS_PK(IS,LBOT)-PONE)/WS_PK(IS,LBOT))**CAPA
++      QSAT1=PQ0/WS_PK(IS,LBOT)*EXP(A2*(WS_TCOL(IS,LBOT)-A3)/(WS_TK(IS,LBOT)-A4))
++      QSAT2=PQ0/(WS_PK(IS,LBOT)-PONE)*EXP(A2*(TLEV2-A3)/(TLEV2-A4))
+       RHSHmax=QSAT2/QSAT1
+       SUMDP=0.
+       RHAVG=0.
+ !
+       DO L=LBOT,LTOP,-1
+-        RHAVG=RHAVG+DPRS(L)*QK(L)/QSATK(L)
+-        SUMDP=SUMDP+DPRS(L)
++        RHAVG=RHAVG+WS_DPCOL(IS,L)*WS_QK(IS,L)/WS_QSATK(IS,L)
++        SUMDP=SUMDP+WS_DPCOL(IS,L)
+       ENDDO
+ !
+       IF (RHAVG/SUMDP > RHSHmax) THEN
+         LTSH=LTOP
+         DO L=LTOP-1,KTS,-1
+-          RHAVG=RHAVG+DPRS(L)*QK(L)/QSATK(L)
+-          SUMDP=SUMDP+DPRS(L)
+-          IF (CPE(L) > 0.) THEN
++          RHAVG=RHAVG+WS_DPCOL(IS,L)*WS_QK(IS,L)/WS_QSATK(IS,L)
++          SUMDP=SUMDP+WS_DPCOL(IS,L)
++          IF (WS_CPE(IS,L) > 0.) THEN
+             LTSH=L
+           ELSE
+             EXIT
+           ENDIF
+           IF (RHAVG/SUMDP <= RHSHmax) EXIT
+-          IF (PK(L) <= PSHU) EXIT
++          IF (WS_PK(IS,L) <= PSHU) EXIT
+         ENDDO
+         LTOP=LTSH
+       ENDIF
+@@ -1439,10 +1483,6 @@
+       DEPTH=PBOT-PTOP
+ !-----------------------------------------------------------------------
+ !***  Begin debugging convection
+-      IF(PRINT_DIAG)THEN
+-        WRITE(6,"(a,4e12.4)") '{cu2b PBOT,PTOP,DEPTH,DEPMIN= ' &
+-             ,PBOT,PTOP,DEPTH,DEPMIN
+-      ENDIF
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+ !
+@@ -1460,7 +1500,7 @@
+ !
+ !--------------SCALING POTENTIAL TEMPERATURE & TABLE INDEX AT TOP-------
+ !
+-      THTPK=T(LTP1)*APE(LTP1)
++      THTPK=WS_TCOL(IS,LTP1)*WS_APE(IS,LTP1)
+ !
+       TTHK=(THTPK-THL)*RDTH
+       QQK =TTHK-AINT(TTHK)
+@@ -1489,7 +1529,7 @@
+       SQK=(SQS10K-SQS00K)*QQK+SQS00K
+ !
+ !     TQK=(Q(LTOP)-BQK)/SQK*RDQ
+-      TQK=(Q(LTP1)-BQK)/SQK*RDQ
++      TQK=(WS_QCOL(IS,LTP1)-BQK)/SQK*RDQ
+ !
+       PPK=TQK-AINT(TQK)
+       IQ =INT(TQK)+1
+@@ -1519,23 +1559,23 @@
+ !
+       SMIX=(THTPK-THBT)/DPMIX*STABS
+ !
+-      TREFKX=TREFK(LBOT+1)
+-      PKXXXX=PK(LBOT+1)
+-      PKXXXY=PK(LBOT)
+-      APEKXX=APEK(LBOT+1)
+-      APEKXY=APEK(LBOT)
++      TREFKX=WS_TREFK(IS,LBOT+1)
++      PKXXXX=WS_PK(IS,LBOT+1)
++      PKXXXY=WS_PK(IS,LBOT)
++      APEKXX=WS_APEK(IS,LBOT+1)
++      APEKXY=WS_APEK(IS,LBOT)
+ !
+       LMID=.5*(LBOT+LTOP)
+ !
+       DO L=LBOT,LTOP,-1
+         TREFKX=((PKXXXY-PKXXXX)*SMIX                                    &
+      &          +TREFKX*APEKXX)/APEKXY
+-        TREFK(L)=TREFKX
+-        IF(L<=LMID) TREFK(L)=MAX(TREFK(L), TK(L)+DTSHAL)
++        WS_TREFK(IS,L)=TREFKX
++        IF(L<=LMID) WS_TREFK(IS,L)=MAX(WS_TREFK(IS,L), WS_TK(IS,L)+DTSHAL)
+         APEKXX=APEKXY
+         PKXXXX=PKXXXY
+-        APEKXY=APEK(L-1)
+-        PKXXXY=PK(L-1)
++        APEKXY=WS_APEK(IS,L-1)
++        PKXXXY=WS_PK(IS,L-1)
+       ENDDO
+ !
+ !----------------TEMPERATURE REFERENCE PROFILE CORRECTION---------------
+@@ -1544,19 +1584,19 @@
+       SUMDP=0.
+ !
+       DO L=LTOP,LBOT
+-        SUMDT=(TK(L)-TREFK(L))*DPRS(L)+SUMDT
+-        SUMDP=SUMDP+DPRS(L)
++        SUMDT=(WS_TK(IS,L)-WS_TREFK(IS,L))*WS_DPCOL(IS,L)+SUMDT
++        SUMDP=SUMDP+WS_DPCOL(IS,L)
+       ENDDO
+ !
+       RDPSUM=1./SUMDP
+-      FPK(LBOT)=TREFK(LBOT)
++      WS_FPK(IS,LBOT)=WS_TREFK(IS,LBOT)
+ !
+       TCORR=SUMDT*RDPSUM
+ !
+       DO L=LTOP,LBOT
+-        TRFKL   =TREFK(L)+TCORR
+-        TREFK(L)=TRFKL
+-        FPK  (L)=TRFKL
++        TRFKL   =WS_TREFK(IS,L)+TCORR
++        WS_TREFK(IS,L)=TRFKL
++        WS_FPK  (IS,L)=TRFKL
+       ENDDO
+ !
+ !----------------HUMIDITY PROFILE EQUATIONS-----------------------------
+@@ -1567,17 +1607,17 @@
+       QOTSUM=0.
+       OTSUM =0.
+       DST   =0.
+-      FPTK  =FPK(LTOP)
++      FPTK  =WS_FPK(IS,LTOP)
+ !
+       DO L=LTOP,LBOT
+-        DPKL  =FPK(L)-FPTK
+-        PSUM  =DPKL *DPRS(L)+PSUM
+-        QSUM  =QK(L)*DPRS(L)+QSUM
+-        RTBAR =2./(TREFK(L)+TK(L))
+-        OTSUM =DPRS(L)*RTBAR+OTSUM
+-        POTSUM=DPKL    *RTBAR*DPRS(L)+POTSUM
+-        QOTSUM=QK(L)   *RTBAR*DPRS(L)+QOTSUM
+-        DST   =(TREFK(L)-TK(L))*RTBAR*DPRS(L)/EL(L)+DST
++        DPKL  =WS_FPK(IS,L)-FPTK
++        PSUM  =DPKL *WS_DPCOL(IS,L)+PSUM
++        QSUM  =WS_QK(IS,L)*WS_DPCOL(IS,L)+QSUM
++        RTBAR =2./(WS_TREFK(IS,L)+WS_TK(IS,L))
++        OTSUM =WS_DPCOL(IS,L)*RTBAR+OTSUM
++        POTSUM=DPKL    *RTBAR*WS_DPCOL(IS,L)+POTSUM
++        QOTSUM=WS_QK(IS,L)   *RTBAR*WS_DPCOL(IS,L)+QOTSUM
++        DST   =(WS_TREFK(IS,L)-WS_TK(IS,L))*RTBAR*WS_DPCOL(IS,L)/WS_EL(IS,L)+DST
+       ENDDO
+ !
+       PSUM  =PSUM*RDPSUM
+@@ -1589,10 +1629,6 @@
+ !
+ !-----------------------------------------------------------------------
+ !***  Begin debugging convection
+-      IF(PRINT_DIAG)THEN
+-        WRITE(6,"(a,5e12.4)") '{cu2c DST,PSUM,QSUM,POTSUM,QOTSUM = ' &
+-             ,DST,PSUM,QSUM,POTSUM,QOTSUM
+-      ENDIF
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+ !
+@@ -1643,15 +1679,15 @@
+ !----------------HUMIDITY PROFILE---------------------------------------
+ !
+       DO L=LTOP,LBOT
+-        QRFKL=(FPK(L)-FPTK)*DQREF+QRFTP
++        QRFKL=(WS_FPK(IS,L)-FPTK)*DQREF+QRFTP
+ !
+ !***  TOO DRY CLOUDS NOT ALLOWED
+ !
+-        TNEW=(TREFK(L)-TK(L))*TAUKSC+TK(L)
+-        QSATK(L)=PQ0/PK(L)*EXP(A2*(TNEW-A3)/(TNEW-A4))
+-        QNEW=(QRFKL-QK(L))*TAUKSC+QK(L)
++        TNEW=(WS_TREFK(IS,L)-WS_TK(IS,L))*TAUKSC+WS_TK(IS,L)
++        WS_QSATK(IS,L)=PQ0/WS_PK(IS,L)*EXP(A2*(TNEW-A3)/(TNEW-A4))
++        QNEW=(QRFKL-WS_QK(IS,L))*TAUKSC+WS_QK(IS,L)
+ !
+-        IF(QNEW<QSATK(L)*RHLSC)THEN
++        IF(QNEW<WS_QSATK(IS,L)*RHLSC)THEN
+           LBOT=0
+ !!!!      LTOP=LBOT
+           LTOP=KTE
+@@ -1661,7 +1697,7 @@
+ !
+ !-------------TOO MOIST CLOUDS NOT ALLOWED------------------------------
+ !
+-        IF(QNEW>QSATK(L)*RHHSC)THEN
++        IF(QNEW>WS_QSATK(IS,L)*RHHSC)THEN
+           LBOT=0
+ !!!!      LTOP=LBOT
+           LTOP=KTE
+@@ -1670,8 +1706,8 @@
+         ENDIF
+ 
+ !
+-        THVREF(L)=TREFK(L)*APEK(L)*(QRFKL*D608+1.)
+-        QREFK(L)=QRFKL
++        WS_THVREF(IS,L)=WS_TREFK(IS,L)*WS_APEK(IS,L)*(QRFKL*D608+1.)
++        WS_QREFK(IS,L)=QRFKL
+       ENDDO
+ !
+ !------------------ ELIMINATE CLOUDS WITH BOTTOMS TOO DRY --------------
+@@ -1689,7 +1725,7 @@
+ !-------------- ELIMINATE IMPOSSIBLE SLOPES (BETTS,DTHETA/DQ)------------
+ !
+       DO L=LTOP,LBOT
+-        DTDP=(THVREF(L-1)-THVREF(L))/(PRSMID(L)-PRSMID(L-1))
++        DTDP=(WS_THVREF(IS,L-1)-WS_THVREF(IS,L))/(WS_PCOL(IS,L)-WS_PCOL(IS,L-1))
+ !
+         IF(DTDP<EPSDT)THEN
+           LBOT=0
+@@ -1705,18 +1741,12 @@
+ !-----------------------------------------------------------------------
+ !
+       DO L=LTOP,LBOT
+-        DTDT(L)=(TREFK(L)-TK(L))*TAUKSC*RDTCNVC
+-        DQDT(L)=(QREFK(L)-QK(L))*TAUKSC*RDTCNVC
++        WS_DTDT(IS,L)=(WS_TREFK(IS,L)-WS_TK(IS,L))*TAUKSC*RDTCNVC
++        WS_DQDT(IS,L)=(WS_QREFK(IS,L)-WS_QK(IS,L))*TAUKSC*RDTCNVC
+       ENDDO
+ !
+ !-----------------------------------------------------------------------
+ !***  Begin debugging convection
+-      IF(PRINT_DIAG)THEN
+-        DO L=LBOT,LTOP,-1
+-          WRITE(6,"(a,i3,4e12.4)") '{cu2 KFLIP,DT,DTDT,DQ,DQDT = ' &
+-               ,KTE+1-L,TREFK(L)-TK(L),DTDT(L),QREFK(L)-QK(L),DQDT(L)
+-        ENDDO
+-      ENDIF
+ !***  End debugging convection
+ !-----------------------------------------------------------------------
+ !
+@@ -1734,6 +1764,7 @@
+                            SUBROUTINE TTBLEX                            &
+      & (ITBX,JTBX,PLX,PRSMID,RDPX,RDTHEX,STHE                           &
+      & ,THE0,THESP,TTBL,TREF)
++!$acc routine seq
+ !-----------------------------------------------------------------------
+ !     ******************************************************************
+ !     *                                                                *
+@@ -2074,6 +2105,7 @@
+ !-----------------------------------------------------------------------
+   300 CONTINUE
+ !-----------------------------------------------------------------------
++!$acc update device(STHE,THE0,QS0,SQS,STHEQ,THE0Q,PTBL,TTBL,TTBLQ)
+       END SUBROUTINE BMJINIT
+ !-----------------------------------------------------------------------
+ !XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX

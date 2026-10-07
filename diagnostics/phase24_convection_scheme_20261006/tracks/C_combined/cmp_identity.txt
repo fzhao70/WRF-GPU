@@ -1,0 +1,9 @@
+7733967/kf_base vs kf_comb GATE PASS
+kf_comb vs kf_comb_rep GATE PASS
+7733967/bmj_base vs bmj_comb GATE PASS
+bmj_comb vs bmj_comb_rep GATE PASS
+7735049/kf_moist_ocean_port vs kf_moist_ocean_comb GATE FAIL
+7735049/kf_moist_coast_port vs kf_moist_coast_comb GATE FAIL
+kf_moist_coast_comb vs kf_moist_coast_comb_rep GATE PASS
+bmj_moist_coast_trk vs bmj_moist_coast_comb GATE PASS
+bmj_moist_coast_comb vs bmj_moist_coast_comb_rep GATE PASS

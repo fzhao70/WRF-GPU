@@ -1,0 +1,21 @@
+5464c5464
+<       !$acc wait(1)
+---
+>       !$acc parallel loop collapse(3) async(1)
+5475a5476
+>          !$acc parallel loop collapse(3) async(1)
+5485a5487
+>          !$acc parallel loop collapse(3) async(1)
+5495a5498
+>          !$acc parallel loop collapse(3) async(1)
+5505a5509
+>          !$acc parallel loop collapse(3) async(1)
+5515a5520
+>          !$acc parallel loop collapse(3) async(1)
+5524a5530,5531
+>       !$acc wait(1)
+> 
+6218a6226
+>       !$acc parallel loop collapse(3) async(1)
+6225a6234
+>       !$acc wait(1)
