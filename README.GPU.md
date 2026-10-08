@@ -7,7 +7,7 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `0db34dbe` (installed 2026-10-07, build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `87a91a8f` (installed 2026-10-07, build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
@@ -28,6 +28,26 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 26: Thompson microphysics on the GPU (2026-10-07)
+
+Thompson (`mp_physics = 8`) ran on the CPU side of the GPU build (0 OpenACC lines in `phys/module_mp_thompson.F`).
+`mp_gt_driver` now runs one device kernel over columns (batches of 32768) calling `mp_thompson`, `calc_effectRad`
+and 11 helpers as `routine seq`, with a slot-first persistent scratch pool (193 column arrays), the lookup tables and
+constants `declare create` + one `update device`, device I/O removed and zero device malloc. Arithmetic is unchanged
+(pure renaming, checked by `tracks/THOMPSON/tools/subst_check.py`). Aerosol-aware (`mp_physics = 28`), hail-aware
+(`38`) and `do_radar_ref = 1` history steps keep the host loop (`diagnostics/phase26_thompson_mp_20261007/`).
+
+| mean s/step | Thompson on the CPU side (`0db34dbe`) | ported | change |
+| --- | ---: | ---: | ---: |
+| 5 km 4 A100 ocean (install A/B, job 7755186) | 0.8139 / 0.8560 | 0.0767 / 0.0767 | -90.8% |
+| 5 km 4 A100 coast, wet inputs (track, 7752216) | 1.3501 / 1.4141 | 0.0768 / 0.0771 | -94.4% |
+| 1 km 8 A100 ocean (track, 7752217) | 5.4407 / 5.3649 | 0.2845 / 0.2838 | -94.8% |
+
+WSM6 on the same 5 km ocean case: 0.0632. Identity: production inputs are dry and Thompson returns early in every
+column; there the port is byte identical to the CPU-side scheme. Supersaturated test inputs
+(`tracks/THOMPSON/wet/`) activate every species; the port repeats byte identical and differs from the CPU-side scheme
+by 1 ULP and more (device vs host `exp`/`log`/`**`, FMA), gated GPU vs GPU (user 2026-10-07).
 
 ### Phase 25: Noah LSM host loops (2026-10-07)
 

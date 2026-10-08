@@ -2124,3 +2124,14 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 **Records.** `diagnostics/phase25_noahlsm_opt_20261006/README.md`; `diagnostics/phase25_noahlsm_opt_20261006/tracks/*/RESULT.md`; `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`
 <!-- src: diagnostics/phase25_noahlsm_opt_20261006/tracks/H_host/RESULT.md; diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md -->
+
+### 2026-10-07: Phase 26 Thompson microphysics port and production `87a91a8f`
+
+**What.** Thompson (`mp_physics = 8`) moved from the CPU side of the GPU build to the GPU: `mp_gt_driver` runs one device kernel over columns (batches of 32768) calling `mp_thompson`, `calc_effectRad` and 11 helpers as `routine seq`; slot-first persistent scratch (193 column arrays), lookup tables and constants on the device, device I/O removed, zero device malloc. Arithmetic unchanged (pure renaming, checked by a substitution checker). `mp_physics = 28`/`38` and `do_radar_ref = 1` history steps keep the host loop.
+
+**Why.** Thompson is a common microphysics choice; on the CPU side it made the 5 km step about 13x slower than WSM6 (0.81 vs 0.063 s).
+
+**Result.** 5 km ocean 4 A100: 0.835 -> 0.0767 s/step (-90.8%); 5 km coast with supersaturated inputs -94.4%; 1 km ocean 8 A100 5.40 -> 0.284 (-94.8%). The production inputs are dry (Thompson returns early in every column); there the port is byte identical to the CPU-side scheme. With supersaturated test inputs every species is active, the port repeats byte identical, and GPU vs CPU differs by 1 ULP and more (device vs host math library, FMA); gated GPU vs GPU (user 2026-10-07). Installed `87a91a8f`: byte identical to `0db34dbe` with `mp_physics = 6` (5 km 4 cases, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37), speed unchanged; Thompson runs byte identical to the tested b51ea44d. Thompson still costs +21% (5 km) / +42% (1 km) per step over WSM6 (not analysed).
+
+**Records.** `diagnostics/phase26_thompson_mp_20261007/README.md`; `diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/RESULT.md`; `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`
+<!-- src: diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/RESULT.md; diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md -->

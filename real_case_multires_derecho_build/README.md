@@ -9,11 +9,11 @@ binary and every run script checks it before launching.
 
 | item | value |
 | --- | --- |
-| binary | `wrf.exe` `0db34dbe` (installed 2026-10-07, build job 7747348), `real.exe` `e12caa0f` |
-| what is in it | `a51ed82d` + phase 25 Noah LSM host loops (`a51ed82d` = `46b9c755` + phase 24 KF-Eta/BMJ on the GPU); see [README_Current_States.md](../README_Current_States.md) |
-| source tree | `build/WRFV4.8.0` (per-file hashes of the last two installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`) |
-| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `a51ed82d`) |
-| install record | `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md` |
+| binary | `wrf.exe` `87a91a8f` (installed 2026-10-07, build job 7755179), `real.exe` `ffa53d1e` |
+| what is in it | `0db34dbe` + phase 26 Thompson (`mp_physics=8`) on the GPU (`0db34dbe` = `a51ed82d` + phase 25 Noah LSM host loops); see [README_Current_States.md](../README_Current_States.md) |
+| source tree | `build/WRFV4.8.0` (per-file hashes of the last two installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`) |
+| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `0db34dbe`) |
+| install record | `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md` |
 
 ## What is in this folder
 
@@ -36,7 +36,7 @@ Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash
 
 ## How a new production binary is installed
 
-The procedure used for `806196dd`, `46b9c755`, `a51ed82d` and `0db34dbe`:
+The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe` and `87a91a8f`:
 
 1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
 2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in

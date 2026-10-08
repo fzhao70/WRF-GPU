@@ -1,0 +1,4 @@
+phase 26 install (2026-10-07, user-approved): production tree = 0db34dbe tree (kept as build.0db34dbe) + 1 file from diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/tree (tested binary b51ea44d on 0db34dbe sources)
+repo: branch phase26_thompson_mp, commit 5015d15c5
+path                                               sha256_before    sha256_after    
+phys/module_mp_thompson.F                          fabf19e2a9073cff 64da01143200d6da

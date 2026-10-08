@@ -1,0 +1,4 @@
+thom_ocean_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+thom_coast_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+thom_wet_ocean_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/wet/ocean/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+thom_wet_coast_new | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/wet/coast/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
