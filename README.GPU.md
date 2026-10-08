@@ -7,7 +7,7 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `87a91a8f` (installed 2026-10-07, build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `78e0a820` (installed 2026-10-08, build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
@@ -28,6 +28,29 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 27: Tiedtke cumulus on the GPU (2026-10-08)
+
+Tiedtke (`cu_physics = 6`) ran on the CPU side of the GPU build (0 OpenACC lines in `phys/module_cu_tiedtke.F`).
+The port runs one column per GPU thread: 20 routines `routine seq`, horizontal loops removed, bodies unchanged,
+slot-first persistent scratch pool (123 arrays, about 15 KB per column), one batch per tile with async kernels and one
+wait, zero device malloc. The one result-changing row coupling of the IFS-style code (`cumastr_new`: the second ascent
+runs for every column of a j-row if any column convects) is reproduced by a row `any(ldcum)` reduction between
+kernels. Profiling the residual cost gave three coupling fixes: the `phy_prep_part2` RQVFTEN decoupling loop (a host
+loop that dragged RQVFTEN to the CPU; KF-Eta and Tiedtke) on the device, the cumulus driver's `akpbl` loop (all
+schemes) and Tiedtke `pratec` copies on the device, and the phase 23 RK-stage batch (`t2_batch`) enabled for KF-Eta and
+Tiedtke (audit `diagnostics/phase27_tiedtke_20261007/tracks/TK_F1F3/AUDIT.md`).
+
+| mean s/step | Tiedtke on the CPU side (`87a91a8f`) | ported | change |
+| --- | ---: | ---: | ---: |
+| 5 km 4 A100 ocean (install A/B, job 7762845) | 0.2155 / 0.2216 | 0.0699 / 0.0702 | -67.9% |
+| 1 km 8 A100 ocean (track, jobs 7755819 / 7757851) | 1.2245 | 0.2159 | -82.4% |
+| KF-Eta 5 km 4 A100 ocean (track, 7757855; A = KF-Eta path of `87a91a8f`) | 0.0753 | 0.0693 | -8.0% |
+
+Tiedtke still costs +6.3 ms (5 km) / +16.6 ms (1 km) per step over `cu_physics = 0`. Identity: on the production
+(dry) inputs the port is byte identical to the CPU-side scheme; with moist and supersaturated test inputs Tiedtke fires,
+the port repeats byte identical and differs from the CPU-side scheme through device vs host `exp`/`log`/`tan` and FMA
+(port and CPU-side scheme replayed on the host without FMA differ in 0 columns); gated GPU vs GPU as in phase 26.
 
 ### Phase 26: Thompson microphysics on the GPU (2026-10-07)
 

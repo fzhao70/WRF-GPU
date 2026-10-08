@@ -34,7 +34,7 @@ nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the b
 
 #### Performance: GPU vs CPU  ####
 
-Production binary `87a91a8f` (2026-10-07; these cases measured on `46b9c755`; `87a91a8f` gives byte-identical output and is 0.5% faster at 1 km on 8 A100). Mean time per model step, radiation on, 20-minute window. GPU nodes
+Production binary `78e0a820` (2026-10-08; these cases measured on `46b9c755`; `78e0a820` gives byte-identical output and is 0.5% faster at 1 km on 8 A100). Mean time per model step, radiation on, 20-minute window. GPU nodes
 have 4 A100 40 GB each; the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
 Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
 
@@ -109,7 +109,8 @@ Measured memory and step times per GPU count, and the reasoning behind the V100/
 | Microphysics: Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
 | **Microphysics: Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path) | `phys/module_mp_thompson.F` |
 | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
-| **Cumulus: Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F` |
+| **Cumulus: Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` (since phase 27 KF-Eta also runs the RQVFTEN decoupling on the GPU and the RK-stage batch `t2_batch`: 5 km -8.0%) | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+| **Cumulus: Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
 | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
 | **Noah-MP LSM** | `sf_surface_physics = 4` | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–11); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
@@ -117,7 +118,8 @@ Measured memory and step times per GPU count, and the reasoning behind the V100/
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes); they run their CPU code under managed memory. Before phase 24, KF-Eta and BMJ on that path made the
-5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6).
+5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it
+about 3.4x slower (0.216 vs 0.063 s).
 
 **Submodules:** `phys/noahmp` and `phys/physics_mmm` are git submodules, so changes inside them are not stored
 in this repository and are lost on a submodule update. Apply and check the patches in `patches/` before every build.

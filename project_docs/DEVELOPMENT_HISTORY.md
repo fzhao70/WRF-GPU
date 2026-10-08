@@ -2135,3 +2135,14 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 **Records.** `diagnostics/phase26_thompson_mp_20261007/README.md`; `diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/RESULT.md`; `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`
 <!-- src: diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/RESULT.md; diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md -->
+
+### 2026-10-08: Phase 27 Tiedtke cumulus port and production `78e0a820`
+
+**What.** Tiedtke (`cu_physics = 6`) moved from the CPU side of the GPU build to the GPU: one column per thread, 20 routines `routine seq`, horizontal loops removed and bodies unchanged, slot-first persistent scratch pool (123 arrays, about 15 KB per column), one batch per tile with async kernels and one wait, zero device malloc. The only result-changing row coupling of the IFS-style code (`cumastr_new`: second ascent for every column of a j-row if any column convects; found with a host harness) is reproduced by a row `any(ldcum)` reduction between kernels. Profiling the residual cost added three coupling fixes: the `phy_prep_part2` RQVFTEN decoupling loop on the device (KF-Eta and Tiedtke), the cumulus driver's `akpbl` loop (all schemes) and Tiedtke `pratec` copies on the device, and the phase 23 RK-stage batch (`t2_batch`) enabled for KF-Eta and Tiedtke after an audit of the batched call tree.
+
+**Why.** Tiedtke is a common cumulus choice; on the CPU side it made the 5 km step about 3.4x slower than `cu_physics = 0` (0.216 vs 0.063 s).
+
+**Result.** 5 km ocean 4 A100: 0.2186 -> 0.0701 s/step (-67.9%, install A/B); 1 km ocean 8 A100 1.2245 -> 0.2159 (-82.4%, track); KF-Eta 5 km -8.0%. Tiedtke still costs +6.3 ms (5 km) / +16.6 ms (1 km) per step over `cu_physics = 0`. On the dry production inputs the port is byte identical to the CPU-side scheme; with moist and supersaturated test inputs it repeats byte identical and differs from the CPU-side scheme through device vs host `exp`/`log`/`tan` and FMA (both replayed on the host without FMA: 0 columns differ); gated GPU vs GPU. Installed `78e0a820`: byte identical to `87a91a8f` with `cu_physics = 0` (5 km 4 cases, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37), speed unchanged; Thompson runs byte identical to the phase 26 references; Tiedtke, KF-Eta and `cu_physics = 0` gate runs 13/13 byte identical to the tested 1b7ea5e9.
+
+**Records.** `diagnostics/phase27_tiedtke_20261007/README.md`; `diagnostics/phase27_tiedtke_20261007/tracks/*/RESULT.md`; `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`
+<!-- src: diagnostics/phase27_tiedtke_20261007/tracks/TK_C/RESULT.md; diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md -->
