@@ -1,0 +1,17 @@
+ocean port vs base
+GATE PASS
+coast port vs base
+GATE PASS
+ocean port rep
+GATE PASS
+coast port rep
+GATE PASS
+moist ocean port vs base
+GATE PASS
+moist coast port vs base
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=281 bytes_identical=False DIFFER: U ndiff=1692110 maxULP=1926353364; V ndiff=1688761 maxULP=1922168576; W ndiff=1877792 maxULP=1960362688; PH ndiff=1572731 maxULP=4595; T ndiff=857048 maxULP=51072; THM ndiff=835602 maxULP=15904; MU ndiff=28859 maxULP=2013368576; P ndiff=1335513 maxULP=2132879216; P_HYD ndiff=642471 maxULP=16; Q2 ndiff=18974 maxULP=37626; T2 ndiff=18323 maxULP=246; TH2 ndiff=18606 maxULP=248; PSFC ndiff=14552 maxULP=12; U10 ndiff=23489 maxULP=2480945; V10 ndiff=22876 maxULP=1386032; QVAPOR ndiff=1481406 maxULP=75669; QCLOUD ndiff=845 maxULP=761266176; QRAIN ndiff=1133 maxULP=295328250; QNRAIN ndiff=1447 maxULP=827813185; TSLB ndiff=428 maxULP=5; SMOIS ndiff=185 maxULP=8; SH2O ndiff=185 maxULP=8; SFROFF ndiff=153 maxULP=80000; GRDFLX ndiff=22738 maxULP=24334161; ACGRDFLX ndiff=21778 maxULP=939272; SSTSK ndiff=2 maxULP=2; TSK ndiff=15988 maxULP=505; CLDFRA ndiff=6 maxULP=579; SWDOWN ndiff=4590 maxULP=266; GLW ndiff=4956 maxULP=406; ACSWUPT ndiff=3051 maxULP=26; ACSWUPTC ndiff=3051 maxULP=8; ACSWDNT ndiff=6 maxULP=1; ACSWDNTC ndiff=6 maxULP=1; ACSWUPB ndiff=910 maxULP=21; ACSWUPBC ndiff=904 maxULP=21; ACSWDNB ndiff=1297 maxULP=25; ACSWDNBC ndiff=1297 maxULP=25; ACLWUPT ndiff=3273 maxULP=56; ACLWUPTC ndiff=3273 maxULP=28
+GATE FAIL
+moist ocean rep
+GATE PASS
+moist coast rep
+GATE PASS

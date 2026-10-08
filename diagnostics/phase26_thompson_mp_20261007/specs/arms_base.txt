@@ -1,0 +1,6 @@
+thom_ocean_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+thom_ocean_base_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+thom_coast_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+thom_coast_base_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+thom_moist_ocean_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase24_convection_scheme_20261006/tracks/KFETA/moist/ocean/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+thom_moist_coast_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase24_convection_scheme_20261006/tracks/KFETA/moist/coast/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |

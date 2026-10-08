@@ -1,0 +1,40 @@
+#!/bin/bash
+#PBS -N p26_prof
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l walltime=01:00:00
+#PBS -j oe
+# phase 26: nsys of one rank, 5 km ocean, 4 A100, mp_physics=MP, BIN=<dir with wrf.exe>, run MIN minutes (adaptive dt arm namelist).
+#   qsub -v BIN=<abs>,MP=8,LABEL=<name>[,MIN=4,TRACE_RANK=1] prof.pbs
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase26_thompson_mp_20261007
+T=$P/tracks/THOMPSON/prof
+NSYS=/glade/u/apps/common/25.10/spack/opt/spack/cuda/12.9.0/b74h/bin/nsys
+: "${BIN:?}" "${MP:?}" "${LABEL:?}"; MIN=${MIN:-4}; export TRACE_RANK=${TRACE_RANK:-1}
+arm=$ROOT/real_case_5km_derecho_4a100
+d=$T/runs/${PBS_JOBID%%.*}_$LABEL; mkdir -p "$d/traces"; cd "$d" || exit 1
+exec > >(tee "$d/job.log") 2>&1
+for f in "$arm"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+for f in "$P"/tables/*.dat; do ln -sfn "$f" "$(basename "$f")"; done
+rm -f namelist.input wrf.exe
+sed -e "s/^ run_minutes .*/ run_minutes                         = $MIN,/" \
+    -e 's/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/' \
+    -e "s/^ mp_physics .*/ mp_physics                          = $MP,    $MP,     $MP,  $MP,/" "$arm/namelist.input" > namelist.input
+cp "$BIN/wrf.exe" wrf.exe; sha256sum wrf.exe | cut -c1-16
+(
+  source "$arm/environment.sh" >/dev/null 2>&1
+  export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+  export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+  export WRF_PPN=4
+  mpiexec -n 4 --ppn 4 --cpu-bind core "$arm/gpu_bind_pbs.sh" "$T/rank_nsys.sh" ./wrf.exe > wrf.log 2>&1; echo "rc=$?"
+)
+grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' | tr '\n' ' '; echo
+rm -rf wrfout_d01_* tmp
+r=$TRACE_RANK
+"$NSYS" export --type=sqlite --output traces/rank$r.sqlite traces/rank$r.nsys-rep > traces/export$r.log 2>&1
+"$NSYS" stats --force-export=false --report cuda_gpu_kern_sum,cuda_api_sum,openacc_sum,um_sum,um_cpu_page_faults_sum \
+    --format csv --output traces/stats_rank$r traces/rank$r.sqlite > traces/stats$r.log 2>&1
+ls traces; echo "JOB END $(date)"
