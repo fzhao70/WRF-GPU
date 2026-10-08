@@ -1,0 +1,438 @@
+--- TK_port/tree/WRFV4.8.0/phys/module_cu_tiedtke.F	2026-10-07 21:42:02.000000000 -0600
++++ TK_F2/tree/WRFV4.8.0/phys/module_cu_tiedtke.F	2026-10-08 00:06:40.000000000 -0600
+@@ -681,7 +681,9 @@
+       integer                      :: zz 
+ !-----------------------------------------------------------------------
+ 
+-      INTEGER, PARAMETER :: TK_NSLOT_MAX = 32768
++! F2: one batch per tile. TK_NSLOT_MAX caps the slot pool (about 15.1 KB per column at 59 levels:
++!     131072 slots = 1.98 GB); tiles with more columns run in batches of whole rows.
++      INTEGER, PARAMETER :: TK_NSLOT_MAX = 131072
+       INTEGER :: islot, jb0, jb1, jr, nrb, nslot_a, itop_r
+       LOGICAL :: l_qc, l_qi, lrow
+  
+@@ -711,8 +713,8 @@
+ 
+       DO jb0 = jts, jte, nrb
+         jb1 = MIN(jte, jb0+nrb-1)
+-! K1
+-!$acc parallel loop gang vector collapse(2) private(islot, k, km, kp, zz)
++! K1 (F2: driver part + tiecnv prep only; K1 was split in three kernels to cut registers 208 -> 94/132/150)
++!$acc parallel loop gang vector collapse(2) private(islot, k, km, kp, zz) async(1)
+         do j=jb0,jb1
+         do i=its,ite
+           islot = (j-jb0)*im + (i-its) + 1
+@@ -777,8 +779,26 @@
+      & tkd_rn,tkd_slimsk,tkd_ktype,nslot_a,kx,kx+1,tkd_sig1,delt,islot)
+         enddo
+         enddo
++! K1a (F2): cumastr_new part a up to cuasc_new, one column per thread
++!$acc parallel loop gang vector collapse(2) private(islot) async(1)
++        do j=jb0,jb1
++        do i=its,ite
++          islot = (j-jb0)*im + (i-its) + 1
++      call tiecnv_a1(tkd_u1,tkd_v1,tkd_t1,tkd_q1,tkd_q2,tkd_q3,tkd_q1b,tkd_q1bl,tkd_ght,tkd_omg,tkd_prsl,tkd_prsi,tkd_evap, &
++     & tkd_rn,tkd_slimsk,tkd_ktype,nslot_a,kx,kx+1,tkd_sig1,delt,islot)
++        enddo
++        enddo
++! K1b (F2): first cloud ascent (cuasc_new) of cumastr_new part a, one column per thread
++!$acc parallel loop gang vector collapse(2) private(islot) async(1)
++        do j=jb0,jb1
++        do i=its,ite
++          islot = (j-jb0)*im + (i-its) + 1
++      call tiecnv_a2(tkd_u1,tkd_v1,tkd_t1,tkd_q1,tkd_q2,tkd_q3,tkd_q1b,tkd_q1bl,tkd_ght,tkd_omg,tkd_prsl,tkd_prsi,tkd_evap, &
++     & tkd_rn,tkd_slimsk,tkd_ktype,nslot_a,kx,kx+1,tkd_sig1,delt,islot)
++        enddo
++        enddo
+ ! R1: row any(ldcum) after the first cuasc_new
+-!$acc parallel loop gang vector private(jr, islot, lrow)
++!$acc parallel loop gang vector private(jr, islot, lrow) async(1)
+         do j=jb0,jb1
+           jr = j-jb0+1
+           lrow = .false.
+@@ -790,7 +810,7 @@
+           tk_rowcum(jr) = lrow
+         enddo
+ ! K2
+-!$acc parallel loop gang vector collapse(2) private(islot, jr)
++!$acc parallel loop gang vector collapse(2) private(islot, jr) async(1)
+         do j=jb0,jb1
+         do i=its,ite
+           islot = (j-jb0)*im + (i-its) + 1
+@@ -802,7 +822,7 @@
+         enddo
+         enddo
+ ! R2: row min(kctop) after the second cuasc_new
+-!$acc parallel loop gang vector private(jr, islot, itop_r)
++!$acc parallel loop gang vector private(jr, islot, itop_r) async(1)
+         do j=jb0,jb1
+           jr = j-jb0+1
+           itop_r = kx
+@@ -813,8 +833,18 @@
+           enddo
+           tk_rowtop(jr) = itop_r
+         enddo
+-! K3
+-!$acc parallel loop gang vector collapse(2) private(islot, jr, k, zz)
++! K3a (F2): cumastr_new part c (cuflx/cudtdq/cududv) for rows with R1 true, one column per thread
++!$acc parallel loop gang vector collapse(2) private(islot, jr) async(1)
++        do j=jb0,jb1
++        do i=its,ite
++          islot = (j-jb0)*im + (i-its) + 1
++          jr = j-jb0+1
++      call tiecnv_c0(tkd_u1,tkd_v1,tkd_t1,tkd_q1,tkd_q2,tkd_q3,tkd_q1b,tkd_q1bl,tkd_ght,tkd_omg,tkd_prsl,tkd_prsi,tkd_evap, &
++     & tkd_rn,tkd_slimsk,tkd_ktype,nslot_a,kx,kx+1,tkd_sig1,delt,islot,tk_rowcum(jr),tk_rowtop(jr))
++        enddo
++        enddo
++! K3 (F2: tiecnv tail + driver tail; cumastr_new part c moved to K3a)
++!$acc parallel loop gang vector collapse(2) private(islot, jr, k, zz) async(1)
+         do j=jb0,jb1
+         do i=its,ite
+           islot = (j-jb0)*im + (i-its) + 1
+@@ -850,6 +880,10 @@
+         enddo
+         enddo
+       ENDDO
++! F2 (async): K1/K1a/K1b/R1/K2/R2/K3a/K3 of every batch run on queue 1 without host waits; this is the one drain of
++!    queue 1 for the call, before any host code can read raincv/pratec/cu_act_flag/r*cuten (the driver
++!    copies tmppratec back to pratec after the tile loop).
++!$acc wait(1)
+ 
+    end subroutine cu_tiedtke
+ 
+@@ -993,15 +1027,78 @@
+ !-----------------------------------------------------------------------
+ !*    2.     call 'cumastr'(master-routine for cumulus parameterization)
+ !
++      return
++      end subroutine tiecnv
++
++      subroutine tiecnv_b(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
++     & km1, sig1, dt, j)
++!$acc routine seq
++!-----------------------------------------------------------------
++!  this is the interface between the meso-scale model and the mass 
++!  flux convection module
++!-----------------------------------------------------------------
++      implicit none
++
++      real pu(lq,km),pv(lq,km),pt(lq,km),pqv(lq,km),pqvf(lq,km)
++      real poz(lq,km),pomg(lq,km),evap(lq),zprecc(lq),pqvbl(lq,km)
++
++      real pap(lq,km), paph(lq,km1)
++      real pqc(lq,km), pqi(lq,km)
++
++      real sig1(km)
++      integer ktype(lq), lndj(lq)
++      real  dt
++
++      real tt
++      real ztmst,ztpp1,fliq,fice,ztc,zalf
++      integer i,j,k,lq,lp,km,km1
++!     real tlucua
++!     external tlucua
++
++      ztmst=dt
++      call cumastr_new_b(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
++     & pap, paph, tkc_pgeo, tkc_ptte, tkc_pqte, &
++      & tkc_pvom, tkc_pvol, tkc_prsfc, tkc_pssfc, tkc_paprc, tkc_paprsm, tkc_paprs, tkc_locum, ktype, tkc_icbot, tkc_ictop, &
++     & tkc_ztu, tkc_zqu, tkc_zlu, tkc_zlude, tkc_zmfu, tkc_zmfd, tkc_zrain, &
++     & tkc_pcte, sig1, lndj, j)
++      return
++      end subroutine tiecnv_b
++
++      subroutine tiecnv_a1(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
++     & km1, sig1, dt, j)
++!$acc routine seq
++!-----------------------------------------------------------------
++!  this is the interface between the meso-scale model and the mass 
++!  flux convection module
++!-----------------------------------------------------------------
++      implicit none
++
++      real pu(lq,km),pv(lq,km),pt(lq,km),pqv(lq,km),pqvf(lq,km)
++      real poz(lq,km),pomg(lq,km),evap(lq),zprecc(lq),pqvbl(lq,km)
++
++      real pap(lq,km), paph(lq,km1)
++      real pqc(lq,km), pqi(lq,km)
++
++      real sig1(km)
++      integer ktype(lq), lndj(lq)
++      real  dt
++
++      real tt
++      real ztmst,ztpp1,fliq,fice,ztc,zalf
++      integer i,j,k,lq,lp,km,km1
++!     real tlucua
++!     external tlucua
++
++      ztmst=dt
+       call cumastr_new(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
+      & pap, paph, tkc_pgeo, tkc_ptte, tkc_pqte, &
+       & tkc_pvom, tkc_pvol, tkc_prsfc, tkc_pssfc, tkc_paprc, tkc_paprsm, tkc_paprs, tkc_locum, ktype, tkc_icbot, tkc_ictop, &
+      & tkc_ztu, tkc_zqu, tkc_zlu, tkc_zlude, tkc_zmfu, tkc_zmfd, tkc_zrain, &
+      & tkc_pcte, sig1, lndj, j)
+       return
+-      end subroutine tiecnv
++      end subroutine tiecnv_a1
+ 
+-      subroutine tiecnv_b(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
++      subroutine tiecnv_a2(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
+      & km1, sig1, dt, j)
+ !$acc routine seq
+ !-----------------------------------------------------------------
+@@ -1027,13 +1124,13 @@
+ !     external tlucua
+ 
+       ztmst=dt
+-      call cumastr_new_b(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
++      call cumastr_new_a2(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
+      & pap, paph, tkc_pgeo, tkc_ptte, tkc_pqte, &
+       & tkc_pvom, tkc_pvol, tkc_prsfc, tkc_pssfc, tkc_paprc, tkc_paprsm, tkc_paprs, tkc_locum, ktype, tkc_icbot, tkc_ictop, &
+      & tkc_ztu, tkc_zqu, tkc_zlu, tkc_zlude, tkc_zmfu, tkc_zmfd, tkc_zrain, &
+      & tkc_pcte, sig1, lndj, j)
+       return
+-      end subroutine tiecnv_b
++      end subroutine tiecnv_a2
+ 
+       subroutine tiecnv_c(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
+      & km1, sig1, dt, j, krowcum, kitop)
+@@ -1063,13 +1160,6 @@
+       LOGICAL :: krowcum
+       INTEGER :: kitop
+       ztmst=dt
+-      if (krowcum) then
+-      call cumastr_new_c(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
+-     & pap, paph, tkc_pgeo, tkc_ptte, tkc_pqte, &
+-      & tkc_pvom, tkc_pvol, tkc_prsfc, tkc_pssfc, tkc_paprc, tkc_paprsm, tkc_paprs, tkc_locum, ktype, tkc_icbot, tkc_ictop, &
+-     & tkc_ztu, tkc_zqu, tkc_zlu, tkc_zlude, tkc_zmfu, tkc_zmfd, tkc_zrain, &
+-     & tkc_pcte, sig1, lndj, j, kitop)
+-      endif
+ !
+ !     to include the cloud water and cloud ice detrained from convection
+ !
+@@ -1112,6 +1202,45 @@
+       return
+       end subroutine tiecnv_c
+ 
++      subroutine tiecnv_c0(pu, pv, pt, pqv, pqc, pqi, pqvf, pqvbl, poz, pomg, pap, paph, evap, zprecc, lndj, ktype, lq, km, &
++     & km1, sig1, dt, j, krowcum, kitop)
++!$acc routine seq
++!-----------------------------------------------------------------
++!  this is the interface between the meso-scale model and the mass 
++!  flux convection module
++!-----------------------------------------------------------------
++      implicit none
++
++      real pu(lq,km),pv(lq,km),pt(lq,km),pqv(lq,km),pqvf(lq,km)
++      real poz(lq,km),pomg(lq,km),evap(lq),zprecc(lq),pqvbl(lq,km)
++
++      real pap(lq,km), paph(lq,km1)
++      real pqc(lq,km), pqi(lq,km)
++
++      real sig1(km)
++      integer ktype(lq), lndj(lq)
++      real  dt
++
++      real tt
++      real ztmst,ztpp1,fliq,fice,ztc,zalf
++      integer i,j,k,lq,lp,km,km1
++!     real tlucua
++!     external tlucua
++
++      LOGICAL :: krowcum
++      INTEGER :: kitop
++      ztmst=dt
++      if (krowcum) then
++      call cumastr_new_c(lq, km, km1, km-1, tkc_ztp1, tkc_zqp1, tkc_pum1, tkc_pvm1, tkc_pverv, tkc_zqsat, tkc_pqhfl, ztmst, &
++     & pap, paph, tkc_pgeo, tkc_ptte, tkc_pqte, &
++      & tkc_pvom, tkc_pvol, tkc_prsfc, tkc_pssfc, tkc_paprc, tkc_paprsm, tkc_paprs, tkc_locum, ktype, tkc_icbot, tkc_ictop, &
++     & tkc_ztu, tkc_zqu, tkc_zlu, tkc_zlude, tkc_zmfu, tkc_zmfd, tkc_zrain, &
++     & tkc_pcte, sig1, lndj, j, kitop)
++      endif
++      return
++      end subroutine tiecnv_c0
++
++
+ !#############################################################
+ !
+ !             level 2 subroutines
+@@ -1355,13 +1484,128 @@
+       if(lndj(jl).eq.1) tkm_zentr(jl)=tkm_zentr(jl)*1.1
+ !*         (b) do ascent in 'cuasc'in absence of downdrafts
+ !----------------------------------------------------------
++      return
++      end subroutine cumastr_new
++      subroutine cumastr_new_a2(klon, klev, klevp1, klevm1, pten, pqen, puen, pven, pverv, pqsen, pqhfl, ztmst, pap, paph, &
++     & pgeo, ptte, pqte, pvom, pvol, prsfc, pssfc, paprc, paprsm, paprs, ldcum, ktype, kcbot, kctop, ptu, pqu, plu, plude, &
++     & pmfu, pmfd, prain, pcte, sig1, lndj, jl)
++!$acc routine seq
++!
++!***cumastr*  master routine for cumulus massflux-scheme
++!     m.tiedtke      e.c.m.w.f.     1986/1987/1989
++!***purpose
++!   -------
++!          this routine computes the physical tendencies of the
++!     prognostic variables t,q,u and v due to convective processes.
++!     processes considered are: convective fluxes, formation of
++!     precipitation, evaporation of falling rain below cloud base,
++!     saturated cumulus downdrafts.
++!***interface.
++!   ----------
++!          *cumastr* is called from *mssflx*
++!     the routine takes its input from the long-term storage
++!     t,q,u,v,phi and p and moisture tendencies.
++!     it returns its output to the same space
++!      1.modified tendencies of model variables
++!      2.rates of convective precipitation
++!        (used in subroutine surf)
++!      3.cloud base, cloud top and precip for radiation
++!        (used in subroutine cloud)
++!***method
++!   ------
++!     parameterization is done using a massflux-scheme.
++!        (1) define constants and parameters
++!        (2) specify values (t,q,qs...) at half levels and
++!            initialize updraft- and downdraft-values in 'cuini'
++!        (3) calculate cloud base in 'cubase'
++!            and specify cloud base massflux from pbl moisture budget
++!        (4) do cloud ascent in 'cuasc' in absence of downdrafts
++!        (5) do downdraft calculations:
++!              (a) determine values at lfs in 'cudlfs'
++!              (b) determine moist descent in 'cuddraf'
++!              (c) recalculate cloud base massflux considering the
++!                  effect of cu-downdrafts
++!        (6) do final cloud ascent in 'cuasc'
++!        (7) do final adjusments to convective fluxes in 'cuflx',
++!            do evaporation in subcloud layer
++!        (8) calculate increments of t and q in 'cudtdq'
++!        (9) calculate increments of u and v in 'cududv'
++!***externals.
++!   ----------
++!       cuini:  initializes values at vertical grid used in cu-parametr.
++!       cubase: cloud base calculation for penetr.and shallow convection
++!       cuasc:  cloud ascent for entraining plume
++!       cudlfs: determines values at lfs for downdrafts
++!       cuddraf:does moist descent for cumulus downdrafts
++!       cuflx:  final adjustments to convective fluxes (also in pbl)
++!       cudqdt: updates tendencies for t and q
++!       cududv: updates tendencies for u and v
++!***switches.
++!   --------
++!          lmfpen=.t.   penetrative convection is switched on
++!          lmfscv=.t.   shallow convection is switched on
++!          lmfmid=.t.   midlevel convection is switched on
++!          lmfdd=.t.    cumulus downdrafts switched on
++!          lmfdudv=.t.  cumulus friction switched on
++!***
++!     model parameters (defined in subroutine cuparam)
++!     ------------------------------------------------
++!     entrpen    entrainment rate for penetrative convection
++!     entrscv    entrainment rate for shallow convection
++!     entrmid    entrainment rate for midlevel convection
++!     entrdd     entrainment rate for cumulus downdrafts
++!     cmfctop    relative cloud massflux at level above nonbuoyancy
++!                level
++!     cmfcmax    maximum massflux value allowed for
++!     cmfcmin    minimum massflux value (for safety)
++!     cmfdeps    fractional massflux for downdrafts at lfs
++!     cprcon     coefficient for conversion from cloud water to rain
++!***reference.
++!   ----------
++!          paper on massflux scheme (tiedtke,1989)
++!-----------------------------------------------------------------
++!-------------------------------------------------------------------
++      implicit none
++!-------------------------------------------------------------------
++      integer   klon, klev, klevp1
++      integer   klevm1
++      real      ztmst
++      real zcons2
++      integer   jk,jl,ikb
++      real      zqumqe, zdqmin, zmfmax, zalvdcp, zqalv
++      real      zhsat, zgam, zzz, zhhat, zbi, zro, zdz, zdhdz, zdepth
++      real      zfac, zrh, zpbmpt, dept, zht, zeps
++      integer   icum, itopm2
++      real     pten(klon,klev),        pqen(klon,klev), &
++              puen(klon,klev),        pven(klon,klev),  &
++              ptte(klon,klev),        pqte(klon,klev),  &
++              pvom(klon,klev),        pvol(klon,klev),  &
++              pqsen(klon,klev),       pgeo(klon,klev),  &
++              pap(klon,klev),         paph(klon,klevp1),& 
++              pverv(klon,klev),       pqhfl(klon)
++      real     ptu(klon,klev),         pqu(klon,klev),  &
++              plu(klon,klev),         plude(klon,klev), &
++              pmfu(klon,klev),        pmfd(klon,klev),  &
++              paprc(klon),            paprs(klon),      &
++              paprsm(klon),           prain(klon),      &
++              prsfc(klon),            pssfc(klon)
++      real pcte(klon,klev)
++      real     sig1(klev)
++      integer kcbot(klon), kctop(klon), ktype(klon), ktop0, lndj(klon)
++      logical  ldcum(klon)
++      logical llo1
++!-------------------------------------------
++!     1.    specify constants and parameters
++!-------------------------------------------
++!     F2 K1b: the first cloud ascent (moved out of cumastr_new; same actual list)
+       call cuasc_new(klon, klev, klevp1, klevm1, tkm_ztenh, tkm_zqenh, puen, pven, pten, pqen, pqsen, pgeo, tkm_zgeoh, pap, &
+      & paph, pqte, &
+       & pverv, tkm_ilwmin, ldcum, tkm_zhcbase, ktype, tkm_ilab, ptu, pqu, plu, tkm_zuu, tkm_zvu, pmfu, tkm_zmfub, tkm_zentr, &
+      & tkm_zmfus, tkm_zmfuq, tkm_zmful, plude, &
+      & tkm_zdmfup, kcbot, kctop, tkm_ictop0, icum, ztmst, tkm_ihmin, tkm_zhhatt, tkm_zqsenh, jl)
+       return
+-      end subroutine cumastr_new
++      end subroutine cumastr_new_a2
++
+ 
+       subroutine cumastr_new_b(klon, klev, klevp1, klevm1, pten, pqen, puen, pven, pverv, pqsen, pqhfl, ztmst, pap, paph, &
+      & pgeo, ptte, pqte, pvom, pvol, prsfc, pssfc, paprc, paprsm, paprs, ldcum, ktype, kcbot, kctop, ptu, pqu, plu, plude, &
+--- TK_port/tree/WRFV4.8.0/phys/module_cumulus_driver.F	2026-10-04 21:30:27.000000000 -0600
++++ TK_F2/tree/WRFV4.8.0/phys/module_cumulus_driver.F	2026-10-08 00:06:40.000000000 -0600
+@@ -779,7 +779,18 @@
+    ! Initialize tmppratec to pratec
+ 
+    if ( PRESENT ( pratec ) ) then
++      IF ( cu_physics == TIEDTKESCHEME ) THEN
++      ! GPU port (phase 27 F2): Tiedtke writes tmppratec on the device; copy on the device so the host
++      ! copy does not fault the (heap, managed) tmppratec pages back every call
++      !$acc parallel loop gang vector collapse(2)
++      do j=jms,jme
++         do i=ims,ime
++            tmppratec(i,j) = pratec(i,j)
++         end do
++      end do
++      ELSE
+       tmppratec(:,:) = pratec(:,:)
++      ENDIF
+    else
+       tmppratec(:,:) = 0.
+    end if
+@@ -911,6 +922,9 @@
+ #if (EM_CORE == 1)
+         !BSINGH - For WRFCuP scheme
+         !wig, beg: testing for kpbl to get output to wrfout since kpbl won't output as an integer
++        ! GPU port (phase 27 F2): on the device; kpbl (written by the PBL scheme) and akpbl are grid
++        ! (managed) arrays, so the host loop faulted kpbl to the host every call.
++        !$acc parallel loop gang vector collapse(2)
+         do j=jts,jte
+            do i=its,ite
+               akpbl(i,j) = kpbl(i,j)
+@@ -1624,7 +1638,17 @@
+    ! Copy pratec back to output array, if necessary.
+ 
+    if (PRESENT(PRATEC)) then
++      IF ( cu_physics == TIEDTKESCHEME ) THEN
++      ! GPU port (phase 27 F2): see the copy into tmppratec above
++      !$acc parallel loop gang vector collapse(2)
++      do j=jms,jme
++         do i=ims,ime
++            pratec(i,j) = tmppratec(i,j)
++         end do
++      end do
++      ELSE
+       pratec(:,:) = tmppratec(:,:)
++      ENDIF
+    endif
+ 
+    ! Copy cudtacttime back if necessary

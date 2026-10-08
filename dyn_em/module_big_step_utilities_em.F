@@ -5665,6 +5665,7 @@ END SUBROUTINE phy_prep
       ( config_flags%cu_physics == NTIEDTKESCHEME )) THEN
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
             DO I=i_start,i_end
@@ -5672,6 +5673,7 @@ END SUBROUTINE phy_prep
             ENDDO
          ENDDO
          ENDDO
+         !$acc wait(1)
       ENDIF
 
    END IF

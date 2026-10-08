@@ -779,7 +779,18 @@ CONTAINS
    ! Initialize tmppratec to pratec
 
    if ( PRESENT ( pratec ) ) then
+      IF ( cu_physics == TIEDTKESCHEME ) THEN
+      ! GPU port (phase 27 F2): Tiedtke writes tmppratec on the device; copy on the device so the host
+      ! copy does not fault the (heap, managed) tmppratec pages back every call
+      !$acc parallel loop gang vector collapse(2)
+      do j=jms,jme
+         do i=ims,ime
+            tmppratec(i,j) = pratec(i,j)
+         end do
+      end do
+      ELSE
       tmppratec(:,:) = pratec(:,:)
+      ENDIF
    else
       tmppratec(:,:) = 0.
    end if
@@ -911,6 +922,9 @@ CONTAINS
 #if (EM_CORE == 1)
         !BSINGH - For WRFCuP scheme
         !wig, beg: testing for kpbl to get output to wrfout since kpbl won't output as an integer
+        ! GPU port (phase 27 F2): on the device; kpbl (written by the PBL scheme) and akpbl are grid
+        ! (managed) arrays, so the host loop faulted kpbl to the host every call.
+        !$acc parallel loop gang vector collapse(2)
         do j=jts,jte
            do i=its,ite
               akpbl(i,j) = kpbl(i,j)
@@ -1624,7 +1638,17 @@ CONTAINS
    ! Copy pratec back to output array, if necessary.
 
    if (PRESENT(PRATEC)) then
+      IF ( cu_physics == TIEDTKESCHEME ) THEN
+      ! GPU port (phase 27 F2): see the copy into tmppratec above
+      !$acc parallel loop gang vector collapse(2)
+      do j=jms,jme
+         do i=ims,ime
+            pratec(i,j) = tmppratec(i,j)
+         end do
+      end do
+      ELSE
       pratec(:,:) = tmppratec(:,:)
+      ENDIF
    endif
 
    ! Copy cudtacttime back if necessary

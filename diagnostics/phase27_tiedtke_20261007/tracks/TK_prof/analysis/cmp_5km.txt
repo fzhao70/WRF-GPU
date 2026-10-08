@@ -1,0 +1,54 @@
+A runs/7756629_5km_cu0/ocean_P_r1/traces/rank1.sqlite: 22 steps
+B runs/7756628_5km_cu6/ocean_P_r1/traces/rank1.sqlite: 22 steps
+per step                                  A          B        B-A
+wall ms                              91.896    113.883     21.987
+GPU kernel ms                        56.625     61.141      4.517
+kernel launches                    2062.455   2095.455     33.000
+CPU UM faults                        52.318     80.045     27.727
+GPU UM faults                      2696.500   2469.182   -227.318
+memcpy MB kind 1                      1.403      1.404      0.001
+memcpy MB kind 2                      0.671      0.671      0.000
+memcpy MB kind 10                    31.358     31.479      0.121
+memcpy MB kind 11                     3.382     10.528      7.146
+memcpy MB kind 12                     3.388     10.516      7.128
+
+CUDA API (ms/step, calls/step), largest |B-A| time:
+     42.361    49.203     6.842      420.3    687.3  cuStreamSynchronize
+     10.292    13.407     3.115     2062.5   2095.5  cuLaunchKernel
+      1.322     0.668    -0.654       29.0     30.0  cuMemPrefetchAsync_v2
+      0.460     0.712     0.252       25.1     25.1  cuMemcpyDtoHAsync_v2
+      1.542     1.686     0.145      284.0    288.0  cuMemcpyHtoDAsync_v2
+      0.783     0.849     0.066      108.0    110.0  cudaMemcpyAsync_v3020
+      0.442     0.390    -0.052      108.0    110.0  cudaEventRecord_v3020
+      0.222     0.266     0.044       62.0     62.0  cuMemsetD32Async
+      0.648     0.665     0.017      557.0    533.2  cudaEventQuery_v3020
+      0.162     0.167     0.005       97.0     97.0  cuEventSynchronize
+      0.362     0.366     0.004       97.0     97.0  cuEventRecord
+      0.022     0.026     0.004        2.2      2.2  cuMemcpyHtoD_v2
+
+kernels, largest |B-A| ms/step (A ms, B ms, B-A, A n/step, B n/step):
+     0.000    2.678    2.678     0.0    1.0  module_cu_tiedtke_cu_tiedtke_715_gpu
+     0.058    0.753    0.694     1.0    1.0  noahmpwrfmainmod_noahmpwrfmain_568_gpu
+     0.000    0.670    0.670     0.0    1.0  module_cu_tiedtke_cu_tiedtke_817_gpu
+     0.618    0.141   -0.477     3.0    3.0  module_big_step_utilities_em_rhs_ph_1594_gpu
+     0.748    0.376   -0.371     0.5    0.5  module_ra_rrtmg_lw_rrtmg_lwrad_15197_gpu
+     0.864    1.209    0.345     3.0    3.0  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+     0.597    0.257   -0.339     1.0    1.0  noahmpwrfmainmod_noahmpwrfmain_802_gpu
+     0.310    0.612    0.303     1.0    1.0  module_sf_sfclayrev_sfclayrev_187_gpu
+     0.077    0.316    0.239     0.1    0.1  mcica_subcol_gen_sw_mcica_subcol_sw_1855_gpu
+     0.062    0.250    0.188     0.1    0.1  mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu
+     0.253    0.435    0.182     1.0    1.0  bl_ysu_bl_ysu_gpu_staged_2327_gpu
+     0.094    0.273    0.179     1.0    1.0  noahmpwrfmainmod_noahmpwrfmain_528_gpu
+     2.227    2.060   -0.166   212.0  216.0  f_pack_fused_int_27_gpu
+     0.343    0.231   -0.112     1.0    1.0  module_diffusion_em_calculate_n2_1761_gpu
+     0.229    0.338    0.109     4.0    4.0  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+     0.132    0.042   -0.090     1.0    1.0  module_surface_driver_surface_driver_1738_gpu
+     0.017    0.083    0.066     6.0    6.0  module_bc_spec_bdy_final_2250_gpu
+     0.543    0.483   -0.061   140.0  142.0  module_bc_set_physical_bc3d_958_gpu
+     0.273    0.329    0.056     1.0    1.0  module_big_step_utilities_em_phy_prep_5122_gpu
+     0.232    0.179   -0.053     3.0    3.0  module_big_step_utilities_em_rhs_ph_1903_gpu
+     0.000    0.052    0.052     0.0    1.0  module_cu_tiedtke_cu_tiedtke_781_gpu
+     0.063    0.115    0.052     5.0    9.0  module_physics_addtendc_add_a2a_2392_gpu
+     0.058    0.018   -0.040     0.1    0.1  mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2155_gpu
+     0.000    0.034    0.034     0.0    3.0  module_big_step_utilities_em_set_tend_5973_gpu
+     0.439    0.471    0.031     3.0    3.0  module_big_step_utilities_em_w_damp_2823_gpu__red

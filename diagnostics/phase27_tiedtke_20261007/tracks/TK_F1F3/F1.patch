@@ -1,0 +1,18 @@
+--- TK_port/tree/WRFV4.8.0/dyn_em/module_big_step_utilities_em.F	2026-10-06 19:12:29.000000000 -0600
++++ TK_F1F3/tree/WRFV4.8.0/dyn_em/module_big_step_utilities_em.F	2026-10-07 23:32:11.000000000 -0600
+@@ -5665,6 +5665,7 @@
+       ( config_flags%cu_physics == NTIEDTKESCHEME )) THEN
+ 
+       IF (P_QV .ge. PARAM_FIRST_SCALAR)THEN
++         !$acc parallel loop collapse(3) async(1)
+          DO J=j_start,j_end
+          DO K=k_start,k_end
+             DO I=i_start,i_end
+@@ -5672,6 +5673,7 @@
+             ENDDO
+          ENDDO
+          ENDDO
++         !$acc wait(1)
+       ENDIF
+ 
+    END IF
