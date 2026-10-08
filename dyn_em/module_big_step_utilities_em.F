@@ -5683,6 +5683,8 @@ END SUBROUTINE phy_prep
       ( config_flags%cu_physics == G3SCHEME ) .OR.    &
       ( config_flags%cu_physics == NTIEDTKESCHEME )) THEN
 
+      ! GPU port (phase 28): device loops on queue 1 (same form as the RQVFTEN loop above), one wait at the end
+      !$acc parallel loop collapse(3) async(1)
       DO J=j_start,j_end
       DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5693,6 +5695,7 @@ END SUBROUTINE phy_prep
 
 !  If using moist theta, get dry theta tendency for CPSs
       IF ( config_flags%use_theta_m == 1 ) THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
             DO I=i_start,i_end
@@ -5703,6 +5706,7 @@ END SUBROUTINE phy_prep
          ENDDO
          ENDDO
       END IF
+      !$acc wait(1)
    END IF
 
 ! fdda

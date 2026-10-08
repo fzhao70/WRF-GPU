@@ -1,0 +1,241 @@
+--- a/phys/physics_mmm/cu_ntiedtke.F90	2026-10-08 15:08:31.000000000 -0600
++++ b/phys/physics_mmm/cu_ntiedtke.F90	2026-10-08 15:08:31.000000000 -0600
+@@ -71,7 +71,8 @@
+  implicit none
+  private
+       public:: cu_ntiedtke_run, cu_ntiedtke_run_b, cu_ntiedtke_run_c, cu_ntiedtke_run_d, cu_ntiedtke_run_e, &
+-     & cu_ntiedtke_run_f, cu_ntiedtke_ws_alloc, cu_ntiedtke_const_device, cu_ntiedtke_init, cu_ntiedtke_finalize
++     & cu_ntiedtke_run_f, cu_ntiedtke_run_lev, cu_ntiedtke_run_f_lev, &
++     & cu_ntiedtke_ws_alloc, cu_ntiedtke_const_device, cu_ntiedtke_init, cu_ntiedtke_finalize
+ 
+       LOGICAL, ALLOCATABLE, SAVE :: ntr_locum(:)
+       INTEGER, ALLOCATABLE, SAVE :: ntr_icbot(:)
+@@ -772,7 +773,82 @@
+ !
+ !     convert model variables for mflux scheme
+ !
+-      do k=1,km
++! NTK_opt C9: the level loop is cu_ntiedtke_run_lev, called per (column, level) by its own kernel
++      return
++      end subroutine cu_ntiedtke_run
++
++      subroutine cu_ntiedtke_run_lev(pu, pv, pt, pqv, pqc, pqi, pqvf, ptf, poz, pzz, pomg, pap, paph, evap, hfx, zprecc, lndj, &
++     & lq, km, km1, dt, dx, j, k)
++!$acc routine seq
++!=================================================================================================================
++!     this is the interface between the model and the mass flux convection module
++!     m.tiedtke      e.c.m.w.f.      1989
++!     j.morcrette                    1992
++!--------------------------------------------
++!     modifications
++!     C. zhang & Yuqing Wang         2011-2017
++!
++!     modified from IPRC IRAM - yuqing wang, university of hawaii (ICTP REGCM4.4).
++!
++!     The current version is stable.  There are many updates to the old Tiedtke scheme (cu_physics=6)
++!     update notes:
++!     the new Tiedtke scheme is similar to the Tiedtke scheme used in REGCM4 and ECMWF cy40r1.
++!     the major differences to the old Tiedtke (cu_physics=6) scheme are,
++!        (a) New trigger functions for deep and shallow convections (Jakob and Siebesma 2003;
++!            Bechtold et al. 2004, 2008, 2014).
++!        (b) Non-equilibrium situations are considered in the closure for deep convection
++!            (Bechtold et al. 2014).
++!        (c) New convection time scale for the deep convection closure (Bechtold et al. 2008).
++!        (d) New entrainment and detrainment rates for all convection types (Bechtold et al. 2008).
++!        (e) New formula for the conversion from cloud water/ice to rain/snow (Sundqvist 1978).
++!        (f) Different way to include cloud scale pressure gradients (Gregory et al. 1997;
++!            Wu and Yanai 1994)
++!
++!     other reference: tiedtke (1989, mwr, 117, 1779-1800)
++!                      IFS documentation - cy33r1, cy37r2, cy38r1, cy40r1
++!
++!     Note for climate simulation of Tropical Cyclones
++!     This version of Tiedtke scheme was tested with YSU PBL scheme, RRTMG radation
++!     schemes, and WSM6 microphysics schemes, at horizontal resolution around 20 km
++!     Set: momtrans = 2.
++!     pgcoef   = 0.7 to 1.0 is good depends on the basin
++!     nonequil = .false.
++
++!     Note for the diurnal simulation of precipitaton
++!     When nonequil = .true., the CAPE is relaxed toward to a value from PBL
++!     It can improve the diurnal precipitation over land.
++
++!--- input arguments:
++      integer,intent(in):: lq,km,km1
++      integer,intent(in),dimension(lq) :: lndj
++
++      real(kind=kind_phys),intent(in):: dt
++      real(kind=kind_phys),intent(in),dimension(lq) :: dx
++      real(kind=kind_phys),intent(in),dimension(lq) :: evap, hfx
++      real(kind=kind_phys),intent(in),dimension(lq,km) :: pqvf, ptf
++      real(kind=kind_phys),intent(in),dimension(lq,km) :: poz, pomg, pap
++      real(kind=kind_phys),intent(in),dimension(lq,km1) :: pzz, paph
++
++!--- inout arguments:
++      real(kind=kind_phys),intent(inout),dimension(lq) :: zprecc
++      real(kind=kind_phys),intent(inout),dimension(lq,km) :: pu, pv, pt, pqv, pqc, pqi
++
++!--- output arguments:
++
++!--- local variables and arrays:
++      integer :: i
++
++      real(kind=kind_phys):: ztmst,fliq,fice,ztc,zalf,tt
++      real(kind=kind_phys):: ztpp1,zew,zqs,zcor
++      real(kind=kind_phys):: dxref
++
++
++      integer,intent(in):: j
++      integer,intent(in):: k
++
++!-----------------------------------------------------------------------------------------------------------------
++!
++! NTK_opt C9: body of the level loop of cu_ntiedtke_run (part a), unchanged
+           ntr_pcte(j,k)=0.0
+           ntr_pvom(j,k)=0.0
+           ntr_pvol(j,k)=0.0
+@@ -793,9 +869,8 @@
+           ntr_zqq(j,k) =ntr_pqte(j,k)
+           ntr_ptte(j,k)=ptf(j,k)
+           ntr_ztt(j,k) =ntr_ptte(j,k)
+-      end do
+       return
+-      end subroutine cu_ntiedtke_run
++      end subroutine cu_ntiedtke_run_lev
+ 
+       subroutine cu_ntiedtke_run_b(pu, pv, pt, pqv, pqc, pqi, pqvf, ptf, poz, pzz, pomg, pap, paph, evap, hfx, zprecc, lndj, &
+      & lq, km, km1, dt, dx, j)
+@@ -926,6 +1001,8 @@
+ !-----------------------------------------------------------------------------------------------------------------
+ !
+       ztmst=dt
++! NTK_opt C2: no convection in this column: cumastrn_c changes no output (see NTK_opt/ANALYSIS.md)
++      if ( .not. ntr_locum(j) ) return
+ !
+ !-----------------------------------------------------------------------
+ !*    2.     call 'cumastrn'(master-routine for cumulus parameterization)
+@@ -974,6 +1051,8 @@
+ !-----------------------------------------------------------------------------------------------------------------
+ !
+       ztmst=dt
++! NTK_opt C2: no convection in this column: cumastrn_d changes no output (see NTK_opt/ANALYSIS.md)
++      if ( .not. ntr_locum(j) ) return
+ !
+ !-----------------------------------------------------------------------
+ !*    2.     call 'cumastrn'(master-routine for cumulus parameterization)
+@@ -1024,33 +1103,66 @@
+       ztmst=dt
+ !     to include the cloud water and cloud ice detrained from convection
+ !
+-      do k=1,km
++! NTK_opt C9: level loops moved to cu_ntiedtke_run_f_lev
++!
++
++        zprecc(j)=amax1(0.0,(ntr_prsfc(j)+ntr_pssfc(j))*ztmst)
++
++!
++!
++      return
++      end subroutine cu_ntiedtke_run_f
++
++      subroutine cu_ntiedtke_run_f_lev(pu, pv, pt, pqv, pqc, pqi, pqvf, ptf, poz, pzz, pomg, pap, paph, evap, hfx, zprecc, lndj, &
++     & lq, km, km1, dt, dx, j, k)
++!$acc routine seq
++!--- input arguments:
++      integer,intent(in):: lq,km,km1
++      integer,intent(in),dimension(lq) :: lndj
++
++      real(kind=kind_phys),intent(in):: dt
++      real(kind=kind_phys),intent(in),dimension(lq) :: dx
++      real(kind=kind_phys),intent(in),dimension(lq) :: evap, hfx
++      real(kind=kind_phys),intent(in),dimension(lq,km) :: pqvf, ptf
++      real(kind=kind_phys),intent(in),dimension(lq,km) :: poz, pomg, pap
++      real(kind=kind_phys),intent(in),dimension(lq,km1) :: pzz, paph
++
++!--- inout arguments:
++      real(kind=kind_phys),intent(inout),dimension(lq) :: zprecc
++      real(kind=kind_phys),intent(inout),dimension(lq,km) :: pu, pv, pt, pqv, pqc, pqi
++
++!--- output arguments:
++
++!--- local variables and arrays:
++      integer :: i
++
++      real(kind=kind_phys):: ztmst,fliq,fice,ztc,zalf,tt
++      real(kind=kind_phys):: ztpp1,zew,zqs,zcor
++      real(kind=kind_phys):: dxref
++
++
++      integer,intent(in):: j
++      integer,intent(in):: k
++
++!-----------------------------------------------------------------------------------------------------------------
++!
++      ztmst=dt
++! NTK_opt C9: bodies of the three level loops of cu_ntiedtke_run_f, unchanged, for level k
+       if(ntr_pcte(j,k).gt.0.) then
+         fliq=foealfa(ntr_ztp1(j,k))
+         fice=1.0-fliq
+         pqc(j,k)=pqc(j,k)+fliq*ntr_pcte(j,k)*ztmst
+         pqi(j,k)=pqi(j,k)+fice*ntr_pcte(j,k)*ztmst
+       endif
+-      end do
+-!
+-      do k=1,km
+           pt(j,k)=  ntr_ztp1(j,k)+(ntr_ptte(j,k)-ntr_ztt(j,k))*ztmst
+           ntr_zqp1(j,k)=ntr_zqp1(j,k)+(ntr_pqte(j,k)-ntr_zqq(j,k))*ztmst
+           pqv(j,k)=ntr_zqp1(j,k)/(1.0-ntr_zqp1(j,k))
+-      end do
+-
+-        zprecc(j)=amax1(0.0,(ntr_prsfc(j)+ntr_pssfc(j))*ztmst)
+-
+       if (lmfdudv) then
+-        do k=1,km
+             pu(j,k)=pu(j,k)+ntr_pvom(j,k)*ztmst
+             pv(j,k)=pv(j,k)+ntr_pvol(j,k)*ztmst
+-        end do
+       endif
+-!
+-!
+       return
+-      end subroutine cu_ntiedtke_run_f
++      end subroutine cu_ntiedtke_run_f_lev
+ 
+ !#############################################################
+ !
+@@ -2193,6 +2305,7 @@
+ 
+       integer :: jk, ik, icall, levels
+       integer:: nk,is,ikb,ikt
++      integer:: nzlo,nzhi
+ 
+       real(kind=kind_phys):: rho,part1,part2,root,conw,deltt,deltq
+       real(kind=kind_phys):: zz,zdken,zdq
+@@ -2403,7 +2516,16 @@
+       end do
+ 
+       do levels=klevm1-1,klev/2+1,-1 ! loop starts
+-        do jk=1,klev
++! NTK_opt C1: loflag below is false from here on (deepflag is sticky, levels decreases); such an iteration exits its
++! level loop at once and only rewrites cutypen locals that are dead at return, so leave the loop
++        if ( ntt_deepflag(jl) .or. levels < ntt_itoppacel(jl) ) exit
++! NTK_opt C1: exact-state lazy zeroing: all levels in the first iteration (the shallow test filled them), afterwards only
++! the levels the previous iteration wrote ([jk at its exit, levels+1]); every other level is still 0 from before
++        if ( levels == klevm1-1 ) then
++          nzlo = 1
++          nzhi = klev
++        end if
++        do jk=nzlo,nzhi
+              ntt_plu(jl,jk)=0.0  ! parcel liquid water
+              ntt_ptu(jl,jk)=0.0  ! parcel temperature
+              ntt_pqu(jl,jk)=0.0  ! parcel specific humidity
+@@ -2559,6 +2681,9 @@
+         end if
+ 
+       end do ! end all the levels
++! NTK_opt C1: this iteration wrote the 11 parcel arrays only at levels jk..levels+1 (jk = level where the loop exited)
++      nzlo = max(1,jk)
++      nzhi = min(klev,levels+1)
+ 
+       needreset = .false.
+         ikb = ntt_kcbot(jl)

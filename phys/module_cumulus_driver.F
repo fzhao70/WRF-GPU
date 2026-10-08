@@ -708,8 +708,10 @@ CONTAINS
 !     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(INOUT),OPTIONAL :: &
 !           pattern_spp_conv,field_conv
 !     INTEGER, OPTIONAL :: spp_conv
-     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: &
-           pattern_spp_conv,field_conv
+! NTK_opt C7: pattern_spp_conv and field_conv are never read (only zeroed below): two 3-D automatic arrays that cost a
+! host memset of 2 x (ime-ims+1)*(kme-kms+1)*(jme-jms+1) reals on every cumulus call; removed
+!     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: &
+!           pattern_spp_conv,field_conv
      INTEGER  :: spp_conv
 
 #if ( WRF_DFI_RADAR == 1 )
@@ -749,8 +751,8 @@ CONTAINS
    integer :: errflg
 
 !-----------------------------------------------------------------
-    pattern_spp_conv=0.
-    field_conv=0.
+!   pattern_spp_conv=0.
+!   field_conv=0.
     spp_conv=0
 
 
@@ -779,9 +781,9 @@ CONTAINS
    ! Initialize tmppratec to pratec
 
    if ( PRESENT ( pratec ) ) then
-      IF ( cu_physics == TIEDTKESCHEME ) THEN
+      IF ( cu_physics == TIEDTKESCHEME .OR. cu_physics == NTIEDTKESCHEME ) THEN
       ! GPU port (phase 27 F2): Tiedtke writes tmppratec on the device; copy on the device so the host
-      ! copy does not fault the (heap, managed) tmppratec pages back every call
+      ! copy does not fault the (heap, managed) tmppratec pages back every call (phase 28: New Tiedtke too)
       !$acc parallel loop gang vector collapse(2)
       do j=jms,jme
          do i=ims,ime
@@ -884,6 +886,9 @@ CONTAINS
         ite = i_end(ij)
         jts = j_start(ij)
         jte = j_end(ij)
+        ! GPU port (phase 28): on the device; RTHFTEN/RQVFTEN/RTHRATEN/RTHBLTEN/RQVBLTEN/pi are grid (managed) arrays
+        ! written and read by device kernels (no FMA possible: a sum times pi)
+        !$acc parallel loop gang vector collapse(3)
         do j=jts,min(jte,jde-1)
         do k=kts,kte
         do i=its,min(ite,ide-1)
@@ -1638,8 +1643,8 @@ CONTAINS
    ! Copy pratec back to output array, if necessary.
 
    if (PRESENT(PRATEC)) then
-      IF ( cu_physics == TIEDTKESCHEME ) THEN
-      ! GPU port (phase 27 F2): see the copy into tmppratec above
+      IF ( cu_physics == TIEDTKESCHEME .OR. cu_physics == NTIEDTKESCHEME ) THEN
+      ! GPU port (phase 27 F2, phase 28 New Tiedtke): see the copy into tmppratec above
       !$acc parallel loop gang vector collapse(2)
       do j=jms,jme
          do i=ims,ime

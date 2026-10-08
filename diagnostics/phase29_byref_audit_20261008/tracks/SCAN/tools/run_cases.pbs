@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -N scan_cases
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=4:ngpus=1:mem=40GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:20:00
+#PBS -j oe
+# usage: qsub -v FS="P O1 ..." -o <log> tools/run_cases.pbs
+S=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase29_byref_audit_20261008/tracks/SCAN
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh >/dev/null 2>&1
+nvidia-smi -L
+for fs in $FS; do
+  for d in $S/cases/b_$fs/*/; do
+    c=$(basename $d); [[ -x $d/t.exe ]] || continue
+    echo "=== $fs $c"; (cd $d; timeout 120 ./t.exe 2>&1 | sed "s/^RESULT /RESULT fs=$fs /")
+  done
+done
+echo END_OF_JOB

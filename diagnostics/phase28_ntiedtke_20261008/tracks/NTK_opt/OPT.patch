@@ -1,0 +1,175 @@
+--- a/phys/module_cu_ntiedtke.F	2026-10-08 15:08:31.000000000 -0600
++++ b/phys/module_cu_ntiedtke.F	2026-10-08 15:08:31.000000000 -0600
+@@ -3,7 +3,8 @@
+  use ccpp_kind_types,only: kind_phys
+ 
+       use cu_ntiedtke,only: cu_ntiedtke_run, cu_ntiedtke_run_b, cu_ntiedtke_run_c, cu_ntiedtke_run_d, cu_ntiedtke_run_e, &
+-     & cu_ntiedtke_run_f, cu_ntiedtke_ws_alloc, cu_ntiedtke_const_device, cu_ntiedtke_init
++     & cu_ntiedtke_run_f, cu_ntiedtke_run_lev, cu_ntiedtke_run_f_lev, &
++     & cu_ntiedtke_ws_alloc, cu_ntiedtke_const_device, cu_ntiedtke_init
+  use cu_ntiedtke_common
+ 
+  implicit none
+@@ -270,11 +271,6 @@
+  do k = kts,kte
+        ntw_zi(islot,k+1) = ntw_zi(islot,k)+dz8w(i,k,j)
+  enddo
+- do k = kts,kte
+-       ntw_zl(islot,k)  = 0.5*(ntw_zi(islot,k)+ntw_zi(islot,k+1))
+-       ntw_dot(islot,k) = -0.5*grav*rho3d(i,k,j)*(w(i,k,j)+w(i,k+1,j))
+- enddo
+-
+  pp = 0
+  do k = kts,kte+1
+     zz = kte + 1 - pp
+@@ -282,43 +278,40 @@
+        ntw_prsi(islot,zz) = p8w(i,k,j)
+     pp = pp + 1
+  enddo
+- pp = 0
+- do k = kts,kte
+-    zz = kte-pp
++! NTK_opt C9: the per-level gathers below zi/ghti/prsi run in kernel K1b
++      call cu_ntiedtke_run(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
++     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
++   enddo
++   enddo
++! K1b (NTK_opt C9: per-level gathers of K1 + level loop of cu_ntiedtke_run, one thread per (column, level))
++!$acc parallel loop gang vector collapse(3) private(islot, zz) async(1)
++   do j=jb0,jb1
++   do k=kts,kte
++   do i=its,ite
++     islot = (j-jb0)*im + (i-its) + 1
++     zz = kte-(k-kts)
++       ntw_zl(islot,k)  = 0.5*(ntw_zi(islot,k)+ntw_zi(islot,k+1))
++       ntw_dot(islot,k) = -0.5*grav*rho3d(i,k,j)*(w(i,k,j)+w(i,k+1,j))
+        ntw_ghtl(islot,zz) = ntw_zl(islot,k)
+        ntw_omg(islot,zz)  = ntw_dot(islot,k)
+        ntw_prsl(islot,zz) = pcps(i,k,j)
+-    pp = pp + 1
+- enddo
+-
+- pp = 0
+- do k = kts,kte
+-    zz = kte-pp
+        ntw_tf(islot,zz)  = t3d(i,k,j)
+        ntw_qvf(islot,zz) = qv3d(i,k,j)
+        ntw_qcf(islot,zz) = qc3d(i,k,j)
+        ntw_qif(islot,zz) = qi3d(i,k,j)
+        ntw_uf(islot,zz)  = u3d(i,k,j)
+        ntw_vf(islot,zz)  = v3d(i,k,j)
+-    pp = pp + 1
+- enddo
+-
+  if(itimestep == 1) then
+-    do k = kts,kte
+-          ntw_qvftenz(islot,k) = 0.
+-          ntw_thftenz(islot,k) = 0.
+-    enddo
++! NTK_opt C9: level zz instead of k (the original zeroes all levels; zz keeps the write in this thread)
++          ntw_qvftenz(islot,zz) = 0.
++          ntw_thftenz(islot,zz) = 0.
+  else
+-    pp = 0
+-    do k = kts,kte
+-       zz = kte-pp
+           ntw_qvftenz(islot,zz) = qvften(i,k,j)
+           ntw_thftenz(islot,zz) = thften(i,k,j)
+-       pp = pp + 1
+-    enddo
+  endif
+-      call cu_ntiedtke_run(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+-     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
++      call cu_ntiedtke_run_lev(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
++     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot, zz)
++   enddo
+    enddo
+    enddo
+ ! K2
+@@ -357,42 +350,39 @@
+      & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+    enddo
+    enddo
+-! K6
+-!$acc parallel loop gang vector collapse(2) private(islot, k, pp, zz) async(1)
++! K6 (NTK_opt C9: level loops of cu_ntiedtke_run_f + tendencies, one thread per (column, level))
++!$acc parallel loop gang vector collapse(3) private(islot, zz) async(1)
+    do j=jb0,jb1
++   do k=kts,kte
+    do i=its,ite
+      islot = (j-jb0)*im + (i-its) + 1
+-      call cu_ntiedtke_run_f(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+-     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+-     raincv(i,j) = ntw_rn(islot)/stepcu
+-     pratec(i,j) = ntw_rn(islot)/(stepcu*dt)
+-     pp = 0
+-     do k = kts,kte
+-        zz = kte - pp
++     zz = kte-(k-kts)
++      call cu_ntiedtke_run_f_lev(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
++     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot, zz)
+         rthcuten(i,k,j) = (ntw_tf(islot,zz)-t3d(i,k,j))/pi3d(i,k,j)*rdelt
+         rqvcuten(i,k,j) = (ntw_qvf(islot,zz)-qv3d(i,k,j))*rdelt
+         rucuten(i,k,j) = (ntw_uf(islot,zz)-u3d(i,k,j))*rdelt
+         rvcuten(i,k,j) = (ntw_vf(islot,zz)-v3d(i,k,j))*rdelt
+-        pp = pp + 1
+-     enddo
+      if (l_qc) then
+-        pp = 0
+-        do k = kts,kte
+-           zz = kte - pp
+            rqccuten(i,k,j) = (ntw_qcf(islot,zz)-qc3d(i,k,j))*rdelt
+-           pp = pp + 1
+-        enddo
+      endif
+      if (l_qi) then
+-        pp = 0
+-        do k = kts,kte
+-           zz = kte - pp
+            rqicuten(i,k,j) = (ntw_qif(islot,zz)-qi3d(i,k,j))*rdelt
+-           pp = pp + 1
+-        enddo
+      endif
+    enddo
+    enddo
++   enddo
++! K6c (NTK_opt C9: per column: zprecc in cu_ntiedtke_run_f, raincv, pratec)
++!$acc parallel loop gang vector collapse(2) private(islot) async(1)
++   do j=jb0,jb1
++   do i=its,ite
++     islot = (j-jb0)*im + (i-its) + 1
++      call cu_ntiedtke_run_f(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
++     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
++     raincv(i,j) = ntw_rn(islot)/stepcu
++     pratec(i,j) = ntw_rn(islot)/(stepcu*dt)
++   enddo
++   enddo
+  ENDDO
+ !$acc wait(1)
+  if (jte >= jts) then
+--- a/phys/module_cumulus_driver.F	2026-10-08 15:08:31.000000000 -0600
++++ b/phys/module_cumulus_driver.F	2026-10-08 15:08:31.000000000 -0600
+@@ -708,8 +708,10 @@
+ !     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(INOUT),OPTIONAL :: &
+ !           pattern_spp_conv,field_conv
+ !     INTEGER, OPTIONAL :: spp_conv
+-     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: &
+-           pattern_spp_conv,field_conv
++! NTK_opt C7: pattern_spp_conv and field_conv are never read (only zeroed below): two 3-D automatic arrays that cost a
++! host memset of 2 x (ime-ims+1)*(kme-kms+1)*(jme-jms+1) reals on every cumulus call; removed
++!     REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) :: &
++!           pattern_spp_conv,field_conv
+      INTEGER  :: spp_conv
+ 
+ #if ( WRF_DFI_RADAR == 1 )
+@@ -749,8 +751,8 @@
+    integer :: errflg
+ 
+ !-----------------------------------------------------------------
+-    pattern_spp_conv=0.
+-    field_conv=0.
++!   pattern_spp_conv=0.
++!   field_conv=0.
+     spp_conv=0
+ 
+ 

@@ -617,7 +617,8 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! before MPI, and the stage ends with one wait.  Enabled only for the configuration whose
 ! batched call tree was audited for host statements on device data; any other configuration
 ! keeps the phase-18 batches unchanged.  Phase 27: Tiedtke (cu_physics=6) and KF-Eta (cu_physics=1)
-! audited and enabled (their only batched cumulus statement is the device set_tend of RQVFTEN).
+! audited and enabled (their only batched cumulus statement is the device set_tend of RQVFTEN).  Phase 28: New
+! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
    t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
         .AND. config_flags%non_hydrostatic                                                          &
         .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
@@ -631,8 +632,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
         .AND. num_3d_s < PARAM_FIRST_SCALAR                                                           &
         .AND. .NOT. ( config_flags%cu_physics == GDSCHEME    .OR. config_flags%cu_physics == G3SCHEME     .OR. &
-                      config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == MSKFSCHEME   .OR. &
-                      config_flags%cu_physics == NTIEDTKESCHEME )
+                      config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == MSKFSCHEME )
 
    Runge_Kutta_loop:  DO rk_step = 1, rk_order
 

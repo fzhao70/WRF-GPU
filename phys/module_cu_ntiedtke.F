@@ -2,8 +2,9 @@
  module module_cu_ntiedtke
  use ccpp_kind_types,only: kind_phys
 
- use cu_ntiedtke,only: cu_ntiedtke_run, &
-                       cu_ntiedtke_init
+      use cu_ntiedtke,only: cu_ntiedtke_run, cu_ntiedtke_run_b, cu_ntiedtke_run_c, cu_ntiedtke_run_d, cu_ntiedtke_run_e, &
+     & cu_ntiedtke_run_f, cu_ntiedtke_run_lev, cu_ntiedtke_run_f_lev, &
+     & cu_ntiedtke_ws_alloc, cu_ntiedtke_const_device, cu_ntiedtke_init
  use cu_ntiedtke_common
 
  implicit none
@@ -12,10 +13,90 @@
           ntiedtkeinit
 
 
+
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_prsl(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_ghtl(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_omg(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_uf(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_vf(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_tf(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_qvf(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_qcf(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_qif(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_qvftenz(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_thftenz(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_zl(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_dot(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_prsi(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_ghti(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_zi(:,:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_rn(:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_dx(:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_hfx(:)
+      REAL(kind=kind_phys), ALLOCATABLE, SAVE :: ntw_qfx(:)
+      INTEGER, ALLOCATABLE, SAVE :: ntw_slimsk(:)
+!$acc declare create( &
+!$acc& ntw_prsl, ntw_ghtl, ntw_omg, ntw_uf, ntw_vf, ntw_tf, &
+!$acc& ntw_qvf, ntw_qcf, ntw_qif, ntw_qvftenz, ntw_thftenz, ntw_zl, &
+!$acc& ntw_dot, ntw_prsi, ntw_ghti, ntw_zi, ntw_rn, ntw_dx, &
+!$acc& ntw_hfx, ntw_qfx, ntw_slimsk)
+ integer,save:: ntw_ws_nslot = 0, ntw_ws_kts = 0, ntw_ws_kte = -1
  contains
 
 
 !=================================================================================================================
+      subroutine ntw_ws_alloc(kts, kte, nslot)
+      implicit none
+      integer,intent(in):: kts, kte, nslot
+      if (ntw_ws_nslot > 0 .and. kts == ntw_ws_kts .and. kte == ntw_ws_kte .and. &
+          nslot <= ntw_ws_nslot) return
+      if (allocated(ntw_prsl)) deallocate(ntw_prsl)
+      if (allocated(ntw_ghtl)) deallocate(ntw_ghtl)
+      if (allocated(ntw_omg)) deallocate(ntw_omg)
+      if (allocated(ntw_uf)) deallocate(ntw_uf)
+      if (allocated(ntw_vf)) deallocate(ntw_vf)
+      if (allocated(ntw_tf)) deallocate(ntw_tf)
+      if (allocated(ntw_qvf)) deallocate(ntw_qvf)
+      if (allocated(ntw_qcf)) deallocate(ntw_qcf)
+      if (allocated(ntw_qif)) deallocate(ntw_qif)
+      if (allocated(ntw_qvftenz)) deallocate(ntw_qvftenz)
+      if (allocated(ntw_thftenz)) deallocate(ntw_thftenz)
+      if (allocated(ntw_zl)) deallocate(ntw_zl)
+      if (allocated(ntw_dot)) deallocate(ntw_dot)
+      if (allocated(ntw_prsi)) deallocate(ntw_prsi)
+      if (allocated(ntw_ghti)) deallocate(ntw_ghti)
+      if (allocated(ntw_zi)) deallocate(ntw_zi)
+      if (allocated(ntw_rn)) deallocate(ntw_rn)
+      if (allocated(ntw_dx)) deallocate(ntw_dx)
+      if (allocated(ntw_hfx)) deallocate(ntw_hfx)
+      if (allocated(ntw_qfx)) deallocate(ntw_qfx)
+      if (allocated(ntw_slimsk)) deallocate(ntw_slimsk)
+      allocate(ntw_prsl(nslot,kts:kte))
+      allocate(ntw_ghtl(nslot,kts:kte))
+      allocate(ntw_omg(nslot,kts:kte))
+      allocate(ntw_uf(nslot,kts:kte))
+      allocate(ntw_vf(nslot,kts:kte))
+      allocate(ntw_tf(nslot,kts:kte))
+      allocate(ntw_qvf(nslot,kts:kte))
+      allocate(ntw_qcf(nslot,kts:kte))
+      allocate(ntw_qif(nslot,kts:kte))
+      allocate(ntw_qvftenz(nslot,kts:kte))
+      allocate(ntw_thftenz(nslot,kts:kte))
+      allocate(ntw_zl(nslot,kts:kte))
+      allocate(ntw_dot(nslot,kts:kte))
+      allocate(ntw_prsi(nslot,kts:kte+1))
+      allocate(ntw_ghti(nslot,kts:kte+1))
+      allocate(ntw_zi(nslot,kts:kte+1))
+      allocate(ntw_rn(nslot))
+      allocate(ntw_dx(nslot))
+      allocate(ntw_hfx(nslot))
+      allocate(ntw_qfx(nslot))
+      allocate(ntw_slimsk(nslot))
+      ntw_ws_nslot = nslot
+      ntw_ws_kts = kts
+      ntw_ws_kte = kte
+      end subroutine ntw_ws_alloc
+
  subroutine cu_ntiedtke_driver(                          &
                  dt,itimestep,stepcu                     &
                 ,raincv,pratec,qfx,hfx                   &
@@ -133,27 +214,17 @@
 
 !--- local variables and arrays:
  integer:: i,im,j,k,kx,kx1
- integer,dimension(its:ite)::  slimsk
 
  real(kind=kind_phys):: delt
- real(kind=kind_phys),dimension(its:ite):: rn
- real(kind=kind_phys),dimension(its:ite,kts:kte):: prsl,omg,ghtl
- real(kind=kind_phys),dimension(its:ite,kts:kte):: uf,vf,tf,qvf,qcf,qif
- real(kind=kind_phys),dimension(its:ite,kts:kte):: qvftenz,thftenz
- real(kind=kind_phys),dimension(its:ite,kts:kte+1):: prsi,ghti,zi
 
- real(kind=kind_phys),dimension(its:ite):: dx_hv,hfx_hv,qfx_hv,xland_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: dz_hv,pi_hv,prsl_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: qv_hv,qc_hv,qi_hv,rho_hv,t_hv,u_hv,v_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: qvften_hv,thften_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte+1):: prsi_hv,w_hv
 
- real(kind=kind_phys),dimension(its:ite):: raincv_hv,pratec_hv
- real(kind=kind_phys),dimension(its:ite,kts:kte):: rthcuten_hv,rqvcuten_hv,rqccuten_hv,rqicuten_hv, &
-                                                   rucuten_hv,rvcuten_hv
 
 !-----------------------------------------------------------------------------------------------------------------
 
+ integer,parameter:: NTK_NSLOT_MAX = 131072
+ integer:: islot, jb0, jb1, nrb, nslot_a, pp, zz
+ real(kind=kind_phys):: rdelt
+ logical:: l_qc, l_qi
  errmsg = ' '
  errflg = 0
 
@@ -163,115 +234,161 @@
                        errflg  = errflg                                                     &
                       )
 
- do j = jts,jte
-    do i = its,ite
-       cu_act_flag(i,j)=.true.
-    enddo
+ call cu_ntiedtke_const_device(con_cp=cp,con_rd=rd,con_rv=rv,con_xlv=xlv,con_xls=xls,con_xlf=xlf,con_grav=grav)
+ im = ite-its+1
+ kx = kte-kts+1
+ kx1 = kx+1
+ delt = dt*stepcu
+ rdelt = 1./delt
+ nrb = MAX(1, NTK_NSLOT_MAX/im)
+ nrb = MIN(nrb, jte-jts+1)
+ call ntw_ws_alloc(kts, kte, nrb*im)
+ nslot_a = ntw_ws_nslot
+ call cu_ntiedtke_ws_alloc(nslot_a, kx)
+ l_qc = .false.
+ if(present(rqccuten))then
+    if(f_qc) l_qc = .true.
+ endif
+ l_qi = .false.
+ if(present(rqicuten))then
+    if(f_qi) l_qi = .true.
+ endif
+ DO jb0 = jts, jte, nrb
+   jb1 = MIN(jte, jb0+nrb-1)
+! K1
+!$acc parallel loop gang vector collapse(2) private(islot, k, pp, zz) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+     cu_act_flag(i,j)=.true.
+     ntw_dx(islot) = dx(i,j)
+     ntw_hfx(islot) = hfx(i,j)
+     ntw_qfx(islot) = qfx(i,j)
+    ntw_slimsk(islot) = (abs(xland(i,j)-2.))
+
+ k = kts
+    ntw_zi(islot,k) = 0.
+ do k = kts,kte
+       ntw_zi(islot,k+1) = ntw_zi(islot,k)+dz8w(i,k,j)
  enddo
-
- do j = jts,jte
-
-    do i = its,ite
-       dx_hv(i)    = dx(i,j)
-       hfx_hv(i)   = hfx(i,j)
-       qfx_hv(i)   = qfx(i,j)
-       xland_hv(i) = xland(i,j)
-    enddo
-
-    do k = kts,kte
-       do i = its,ite
-          dz_hv(i,k)   = dz8w(i,k,j)
-          pi_hv(i,k)   = pi3d(i,k,j)
-          prsl_hv(i,k) = pcps(i,k,j)
-          qv_hv(i,k)   = qv3d(i,k,j)
-          qc_hv(i,k)   = qc3d(i,k,j)
-          qi_hv(i,k)   = qi3d(i,k,j)
-          rho_hv(i,k)  = rho3d(i,k,j)
-          t_hv(i,k)    = t3d(i,k,j)
-          u_hv(i,k)    = u3d(i,k,j)
-          v_hv(i,k)    = v3d(i,k,j)
-
-          qvften_hv(i,k) = qvften(i,k,j)
-          thften_hv(i,k) = thften(i,k,j)
-       enddo
-    enddo
-    do k = kts,kte+1
-       do i = its,ite
-          prsi_hv(i,k) = p8w(i,k,j)
-          w_hv(i,k)    = w(i,k,j)
-       enddo
-    enddo
-
-    call cu_ntiedtke_pre_run( &
-                     its    = its       , ite     = ite     , kts     = kts     , kte       = kte       , &
-                     im     = im        , kx      = kx      , kx1     = kx1     , itimestep = itimestep , &
-                     stepcu = stepcu    , dt      = dt      , grav    = grav    , xland     = xland_hv  , &
-                     dz     = dz_hv     , pres    = prsl_hv , presi   = prsi_hv , t         = t_hv      , &
-                     rho    = rho_hv    , qv      = qv_hv   , qc      = qc_hv   , qi        = qi_hv     , &
-                     u      = u_hv      , v       = v_hv    , w       = w_hv    , qvften    = qvften_hv , &
-                     thften = thften_hv , qvftenz = qvftenz , thftenz = thftenz , slimsk    = slimsk    , &
-                     delt   = delt      , prsl    = prsl    , ghtl    = ghtl    , tf        = tf        , &
-                     qvf    = qvf       , qcf     = qcf     , qif     = qif     , uf        = uf        , &
-                     vf     = vf        , prsi    = prsi    , ghti    = ghti    , omg       = omg       , &
-                     errmsg = errmsg    , errflg  = errflg                                                &
-                            )
-
-    call cu_ntiedtke_run( &
-                     pu   = uf     , pv   = vf     , pt     = tf      , pqv    = qvf     , &
-                     pqc  = qcf    , pqi  = qif    , pqvf   = qvftenz , ptf    = thftenz , &
-                     poz  = ghtl   , pzz  = ghti   , pomg   = omg     , pap    = prsl    , &
-                     paph = prsi   , evap = qfx_hv , hfx    = hfx_hv  , zprecc = rn      , &
-                     lndj = slimsk , lq   = im     , km     = kx      , km1    = kx1     , &
-                     dt   = delt   , dx   = dx_hv  , errmsg = errmsg  , errflg = errflg    &
-                        )
-
-    call cu_ntiedtke_post_run( &
-                     its      = its         , ite      = ite         , kts      = kts         , kte      = kte         , &
-                     stepcu   = stepcu      , dt       = dt          , exner    = pi_hv       , qv       = qv_hv       , &
-                     qc       = qc_hv       , qi       = qi_hv       , t        = t_hv        , u        = u_hv        , &
-                     v        = v_hv        , qvf      = qvf         , qcf      = qcf         , qif      = qif         , &
-                     tf       = tf          , uf       = uf          , vf       = vf          , rn       = rn          , &
-                     raincv   = raincv_hv   , pratec   = pratec_hv   , rthcuten = rthcuten_hv , rqvcuten = rqvcuten_hv , &
-                     rqccuten = rqccuten_hv , rqicuten = rqicuten_hv , rucuten  = rucuten_hv  , rvcuten  = rvcuten_hv  , &
-                     errmsg   = errmsg      , errflg   = errflg                                                          &
-                             )
-
-    do i = its,ite
-       raincv(i,j) = raincv_hv(i)
-       pratec(i,j) = pratec_hv(i)
-    enddo
-
-    do k = kts,kte
-       do i = its,ite
-          rucuten(i,k,j)  = rucuten_hv(i,k)
-          rvcuten(i,k,j)  = rvcuten_hv(i,k)
-          rthcuten(i,k,j) = rthcuten_hv(i,k)
-          rqvcuten(i,k,j) = rqvcuten_hv(i,k)
-       enddo
-    enddo
-
-    if(present(rqccuten))then
-       if(f_qc) then
-          do k = kts,kte
-             do i = its,ite
-                rqccuten(i,k,j) = rqccuten_hv(i,k)
-             enddo
-          enddo
-       endif
-    endif
-
-    if(present(rqicuten))then
-       if(f_qi) then
-          do k = kts,kte
-             do i = its,ite
-                rqicuten(i,k,j) = rqicuten_hv(i,k)
-             enddo
-          enddo
-       endif
-    endif
-
+ pp = 0
+ do k = kts,kte+1
+    zz = kte + 1 - pp
+       ntw_ghti(islot,zz) = ntw_zi(islot,k)
+       ntw_prsi(islot,zz) = p8w(i,k,j)
+    pp = pp + 1
  enddo
-
+! NTK_opt C9: the per-level gathers below zi/ghti/prsi run in kernel K1b
+      call cu_ntiedtke_run(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+   enddo
+   enddo
+! K1b (NTK_opt C9: per-level gathers of K1 + level loop of cu_ntiedtke_run, one thread per (column, level))
+!$acc parallel loop gang vector collapse(3) private(islot, zz) async(1)
+   do j=jb0,jb1
+   do k=kts,kte
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+     zz = kte-(k-kts)
+       ntw_zl(islot,k)  = 0.5*(ntw_zi(islot,k)+ntw_zi(islot,k+1))
+       ntw_dot(islot,k) = -0.5*grav*rho3d(i,k,j)*(w(i,k,j)+w(i,k+1,j))
+       ntw_ghtl(islot,zz) = ntw_zl(islot,k)
+       ntw_omg(islot,zz)  = ntw_dot(islot,k)
+       ntw_prsl(islot,zz) = pcps(i,k,j)
+       ntw_tf(islot,zz)  = t3d(i,k,j)
+       ntw_qvf(islot,zz) = qv3d(i,k,j)
+       ntw_qcf(islot,zz) = qc3d(i,k,j)
+       ntw_qif(islot,zz) = qi3d(i,k,j)
+       ntw_uf(islot,zz)  = u3d(i,k,j)
+       ntw_vf(islot,zz)  = v3d(i,k,j)
+ if(itimestep == 1) then
+! NTK_opt C9: level zz instead of k (the original zeroes all levels; zz keeps the write in this thread)
+          ntw_qvftenz(islot,zz) = 0.
+          ntw_thftenz(islot,zz) = 0.
+ else
+          ntw_qvftenz(islot,zz) = qvften(i,k,j)
+          ntw_thftenz(islot,zz) = thften(i,k,j)
+ endif
+      call cu_ntiedtke_run_lev(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot, zz)
+   enddo
+   enddo
+   enddo
+! K2
+!$acc parallel loop gang vector collapse(2) private(islot) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+      call cu_ntiedtke_run_b(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+   enddo
+   enddo
+! K3
+!$acc parallel loop gang vector collapse(2) private(islot) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+      call cu_ntiedtke_run_c(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+   enddo
+   enddo
+! K4
+!$acc parallel loop gang vector collapse(2) private(islot) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+      call cu_ntiedtke_run_d(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+   enddo
+   enddo
+! K5
+!$acc parallel loop gang vector collapse(2) private(islot) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+      call cu_ntiedtke_run_e(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+   enddo
+   enddo
+! K6 (NTK_opt C9: level loops of cu_ntiedtke_run_f + tendencies, one thread per (column, level))
+!$acc parallel loop gang vector collapse(3) private(islot, zz) async(1)
+   do j=jb0,jb1
+   do k=kts,kte
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+     zz = kte-(k-kts)
+      call cu_ntiedtke_run_f_lev(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot, zz)
+        rthcuten(i,k,j) = (ntw_tf(islot,zz)-t3d(i,k,j))/pi3d(i,k,j)*rdelt
+        rqvcuten(i,k,j) = (ntw_qvf(islot,zz)-qv3d(i,k,j))*rdelt
+        rucuten(i,k,j) = (ntw_uf(islot,zz)-u3d(i,k,j))*rdelt
+        rvcuten(i,k,j) = (ntw_vf(islot,zz)-v3d(i,k,j))*rdelt
+     if (l_qc) then
+           rqccuten(i,k,j) = (ntw_qcf(islot,zz)-qc3d(i,k,j))*rdelt
+     endif
+     if (l_qi) then
+           rqicuten(i,k,j) = (ntw_qif(islot,zz)-qi3d(i,k,j))*rdelt
+     endif
+   enddo
+   enddo
+   enddo
+! K6c (NTK_opt C9: per column: zprecc in cu_ntiedtke_run_f, raincv, pratec)
+!$acc parallel loop gang vector collapse(2) private(islot) async(1)
+   do j=jb0,jb1
+   do i=its,ite
+     islot = (j-jb0)*im + (i-its) + 1
+      call cu_ntiedtke_run_f(ntw_uf,ntw_vf,ntw_tf,ntw_qvf,ntw_qcf,ntw_qif,ntw_qvftenz,ntw_thftenz,ntw_ghtl,ntw_ghti,ntw_omg, &
+     & ntw_prsl,ntw_prsi,ntw_qfx,ntw_hfx,ntw_rn,ntw_slimsk,nslot_a,kx,kx1,delt,ntw_dx,islot)
+     raincv(i,j) = ntw_rn(islot)/stepcu
+     pratec(i,j) = ntw_rn(islot)/(stepcu*dt)
+   enddo
+   enddo
+ ENDDO
+!$acc wait(1)
+ if (jte >= jts) then
+    errmsg = 'cu_ntiedtke_timestep_final OK'
+    errflg = 0
+ endif
  end subroutine cu_ntiedtke_driver
 
 !=================================================================================================================
