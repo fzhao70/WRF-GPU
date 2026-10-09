@@ -1,0 +1,52 @@
+### tk_ocean_C  vs  TK_port/gates/7755813/tk_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_ocean_C_rep  vs  TK_C/gates/7757849/tk_ocean_C
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_coast_C  vs  TK_port/gates/7755814/tk_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_coast_C_rep  vs  TK_C/gates/7757849/tk_coast_C
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_moist_ocean_C  vs  TK_port/gates/7755815/tk_moist_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_moist_coast_C  vs  TK_port/gates/7755815/tk_moist_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_wet_ocean_C  vs  TK_port/gates/7755816/tk_wet_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_wet_coast_C  vs  TK_port/gates/7755816/tk_wet_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### tk_wet_coast_C_rep  vs  TK_C/gates/7757849/tk_wet_coast_C
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### kf_ocean_C  vs  TK_F1F3/gates/7756920/kf_ocean_ref
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### kf_moist_coast_C  vs  TK_F1F3/gates/7756920/kf_moist_coast_ref
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=287 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### ocean_C  vs  TK_F1F3/gates/7756920/ocean_ref
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+### coast_C  vs  TK_F1F3/gates/7756920/coast_ref
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS

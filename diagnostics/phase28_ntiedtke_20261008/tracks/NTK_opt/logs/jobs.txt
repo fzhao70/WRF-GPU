@@ -1,0 +1,36 @@
+prof port b1f81639: 7765014.desched1 5km_cu16; 7765015.desched1 5km_cu0; 7765016.desched1 1km_cu16; 7765017.desched1 1km_cu0; 7765018.desched1 5km_wet_cu16; 7765019.desched1 5km_wet_cu0
+build v1 (C1): 7765081.desched1
+v1 c3f58d00: gates 7765137.desched1 dry, 7765138.desched1 moist/wet; AB 7765139.desched1 5km ocean, 7765140.desched1 5km wet coast, 7765141.desched1 1km ocean
+build v2 (C1+C2): 7765142.desched1
+v2 9a1f5f75: gates 7765300.desched1 dry, 7765301.desched1 moist/wet; AB 7765302.desched1 5km ocean, 7765303.desched1 5km wet coast, 7765304.desched1 1km ocean
+build v3 (C1+C2+C3): 7765453.desched1
+prof v2: 7765455.desched1 1km_cu16_v2; 7765456.desched1 5km_wet_cu16_v2
+v3 737ba732: gates 7765478.desched1 dry, 7765479.desched1 moist/wet; AB 7765480.desched1 5km ocean, 7765481.desched1 5km wet coast, 7765482.desched1 1km ocean
+build v4 (v3 + C7 cumulus_driver dead SPP arrays): 7765483.desched1
+v4 478d3004: gates 7765512.desched1 dry+cu0/1/6, 7765513.desched1 moist/wet; AB 7765514.desched1 5km ocean, 7765515.desched1 5km wet coast, 7765516.desched1 1km ocean
+build v5 (v4 + C4 K2 split cuinin|cutypen): 7765536.desched1
+v5 e152b012: gates 7765626.desched1 dry, 7765627.desched1 moist/wet; AB 7765628.desched1 5km ocean, 7765629.desched1 5km wet coast, 7765630.desched1 1km ocean; prof 7765631.desched1 1km, 7765632.desched1 5km wet
+build v6 (v5 + C9 level-parallel K1b/K6): 7765633.desched1
+v6 0286fcd2: gates 7765883.desched1 dry, 7765884.desched1 moist/wet; AB 7765885.desched1 5km ocean, 7765886.desched1 5km wet coast, 7765887.desched1 1km ocean; prof 7765888.desched1 1km
+build w1 in tracks/NTK_opt: 7766008.desched1
+build w2 in tracks/NTK_opt/b2: 7766025.desched1
+build w3 in tracks/NTK_opt/b3: 7766026.desched1
+w1 759dc8dc: gates 7766045.desched1 dry, 7766046.desched1 moist/wet; AB 7766047.desched1 5km ocean, 7766048.desched1 5km wet coast, 7766049.desched1 1km ocean
+build w4 in tracks/NTK_opt: 7766050.desched1
+w2 aae22a95: gates 7766064.desched1 dry, 7766065.desched1 moist/wet; AB 7766066.desched1 5km ocean, 7766067.desched1 5km wet coast, 7766068.desched1 1km ocean
+w3 1700f702: gates 7766069.desched1 dry +cu0/1/6, 7766070.desched1 moist/wet; AB 7766071.desched1 5km ocean, 7766072.desched1 5km wet coast, 7766073.desched1 1km ocean
+build w5 in tracks/NTK_opt/b2: 7766074.desched1
+build w6 in tracks/NTK_opt/b3: 7766075.desched1
+w4 a048b3e0: gates 7766179.desched1 dry, 7766180.desched1 moist/wet; AB 7766181.desched1 5km ocean, 7766182.desched1 5km wet coast, 7766183.desched1 1km ocean
+w5 34e71311: gates 7766184.desched1 dry +cu0/1/6, 7766185.desched1 moist/wet; AB 7766186.desched1 5km ocean, 7766187.desched1 5km wet coast, 7766188.desched1 1km ocean
+w6 40d72f45: gates 7766189.desched1 dry, 7766190.desched1 moist/wet; AB 7766191.desched1 5km ocean, 7766192.desched1 5km wet coast, 7766193.desched1 1km ocean
+C3 test A=w5 B=w6 1km: 7766194.desched1
+w5 CU=0 A/B (A=port2,B=w5): 7766195.desched1 1km, 7766196.desched1 5km ocean, 7766197.desched1 5km wet coast; prof w5: 7766198.desched1 1km, 7766199.desched1 5km ocean, 7766200.desched1 5km wet
+build w7 in tracks/NTK_opt/b2: 7766202.desched1
+w7 5706b35a: gates 7766227.desched1 dry +cu0/1/6, 7766228.desched1 moist/wet; AB 7766229.desched1 5km ocean, 7766230.desched1 5km wet coast, 7766231.desched1 1km ocean
+C8 test A=w5 B=w7: 7766232.desched1 1km, 7766233.desched1 5km ocean
+build w8 in tracks/NTK_opt/b3: 7766391.desched1
+w8 85a4a364: gates 7766553.desched1 dry +cu0/1/6, 7766554.desched1 moist/wet; AB 7766555.desched1 5km ocean, 7766556.desched1 5km wet coast, 7766557.desched1 1km ocean
+C4+C8 test A=w8 B=w7: 7766558.desched1 1km, 7766559.desched1 5km wet coast
+prof port2 08a12f8c: 7766860.desched1 1km, 7766861.desched1 5km ocean, 7766862.desched1 5km wet
+w8 CU=0 A/B (A=port2,B=w8): 7766896.desched1 1km, 7766897.desched1 5km ocean, 7766898.desched1 5km wet coast; prof w8: 7766899.desched1 1km, 7766900.desched1 5km ocean, 7766901.desched1 5km wet, 7766902.desched1 1km cu0

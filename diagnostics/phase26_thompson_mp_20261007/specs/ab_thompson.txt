@@ -1,0 +1,2 @@
+A | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/base/bin |
+B | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/tracks/THOMPSON/bin |

@@ -1,0 +1,1346 @@
+{
+  "original_sha256": "fabf19e2a9073cff886e882b187080bfdf089d3fd40c0fce1d19bc93b1e5e802",
+  "maps": {
+    "mp_thompson": {
+      "qv1d": "tw_qv1d",
+      "qc1d": "tw_qc1d",
+      "qi1d": "tw_qi1d",
+      "qr1d": "tw_qr1d",
+      "qs1d": "tw_qs1d",
+      "qg1d": "tw_qg1d",
+      "qb1d": "tw_qb1d",
+      "ni1d": "tw_ni1d",
+      "nr1d": "tw_nr1d",
+      "nc1d": "tw_nc1d",
+      "ng1d": "tw_ng1d",
+      "nwfa1d": "tw_nwfa1d",
+      "nifa1d": "tw_nifa1d",
+      "nbca1d": "tw_nbca1d",
+      "t1d": "tw_t1d",
+      "p1d": "tw_p1d",
+      "w1d": "tw_w1d",
+      "dzq": "tw_dz1d",
+      "rainprod": "tw_rainprod",
+      "evapprod": "tw_evapprod",
+      "tten": "tw_tten",
+      "qvten": "tw_qvten",
+      "qcten": "tw_qcten",
+      "qiten": "tw_qiten",
+      "qrten": "tw_qrten",
+      "qsten": "tw_qsten",
+      "qgten": "tw_qgten",
+      "qbten": "tw_qbten",
+      "niten": "tw_niten",
+      "nrten": "tw_nrten",
+      "ncten": "tw_ncten",
+      "ngten": "tw_ngten",
+      "nwfaten": "tw_nwfaten",
+      "nifaten": "tw_nifaten",
+      "nbcaten": "tw_nbcaten",
+      "prw_vcd": "tw_prw_vcd",
+      "pnc_wcd": "tw_pnc_wcd",
+      "pnc_wau": "tw_pnc_wau",
+      "pnc_rcw": "tw_pnc_rcw",
+      "pnc_scw": "tw_pnc_scw",
+      "pnc_gcw": "tw_pnc_gcw",
+      "pna_rca": "tw_pna_rca",
+      "pna_sca": "tw_pna_sca",
+      "pna_gca": "tw_pna_gca",
+      "pnd_rcd": "tw_pnd_rcd",
+      "pnd_scd": "tw_pnd_scd",
+      "pnd_gcd": "tw_pnd_gcd",
+      "pnb_rcb": "tw_pnb_rcb",
+      "pnb_scb": "tw_pnb_scb",
+      "pnb_gcb": "tw_pnb_gcb",
+      "prr_wau": "tw_prr_wau",
+      "prr_rcw": "tw_prr_rcw",
+      "prr_rcs": "tw_prr_rcs",
+      "prr_rcg": "tw_prr_rcg",
+      "prr_sml": "tw_prr_sml",
+      "prr_gml": "tw_prr_gml",
+      "prr_rci": "tw_prr_rci",
+      "prv_rev": "tw_prv_rev",
+      "pnr_wau": "tw_pnr_wau",
+      "pnr_rcs": "tw_pnr_rcs",
+      "pnr_rcg": "tw_pnr_rcg",
+      "pnr_rci": "tw_pnr_rci",
+      "pnr_sml": "tw_pnr_sml",
+      "pnr_gml": "tw_pnr_gml",
+      "pnr_rev": "tw_pnr_rev",
+      "pnr_rcr": "tw_pnr_rcr",
+      "pnr_rfz": "tw_pnr_rfz",
+      "pri_inu": "tw_pri_inu",
+      "pni_inu": "tw_pni_inu",
+      "pri_ihm": "tw_pri_ihm",
+      "pni_ihm": "tw_pni_ihm",
+      "pri_wfz": "tw_pri_wfz",
+      "pni_wfz": "tw_pni_wfz",
+      "pri_rfz": "tw_pri_rfz",
+      "pni_rfz": "tw_pni_rfz",
+      "pri_ide": "tw_pri_ide",
+      "pni_ide": "tw_pni_ide",
+      "pri_rci": "tw_pri_rci",
+      "pni_rci": "tw_pni_rci",
+      "pni_sci": "tw_pni_sci",
+      "pni_iau": "tw_pni_iau",
+      "pri_iha": "tw_pri_iha",
+      "pni_iha": "tw_pni_iha",
+      "prs_iau": "tw_prs_iau",
+      "prs_sci": "tw_prs_sci",
+      "prs_rcs": "tw_prs_rcs",
+      "prs_scw": "tw_prs_scw",
+      "prs_sde": "tw_prs_sde",
+      "prs_ihm": "tw_prs_ihm",
+      "prs_ide": "tw_prs_ide",
+      "prg_scw": "tw_prg_scw",
+      "prg_rfz": "tw_prg_rfz",
+      "prg_gde": "tw_prg_gde",
+      "prg_gcw": "tw_prg_gcw",
+      "prg_rci": "tw_prg_rci",
+      "prg_rcs": "tw_prg_rcs",
+      "prg_rcg": "tw_prg_rcg",
+      "prg_ihm": "tw_prg_ihm",
+      "png_rcs": "tw_png_rcs",
+      "png_rcg": "tw_png_rcg",
+      "png_scw": "tw_png_scw",
+      "png_gde": "tw_png_gde",
+      "pbg_scw": "tw_pbg_scw",
+      "pbg_rfz": "tw_pbg_rfz",
+      "pbg_gcw": "tw_pbg_gcw",
+      "pbg_rci": "tw_pbg_rci",
+      "pbg_rcs": "tw_pbg_rcs",
+      "pbg_rcg": "tw_pbg_rcg",
+      "pbg_sml": "tw_pbg_sml",
+      "pbg_gml": "tw_pbg_gml",
+      "temp": "tw_temp",
+      "twet": "tw_twet",
+      "pres": "tw_pres",
+      "qv": "tw_qv",
+      "rc": "tw_rc",
+      "ri": "tw_ri",
+      "rr": "tw_rr",
+      "rs": "tw_rs",
+      "rg": "tw_rg",
+      "rb": "tw_rb",
+      "ni": "tw_ni",
+      "nr": "tw_nr",
+      "nc": "tw_nc",
+      "ns": "tw_ns",
+      "ng": "tw_ng",
+      "nwfa": "tw_nwfa",
+      "nifa": "tw_nifa",
+      "nbca": "tw_nbca",
+      "rho": "tw_rho",
+      "rhof": "tw_rhof",
+      "rhof2": "tw_rhof2",
+      "qvs": "tw_qvs",
+      "qvsi": "tw_qvsi",
+      "delqvs": "tw_delqvs",
+      "satw": "tw_satw",
+      "sati": "tw_sati",
+      "ssatw": "tw_ssatw",
+      "ssati": "tw_ssati",
+      "diffu": "tw_diffu",
+      "visco": "tw_visco",
+      "vsc2": "tw_vsc2",
+      "tcond": "tw_tcond",
+      "lvap": "tw_lvap",
+      "ocp": "tw_ocp",
+      "lvt2": "tw_lvt2",
+      "ilamr": "tw_ilamr",
+      "ilamg": "tw_ilamg",
+      "n0_r": "tw_n0_r",
+      "n0_g": "tw_n0_g",
+      "mvd_r": "tw_mvd_r",
+      "mvd_c": "tw_mvd_c",
+      "mvd_g": "tw_mvd_g",
+      "smob": "tw_smob",
+      "smo2": "tw_smo2",
+      "smo1": "tw_smo1",
+      "smo0": "tw_smo0",
+      "smoc": "tw_smoc",
+      "smod": "tw_smod",
+      "smoe": "tw_smoe",
+      "smof": "tw_smof",
+      "smog": "tw_smog",
+      "sed_r": "tw_sed_r",
+      "sed_s": "tw_sed_s",
+      "sed_g": "tw_sed_g",
+      "sed_i": "tw_sed_i",
+      "sed_n": "tw_sed_n",
+      "sed_c": "tw_sed_c",
+      "sed_b": "tw_sed_b",
+      "vtik": "tw_vtik",
+      "vtnik": "tw_vtnik",
+      "vtrk": "tw_vtrk",
+      "vtnrk": "tw_vtnrk",
+      "vtsk": "tw_vtsk",
+      "vtgk": "tw_vtgk",
+      "vtngk": "tw_vtngk",
+      "vtck": "tw_vtck",
+      "vtnck": "tw_vtnck",
+      "vts_boost": "tw_vts_boost",
+      "idx_bg": "tw_idx_bg",
+      "l_qc": "tw_l_qc",
+      "l_qi": "tw_l_qi",
+      "l_qr": "tw_l_qr",
+      "l_qs": "tw_l_qs",
+      "l_qg": "tw_l_qg"
+    },
+    "mp_gt_driver": {
+      "qv1d": "tw_qv1d",
+      "qc1d": "tw_qc1d",
+      "qi1d": "tw_qi1d",
+      "qr1d": "tw_qr1d",
+      "qs1d": "tw_qs1d",
+      "qg1d": "tw_qg1d",
+      "qb1d": "tw_qb1d",
+      "ni1d": "tw_ni1d",
+      "nr1d": "tw_nr1d",
+      "nc1d": "tw_nc1d",
+      "ng1d": "tw_ng1d",
+      "nwfa1d": "tw_nwfa1d",
+      "nifa1d": "tw_nifa1d",
+      "nbca1d": "tw_nbca1d",
+      "t1d": "tw_t1d",
+      "p1d": "tw_p1d",
+      "w1d": "tw_w1d",
+      "dz1d": "tw_dz1d",
+      "rho": "tw_drho",
+      "dbz": "tw_dbz",
+      "re_qc1d": "tw_re_qc1d",
+      "re_qi1d": "tw_re_qi1d",
+      "re_qs1d": "tw_re_qs1d",
+      "rainprod1d": "tw_rainprod",
+      "evapprod1d": "tw_evapprod"
+    },
+    "calc_effectrad": {
+      "t1d": "tw_t1d",
+      "p1d": "tw_p1d",
+      "qv1d": "tw_qv1d",
+      "qc1d": "tw_qc1d",
+      "nc1d": "tw_nc1d",
+      "qi1d": "tw_qi1d",
+      "ni1d": "tw_ni1d",
+      "qs1d": "tw_qs1d",
+      "re_qc1d": "tw_re_qc1d",
+      "re_qi1d": "tw_re_qi1d",
+      "re_qs1d": "tw_re_qs1d",
+      "rho": "te_rho",
+      "rc": "te_rc",
+      "nc": "te_nc",
+      "ri": "te_ri",
+      "ni": "te_ni",
+      "rs": "te_rs"
+    }
+  },
+  "pools": {
+    "tw_qv1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qc1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qi1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qr1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qs1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qg1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qb1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ni1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nr1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nc1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ng1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nwfa1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nifa1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nbca1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_t1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_p1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_w1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_dz1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rainprod": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": true
+    },
+    "tw_evapprod": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": true
+    },
+    "tw_tten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qvten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qcten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qiten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qrten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qsten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qgten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qbten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_niten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nrten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ncten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ngten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nwfaten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nifaten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nbcaten": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prw_vcd": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnc_wcd": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnc_wau": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnc_rcw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnc_scw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnc_gcw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pna_rca": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pna_sca": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pna_gca": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnd_rcd": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnd_scd": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnd_gcd": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnb_rcb": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnb_scb": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnb_gcb": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_wau": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_rcw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_rcg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_sml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_gml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prr_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prv_rev": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_wau": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rcg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_sml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_gml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rev": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rcr": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pnr_rfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_inu": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_inu": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_ihm": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_ihm": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_wfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_wfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_rfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_rfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_ide": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_ide": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_sci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_iau": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pri_iha": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pni_iha": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_iau": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_sci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_scw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_sde": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_ihm": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prs_ide": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_scw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_rfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_gde": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_gcw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_rcg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_prg_ihm": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_png_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_png_rcg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_png_scw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_png_gde": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_scw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_rfz": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_gcw": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_rci": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_rcs": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_rcg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_sml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pbg_gml": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_temp": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_twet": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_pres": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qv": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rc": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ri": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rr": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rs": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rg": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rb": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ni": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nr": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nc": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ns": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ng": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nwfa": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nifa": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_nbca": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rho": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rhof": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_rhof2": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qvs": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_qvsi": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_delqvs": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_satw": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sati": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ssatw": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ssati": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_diffu": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_visco": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_vsc2": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_tcond": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_lvap": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ocp": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_lvt2": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ilamr": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_ilamg": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_n0_r": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_n0_g": {
+      "type": "DOUBLE PRECISION",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_mvd_r": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_mvd_c": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_mvd_g": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smob": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smo2": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smo1": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smo0": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smoc": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smod": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smoe": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smof": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_smog": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_r": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_s": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_g": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_i": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_n": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_c": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_sed_b": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_vtik": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtnik": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtrk": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtnrk": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtsk": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtgk": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtngk": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtck": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vtnck": {
+      "type": "REAL",
+      "upper": "kte+1",
+      "chem": false
+    },
+    "tw_vts_boost": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_idx_bg": {
+      "type": "INTEGER",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_l_qc": {
+      "type": "LOGICAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_l_qi": {
+      "type": "LOGICAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_l_qr": {
+      "type": "LOGICAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_l_qs": {
+      "type": "LOGICAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_l_qg": {
+      "type": "LOGICAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_drho": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_dbz": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_re_qc1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_re_qi1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "tw_re_qs1d": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_rho": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_rc": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_nc": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_ri": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_ni": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    },
+    "te_rs": {
+      "type": "REAL",
+      "upper": "kte",
+      "chem": false
+    }
+  },
+  "module_vars": [
+    "is_aerosol_aware",
+    "is_hail_aware",
+    "dimNRHG",
+    "mu_c",
+    "av_g",
+    "bv_g",
+    "Sc3",
+    "D0i",
+    "xm0s",
+    "xm0g",
+    "nic1",
+    "nic2",
+    "nii2",
+    "nii3",
+    "nir2",
+    "nir3",
+    "nis2",
+    "nig2",
+    "nig3",
+    "niIN2",
+    "xDx",
+    "Dc",
+    "dtc",
+    "Di",
+    "dti",
+    "Dr",
+    "dtr",
+    "Ds",
+    "dts",
+    "Dg",
+    "dtg",
+    "t_Nc",
+    "tcg_racg",
+    "tmr_racg",
+    "tcr_gacr",
+    "tnr_racg",
+    "tnr_gacr",
+    "tcs_racs1",
+    "tmr_racs1",
+    "tcs_racs2",
+    "tmr_racs2",
+    "tcr_sacr1",
+    "tms_sacr1",
+    "tcr_sacr2",
+    "tms_sacr2",
+    "tnr_racs1",
+    "tnr_racs2",
+    "tnr_sacr1",
+    "tnr_sacr2",
+    "tpi_qcfz",
+    "tni_qcfz",
+    "tpi_qrfz",
+    "tpg_qrfz",
+    "tni_qrfz",
+    "tnr_qrfz",
+    "tps_iaus",
+    "tni_iaus",
+    "tpi_ide",
+    "t_Efrw",
+    "t_Efsw",
+    "tnr_rev",
+    "tpc_wev",
+    "tnc_wev",
+    "tnccn_act",
+    "cce",
+    "ccg",
+    "ocg1",
+    "ocg2",
+    "cie",
+    "cig",
+    "oig1",
+    "oig2",
+    "obmi",
+    "cre",
+    "crg",
+    "ore1",
+    "org1",
+    "org2",
+    "org3",
+    "obmr",
+    "cse",
+    "csg",
+    "oams",
+    "obms",
+    "ocms",
+    "cge",
+    "cgg",
+    "oge1",
+    "ogg1",
+    "ogg2",
+    "ogg3",
+    "obmg",
+    "oamg",
+    "ocmg",
+    "t1_qr_qc",
+    "t1_qr_qi",
+    "t2_qr_qi",
+    "t1_qs_qc",
+    "t1_qs_qi",
+    "t1_qr_ev",
+    "t2_qr_ev",
+    "t1_qs_sd",
+    "t2_qs_sd",
+    "t1_qg_sd",
+    "t1_qs_me",
+    "t2_qs_me",
+    "t1_qg_me"
+  ],
+  "shadowed": [
+    "rho_s",
+    "t1_qg_qc",
+    "t2_qg_sd",
+    "t2_qg_me"
+  ],
+  "helpers": [
+    "Eff_aero",
+    "activ_ncloud",
+    "RSLF",
+    "RSIF",
+    "iceDeMott",
+    "iceKoop",
+    "theta_e",
+    "t_lcl",
+    "t_dew",
+    "theta_wetb",
+    "compT_fr_The"
+  ],
+  "exceptions": {
+    "integer_species": true,
+    "local_scalars": true
+  }
+}

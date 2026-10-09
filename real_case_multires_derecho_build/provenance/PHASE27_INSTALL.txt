@@ -1,0 +1,9 @@
+phase 27 install (2026-10-08, user-approved): production tree = 87a91a8f tree (kept as build.87a91a8f) + 4 files from diagnostics/phase27_tiedtke_20261007/tracks/TK_C/tree (tested binary 1b7ea5e9 on 87a91a8f sources)
+repo: branch phase27_tiedtke, commit 3138d7a24
+path                                               sha256_before    sha256_after    
+phys/module_cu_tiedtke.F                           3514aaaaf6084edc 21ddcf6799908288
+phys/module_cumulus_driver.F                       2cab31622b43b151 60fa0a9e6df5c47b
+dyn_em/module_big_step_utilities_em.F              9abd7b09698854c1 10fccd7021e98640
+dyn_em/solve_em.F                                  c97a39b6ac8dbd85 565f5bb6c72f7a07
+78e0a82015ada93116e93a3f734954fc2da92941cebc9ccad4e62086eafad9a7  wrf.exe
+a7c1cc48044c7251fc82c1b405c8b8a193568c38b568e05d951c227ddf50f99c  real.exe

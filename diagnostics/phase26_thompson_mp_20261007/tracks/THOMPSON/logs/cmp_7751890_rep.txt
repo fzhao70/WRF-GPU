@@ -1,0 +1,6 @@
+ocean_base vs ocean_base_rep
+GATE PASS
+ocean_port vs ocean_port_rep
+GATE PASS
+coast_port vs coast_port_rep
+GATE PASS

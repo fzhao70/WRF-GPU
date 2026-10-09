@@ -1,0 +1,12 @@
+#!/bin/bash
+#PBS -N scan_solve
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=2:mem=60GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:45:00
+#PBS -j oe
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh >/dev/null 2>&1
+export TMPDIR=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase29_byref_audit_20261008/tracks/SCAN/tmp
+bash /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase29_byref_audit_20261008/tracks/SCAN/tmp/ptx_solve.sh
+echo END_OF_JOB

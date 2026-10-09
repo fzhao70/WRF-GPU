@@ -1,0 +1,13 @@
+#!/bin/bash
+#PBS -N scan_byref
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=4:ngpus=1:mem=40GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:20:00
+#PBS -j oe
+# usage: qsub -v DIR=<abs dir>,EXES="a.exe b.exe" -o <log> tools/run.pbs
+cd $DIR; source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh >/dev/null 2>&1
+nvidia-smi -L
+for e in $EXES; do echo "=== $e"; case $e in /*) p=$e;; *) p=./$e;; esac; timeout 120 $p; done
+echo END_OF_JOB

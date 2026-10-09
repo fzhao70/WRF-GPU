@@ -1,0 +1,31 @@
+== 7757850
+RESULT ocean A        r1  steps  27  mean 0.07621  ordinary 0.05783  radiation 0.22322 (3)
+RESULT ocean B        r1  steps  27  mean 0.06961  ordinary 0.05116  radiation 0.21718 (3)
+RESULT ocean B        r2  steps  27  mean 0.06968  ordinary 0.05122  radiation 0.21730 (3)
+RESULT ocean A        r2  steps  27  mean 0.07620  ordinary 0.05781  radiation 0.22335 (3)
+RESULT coast A        r1  steps  27  mean 0.07911  ordinary 0.06084  radiation 0.22526 (3)
+RESULT coast B        r1  steps  27  mean 0.07180  ordinary 0.05342  radiation 0.21890 (3)
+RESULT coast B        r2  steps  27  mean 0.07179  ordinary 0.05344  radiation 0.21853 (3)
+RESULT coast A        r2  steps  27  mean 0.07920  ordinary 0.06065  radiation 0.22761 (3)
+== 7757851
+RESULT ocean A        r1  steps 147  mean 0.24351  ordinary 0.21991  radiation 1.37647 (3)
+RESULT ocean B        r1  steps 147  mean 0.21592  ordinary 0.19233  radiation 1.34846 (3)
+RESULT ocean B        r2  steps 147  mean 0.21590  ordinary 0.19232  radiation 1.34804 (3)
+RESULT ocean A        r2  steps 147  mean 0.24411  ordinary 0.22049  radiation 1.37784 (3)
+== 7757852
+RESULT coast A        r1  steps  53  mean 0.07331  ordinary 0.06293  radiation 0.24628 (3)
+RESULT coast B        r1  steps  53  mean 0.06637  ordinary 0.05598  radiation 0.23957 (3)
+RESULT coast B        r2  steps  53  mean 0.06644  ordinary 0.05603  radiation 0.23997 (3)
+RESULT coast A        r2  steps  53  mean 0.07283  ordinary 0.06244  radiation 0.24599 (3)
+== 7757853
+RESULT ocean A        r1  steps  27  mean 0.06359  ordinary 0.04591  radiation 0.20506 (3)
+RESULT ocean B        r1  steps  27  mean 0.06337  ordinary 0.04575  radiation 0.20436 (3)
+RESULT ocean B        r2  steps  27  mean 0.06342  ordinary 0.04584  radiation 0.20401 (3)
+RESULT ocean A        r2  steps  27  mean 0.06343  ordinary 0.04580  radiation 0.20447 (3)
+== 7757854
+RESULT ocean B        r1  steps 147  mean 0.19933  ordinary 0.17588  radiation 1.32532 (3)
+== 7757855
+RESULT ocean A        r1  steps  27  mean 0.07529  ordinary 0.05732  radiation 0.21908 (3)
+RESULT ocean B        r1  steps  27  mean 0.06929  ordinary 0.05142  radiation 0.21219 (3)
+RESULT ocean B        r2  steps  27  mean 0.06924  ordinary 0.05139  radiation 0.21207 (3)
+RESULT ocean A        r2  steps  27  mean 0.07525  ordinary 0.05734  radiation 0.21848 (3)
