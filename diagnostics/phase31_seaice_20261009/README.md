@@ -48,7 +48,7 @@ Noah-MP only on tiles with sea ice (`noah_tile_has_seaice`).
 
 | track | goal | status |
 |---|---|---|
-| `tracks/SI_gate` | remove the two `has_seaice` rejects (+ comment in NoahmpDriverMainMod); binary f8e0a94b (build 7774748) | gates 1-3 PASS; not installed |
+| `tracks/SI_gate` | remove the two `has_seaice` rejects (+ comment in NoahmpDriverMainMod); binary f8e0a94b (build 7774748) | gates 1-3 PASS; INSTALLED with phase 30 as production 6f31f38a (`INSTALL_6f31f38a.md`) |
 
 ## Results (2026-10-09)
 

@@ -1,0 +1,13 @@
+wrfout files byte identical: 1/29
+last file wrfout_d01_2020-07-22_00_00_00 frame 2020-07-22_00:00:00
+  T2             all max 1.93 rms 0.0923 | lake pts max 0.357  (A range 293..306.4)
+  Q2             all max 0.00353 rms 0.000377 | lake pts max 0.00147  (A range 3.353e-06..0.01585)
+  TSK            all max 2.38 rms 0.0859 | lake pts max 0.339  (A range 286.3..311.7)
+  HFX            all max 50.6 rms 2.17 | lake pts max 13.4  (A range -136.9..163.8)
+  LH             all max 249 rms 13.5 | lake pts max 99.7  (A range -3.855..1110)
+  U10            all max 5.44 rms 0.338 | lake pts max 1.53  (A range -11.57..4.813)
+  RAINNC         all max 4.91 rms 0.146 | lake pts max 0.061  (A range 0..7.443)
+  T_LAKE3D       all max 0.338 rms 0.00273 | lake pts max 0.338  (A range -999..300.1)
+  T_GRND2D       all max 0.339 rms 0.00397 | lake pts max 0.339  (A range 0..300.1)
+  LAKE_ICEFRAC3D all max 0 rms 0 | lake pts max 0  (A range -999..0)
+NaN in B: False

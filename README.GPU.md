@@ -7,7 +7,7 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 ## Performance of the production binary
 
-Production `0493240f` (installed 2026-10-08, build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `6f31f38a` (installed 2026-10-09, build 7775699) = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU (5 km coastal with the lake on 0.0866 -> 0.0657 s/step, -24.1%; lake-off output and speed unchanged) + phase 31 Noah-MP tiles with sea-ice columns on the GPU (WUS 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310; output without sea ice unchanged); record `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`. `0493240f` (build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
@@ -28,6 +28,46 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 31: Noah-MP tiles with sea ice on the GPU (2026-10-09)
+
+`NoahmpGpuCapable` refused the GPU path for any tile with one sea-ice column (`XICE >= XICE_THRESHOLD`), and that
+rank ran all its land columns through the host Noah-MP loop while the other ranks waited in `MPI_Wait`. The WUS ERA5
+domains reach 70 N (9 km) and 87 N (45 km), so one tile in each had sea ice (53 and 2281 columns): on 9 km the GPUs
+were idle in 4 of 5 one-second samples. The rejection was not needed: `NoahmpBuildColumnList` skips sea-ice columns
+exactly as the host loop does, the sea-ice writes (`ICE`, `SH2O`, `LAI`) stay in the host `NoahmpDriverPrepareOcean` on
+both paths and reach the whole-tile output map through managed memory, and `NoahmpIO%ICE` is overwritten before any
+physics read. Carrier stage 12 removes the two rejection lines. `seaice_noah` stays on the host (under 0.1% of the ice
+rank's samples).
+
+| mean s/step (production layout, A B B A) | before | after | change |
+| --- | ---: | ---: | ---: |
+| WUS 9 km, 4 A100 (1 h) | 2.237 | 0.450 | -79.9% |
+| WUS 45 km, 2 A100 (6 h) | 0.560 | 0.310 | -44.7% |
+
+Identity: no-sea-ice cases byte identical; repeats identical; `NOAHMP_GPU_FORCE_HOST=1` identical. On the ice tile the
+land cells differ from the old host fallback by the host-vs-CUDA libm envelope (p99/p99.9), with a few outlier cells
+(max LH 39.7 W/m2); a 1x4 decomposition, where those cells run on the GPU in the old binary too, showed the port equals
+the old GPU result there (TSK/T2/TSLB/SH2O identical, HFX/LH <= 3.1e-5): the outliers were the host values.
+
+### Phase 30: CLM lake model on the GPU (2026-10-09)
+
+`phys/module_sf_lake.F` (`sf_lake_physics = 1`) had no OpenACC and added 32% to the 5 km coastal step (292 lake
+points). Now one lake column per thread: `Lake()` keeps its interface and runs one `collapse(2)` kernel; the per-point
+body moved unchanged into `LakePoint`; 19 routines `routine seq`. The module arrays `watsat/csol/tkmg/tkdry/tksatu`,
+written per point (a race on the GPU), became per-column locals passed down; `dtime` is `declare create`; DATA became
+PARAMETER; 6 array-section assignments became loops and 18 locals got constant bounds (115 device malloc sites removed);
+error sites set device flags and the host replays the original messages. Lake state stays in the managed grid arrays.
+
+| mean s/step, coastal 5 km 4 A100 (A B B A) | host lake | GPU lake | change |
+| --- | ---: | ---: | ---: |
+| lake on | 0.08658 | 0.06574 | -24.1% |
+| lake off | 0.06578 | 0.06573 | -0.1% (noise) |
+
+Identity: lake off byte identical to `0493240f` in 8 cases (ocean, coast, coast with the lake inputs, cu=16/6/1, Thompson,
+Noah LSM) plus 2 repeats; lake-on repeat identical; lake on
+vs host lake: lake state, T2, Q2, HFX, LH, TSK and the atmosphere identical, TH2 (diagnostic, device `powf`) 1 ULP at
+one lake point in 4 of 16 frames. Lake-on runs need inputs made by real.exe with `sf_lake_physics = 1`.
 
 ### Phase 28: New Tiedtke cumulus on the GPU (2026-10-08)
 
