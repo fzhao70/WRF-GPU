@@ -15,15 +15,16 @@
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#what-is-ported"><b>What is ported</b></a> ·
+  <a href="#the-patches-directory"><b>Patches</b></a> ·
   <a href="README.GPU.md"><b>Development record</b></a>
 </p>
 
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
 This is WRF v4.8.0 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
-with specified lateral boundaries at 5, 2.5 and 1 km; it was developed on NVIDIA V100s (NCAR Casper) and is
-measured on A100s (NCAR Derecho). Against pristine CPU WRF 4.8.0 its results differ only by round-off growth
-(checked over 7-day runs). One GPU node (4 A100) is 3.3x faster than one CPU node at 5 km; at 1 km, two GPU
+with specified lateral boundaries at 5, 2.5 and 1 km. It is built and developed on the NCAR supercomputing systems
+(Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
+only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.3x faster than one CPU node at 5 km; at 1 km, two GPU
 nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the bottom of this file.
 
 | read this | for |
@@ -34,7 +35,7 @@ nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the b
 
 #### Performance: GPU vs CPU  ####
 
-Production binary `0493240f` (2026-10-08; these cases measured on `46b9c755`; `0493240f` gives byte-identical output and is 0.5% faster at 1 km on 8 A100). Mean time per model step, radiation on, 20-minute window. GPU nodes
+Mean time per model step, radiation on, 20-minute window. GPU nodes
 have 4 A100 40 GB each; the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
 Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
 
@@ -124,8 +125,52 @@ and PBL schemes); they run their CPU code under managed memory. Before phase 24,
 about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
 sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
 
-**Submodules:** `phys/noahmp` and `phys/physics_mmm` are git submodules, so changes inside them are not stored
-in this repository and are lost on a submodule update. Apply and check the patches in `patches/` before every build.
+#### The `patches/` directory  ####
+
+`phys/noahmp` and `phys/physics_mmm` are git submodules pinned at the upstream commits (`5da0b241`, `550b5b49`). Git
+does not store edits inside a submodule, so the GPU changes to those two submodules live in `patches/` as patch files
+and must be applied after every clone or submodule update, before configuring. Everything outside the submodules is
+committed directly; the other folders in `patches/` are provenance only (see below).
+
+From the repository root (verified 2026-10-09: the result is byte identical to the production build sources;
+record `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`):
+
+```bash
+git submodule update --init phys/physics_mmm phys/noahmp
+
+# phys/physics_mmm: 11 patches on 5 files, in this order (each patch builds on the previous one for the same file)
+patch --batch --fuzz=0 -p1 < patches/sfclayrev_gpu_physics_mmm.patch
+patch --batch --fuzz=0 -p1 < patches/phase7_wsm6_physics_mmm.patch
+patch --batch --fuzz=0 -p1 < patches/phase20_whole_fix/mp_wsm6_physics_mmm.patch
+patch --batch --fuzz=0 -p1 < patches/phase23_sync_reduction/mp_wsm6_physics_mmm.patch
+patch --batch --fuzz=0 -p1 < patches/physics_mmm_wsm6_effectRad_openacc.patch
+patch --batch --fuzz=0 -p1 < patches/phase23_sync_reduction/mp_wsm6_effectRad_physics_mmm.patch
+patch --batch --fuzz=0 -p1 < patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch
+for p in ysu_gpu_port/01_bl_ysu_percolumn_and_acc ysu_gpu_workspace/01_bl_ysu_col_pooled_scratch \
+         ysu_pool_slot_first/01_bl_ysu_pool_slot_first ysu_staged_phase19/01_bl_ysu_staged_rounded; do
+  patch --batch --fuzz=0 phys/physics_mmm/bl_ysu.F90 < patches/$p.patch   # target named explicitly: headers differ
+done
+
+# phys/noahmp: the carrier script (CRLF fix, profiler patch, the 161-file GPU port), then stages 01-12
+NOAHMP_UPSTREAM=$PWD/phys/noahmp NOAHMP_SCRATCH_ROOT=/path/to/scratch \
+  bash patches/noahmp_gpu_port/prepare_noahmp_gpu_sources.sh
+for i in 01 02 03 04 05 06 07 08 09 10 11 12; do
+  patch --batch --fuzz=0 -p0 < patches/noahmp_gpu_port/${i}_*.patch
+done
+sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 67 OK: the 12 stage patches and the 55 live sources
+```
+
+| folder / file | what it is |
+| --- | --- |
+| `sfclayrev_gpu_physics_mmm.patch` | revised MM5 surface layer on the GPU (`sf_sfclayrev.F90`) |
+| `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`, `phase23_sync_reduction/`, `physics_mmm_wsm6_effectRad_openacc.patch` | WSM6 and its effective radii on the GPU (`mp_wsm6.F90`, `mp_wsm6_effectRad.F90`), applied in the order above |
+| `phase28_ntiedtke/` | New Tiedtke cumulus on the GPU (`cu_ntiedtke.F90`) |
+| `ysu_gpu_port/`, `ysu_gpu_workspace/`, `ysu_pool_slot_first/`, `ysu_staged_phase19/` | YSU PBL column routine (`bl_ysu.F90`); the `bl_ysu.F90.*` files are the intermediate states for checking, not extra steps |
+| `noahmp_gpu_port/` | Noah-MP: `prepare_noahmp_gpu_sources.sh` + `noahmp_gpu_port.patch` (the port), stages `01`–`12` (later optimizations and options), `SHA256SUMS.txt`; each stage is described in its `README.md` |
+| `advf_inkernel_flux/`, `rrtmg_lw_column_port/`, `rrtmg_sw_column_port/` | provenance only: the adopted patches are already in the committed `dyn_em/` and `phys/` files; the ones marked `NOT_ADOPTED` were measured and rejected |
+
+A new change inside a submodule is added the same way: a new patch file (for Noah-MP the next numbered stage, with
+its hashes added to `SHA256SUMS.txt` and a section in `patches/noahmp_gpu_port/README.md`).
 
 ---
 
@@ -139,3 +184,10 @@ Information regarding WRF Model citations (including a DOI) can be found here: [
 
 The WRF Model is open-source code in the public domain, and its use is unrestricted. The name "WRF", however, is a registered trademark of the University Corporation for Atmospheric Research. The WRF public domain notice and related information may be found here: [https://www2.mmm.ucar.edu/wrf/users/public.html](https://www2.mmm.ucar.edu/wrf/users/public.html).
 
+---
+
+### Acknowledgements  ###
+
+We would like to acknowledge the use of the Derecho system (doi:10.5065/qx9a-pg09) and the Casper system
+(https://ncar.pub/casper), supported by the NSF National Center for Atmospheric Research (NCAR) at the NSF
+NCAR-Wyoming Supercomputing Center, sponsored by the National Science Foundation and the State of Wyoming.
