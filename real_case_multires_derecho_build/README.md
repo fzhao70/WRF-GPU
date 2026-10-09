@@ -9,11 +9,11 @@ binary and every run script checks it before launching.
 
 | item | value |
 | --- | --- |
-| binary | `wrf.exe` `78e0a820` (installed 2026-10-08, build job 7762573), `real.exe` `a7c1cc48` |
-| what is in it | `87a91a8f` + phase 27 Tiedtke (`cu_physics=6`) on the GPU and cumulus coupling fixes (`87a91a8f` = `0db34dbe` + phase 26 Thompson `mp_physics=8` on the GPU); see [README_Current_States.md](../README_Current_States.md) |
-| source tree | `build/WRFV4.8.0` (per-file hashes of the last two installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`) |
-| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `87a91a8f`) |
-| install record | `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md` |
+| binary | `wrf.exe` `0493240f` (installed 2026-10-08, build job 7768363), `real.exe` `c7b549eb` |
+| what is in it | `78e0a820` + phase 28 New Tiedtke (`cu_physics=16`) on the GPU (`78e0a820` = `87a91a8f` + phase 27 Tiedtke `cu_physics=6` on the GPU and cumulus coupling fixes); see [README_Current_States.md](../README_Current_States.md) |
+| source tree | `build/WRFV4.8.0` (per-file hashes of the last two installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`) |
+| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `78e0a820`) |
+| install record | `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md` |
 
 ## What is in this folder
 
@@ -36,7 +36,7 @@ Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash
 
 ## How a new production binary is installed
 
-The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f` and `78e0a820`:
+The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820` and `0493240f`:
 
 1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
 2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in

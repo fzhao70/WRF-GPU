@@ -1,0 +1,10 @@
+phase 28 install (2026-10-08, user-approved): production tree = 78e0a820 tree (kept as build.78e0a820) + 5 files from diagnostics/phase28_ntiedtke_20261008/tracks/NTK_opt/tree (tested binary 85a4a364 on 78e0a820 sources); phys/physics_mmm/cu_ntiedtke.F90 is the submodule file = patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch applied to the 78e0a820 file
+repo: branch phase28_ntiedtke, commit 4de417daa
+path                                               sha256_before    sha256_after    
+phys/physics_mmm/cu_ntiedtke.F90                   e762101f04d4acd2 fc2b4f944c6a4be0
+phys/module_cu_ntiedtke.F                          447406d1550d4095 d37efd0193b62ac3
+phys/module_cumulus_driver.F                       60fa0a9e6df5c47b e7f3bdff398e56e3
+dyn_em/module_big_step_utilities_em.F              10fccd7021e98640 1cbffea26a1e053c
+dyn_em/solve_em.F                                  565f5bb6c72f7a07 e2481e8448a70105
+0493240fff06bd0f59172db4c6f9d69948c459a2db75731c9a54542a2a63c53d  wrf.exe
+c7b549ebde8e5718296f20fe56c98df3b217719a41b3f4bec03eb865783664f0  real.exe
