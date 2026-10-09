@@ -1,0 +1,4 @@
+lake_coast_base     | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_base/run_lake | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/base/bin |
+lake_coast_base_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_base/run_lake | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/base/bin |
+lake_coast_diag     | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_base/run_lake | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_base/bin_diag |
+coast_lakein_base   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_base/run_lake | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/base/bin |

@@ -1,0 +1,30 @@
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -126,7 +126,6 @@
+     if (NoahmpIO%IOPT_CRS == 2) return ! control: jarvis_stomata
+     if (NoahmpIO%IOPT_FRZ == 2) return ! control: koren_supercool
+     if (NoahmpIO%SF_URBAN_PHYSICS == 1) return ! control: urban_option
+-    if (has_seaice .eqv. .true.) return ! control: seaice_column
+     if (compiled_wrf_hydro .eqv. .true.) return ! control: wrf_hydro
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) == 'MODIFIED_IGBP_MODIS_NOAH') return ! control: landuse
+     if (NoahmpIO%NSOIL == 5) return ! control: soil_bound
+@@ -143,7 +142,6 @@
+     if (NoahmpIO%SF_URBAN_PHYSICS /= 0) return ! envelope: wrf.sf_urban_physics
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) /= 'USGS') return ! envelope: wrf.landuse_enum
+     if (compiled_wrf_hydro .neqv. .false.) return ! envelope: wrf.compiled_wrf_hydro
+-    if (has_seaice .neqv. .false.) return ! envelope: domain.has_seaice
+     if (NoahmpIO%IOPT_DVEG /= 4) return ! envelope: noah_mp.dveg
+     if (NoahmpIO%IOPT_CRS /= 1) return ! envelope: noah_mp.opt_crs
+     if (NoahmpIO%IOPT_BTR < 1 .or. NoahmpIO%IOPT_BTR > 3) return ! envelope: noah_mp.opt_btr
+--- phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -141,7 +141,8 @@
+   subroutine NoahmpDriverPrepareOcean(NoahmpIO)
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+     integer :: I, J, K
+-    ! Called on the host before the GPU region; the capability excludes sea ice.
++    ! Called on the host before the GPU region. Sea-ice points are not in ColumnList; their
++    ! SH2O/LAI writes below reach the device output map through managed memory.
+     ! Retain the row-by-row ocean initialization and ILOOP skip/write order.
+ ! W3_BEGIN_UPSTREAM_MASK
+     JLOOP : do J = NoahmpIO%JTS, NoahmpIO%JTE

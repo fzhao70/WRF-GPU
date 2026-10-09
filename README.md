@@ -114,13 +114,15 @@ Measured memory and step times per GPU count, and the reasoning behind the V100/
 | **Cumulus: New Tiedtke** | `cu_physics = 16` | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; the scheme file `phys/physics_mmm/cu_ntiedtke.F90` as a patch: `patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch` |
 | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
 | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
-| **Noah-MP LSM** | `sf_surface_physics = 4` | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–11); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–12); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
 | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes); they run their CPU code under managed memory. Before phase 24, KF-Eta and BMJ on that path made the
 5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it
-about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s).
+about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
+sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
 
 **Submodules:** `phys/noahmp` and `phys/physics_mmm` are git submodules, so changes inside them are not stored
 in this repository and are lost on a submodule update. Apply and check the patches in `patches/` before every build.

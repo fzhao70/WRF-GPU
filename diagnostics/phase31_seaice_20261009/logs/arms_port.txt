@@ -1,0 +1,9 @@
+p45   | wus45  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+p45r  | wus45  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+p45h  | wus45  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin | NOAHMP_GPU_FORCE_HOST=1
+p9    | wus9   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+p9r   | wus9   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+pc5   | coast5 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+bc5   | coast5 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |
+po5   | ocean5 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+bo5   | ocean5 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |

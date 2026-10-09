@@ -90,6 +90,9 @@ MODULE module_sf_lake
     integer,parameter :: istsoil = 1  !soil         "water" type
     integer, private  :: i  ! loop index 
     real(r8) :: dtime                                    ! land model time step (sec)
+    !$acc declare create(dtime)
+    integer, allocatable :: lk_ierr_arr(:,:), lk_ilev_arr(:,:)
+    real(r8), allocatable :: lk_errsoi_arr(:,:)
 
     real(r8) :: zlak(1:nlevlake)     !lake z  (layers)
     real(r8) :: dzlak(1:nlevlake)    !lake dz (thickness)
@@ -109,11 +112,6 @@ MODULE module_sf_lake
 
 
   !  real(r8) :: dtime                  ! land model time step (sec)
-    real(r8) :: watsat(1,nlevsoil)      ! volumetric soil water at saturation (porosity)
-    real(r8) :: tksatu(1,nlevsoil)      ! thermal conductivity, saturated soil [W/m-K]
-    real(r8) :: tkmg(1,nlevsoil)        ! thermal conductivity, soil minerals  [W/m-K]
-    real(r8) :: tkdry(1,nlevsoil)       ! thermal conductivity, dry soil (W/m/Kelvin)
-    real(r8) :: csol(1,nlevsoil)        ! heat capacity, soil solids (J/m**3/Kelvin)
     CONTAINS
  
 
@@ -140,6 +138,9 @@ MODULE module_sf_lake
                      hfx          ,lh             ,grdflx       ,tsk             ,&  !o
                      qfx          ,t2             ,th2          ,q2 )
 
+! GPU path: one thread per lake column calls LakePoint in a synchronous kernel.
+! Column soil properties are local; device diagnostics become flags for host I/O.
+! Fatal flags return before invalid indexing; the host reports in tile order.
 !==============================================================================
 ! This subroutine was first edited by Hongping Gu and Jiming Jin for coupling
 ! 07/20/2010
@@ -217,8 +218,139 @@ MODULE module_sf_lake
 
 !local variable:
 
+    INTEGER :: i, j, c, lk_ierr, lk_ilev, lk_nflag
+    real(r8) :: lk_errsoi
+    character*256 :: message
+
+    IF (.NOT.(PRESENT(U_PHY) .AND. PRESENT(V_PHY) .AND. PRESENT(XLAT_URB2D))) &
+       CALL wrf_error_fatal('module_sf_lake: Lake needs U_PHY, V_PHY and XLAT_URB2D')
+    IF (ALLOCATED(lk_ierr_arr)) THEN
+       IF (LBOUND(lk_ierr_arr,1) /= ims .OR. UBOUND(lk_ierr_arr,1) /= ime .OR. &
+           LBOUND(lk_ierr_arr,2) /= jms .OR. UBOUND(lk_ierr_arr,2) /= jme) THEN
+          DEALLOCATE(lk_ierr_arr, lk_ilev_arr, lk_errsoi_arr)
+       ENDIF
+    ENDIF
+    IF (.NOT. ALLOCATED(lk_ierr_arr)) THEN
+       ALLOCATE(lk_ierr_arr(ims:ime,jms:jme), lk_ilev_arr(ims:ime,jms:jme), &
+                lk_errsoi_arr(ims:ime,jms:jme))
+    ENDIF
+      dtime = dtbl
+    !$acc update device(dtime)
+    lk_nflag = 0
+    !$acc parallel loop gang vector collapse(2) reduction(+:lk_nflag) &
+    !$acc& private(lk_ierr, lk_ilev, lk_errsoi)
+        DO J = jts,jte
+        DO I = its,ite
+           lk_ierr_arr(i,j) = 0
+           lk_ilev_arr(i,j) = 0
+           lk_errsoi_arr(i,j) = 0._r8
+#if (EM_CORE==1)
+        if (lakemask(i,j).eq.1) THEN
+#else
+        if (ivgtyp(i,j)==iswater.and.ht(i,j)>= lake_min_elev ) THEN
+#endif
+    
+          CALL LakePoint(i, j, t_phy, p8w, dz8w, qvcurr, &
+                     u_phy, v_phy, glw, emiss, rainbl, dtbl, &
+                     swdown, albedo, xlat_urb2d, z_lake3d, dz_lake3d, lakedepth2d, &
+                     watsat3d, csol3d, tkmg3d, tkdry3d, tksatu3d, ims, &
+                     ime, jms, jme, kms, kme, h2osno2d, &
+                     snowdp2d, snl2d, z3d, dz3d, zi3d, h2osoi_vol3d, &
+                     h2osoi_liq3d, h2osoi_ice3d, t_grnd2d, t_soisno3d, t_lake3d, savedtke12d, &
+                     lake_icefrac3d, hfx, lh, grdflx, tsk, qfx, &
+                     t2, th2, q2, lk_ierr, lk_ilev, lk_errsoi)
+          lk_ierr_arr(i,j) = lk_ierr
+          lk_ilev_arr(i,j) = lk_ilev
+          lk_errsoi_arr(i,j) = lk_errsoi
+          if (lk_ierr /= 0) lk_nflag = lk_nflag + 1
+
+        endif
+!        ENDIF    ! if xland = 2
+        ENDDO
+        ENDDO
+
+    IF (lk_nflag > 0) THEN
+       c = 1
+       DO J = jts,jte
+       DO I = its,ite
+          IF (IAND(lk_ierr_arr(i,j),4) /= 0) THEN
+             write(message,*)'errsoi incorporated into sensible heat in ShalLakeTemperature: c, (W/m^2):', &
+                  c, lk_errsoi_arr(i,j)
+             CALL wrf_message(message)
+          ENDIF
+          IF (IAND(lk_ierr_arr(i,j),1) /= 0) THEN
+             WRITE(message,*)  'snl is not defined in ShalLakeFluxesMod'
+             CALL wrf_message(message)
+             CALL wrf_error_fatal("snl: out of range value")
+          ENDIF
+          IF (IAND(lk_ierr_arr(i,j),2) /= 0) THEN
+             WRITE( message,* ) 'WARNING: Extreme t_soisno at c, level',c, lk_ilev_arr(i,j)
+             CALL wrf_error_fatal ( message )
+          ENDIF
+       ENDDO
+       ENDDO
+    ENDIF
+    END SUBROUTINE Lake
+
+    SUBROUTINE LakePoint(i, j, t_phy, p8w, dz8w, qvcurr, &
+                     u_phy, v_phy, glw, emiss, rainbl, dtbl, &
+                     swdown, albedo, xlat_urb2d, z_lake3d, dz_lake3d, lakedepth2d, &
+                     watsat3d, csol3d, tkmg3d, tkdry3d, tksatu3d, ims, &
+                     ime, jms, jme, kms, kme, h2osno2d, &
+                     snowdp2d, snl2d, z3d, dz3d, zi3d, h2osoi_vol3d, &
+                     h2osoi_liq3d, h2osoi_ice3d, t_grnd2d, t_soisno3d, t_lake3d, savedtke12d, &
+                     lake_icefrac3d, hfx, lh, grdflx, tsk, qfx, &
+                     t2, th2, q2, lk_ierr, lk_ilev, lk_errsoi)
+    !$acc routine seq
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: i, j, ims, ime, jms, jme, kms, kme
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: t_phy
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: p8w
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: dz8w
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: qvcurr
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: U_PHY
+    REAL,           DIMENSION( ims:ime, kms:kme, jms:jme ),INTENT(IN)  :: V_PHY
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: glw
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: emiss
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: rainbl
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: swdown
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(INOUT)  :: albedo
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: XLAT_URB2D
+    REAL,                                                  VALUE, INTENT(IN)  :: dtbl
+    REAL,           DIMENSION( ims:ime,1:nlevlake,jms:jme ),INTENT(IN)  :: z_lake3d
+    REAL,           DIMENSION( ims:ime,1:nlevlake,jms:jme ),INTENT(IN)  :: dz_lake3d
+    REAL,           DIMENSION( ims:ime,1:nlevsoil,jms:jme ),INTENT(IN)  :: watsat3d
+    REAL,           DIMENSION( ims:ime,1:nlevsoil,jms:jme ),INTENT(IN)  :: csol3d
+    REAL,           DIMENSION( ims:ime,1:nlevsoil,jms:jme ),INTENT(IN)  :: tkmg3d
+    REAL,           DIMENSION( ims:ime,1:nlevsoil,jms:jme ),INTENT(IN)  :: tkdry3d
+    REAL,           DIMENSION( ims:ime,1:nlevsoil,jms:jme ),INTENT(IN)  :: tksatu3d
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(IN)  :: lakedepth2d
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: HFX
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: LH
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: GRDFLX
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: TSK
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: QFX
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: T2
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: TH2
+    REAL,           DIMENSION( ims:ime, jms:jme )         ,INTENT(OUT) :: Q2
+    real,           dimension(ims:ime,jms:jme )                ,intent(inout)  :: savedtke12d
+    real,           dimension(ims:ime,jms:jme )                ,intent(inout)  :: snowdp2d,       &
+                                                                                  h2osno2d,       &
+                                                                                  snl2d,          &
+                                                                                  t_grnd2d
+    real,    dimension( ims:ime,1:nlevlake, jms:jme )           ,INTENT(inout)  :: t_lake3d,       &
+                                                                                  lake_icefrac3d
+    real,    dimension( ims:ime,-nlevsnow+1:nlevsoil, jms:jme )  ,INTENT(inout)  :: t_soisno3d,     &
+                                                                                  h2osoi_ice3d,   &
+                                                                                  h2osoi_liq3d,   &
+                                                                                  h2osoi_vol3d,   &
+                                                                                  z3d,            &
+                                                                                  dz3d
+    real,    dimension( ims:ime,-nlevsnow+0:nlevsoil, jms:jme )  ,INTENT(inout)  :: zi3d
+    integer, intent(inout) :: lk_ierr, lk_ilev
+    real(r8), intent(inout) :: lk_errsoi
     REAL     :: SFCTMP,PBOT,PSFC,ZLVL,Q2K,EMISSI,LWDN,PRCP,SOLDN,SOLNET
-    INTEGER  :: C,i,j,k
+    INTEGER  :: C,k
 
 
       !tempory varibles in:
@@ -275,11 +407,12 @@ MODULE module_sf_lake
       real(r8)  :: z0mg(1)            ! roughness length over ground, momentum (m(
 
 
-      dtime = dtbl
+    real(r8) :: watsat(1,nlevsoil), csol(1,nlevsoil), tkmg(1,nlevsoil), &
+                tkdry(1,nlevsoil), tksatu(1,nlevsoil)
 
-        DO J = jts,jte
-        DO I = its,ite
-
+    lk_ierr = 0
+    lk_ilev = 0
+    lk_errsoi = 0._r8
            SFCTMP  = t_phy(i,1,j)
            PBOT    = p8w(i,2,j)
            PSFC    = P8w(i,1,j) 
@@ -299,12 +432,6 @@ MODULE module_sf_lake
        !   lake_icefrac3d(i,1,j) = xice(i,j)
        !   endif
 
-#if (EM_CORE==1)
-        if (lakemask(i,j).eq.1) THEN
-#else
-        if (ivgtyp(i,j)==iswater.and.ht(i,j)>= lake_min_elev ) THEN
-#endif
-    
            do c = 1,column
      
             forc_t(c)          = SFCTMP           ! [K]
@@ -367,7 +494,9 @@ MODULE module_sf_lake
                           eflx_lwrad_net,eflx_gnet,                     & !O 
                           eflx_sh_tot,eflx_lh_tot,                      &
                           t_ref2m,q_ref2m,                              &
-                          taux,tauy,ram1,z0mg)
+                          taux,tauy,ram1,z0mg, &
+                          watsat, csol, tkmg, tkdry, tksatu, &
+                          lk_ierr, lk_ilev, lk_errsoi)
 
 
            do c = 1,column
@@ -413,12 +542,7 @@ MODULE module_sf_lake
         
          enddo
 
-        endif
-!        ENDIF    ! if xland = 2
-        ENDDO
-        ENDDO
-
-    END SUBROUTINE Lake
+    END SUBROUTINE LakePoint
 
 
     SUBROUTINE LakeMain(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,     & !I  
@@ -432,8 +556,15 @@ MODULE module_sf_lake
                           eflx_lwrad_net,eflx_gnet,                     & !O 
                           eflx_sh_tot,eflx_lh_tot,                      &
                           t_ref2m,q_ref2m,                              &
-                          taux,tauy,ram1,z0mg)
+                          taux,tauy,ram1,z0mg, &
+                          watsat, csol, tkmg, tkdry, tksatu, &
+                          lk_ierr, lk_ilev, lk_errsoi)
     implicit none
+    !$acc routine seq
+    real(r8), intent(in) :: watsat(1,nlevsoil), csol(1,nlevsoil), tkmg(1,nlevsoil), &
+                           tkdry(1,nlevsoil), tksatu(1,nlevsoil)
+    integer, intent(inout) :: lk_ierr, lk_ilev
+    real(r8), intent(inout) :: lk_errsoi
 !in: 
 
     real(r8),intent(in) :: forc_t(1)          ! atmospheric temperature (Kelvin)
@@ -573,7 +704,9 @@ MODULE module_sf_lake
                           eflx_sh_grnd,eflx_lwrad_out,eflx_lwrad_net,     &
                           eflx_soil_grnd,eflx_sh_tot,eflx_lh_tot,         &
                           eflx_lh_grnd,t_veg,t_ref2m,q_ref2m,taux,tauy,   &
-                          ram1,ws,ks,eflx_gnet,z0mg)
+                          ram1,ws,ks,eflx_gnet,z0mg, &
+                          lk_ierr, lk_ilev, lk_errsoi)
+    if (iand(lk_ierr,3) /= 0) return
  
 
     CALL ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,             & !i
@@ -582,7 +715,10 @@ MODULE module_sf_lake
                                  eflx_sh_grnd,eflx_sh_tot,eflx_soil_grnd,    & !o
                                  t_lake,t_soisno,h2osoi_liq,                 &
                                  h2osoi_ice,savedtke1,                       &
-                                 frac_iceold,qflx_snomelt,imelt)
+                                 frac_iceold,qflx_snomelt,imelt, &
+                          watsat, csol, tkmg, tkdry, tksatu, &
+                          lk_ierr, lk_ilev, lk_errsoi)
+    if (iand(lk_ierr,3) /= 0) return
 
 
 
@@ -599,7 +735,8 @@ MODULE module_sf_lake
                                qflx_snow_grnd_col,qflx_rain_grnd,                &
                                qflx_evap_tot_col,soilalpha,zwt,fcov,             &
                                rootr_column,qflx_evap_grnd,qflx_sub_snow,        &
-                               qflx_dew_snow,qflx_dew_grnd,qflx_rain_grnd_col)
+                               qflx_dew_snow,qflx_dew_grnd,qflx_rain_grnd_col, &
+                          watsat)
                        
 !==================================================================================
 ! !DESCRIPTION:
@@ -619,7 +756,8 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
                           eflx_sh_grnd,eflx_lwrad_out,eflx_lwrad_net,     &
                           eflx_soil_grnd,eflx_sh_tot,eflx_lh_tot,         &
                           eflx_lh_grnd,t_veg,t_ref2m,q_ref2m,taux,tauy,   &
-                          ram1,ws,ks,eflx_gnet,z0mg)            
+                          ram1,ws,ks,eflx_gnet,z0mg, &
+                          lk_ierr, lk_ilev, lk_errsoi)            
 !==============================================================================
 ! DESCRIPTION:
 ! Calculates lake temperatures and surface fluxes for shallow lakes.
@@ -637,6 +775,9 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
    ! implicit none
  
     implicit none
+    !$acc routine seq
+    integer, intent(inout) :: lk_ierr, lk_ilev
+    real(r8), intent(inout) :: lk_errsoi
 
 !in: 
 
@@ -753,7 +894,7 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
 !    real(r8) :: z0mg(lbp:ubp)           ! roughness length over ground, momentum [m]
     real(r8) :: z0hg(lbp:ubp)           ! roughness length over ground, sensible heat [m]
     real(r8) :: z0qg(lbp:ubp)           ! roughness length over ground, latent heat [m]
-    real(r8) :: beta(2)                 ! fraction solar rad absorbed at surface: depends on lake type
+    real(r8), parameter :: beta(2) = (/0.4_r8, 0.4_r8/) ! fraction solar rad absorbed at surface: depends on lake type
     real(r8) :: u2m                     ! 2 m wind speed (m/s)
     real(r8) :: u10(1)         ! 10-m wind (m/s) (for dust model)
     real(r8) :: fv(1)          ! friction velocity (m/s) (for dust model)
@@ -762,13 +903,15 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
     real(r8) :: bw                       ! partial density of water (ice + liquid)
     real(r8) :: t_grnd_temp              ! Used in surface flux correction over frozen ground
     real(r8) :: betaprime(lbc:ubc)       ! Effective beta: 1 for snow layers, beta(islak) otherwise
+#if (defined LAKEDEBUG)
     character*256 :: message 
+#endif
       ! This assumes all radiation is absorbed in the top snow layer and will need
       ! to be changed for CLM 4.
 !
 ! Constants for lake temperature model
 !
-    data beta/0.4_r8, 0.4_r8/  ! (deep lake, shallow lake)
+                             ! (deep lake, shallow lake)
     ! This is the energy absorbed at the lake surface if no snow.
 !    data za  /0.6_r8, 0.5_r8/
 !    data eta /0.1_r8, 0.5_r8/
@@ -793,9 +936,8 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
 
        ! Find top layer
        if (snl(c) > 0 .or. snl(c) < -5) then
-         WRITE(message,*)  'snl is not defined in ShalLakeFluxesMod'
-         CALL wrf_message(message)
-         CALL wrf_error_fatal("snl: out of range value")
+         lk_ierr = ior(lk_ierr,1)
+         return
        end if
 !       if (snl(c) /= 0) then
 !           write(6,*)'snl is not equal to zero in ShalLakeFluxesMod'
@@ -894,7 +1036,9 @@ SUBROUTINE ShalLakeFluxes(forc_t,forc_pbot,forc_psrf,forc_hgt,forc_hgt_q,       
 
     iter = 1
     fncopy = num_shlakep
-    fpcopy(1:num_shlakep) = filter_shlakep(1:num_shlakep)
+    do i = 1,num_shlakep
+    fpcopy(i) = filter_shlakep(i)
+    enddo
 
     ! Begin stability iteration
 
@@ -1156,7 +1300,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
                                  eflx_sh_grnd,eflx_sh_tot,eflx_soil_grnd,    & !o
                                  t_lake,t_soisno,h2osoi_liq,                 &
                                  h2osoi_ice,savedtke1,                       &
-                                 frac_iceold,qflx_snomelt,imelt)
+                                 frac_iceold,qflx_snomelt,imelt, &
+                          watsat, csol, tkmg, tkdry, tksatu, &
+                          lk_ierr, lk_ilev, lk_errsoi)
 !=======================================================================================================
 ! !DESCRIPTION:
 ! Calculates temperatures in the 20-25 layer column of (possible) snow,
@@ -1243,6 +1389,11 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !    use TridiagonalMod     , only : Tridiagonal
     
     implicit none
+    !$acc routine seq
+    real(r8), intent(in) :: watsat(1,nlevsoil), csol(1,nlevsoil), tkmg(1,nlevsoil), &
+                           tkdry(1,nlevsoil), tksatu(1,nlevsoil)
+    integer, intent(inout) :: lk_ierr, lk_ilev
+    real(r8), intent(inout) :: lk_errsoi
 
 !in:
     real(r8), intent(in) :: t_grnd(1)          ! ground temperature (Kelvin)
@@ -1289,8 +1440,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8), parameter  :: p0 = 1._r8     ! neutral value of turbulent prandtl number
     integer  :: i,j,fc,fp,g,c,p         ! do loop or array index
 !    real(r8) :: dtime                   ! land model time step (sec)
-    real(r8) :: beta(2)                 ! fraction solar rad absorbed at surface: depends on lake type
-    real(r8) :: za(2)                   ! base of surface absorption layer (m): depends on lake type
+    real(r8), parameter :: beta(2) = (/0.4_r8, 0.4_r8/) ! fraction solar rad absorbed at surface: depends on lake type
+    real(r8), parameter :: za(2) = (/0.6_r8, 0.6_r8/) ! base of surface absorption layer (m): depends on lake type
     real(r8) :: eta(2)                  ! light extinction coefficient (/m): depends on lake type
     real(r8) :: cwat                    ! specific heat capacity of water (j/m**3/kelvin)
     real(r8) :: cice_eff                ! effective heat capacity of ice (using density of
@@ -1354,12 +1505,13 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8) :: wsum_end(lbc:ubc)    ! temp for checking water (kg/m^2)
     real(r8) :: errsoi(1)                         ! soil/lake energy conservation error (W/m**2)
     real(r8) :: eflx_snomelt(1)  !snow melt heat flux (W/m**2)
+#if (defined LAKEDEBUG)
     CHARACTER*256 :: message
+#endif
 !
 ! Constants for lake temperature model
 !
-    data beta/0.4_r8, 0.4_r8/  ! (deep lake, shallow lake)
-    data za  /0.6_r8, 0.6_r8/
+                             ! (deep lake, shallow lake)
 !   For now, keep beta and za for shallow lake the same as deep lake, until better data is found.
 !   It looks like eta is key and that larger values give better results for shallow lakes.  Use
 !   empirical expression from Hakanson (below). This is still a very unconstrained parameter
@@ -1539,9 +1691,13 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
           ! (regression of Secchi Depth with lake depth for small glacial basin lakes), and the
           ! Poole & Atkins expression for extinction coeffient of 1.7 / Secchi Depth (m).
 #ifndef ETALAKE
-          eta(:) = 1.1925_r8*lakedepth(c)**(-0.424)
+          do i = 1,2
+          eta(i) = 1.1925_r8*lakedepth(c)**(-0.424)
+          enddo
 #else
-          eta(:) = ETALAKE
+          do i = 1,2
+          eta(i) = ETALAKE
+          enddo
 #endif
 
           zin  = z_lake(c,j) - 0.5_r8*dz_lake(c,j)
@@ -1583,7 +1739,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 
     ! For snow / soil
   call SoilThermProp_Lake (snl,dz,zi,z,t_soisno,h2osoi_liq,h2osoi_ice,    &
-                           tk, cv, tktopsoillay)
+                           tk, cv, tktopsoillay, &
+                          watsat, csol, tkmg, tkdry, tksatu)
 
     ! Sum cv*t_lake for energy check
     ! Include latent heat term, and correction for changing heat capacity with phase change.
@@ -1620,8 +1777,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
              end if
              t_soisno_bef(c,j) = t_soisno(c,j)
              if(abs(t_soisno(c,j)-288) > 150)   then 
-                WRITE( message,* ) 'WARNING: Extreme t_soisno at c, level',c, j
-                CALL wrf_error_fatal ( message )
+                lk_ierr = ior(lk_ierr,2)
+                lk_ilev = j
+                return
              endif
           end if
        end do
@@ -2044,7 +2202,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     ! For snow / soil
   !  call SoilThermProp_Lake(lbc, ubc, num_shlakec, filter_shlakec, tk, cv, tktopsoillay)
   call SoilThermProp_Lake (snl,dz,zi,z,t_soisno,h2osoi_liq,h2osoi_ice,    &
-                           tk, cv, tktopsoillay)
+                           tk, cv, tktopsoillay, &
+                          watsat, csol, tkmg, tkdry, tksatu)
 
 
     ! Do as above to sum energy content
@@ -2100,8 +2259,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
           eflx_gnet(p) = eflx_gnet(p) + errsoi(c)
 !          if (abs(errsoi(c)) > 1.e-3_r8) then
           if (abs(errsoi(c)) > 1.e-1_r8) then
-             write(message,*)'errsoi incorporated into sensible heat in ShalLakeTemperature: c, (W/m^2):', c, errsoi(c)
-             CALL wrf_message(message)
+             lk_ierr = ior(lk_ierr,4)
+             lk_errsoi = errsoi(c)
           end if
           errsoi(c) = 0._r8
 #if (defined LAKEDEBUG)
@@ -2124,7 +2283,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !INTERFACE:
   subroutine SoilThermProp_Lake (snl,dz,zi,z,t_soisno,h2osoi_liq,h2osoi_ice,    &
-                           tk, cv, tktopsoillay)
+                           tk, cv, tktopsoillay, &
+                          watsat, csol, tkmg, tkdry, tksatu)
 
 !
 ! !DESCRIPTION:
@@ -2146,6 +2306,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 ! !USES:
 
     implicit none
+    !$acc routine seq
+    real(r8), intent(in) :: watsat(1,nlevsoil), csol(1,nlevsoil), tkmg(1,nlevsoil), &
+                           tkdry(1,nlevsoil), tksatu(1,nlevsoil)
 !in
 
     integer , intent(in) :: snl(1)           ! number of snow layers
@@ -2197,7 +2360,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8) :: fl                        ! fraction of liquid or unfrozen water to total water
     real(r8) :: satw                      ! relative total water content of soil.
     real(r8) :: thk(lbc:ubc,-nlevsnow+1:nlevsoil) ! thermal conductivity of layer
+#if (defined LAKEDEBUG)
     character*256 :: message 
+#endif
 
 ! Thermal conductivity of soil from Farouki (1981)
 
@@ -2353,6 +2518,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
 !in: 
 
     integer , intent(in) :: snl(1)           !number of snow layers
@@ -2554,7 +2720,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
                                qflx_snow_grnd_col,qflx_rain_grnd,                &
                                qflx_evap_tot_col,soilalpha,zwt,fcov,             &
                                rootr_column,qflx_evap_grnd,qflx_sub_snow,        &
-                               qflx_dew_snow,qflx_dew_grnd,qflx_rain_grnd_col)
+                               qflx_dew_snow,qflx_dew_grnd,qflx_rain_grnd_col, &
+                          watsat)
                        
 !==================================================================================
 ! !DESCRIPTION:
@@ -2594,6 +2761,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 ! USES:
 !
     implicit none
+    !$acc routine seq
+    real(r8), intent(in) :: watsat(1,nlevsoil)
 
 ! in:
 
@@ -2666,6 +2835,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8), intent(out) :: qflx_rain_grnd_col(1)   !rain on ground after interception (mm H2O/s) [+]
 
 ! Block of biogeochem currently not used.
+#if (defined DGVM) || (defined CN)
 #ifndef SHLAKE
     real(r8), pointer :: sucsat(:,:)      ! minimum soil suction (mm)
     real(r8), pointer :: bsw(:,:)         ! Clapp and Hornberger "b"
@@ -2682,6 +2852,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8) :: rz(lbc:ubc)                ! thickness of soil layers contributing to rwat (m)
     real(r8) :: tsw                        ! volumetric soil water to 0.5 m
     real(r8) :: stsw                       ! volumetric soil water to 0.5 m at saturation
+#endif
 #endif
 #endif
 
@@ -2709,7 +2880,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8) :: heatrem                      ! used in case above [J/m^2]
     real(r8) :: heatsum(lbc:ubc)             ! used in case above [J/m^2]
     real(r8) :: qflx_top_soil(1)     !net water input into soil from top (mm/s)
+#if (defined LAKEDEBUG)
     character*256 :: message 
+#endif
 
 #if (defined LAKEDEBUG)
     real(r8) :: snow_water(lbc:ubc)           ! temporary sum of snow water for Bal Check [kg/m^2]
@@ -3202,7 +3375,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
        qflx_infl(c)      = 0._r8
        qflx_surf(c)      = 0._r8
        qflx_drain(c)     = 0._r8
-       rootr_column(c,:) = spval
+       do j = 1,nlevsoil
+       rootr_column(c,j) = spval
+       enddo
        soilalpha(c)      = spval
        zwt(c)            = spval
        fcov(c)           = spval
@@ -3319,8 +3494,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
-    real(r8), intent(in)  :: T        ! temperature (K)
-    real(r8), intent(in)  :: p        ! surface atmospheric pressure (pa)
+    !$acc routine seq
+    real(r8), value, intent(in)  :: T        ! temperature (K)
+    real(r8), value, intent(in)  :: p        ! surface atmospheric pressure (pa)
     real(r8), intent(out) :: es       ! vapor pressure (pa)
     real(r8), intent(out) :: esdT     ! d(es)/d(T)
     real(r8), intent(out) :: qs       ! humidity (kg/kg)
@@ -3432,6 +3608,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
     integer , intent(in)    :: lbc, ubc               ! lbinning and ubing column indices
     integer , intent(in)    :: lbj, ubj               ! lbinning and ubing level indices
     integer , intent(in)    :: jtop(lbc:ubc)          ! top level for each column
@@ -3458,8 +3635,8 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 ! !OTHER LOCAL VARIABLES:
 !
     integer  :: j,ci,fc                   !indices
-    real(r8) :: gam(lbc:ubc,lbj:ubj)      !temporary
-    real(r8) :: bet(lbc:ubc)              !temporary
+    real(r8) :: gam(1:1,-nlevsnow+1:nlevlake+nlevsoil)      !temporary
+    real(r8) :: bet(1:1)              !temporary
 !-----------------------------------------------------------------------
 
     ! Solve the matrix
@@ -3536,6 +3713,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
   !  use clmtype
 
     implicit none
+    !$acc routine seq
 
 !in:
     integer, intent(in) :: lbc, ubc                    ! column bounds
@@ -3568,12 +3746,12 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 ! OTHER LOCAL VARIABLES:
 
     integer  :: c, j, fc                           !do loop/array indices
-    real(r8) :: qin(lbc:ubc)                       !water flow into the elmement (mm/s)
-    real(r8) :: qout(lbc:ubc)                      !water flow out of the elmement (mm/s)
+    real(r8) :: qin(1:1)                       !water flow into the elmement (mm/s)
+    real(r8) :: qout(1:1)                      !water flow out of the elmement (mm/s)
     real(r8) :: wgdif                              !ice mass after minus sublimation
-    real(r8) :: vol_liq(lbc:ubc,-nlevsnow+1:0)      !partial volume of liquid water in layer
-    real(r8) :: vol_ice(lbc:ubc,-nlevsnow+1:0)      !partial volume of ice lens in layer
-    real(r8) :: eff_porosity(lbc:ubc,-nlevsnow+1:0) !effective porosity = porosity - vol_ice
+    real(r8) :: vol_liq(1:1,-nlevsnow+1:0)      !partial volume of liquid water in layer
+    real(r8) :: vol_ice(1:1,-nlevsnow+1:0)      !partial volume of ice lens in layer
+    real(r8) :: eff_porosity(1:1,-nlevsnow+1:0) !effective porosity = porosity - vol_ice
 !-----------------------------------------------------------------------
     ! Renew the mass of ice lens (h2osoi_ice) and liquid (h2osoi_liq) in the
     ! surface snow layer resulting from sublimation (frost) / evaporation (condense)
@@ -3626,7 +3804,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     ! when the liquid water of layer exceeds the layer's holding
     ! capacity, the excess meltwater adds to the underlying neighbor layer.
 
-    qin(:) = 0._r8
+    do c = lbc,ubc
+    qin(c) = 0._r8
+    enddo
 
     do j = -nlevsnow+1, 0
 !dir$ concurrent
@@ -3699,6 +3879,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
 
 !in:
     integer, intent(in) :: lbc, ubc                ! column bounds
@@ -3724,7 +3905,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     real(r8), parameter :: c5 = 2.0       !
     real(r8), parameter :: dm = 100.0     ! Upper Limit on Destructive Metamorphism Compaction [kg/m3]
     real(r8), parameter :: eta0 = 9.e+5   ! The Viscosity Coefficient Eta0 [kg-s/m2]
-    real(r8) :: burden(lbc:ubc) ! pressure of overlying snow [kg/m2]
+    real(r8) :: burden(1:1) ! pressure of overlying snow [kg/m2]
     real(r8) :: ddz1   ! Rate of settling of snowpack due to destructive metamorphism.
     real(r8) :: ddz2   ! Rate of compaction of snowpack due to overburden.
     real(r8) :: ddz3   ! Rate of compaction of snowpack due to melt [1/s]
@@ -3741,7 +3922,9 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 
     ! Begin calculation - note that the following column loops are only invoked if snl(c) < 0
 
-    burden(:) = 0._r8
+    do c = lbc,ubc
+    burden(c) = 0._r8
+    enddo
 
     do j = -nlevsnow+1, 0
 !dir$ concurrent
@@ -3824,6 +4007,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
 !in:
     integer, intent(in)    :: lbc, ubc                    ! column bounds
    ! integer, intent(in) :: clandunit(1)       !landunit index for each column
@@ -3852,14 +4036,13 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     integer :: c, fc                 ! column indices
     integer :: i,k                   ! loop indices
     integer :: j,l                   ! node indices
-    integer :: msn_old(lbc:ubc)      ! number of top snow layer
-    integer :: mssi(lbc:ubc)         ! node index
+    integer :: msn_old(1:1)      ! number of top snow layer
+    integer :: mssi(1:1)         ! node index
     integer :: neibor                ! adjacent node selected for combination
-    real(r8):: zwice(lbc:ubc)        ! total ice mass in snow
-    real(r8):: zwliq (lbc:ubc)       ! total liquid water in snow
-    real(r8):: dzmin(5)              ! minimum of top snow layer
+    real(r8):: zwice(1:1)        ! total ice mass in snow
+    real(r8):: zwliq (1:1)       ! total liquid water in snow
+    real(r8), parameter :: dzmin(5) = (/0.010, 0.015, 0.025, 0.055, 0.115/) ! minimum of top snow layer
 
-    data dzmin /0.010, 0.015, 0.025, 0.055, 0.115/
 !-----------------------------------------------------------------------
 
     ! Check the mass of ice lens of snow, when the total is less than a small value,
@@ -4046,6 +4229,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
 
 !in:
     integer, intent(in)    :: lbc, ubc                    ! column bounds
@@ -4072,10 +4256,10 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
     integer  :: j, c, fc               ! indices
     real(r8) :: drr                    ! thickness of the combined [m]
     integer  :: msno                   ! number of snow layer 1 (top) to msno (bottom)
-    real(r8) :: dzsno(lbc:ubc,nlevsnow) ! Snow layer thickness [m]
-    real(r8) :: swice(lbc:ubc,nlevsnow) ! Partial volume of ice [m3/m3]
-    real(r8) :: swliq(lbc:ubc,nlevsnow) ! Partial volume of liquid water [m3/m3]
-    real(r8) :: tsno(lbc:ubc ,nlevsnow) ! Nodel temperature [K]
+    real(r8) :: dzsno(1:1,nlevsnow) ! Snow layer thickness [m]
+    real(r8) :: swice(1:1,nlevsnow) ! Partial volume of ice [m3/m3]
+    real(r8) :: swliq(1:1,nlevsnow) ! Partial volume of liquid water [m3/m3]
+    real(r8) :: tsno(1:1 ,nlevsnow) ! Nodel temperature [K]
     real(r8) :: zwice                  ! temporary
     real(r8) :: zwliq                  ! temporary
     real(r8) :: propor                 ! temporary
@@ -4264,6 +4448,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
     real(r8), intent(in)    :: dz2   ! nodal thickness of 2 elements being combined [m]
     real(r8), intent(in)    :: wliq2 ! liquid water of element 2 [kg/m2]
     real(r8), intent(in)    :: wice2 ! ice of element 2 [kg/m2]
@@ -4328,6 +4513,7 @@ SUBROUTINE ShalLakeTemperature(t_grnd,h2osno,sabg,dz,dz_lake,z,zi,           & !
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
     integer, intent(in)  :: lbc, ubc                    ! column bounds
     integer, intent(in)  :: num_nolakec                 ! number of column non-lake points in column filter
     integer, intent(in)  :: filter_nolakec(ubc-lbc+1)   ! column filter for non-lake points
@@ -4404,6 +4590,7 @@ subroutine FrictionVelocity(pgridcell,forc_hgt,forc_hgt_u,        & !i
 !
 ! !ARGUMENTS:
    implicit none
+    !$acc routine seq
 
 !in:
 
@@ -4444,8 +4631,8 @@ subroutine FrictionVelocity(pgridcell,forc_hgt,forc_hgt_u,        & !i
    integer :: f                         ! pft-filter index
    integer :: p                         ! pft index
    integer :: g                         ! gridcell index
-   real(r8):: zldis(lbp:ubp)            ! reference height "minus" zero displacement heght [m]
-   real(r8):: zeta(lbp:ubp)             ! dimensionless height used in Monin-Obukhov theory
+   real(r8):: zldis(1:1)            ! reference height "minus" zero displacement heght [m]
+   real(r8):: zeta(1:1)             ! dimensionless height used in Monin-Obukhov theory
 #if (defined DGVM) || (defined DUST)
    real(r8) :: tmp1,tmp2,tmp3,tmp4      ! Used to diagnose the 10 meter wind
    real(r8) :: fmnew                    ! Used to diagnose the 10 meter wind
@@ -4741,7 +4928,8 @@ subroutine FrictionVelocity(pgridcell,forc_hgt,forc_hgt_u,        & !i
 !
 ! !ARGUMENTS:
       implicit none
-      real(r8), intent(in) :: zeta  ! dimensionless height used in Monin-Obukhov theory
+    !$acc routine seq
+      real(r8), value, intent(in) :: zeta  ! dimensionless height used in Monin-Obukhov theory
 !
 ! !CALLED FROM:
 ! subroutine FrictionVelocity in this module
@@ -4781,7 +4969,8 @@ subroutine FrictionVelocity(pgridcell,forc_hgt,forc_hgt_u,        & !i
 !
 ! !ARGUMENTS:
      implicit none
-     real(r8), intent(in) :: zeta  ! dimensionless height used in Monin-Obukhov theory
+    !$acc routine seq
+     real(r8), value, intent(in) :: zeta  ! dimensionless height used in Monin-Obukhov theory
 !
 ! !CALLED FROM:
 ! subroutine FrictionVelocity in this module
@@ -4820,6 +5009,7 @@ subroutine FrictionVelocity(pgridcell,forc_hgt,forc_hgt_u,        & !i
 !
 ! !ARGUMENTS:
     implicit none
+    !$acc routine seq
     real(r8), intent(in)  :: ur    ! wind speed at reference height [m/s]
     real(r8), intent(in)  :: thv   ! virtual potential temperature (kelvin)
     real(r8), intent(in)  :: dthv  ! diff of vir. poten. temp. between ref. height and surface
