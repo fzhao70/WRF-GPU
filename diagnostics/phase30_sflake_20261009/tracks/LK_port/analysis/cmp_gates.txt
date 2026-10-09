@@ -1,0 +1,48 @@
+== ../LK_base/gates/7774484/coast_base vs gates/7774821/coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== gates/7774821/coast_port vs gates/7774821/coast_port_rep
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/ocean_base vs gates/7774821/ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== gates/7774821/ocean_port vs gates/7774821/ocean_port_rep
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== gates/7774822/lake_coast_port vs gates/7774822/lake_coast_port_rep
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=301 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=301 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774483/coast_lakein_base vs gates/7774822/coast_lakein_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/ntk_ocean_base vs gates/7774823/ntk_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/tk_ocean_base vs gates/7774823/tk_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/kf_ocean_base vs gates/7774823/kf_ocean_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/thom_coast_base vs gates/7774823/thom_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=281 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774484/noah_coast_base vs gates/7774823/noah_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=198 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
+== ../LK_base/gates/7774483/lake_coast_base vs gates/7774822/lake_coast_port
+wrfout_d01_2020-07-15_00:00:00 frames=10 vars=301 bytes_identical=False DIFFER: TH2 ndiff=2 maxULP=1
+wrfout_d01_2020-07-15_00:06:40 frames=6 vars=301 bytes_identical=False DIFFER: TH2 ndiff=2 maxULP=1
+GATE FAIL

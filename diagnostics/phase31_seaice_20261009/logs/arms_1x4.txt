@@ -1,0 +1,2 @@
+b9_1x4 | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |
+p9_1x4 | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |

@@ -1,0 +1,4 @@
+pc5 vs bc5: GATE PASS
+po5 vs bo5: GATE PASS
+thom_pc5 vs thom_bc5: GATE PASS
+tk_pc5 vs tk_bc5: GATE PASS

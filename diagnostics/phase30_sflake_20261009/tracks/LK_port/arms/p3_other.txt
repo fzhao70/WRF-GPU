@@ -1,0 +1,5 @@
+ntk_ocean_port   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_port/bin |
+tk_ocean_port    | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_port/bin |
+kf_ocean_port    | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_port/bin |
+thom_coast_port  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_port/bin |
+noah_coast_port  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase30_sflake_20261009/tracks/LK_port/bin |

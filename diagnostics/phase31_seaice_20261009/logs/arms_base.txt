@@ -1,0 +1,5 @@
+b45   | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |
+b45r  | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |
+b45h  | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin | NOAHMP_GPU_FORCE_HOST=1
+b9    | wus9  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin |
+b9h   | wus9  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/base/bin | NOAHMP_GPU_FORCE_HOST=1

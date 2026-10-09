@@ -1,0 +1,6 @@
+== frame 1 2020-07-15_00:00:40
+TH2              ndiff        1 max            1  1:1 2:0 3:0 >3:0 | lake pts ndiff 1 max 1 | non-lake ndiff 0 max 0
+variables differing: 1
+== frame 9 2020-07-15_00:06:00
+TH2              ndiff        1 max            1  1:1 2:0 3:0 >3:0 | lake pts ndiff 1 max 1 | non-lake ndiff 0 max 0
+variables differing: 1

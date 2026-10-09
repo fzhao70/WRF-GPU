@@ -13,12 +13,14 @@ So the P1b edit to `bl_ysu.F90` is carried here, in the root repo, as well as ap
 | `bl_ysu.F90.preport` | the exact pre-port source the patch applies to |
 | `bl_ysu.F90.ported` | the ported result, byte-for-byte as installed |
 
-To re-apply after a submodule operation:
+To re-apply after a submodule operation (from the repository root, after `ysu_gpu_port/01`; the full ordered list
+for every submodule file is in the top-level README, section "The `patches/` directory"):
 
-    cd phys/physics_mmm
-    patch -p0 < ../../patches/ysu_gpu_workspace/01_bl_ysu_col_pooled_scratch.patch
-    # or, if the patch will not apply cleanly:
-    cp ../../patches/ysu_gpu_workspace/bl_ysu.F90.ported bl_ysu.F90
+    patch --batch --fuzz=0 phys/physics_mmm/bl_ysu.F90 < patches/ysu_gpu_workspace/01_bl_ysu_col_pooled_scratch.patch
+
+The target file must be named: the patch header's old-file name is a scratch path, so `patch -p0` from
+`phys/physics_mmm` fails with "can't find file to patch" (checked 2026-10-09). `bl_ysu.F90.ported` is the result of this
+step; production applies two further YSU patches (`ysu_pool_slot_first/`, `ysu_staged_phase19/`) on top of it.
 
 ## What the edit does
 

@@ -1,0 +1,39 @@
+#!/bin/bash
+#PBS -N lk_real
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:00:00
+#PBS -j oe
+# Phase 30 LK_base: re-run real.exe (base/bin c7b549eb) on the coast 5 km met_em files.
+#   lake0: namelist.input.real unchanged (sf_lake_physics=0) = control vs the production wrfinput
+#   lake1: sf_lake_physics=1, use_lakedepth=1 (sets LAKE_DEPTH_FLAG=FLAG_LAKE_DEPTH, LAKE_DEPTH -2/-3 off lakes)
+# Writes only under tracks/LK_base/inputs/.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase30_sflake_20261009
+T=$P/tracks/LK_base
+SRC=$ROOT/real_case_coast_inputs/5km
+ARM=$ROOT/real_case_coast_5km_derecho_4a100
+source $ARM/environment.sh
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4
+for v in ${VARIANTS:-lake0 lake1}; do
+  D=$T/inputs/$v; rm -rf "$D"; mkdir -p "$D"; cd "$D" || exit 1
+  export TMPDIR=$D/tmp; mkdir -p $TMPDIR
+  for f in $ARM/run/*; do n=$(basename "$f"); case $n in namelist.input*|wrfinput_d01|wrfbdy_d01|wrflowinp_d01|namelist.output) ;; *) ln -sfn "$(readlink -f "$f")" "$n";; esac; done
+  ln -sfn $SRC/met_em.d01.* .
+  cp $SRC/namelist.input.real namelist.input
+  if [[ $v == lake1 ]]; then
+    sed -i -e 's/^ sf_lake_physics[[:space:]].*/ sf_lake_physics                     = 1, 1, 1,  1,/' \
+           -e 's/^ use_lakedepth[[:space:]].*/ use_lakedepth                       = 1, 1, 1,  1,/' namelist.input
+  fi
+  grep -E '^ (sf_lake_physics|use_lakedepth)' namelist.input
+  cp --remove-destination $P/base/bin/real.exe ./real.exe; sha256sum real.exe | cut -c1-16
+  wrf_mpiexec 4 4 $ARM/gpu_bind_pbs.sh ./real.exe > real.log 2>&1; echo "rc=$?"
+  grep -q 'SUCCESS COMPLETE REAL_EM' rsl.error.0000 && echo "$v SUCCESS" || { echo "$v FAILED"; tail -30 rsl.error.0000; }
+  grep -i -E 'lake' rsl.out.0000 | head
+  mkdir -p rsl; mv rsl.* rsl/ 2>/dev/null; rm -rf tmp
+  md5sum wrfinput_d01 wrfbdy_d01 wrflowinp_d01
+done
+echo "JOB END $(date)"

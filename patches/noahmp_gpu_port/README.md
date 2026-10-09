@@ -280,3 +280,16 @@ glacier identical (`diagnostics/coast_land_perf_20261002/RESULT.md`).
 Gates: byte identical to cdec3cf4 on ocean, coastal, glacier and Noah LSM (sf_surface_physics 2) cases, repeats identical.
 Coastal case: 1 km 8 A100 0.3905 -> 0.2253 s/step (1.82x 8 CPU nodes), land penalty +56..80% -> +3.5..5.4%.
 Record: `diagnostics/phase22_land_performance_20261003/PHASE22.md`, `06_combined/RESULT.md`.
+
+## 12 - sea-ice columns on the GPU (phase 31)
+
+`12_seaice_columns_on_gpu.patch`. Applies on top of 11 with `--fuzz=0 -p0`; 2 files. `NoahmpGpuCapable` refused the GPU
+path for any tile with a sea-ice column (`XICE >= XICE_THRESHOLD`; `control: seaice_column`, `envelope: domain.has_seaice`),
+and that rank ran all its land columns through the host loop. The two rejections are removed: `NoahmpBuildColumnList`
+already skips sea-ice columns exactly as the host loop does, the sea-ice writes (`ICE`, `SH2O`, `LAI`) stay in the host
+`NoahmpDriverPrepareOcean` on both paths and reach the whole-tile output map through managed memory, and `NoahmpIO%ICE` is
+overwritten (`IndicatorIceSfc` = -1/0) before any physics read; `seaice_noah` is unchanged. `NoahmpDriverMainMod.F90`:
+comment only. WUS ERA5 2013 cases (domains to 70/87 N): 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310.
+Gates: no-sea-ice cases byte identical to 0493240f; repeats identical; NOAHMP_GPU_FORCE_HOST=1 byte identical; the ice
+tile's land cells match the GPU result of the same cells on an ice-free tile (1x4 decomposition). Record:
+`diagnostics/phase31_seaice_20261009/README.md`.

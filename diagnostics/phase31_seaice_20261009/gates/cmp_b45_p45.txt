@@ -1,0 +1,73 @@
+tiles: r0 ice=0 water=35257 land=354 r1 ice=2398 water=18916 land=14536
+== frame 1 (2013-08-01_00:02:00)
+  U            (staggered) ndiff=368795 maxULP=6912475
+  V            (staggered) ndiff=396685 maxULP=1388753
+  W            r0.water 125/35257 max209792; r0.land 195/354 max1474818; r1.ice 563/2398 max1879393686; r1.water 3571/18916 max3085882; r1.land 12631/14536 max1900016805
+  PH           r0.water 57/35257 max419; r0.land 111/354 max19; r1.ice 411/2398 max1102; r1.water 2246/18916 max15680; r1.land 10545/14536 max138176
+  T            r0.water 9/35257 max32; r0.land 20/354 max8; r1.ice 81/2398 max512; r1.water 337/18916 max512; r1.land 4492/14536 max32768
+  THM          r0.water 9/35257 max32; r0.land 20/354 max8; r1.ice 81/2398 max512; r1.water 337/18916 max512; r1.land 4484/14536 max32768
+  MU           r0.water 12/35257 max5; r0.land 21/354 max26; r1.ice 158/2398 max66; r1.water 520/18916 max137; r1.land 5855/14536 max231
+  P            r0.water 14/35257 max145313; r0.land 29/354 max139063; r1.ice 121/2398 max525000; r1.water 500/18916 max6060048; r1.land 5428/14536 max2027479552
+  T2           r1.land 3615/14536 max673
+  TH2          r1.land 3614/14536 max698
+  QVAPOR       r0.water 10/35257 max2; r0.land 34/354 max2; r1.ice 156/2398 max118; r1.water 755/18916 max87; r1.land 9912/14536 max117499
+  TSLB         r1.land 34/14536 max3
+  SMOIS        r1.land 33/14536 max6
+  SH2O         r1.land 61/14536 max6
+  SFROFF       r1.land 192/14536 max703225856
+  UDROFF       r1.land 475/14536 max13
+  GRDFLX       r1.land 8873/14536 max53189
+  ACGRDFLX     r1.land 8774/14536 max49865
+  LAI          r1.land 2825/14536 max1
+  TSK          r1.land 3384/14536 max620
+  ALBEDO       r1.land 2683/14536 max752
+  PBLH         r1.land 817/14536 max301969
+  HFX          r1.land 8180/14536 max1276120
+  QFX          r1.land 8736/14536 max37436
+  LH           r1.land 8813/14536 max44811
+  ACHFX        r1.land 8094/14536 max1299955
+  ACLHF        r1.land 8702/14536 max42010
+  TV           r1.land 3859/14536 max1243
+  TG           r1.land 1452/14536 max257
+  EAH          r1.land 8055/14536 max128289
+  TAH          r1.land 3958/14536 max1418
+  CM           r1.land 3854/14536 max114712
+  CH           r1.land 3859/14536 max135223
+  XSAI         r1.land 2390/14536 max1
+  T2V          r1.land 4608/14536 max1061
+  T2B          r1.land 539/14536 max2
+  Q2V          r1.land 8986/14536 max127465
+  Q2B          r1.land 5819/14536 max28522
+  TRAD         r1.land 3384/14536 max620
+  RUNSF        r1.land 192/14536 max703225856
+  RUNSB        r1.land 475/14536 max13
+  EDIR         r1.land 8875/14536 max108360
+  ETRAN        r1.land 7434/14536 max52053
+  FSA          r1.land 1164/14536 max210
+  FIRA         r1.land 7283/14536 max3623
+  APAR         r1.land 2719/14536 max1272
+  PSN          r1.land 2878/14536 max21
+  SAV          r1.land 1906/14536 max796
+  SAG          r1.land 699/14536 max189
+  RSSUN        r1.land 624/14536 max7
+  RSSHA        r1.land 1197/14536 max8
+  TGV          r1.land 2415/14536 max413
+  TGB          r1.land 461/14536 max4
+  CHV          r1.land 3816/14536 max213145
+  CHB          r1.land 434/14536 max593
+  SHG          r1.land 9636/14536 max3722129
+  SHC          r1.land 6774/14536 max2214462
+  SHB          r1.land 4059/14536 max70435
+  EVG          r1.land 9895/14536 max108836
+  EVB          r1.land 5331/14536 max11174
+  GHV          r1.land 9064/14536 max2726848
+  GHB          r1.land 3780/14536 max19018
+  IRG          r1.land 8298/14536 max219327
+  IRC          r1.land 6088/14536 max18292
+  IRB          r1.land 1633/14536 max41
+  TR           r1.land 7869/14536 max227744
+  CHLEAF       r1.land 4545/14536 max11012
+  CHUC         r1.land 8393/14536 max422929
+  CHV2         r1.land 4953/14536 max203136
+  CHB2         r1.land 1036/14536 max305
+  variables differing: 70
