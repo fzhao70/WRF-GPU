@@ -1,0 +1,42 @@
+#!/bin/bash
+#PBS -N p31_lake7d
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+# Phase 31 install: coastal 7-day with the CLM lake ON (sf_lake_physics = use_lakedepth = 1), inputs from
+# phase30 LK_base/run_lake (real.exe c7b549eb with sf_lake_physics=1). No identity reference: run once with
+# BIN=bin.0493240f (host lake) and once with BIN=bin (GPU lake); compare the two afterwards. Outputs kept.
+# Derived from coast_7day.pbs (copy of phase 28 install; copy of phase 27 install; copy of phase 26 install; from phase 23 install) (copy of phase22 06_combined/infra/coast_7day.pbs): 5 km 4 A100 COASTAL 7-day gate. Launched as the reference run 7690828 (cdec3cf4):
+# real_case_coast_5km_derecho_4a100/run_a100.pbs with NML=namelist.input.verify NOQUILT=1 (2x2, unquilted, wrf_mpiexec 4 4).
+# Every wrfout (6-hourly) and wrfverify (hourly) file must be byte identical to that run. Outputs deleted if identical.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/install
+C=$ROOT/real_case_coast_5km_derecho_4a100
+BIN=${BIN:-$ROOT/real_case_multires_derecho_build/bin}
+REF=$C/runs/7690828.desched1
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+LOG=$W/logs/lake7d.${PBS_JOBID}; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+source "$C/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+D=$W/runs/lake7d.${PBS_JOBID}; mkdir -p "$D"; cd "$D" || exit 1
+RL=$ROOT/diagnostics/phase30_sflake_20261009/tracks/LK_base/run_lake
+for f in "$RL"/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+cp "$C/namelist.input.verify" namelist.input; cp "$C/verify_fields.txt" verify_fields.txt
+sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input
+sed -i -e 's/^ sf_lake_physics[[:space:]].*/ sf_lake_physics                     = 1,    1,    1,  1,/' -e 's/^ use_lakedepth[[:space:]].*/ use_lakedepth                       = 1,    1,    1,  1,/' namelist.input
+grep -E '^ (sf_lake_physics|use_lakedepth)[[:space:]]' namelist.input; grep -qE '^ sf_lake_physics += 1,' namelist.input || { echo 'lake not on' >&2; exit 1; }
+cp "$BIN/wrf.exe" wrf.exe; echo "binary $(sha256sum wrf.exe | cut -c1-16)  ref $(cat $REF/../../logs/run.7690828.desched1/job.log 2>/dev/null | grep -m1 '^binary')"
+grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda on' >&2; exit 1; }
+t0=$(date +%s)
+wrf_mpiexec 4 4 "$C/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+rc=$?; echo "WRF exit $rc   wall $(( $(date +%s)-t0 )) s"
+grep -q 'SUCCESS COMPLETE WRF' rsl.out.0000 rsl.error.0000 && echo SUCCESS || { tail -40 rsl.error.0000; exit 1; }
+grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; n++} END{printf "steps %d, mean %.5f s/step\n", n, s/n}'
+echo "lake grid: $(grep -h 'the total number of lake grid' rsl.out.* | tr '\n' ';')  lake warnings: $(cat rsl.out.* rsl.error.* | grep -c -i -E 'errsoi|snl is not|Extreme t_soisno|lake-depth')"
+echo "JOB END: $(date)"

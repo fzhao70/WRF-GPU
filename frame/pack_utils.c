@@ -13,6 +13,9 @@
 #      define ADD_TO_BUFSIZE_FOR_FIELD_C  add_to_bufsize_for_field_c
 #      define STORE_PIECE_OF_FIELD_C  store_piece_of_field_c
 #      define RETRIEVE_PIECES_OF_FIELD_C  retrieve_pieces_of_field_c
+#      define ADD_TO_BUFSIZE_FOR_FIELD_C8  add_to_bufsize_for_field_c8
+#      define STORE_PIECE_OF_FIELD_C8  store_piece_of_field_c8
+#      define RETRIEVE_PIECES_OF_FIELD_C8  retrieve_pieces_of_field_c8
 #      define INIT_STORE_PIECE_OF_FIELD init_store_piece_of_field
 #      define INIT_RETRIEVE_PIECES_OF_FIELD init_retrieve_pieces_of_field
 #      define PERTURB_REAL perturb_real
@@ -28,6 +31,9 @@
 #      define ADD_TO_BUFSIZE_FOR_FIELD_C  add_to_bufsize_for_field_c__
 #      define STORE_PIECE_OF_FIELD_C  store_piece_of_field_c__
 #      define RETRIEVE_PIECES_OF_FIELD_C  retrieve_pieces_of_field_c__
+#      define ADD_TO_BUFSIZE_FOR_FIELD_C8  add_to_bufsize_for_field_c8__
+#      define STORE_PIECE_OF_FIELD_C8  store_piece_of_field_c8__
+#      define RETRIEVE_PIECES_OF_FIELD_C8  retrieve_pieces_of_field_c8__
 #      define INIT_STORE_PIECE_OF_FIELD init_store_piece_of_field__
 #      define INIT_RETRIEVE_PIECES_OF_FIELD init_retrieve_pieces_of_field__
 #      define PERTURB_REAL perturb_real__
@@ -42,6 +48,9 @@
 #      define ADD_TO_BUFSIZE_FOR_FIELD_C  add_to_bufsize_for_field_c_
 #      define STORE_PIECE_OF_FIELD_C  store_piece_of_field_c_
 #      define RETRIEVE_PIECES_OF_FIELD_C  retrieve_pieces_of_field_c_
+#      define ADD_TO_BUFSIZE_FOR_FIELD_C8  add_to_bufsize_for_field_c8_
+#      define STORE_PIECE_OF_FIELD_C8  store_piece_of_field_c8_
+#      define RETRIEVE_PIECES_OF_FIELD_C8  retrieve_pieces_of_field_c8_
 #      define INIT_STORE_PIECE_OF_FIELD init_store_piece_of_field_
 #      define INIT_RETRIEVE_PIECES_OF_FIELD init_retrieve_pieces_of_field_
 #      define PERTURB_REAL perturb_real_
@@ -59,10 +68,11 @@
 
 /*    CALL int_pack_data ( hdrbuf , hdrbufsiz * inttypesize , int_local_output_buffer, int_local_output_cursor ) */
 
+/* Phase 32 quilt client64: byte count and cursor into the compute task's frame buffer are INTEGER(KIND=8). */
 void 
-INT_PACK_DATA ( unsigned char *buf , int *ninbytes , unsigned char *obuf, int *cursor )
+INT_PACK_DATA ( unsigned char *buf , long long *ninbytes , unsigned char *obuf, long long *cursor )
 {
-  int i, lcurs ;
+  long long i, lcurs ;
   lcurs = *cursor - 1 ;
   for ( i = 0 ; i < *ninbytes ; i++ )
   {
@@ -115,8 +125,9 @@ INT_GET_TI_HEADER_C ( char * hdrbuf, int * hdrbufsize, int * n,  /* hdrbufsize a
 #define MAX_FLDS 2000
 static char fld_name[MAX_FLDS][256] ;
 static char *fld_cache[MAX_FLDS] ;
-static int fld_curs[MAX_FLDS] ;
-static int fld_bufsize[MAX_FLDS] ;
+/* Phase 32 quilt client64: one field of all clients of a server can exceed 2^31 bytes. */
+static long long fld_curs[MAX_FLDS] ;
+static long long fld_bufsize[MAX_FLDS] ;
 static int fld     = 0 ;
 static int numflds = 0 ;
 static int frst = 1 ;
@@ -147,8 +158,42 @@ int INIT_RETRIEVE_PIECES_OF_FIELD ()
   return(0) ;
 }
 
+/* Phase 32 quilt client64: the 32-bit entries widen and share the 64-bit cores. */
+static int add_to_bufsize_core ( int varname[], long long chunksize ) ;
+static int store_piece_core ( char * buf , int varname[], long long chunksize, int *retval ) ;
+static int retrieve_pieces_core ( char * buf , int varname[], long long insize, long long * outsize, int *retval ) ;
+
 int
 ADD_TO_BUFSIZE_FOR_FIELD_C ( int varname[], int * chunksize )
+{ return add_to_bufsize_core ( varname, (long long) *chunksize ) ; }
+
+int
+ADD_TO_BUFSIZE_FOR_FIELD_C8 ( int varname[], long long * chunksize )
+{ return add_to_bufsize_core ( varname, *chunksize ) ; }
+
+int
+STORE_PIECE_OF_FIELD_C ( char * buf , int varname[], int * chunksize, int *retval )
+{ return store_piece_core ( buf, varname, (long long) *chunksize, retval ) ; }
+
+int
+STORE_PIECE_OF_FIELD_C8 ( char * buf , int varname[], long long * chunksize, int *retval )
+{ return store_piece_core ( buf, varname, *chunksize, retval ) ; }
+
+int
+RETRIEVE_PIECES_OF_FIELD_C ( char * buf , int varname[], int * insize, int * outsize, int *retval )
+{
+  long long out8 = 0 ;
+  int r = retrieve_pieces_core ( buf, varname, (long long) *insize, &out8, retval ) ;
+  *outsize = (int) out8 ;
+  return r ;
+}
+
+int
+RETRIEVE_PIECES_OF_FIELD_C8 ( char * buf , int varname[], long long * insize, long long * outsize, int *retval )
+{ return retrieve_pieces_core ( buf, varname, *insize, outsize, retval ) ; }
+
+static int
+add_to_bufsize_core ( int varname[], long long chunksize )
 {
   int i, n ;
   int found ;
@@ -163,19 +208,19 @@ ADD_TO_BUFSIZE_FOR_FIELD_C ( int varname[], int * chunksize )
   if ( found == -1 ) {
     found = numflds++ ;
     strcpy( fld_name[found], vname ) ;
-    fld_bufsize[found] = *chunksize ;
+    fld_bufsize[found] = chunksize ;
   }
   else
   {
-    fld_bufsize[found] += *chunksize ;
+    fld_bufsize[found] += chunksize ;
   }
   if ( fld_cache[found] != NULL ) { free( fld_cache[found] ) ; }
   fld_cache[found] = NULL ;
   return(0) ;
 }
 
-int
-STORE_PIECE_OF_FIELD_C ( char * buf , int varname[], int * chunksize, int *retval )
+static int
+store_piece_core ( char * buf , int varname[], long long chunksize, int *retval )
 {
   int i, n ;
   int found ;
@@ -196,27 +241,27 @@ STORE_PIECE_OF_FIELD_C ( char * buf , int varname[], int * chunksize, int *retva
   }
 
   if ( fld_cache[found] == NULL ) {
-     fld_cache[found] = (char *) malloc( fld_bufsize[found] ) ;
+     fld_cache[found] = (char *) malloc( (size_t) fld_bufsize[found] ) ;
      fld_curs[found] = 0 ;
   }
 
-  if ( fld_curs[found] + *chunksize > fld_bufsize[found] ) {
+  if ( fld_cache[found] == NULL || fld_curs[found] + chunksize > fld_bufsize[found] ) {
 #ifndef MS_SUA
     fprintf(stderr,
-"frame/pack_utils.c: %s would overwrite %d + %d  > %d [%d]\n",vname, fld_curs[found], *chunksize, fld_bufsize[found], found ) ;
+"frame/pack_utils.c: %s would overwrite %lld + %lld  > %lld [%d] (or allocation failed)\n",vname, fld_curs[found], chunksize, fld_bufsize[found], found ) ;
 #endif
     *retval = 1 ;
     return(0)  ;
   }
 
-  bcopy( buf, fld_cache[found]+fld_curs[found], *chunksize ) ;
-  fld_curs[found] += *chunksize ;
+  bcopy( buf, fld_cache[found]+fld_curs[found], (size_t) chunksize ) ;
+  fld_curs[found] += chunksize ;
   *retval = 0 ;
   return(0) ;
 }
 
-int
-RETRIEVE_PIECES_OF_FIELD_C ( char * buf , int varname[], int * insize, int * outsize, int *retval )
+static int
+retrieve_pieces_core ( char * buf , int varname[], long long insize, long long * outsize, int *retval )
 {
   int i, n ;
   int found ;
@@ -224,12 +269,12 @@ RETRIEVE_PIECES_OF_FIELD_C ( char * buf , int varname[], int * insize, int * out
 
   if ( fld < numflds ) {
 #ifndef MS_SUA
-    if ( fld_curs[fld] > *insize ) {
-      fprintf(stderr,"retrieve: fld_curs[%d] (%d) > *insize (%d)\n",fld,fld_curs[fld], *insize ) ;
+    if ( fld_curs[fld] > insize ) {
+      fprintf(stderr,"retrieve: fld_curs[%d] (%lld) > insize (%lld)\n",fld,fld_curs[fld], insize ) ;
     }
 #endif
-    *outsize = ( fld_curs[fld] <= *insize ) ? fld_curs[fld] : *insize ;
-    bcopy( fld_cache[fld], buf, *outsize ) ;
+    *outsize = ( fld_curs[fld] <= insize ) ? fld_curs[fld] : insize ;
+    bcopy( fld_cache[fld], buf, (size_t) *outsize ) ;
     varname[0] = (int) strlen( fld_name[fld] ) ;
     for ( i = 1 ; i <= varname[0] ; i++ ) varname[i] = fld_name[fld][i-1] ;
     if ( fld_cache[fld] != NULL ) free ( fld_cache[fld] ) ;

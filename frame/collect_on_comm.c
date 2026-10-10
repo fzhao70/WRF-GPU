@@ -15,6 +15,8 @@
 #      define COLLECT_ON_COMM0 collect_on_comm0
 /* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
 #      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8
+/* Phase 32 quilt client64: entry with 64-bit send count and capacity. */
+#      define COLLECT_ON_COMM8 collect_on_comm8
 #      define DIST_ON_COMM  dist_on_comm
 #      define DIST_ON_COMM0 dist_on_comm0
 #      define INT_PACK_DATA  int_pack_data
@@ -26,6 +28,8 @@
 #      define COLLECT_ON_COMM0 collect_on_comm0__
 /* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
 #      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8__
+/* Phase 32 quilt client64: entry with 64-bit send count and capacity. */
+#      define COLLECT_ON_COMM8 collect_on_comm8__
 #      define DIST_ON_COMM  dist_on_comm__
 #      define DIST_ON_COMM0 dist_on_comm0__
 #      define INT_PACK_DATA  int_pack_data__
@@ -36,6 +40,8 @@
 #      define COLLECT_ON_COMM0 collect_on_comm0_
 /* Phase 21 quilt64: export the 64-bit capacity entry with Fortran mangling. */
 #      define COLLECT_ON_COMM_DEBUG8 collect_on_comm_debug8_
+/* Phase 32 quilt client64: entry with 64-bit send count and capacity. */
+#      define COLLECT_ON_COMM8 collect_on_comm8_
 #      define DIST_ON_COMM  dist_on_comm_
 #      define DIST_ON_COMM0 dist_on_comm0_
 #      define INT_PACK_DATA  int_pack_data_
@@ -90,7 +96,8 @@ get_datatype_from_typesize( int *typesize )
 int col_on_comm ( int *, int *, void *, int *, void *, int *, int);
 int dst_on_comm ( int *, int *, void *, int *, void *, int *, int);
 /* Phase 21 quilt64: all collection entries share the same 64-bit core. */
-static int col_on_comm_core ( int *, int *, void *, int *, void *, long long, int);
+/* Phase 32 quilt client64: the send count is 64-bit as well. */
+static int col_on_comm_core ( int *, int *, void *, long long, void *, long long, int);
 
 void
 COLLECT_ON_COMM ( int * comm, int * typesize ,
@@ -115,7 +122,7 @@ col_on_comm ( int * Fcomm, int * typesize ,
 {
   /* Phase 21 quilt64: widen the legacy capacity without changing its ABI. */
   return col_on_comm_core ( Fcomm, typesize,
-                           inbuf, ninbuf, outbuf, (long long) *noutbuf, sw ) ;
+                           inbuf, (long long) *ninbuf, outbuf, (long long) *noutbuf, sw ) ;
 }
 
 /* Phase 21 quilt64: server entry accepts the INTEGER(KIND=8) capacity.
@@ -125,19 +132,33 @@ COLLECT_ON_COMM_DEBUG8 ( char * file, int * line, int * comm, int * typesize,
                        void * inbuf, int * ninbuf, void * outbuf, long long * noutbuf )
 {
   col_on_comm_core ( comm, typesize,
-                    inbuf, ninbuf, outbuf, *noutbuf, 1 ) ;
+                    inbuf, (long long) *ninbuf, outbuf, *noutbuf, 1 ) ;
 }
 
-/* Phase 21 quilt64: keep individual MPI counts int, but totals and offsets 64-bit. */
+/* Phase 32 quilt client64: INTEGER(KIND=8) send count and capacity (compute-task frames, I/O server groups). */
+void
+COLLECT_ON_COMM8 ( int * comm, int * typesize,
+                      void * inbuf, long long * ninbuf, void * outbuf, long long * noutbuf )
+{
+  col_on_comm_core ( comm, typesize,
+                    inbuf, *ninbuf, outbuf, *noutbuf, 1 ) ;
+}
+
+/* Phase 21 quilt64: totals and offsets 64-bit.
+ * Phase 32 quilt client64: per-task counts are 64-bit too (gathered as MPI_LONG_LONG on every entry, so all
+ * callers of one collection agree), and each transfer is split into messages of at most COLLECT_CHUNK_BYTES;
+ * messages between one pair of tasks with one tag arrive in order, so the receive loop mirrors the send loop. */
+#define COLLECT_CHUNK_BYTES (1LL << 30)
 static int
 col_on_comm_core ( int * Fcomm, int * typesize,
-                  void * inbuf, int * ninbuf, void * outbuf, long long noutbuf, int sw )
+                  void * inbuf, long long ninbuf, void * outbuf, long long noutbuf, int sw )
 {
 #if defined( DM_PARALLEL ) && ! defined(STUBMPI)
   int mytask, ntasks, p ;
-  int *recvcounts ;
+  long long *recvcounts ;
   long long *displace ;
   long long noutbuf_loc ;
+  long long chunk, off, n ;
   int root_task ;
   const int collect_tag = 21064 ;  /* Phase 21 quilt64: private tag for collection data. */
   MPI_Datatype dtype;
@@ -148,22 +169,24 @@ col_on_comm_core ( int * Fcomm, int * typesize,
   *comm = MPI_Comm_f2c( *Fcomm ) ;
   MPI_Comm_size ( *comm, &ntasks ) ;
   MPI_Comm_rank ( *comm, &mytask ) ;
-  recvcounts = (int *) malloc( ntasks * sizeof(int)) ;
+  recvcounts = (long long *) malloc( ntasks * sizeof(long long)) ;
   /* Phase 21 quilt64: displacements can exceed the range of an MPI int count. */
   displace   = (long long *) malloc( ntasks * sizeof(long long)) ;
   root_task = ( sw == 0 ) ? 0 : ntasks-1 ;
 
-  /* Phase 21 quilt64: the int count ABI bounds each transfer; reject overflowed counts. */
-  if ( *ninbuf < 0 || *typesize <= 0 || recvcounts == NULL || displace == NULL ) {
+  if ( ninbuf < 0 || *typesize <= 0 || recvcounts == NULL || displace == NULL ) {
 #ifndef MS_SUA
-    fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid int count (%d), typesize (%d), or allocation failure\n",
-                   *ninbuf, *typesize ) ;
+    fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid count (%lld), typesize (%d), or allocation failure\n",
+                   ninbuf, *typesize ) ;
 #endif
     MPI_Abort(MPI_COMM_WORLD,1) ;
   }
+  /* elements per message: at most COLLECT_CHUNK_BYTES, at least one element */
+  chunk = COLLECT_CHUNK_BYTES / *typesize ;
+  if ( chunk < 1 ) chunk = 1 ;
 
   /* collect up recvcounts */
-  ierr = MPI_Gather( ninbuf , 1 , MPI_INT , recvcounts , 1 , MPI_INT , root_task , *comm ) ;
+  ierr = MPI_Gather( &ninbuf , 1 , MPI_LONG_LONG , recvcounts , 1 , MPI_LONG_LONG , root_task , *comm ) ;
 #ifndef MS_SUA
   if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Gather returns %d\n",__FILE__,__LINE__,ierr ) ;
 #endif
@@ -174,7 +197,7 @@ col_on_comm_core ( int * Fcomm, int * typesize,
     for ( p = 0 , noutbuf_loc = 0 ; p < ntasks ; p++ ) {
       if ( recvcounts[p] < 0 || noutbuf_loc > LLONG_MAX - recvcounts[p] ) {
 #ifndef MS_SUA
-        fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid int count or 64-bit total overflow at rank %d\n", p ) ;
+        fprintf(stderr,"FATAL ERROR: collect_on_comm: invalid count or 64-bit total overflow at rank %d\n", p ) ;
 #endif
         MPI_Abort(MPI_COMM_WORLD,1) ;
       }
@@ -204,7 +227,8 @@ col_on_comm_core ( int * Fcomm, int * typesize,
 
   dtype = get_datatype_from_typesize( typesize );
 
-  /* Phase 21 quilt64: point-to-point data transfers avoid int displacements. */
+  /* Phase 21 quilt64: point-to-point data transfers avoid int displacements.
+   * Phase 32 quilt client64: each transfer in chunks of at most chunk elements. */
   if ( mytask == root_task ) {
     for ( p = 0 ; p < ntasks ; p++ ) {
       if ( recvcounts[p] > 0 ) {
@@ -212,18 +236,26 @@ col_on_comm_core ( int * Fcomm, int * typesize,
         if ( p == root_task ) {
           memcpy( dest, inbuf, (size_t) recvcounts[p] * *typesize ) ;
         } else {
-          ierr = MPI_Recv( dest, recvcounts[p], dtype, p, collect_tag, *comm, MPI_STATUS_IGNORE ) ;
+          for ( off = 0 ; off < recvcounts[p] ; off += n ) {
+            n = recvcounts[p] - off ;
+            if ( n > chunk ) n = chunk ;
+            ierr = MPI_Recv( dest + off * (long long) *typesize, (int) n, dtype, p, collect_tag, *comm, MPI_STATUS_IGNORE ) ;
 #ifndef MS_SUA
-          if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Recv returns %d\n",__FILE__,__LINE__,ierr ) ;
+            if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Recv returns %d\n",__FILE__,__LINE__,ierr ) ;
 #endif
+          }
         }
       }
     }
-  } else if ( *ninbuf > 0 ) {
-    ierr = MPI_Send( inbuf, *ninbuf, dtype, root_task, collect_tag, *comm ) ;
+  } else if ( ninbuf > 0 ) {
+    for ( off = 0 ; off < ninbuf ; off += n ) {
+      n = ninbuf - off ;
+      if ( n > chunk ) n = chunk ;
+      ierr = MPI_Send( (char *) inbuf + off * (long long) *typesize, (int) n, dtype, root_task, collect_tag, *comm ) ;
 #ifndef MS_SUA
-    if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Send returns %d\n",__FILE__,__LINE__,ierr ) ;
+      if ( ierr != 0 ) fprintf(stderr,"%s %d MPI_Send returns %d\n",__FILE__,__LINE__,ierr ) ;
 #endif
+    }
   }
 
   free(recvcounts) ;

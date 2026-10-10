@@ -337,6 +337,15 @@ nothing. Production sets **100** in the shared `environment.sh`; `wrf_mpiexec` f
 The variable is undocumented; the threshold is a share of device memory, so re-measure on any
 other GPU (`real_case_multires_derecho_build/README.md`, "GPU memory pool").
 
+### 4f. PnetCDF output (`io_form = 11`): set `nocolons = .true.`
+
+With `nocolons = .false.` (the WRF default) a restart run opens `wrfrst_d01_<date>_HH:MM:SS`; PnetCDF/MPI-IO cannot open
+a name with colons ("NetCDF error: Unknown error in file operation"), while the PnetCDF writer had produced
+`wrfrst_d01_<date>_HH_MM_SS`. All Derecho run namelists carry `nocolons = .true.` in `&time_control` since 2026-10-09
+(phase 32); the restart is then read and a continuation is bitwise identical to the continuous run. The setting also
+renames serial-netCDF outputs (`io_form = 2`, e.g. the coastal `wrfverify` files) from colons to underscores; contents
+are unchanged.
+
 ## 5. Correctness gates
 
 ```bash

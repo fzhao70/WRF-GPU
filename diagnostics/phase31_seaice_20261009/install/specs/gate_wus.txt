@@ -1,0 +1,4 @@
+wus45_new | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+wus45_sigate | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |
+wus9_new | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+wus9_sigate | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase31_seaice_20261009/tracks/SI_gate/bin |

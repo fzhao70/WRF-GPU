@@ -1,0 +1,6 @@
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase32_quilt_client64_20261009/infra/test_quilt64.c:
+NBIG = 2684354560 bytes (2^31 = 2147483648)
+T1 int_pack_data: cursor 2684354561 (expect 2684354561), bad bytes 0 -> PASS
+T3 store/retrieve c8: retrieved 2684354560 of 2684354560 bytes, rv 0, bad 0 -> PASS
+UNIT TEST PASS
+T2 collect_on_comm8: 2684354560 + 16 bytes in 2.52 s, bad bytes 0 -> PASS

@@ -1,0 +1,17 @@
+#!/bin/bash
+#PBS -N p32_unit
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=2:mpiprocs=2:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:30:00
+#PBS -j oe
+# Phase 32 MPI unit test of the track objects (frame/collect_on_comm.o, frame/pack_utils.o).
+set -euo pipefail
+P=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase32_quilt_client64_20261009
+F=$P/tracks/Q64C/tree/WRFV4.8.0/frame
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/environment.sh >/dev/null 2>&1
+export MPICH_GPU_SUPPORT_ENABLED=0   # host-only test: no GTL needed
+cd $P/logs
+mpicc -O2 -o test_quilt64 $P/infra/test_quilt64.c $F/collect_on_comm.o $F/pack_utils.o
+mpiexec -n 2 ./test_quilt64 2.5

@@ -1,0 +1,4 @@
+# Phase 31 install (2026-10-09): files copied into build/WRFV4.8.0 (before -> after sha256)
+b173ad8328ecc0aa6bb6e6306a9c6af4dc876b39dc5d304fe221122983214b98 -> f45af6563ff8e4ac92a331a1a564747c0a3103ef0bd070b6d530ea14cf1cb1ad  phys/module_sf_lake.F
+83eff3bf9289bf0b14d035700ee4434a4eb900f7a087b4c2b9888c9cdc8e2c87 -> 5db4f54ba85f6695819d1b06ed26e8100ad529a1426b1044110aab2e1ee7f118  phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+4fa57fdb960bff96d19716ce5a5fdf71ba8ece8f9588d6ca65b48d797b5a79b0 -> 7a48de2b945cf3c3256585c0f1ec5bd740d53871f25a26b7e243f1707ec7a438  phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90

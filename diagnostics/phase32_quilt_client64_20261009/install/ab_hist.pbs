@@ -1,0 +1,61 @@
+#!/bin/bash
+#PBS -N p32_inst_id
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -j oe
+# Phase 22 item 3 runner (from 01_decomp/ab.pbs): arm namelist (20 simulated minutes, adaptive dt), arm layout.
+#   qsub -v GRID=5km,NG=4,SPEC=/abs/spec.txt,ORDER="A B B A"[,CASES="coast ocean"][,KEEP=1] -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB -l walltime=.. ab.pbs
+# spec.txt lines:  label | /abs/bin_dir_with_wrf.exe | env 'K=V K2=V2'
+# NG=8 is quilted as the arm (2 nodes, 1 I/O server per node); NG=4 unquilted, as 01_decomp.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=${P:-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase32_quilt_client64_20261009/install}
+: "${GRID:?}" "${NG:?}" "${SPEC:?}" "${ORDER:?}"
+CASES=${CASES:-coast}
+J=${PBS_JOBID%%.*}; R=${OUTDIR:-$P}/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+cp "$SPEC" "$R/spec.txt"
+echo "GRID=$GRID NG=$NG ORDER=$ORDER CASES=$CASES nodes=$(sort -u "$PBS_NODEFILE" | tr '\n' ' ') $(date)"
+declare -A BIN ENVS
+while IFS='|' read -r l b e; do
+  l=$(echo "$l" | xargs); [[ -z $l || $l == \#* ]] && continue
+  BIN[$l]=$(echo "$b" | xargs)/wrf.exe; ENVS[$l]=$(echo "${e:-}" | xargs)
+  echo "SPEC $l bin=$(sha256sum "${BIN[$l]}" | cut -c1-8) env='${ENVS[$l]}'"
+done < "$R/spec.txt"
+declare -A NREP
+pass () {  # CASE LABEL
+  local cs=$1 lab=$2 arm d rep
+  NREP[$cs$lab]=$(( ${NREP[$cs$lab]:-0} + 1 )); rep=${NREP[$cs$lab]}
+  [[ $cs == coast ]] && arm=$ROOT/real_case_coast_${GRID}_derecho_${NG}a100 || arm=$ROOT/real_case_${GRID}_derecho_${NG}a100
+  d=$R/${cs}_${lab}_r$rep
+  mkdir -p "$d"; cd "$d" || return 1
+  for f in "$arm"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  cp "$arm/namelist.input" namelist.input; sed -i "s/^ history_interval .*/ history_interval                    = ${HISTMIN:-20},  360,   360, 360,/" namelist.input; grep "^ history_interval" namelist.input
+  cp "${BIN[$lab]}" wrf.exe
+  (
+    source "$arm/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    for kv in ${ENVS[$lab]}; do export "$kv"; done
+    if [[ $NG == 8 ]]; then wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    else sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input; export WRF_NRANKS=$NG WRF_RANKS_PER_NODE=$NG; fi
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$arm/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $cs $lab r$rep"; tail -20 rsl.error.0000; }
+  [[ ${KEEP:-0} == 1 ]] || rm -rf wrfout_d01_* wrfrst_*
+  rm -rf tmp
+  /glade/u/apps/opt/conda/envs/npl/bin/python - "$cs" "$lab" "$rep" steps.txt <<'PY'
+import sys
+v=[float(x) for x in open(sys.argv[4])]; w=v[3:]
+if not w: print(sys.argv[1:4],'NO STEPS'); raise SystemExit
+cut=0.5*(min(w)+max(w)); f=[x for x in w if x<=cut]; s=[x for x in w if x>cut]
+print('RESULT %-5s %-8s r%s  steps %3d  mean %.5f  ordinary %.5f  radiation %.5f (%d)'%(sys.argv[1],sys.argv[2],sys.argv[3],len(w),sum(w)/len(w),sum(f)/len(f),(sum(s)/len(s)) if s else 0,len(s)))
+PY
+}
+read -r -a OS <<< "$ORDER"
+for cs in $CASES; do for lab in "${OS[@]}"; do pass "$cs" "$lab"; done; done
+grep '^RESULT' "$R/job.log" > "$R/results.txt"
+echo "JOB END $(date)"
