@@ -2170,3 +2170,14 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 **Records.** `diagnostics/phase30_sflake_20261009/README.md`, `tracks/LK_base/RESULT.md`, `tracks/LK_port/RESULT.md`; `diagnostics/phase31_seaice_20261009/README.md`; `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`; `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`
 <!-- src: diagnostics/phase30_sflake_20261009/tracks/LK_port/RESULT.md; diagnostics/phase31_seaice_20261009/README.md; diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md -->
+
+### 2026-10-09 to 2026-10-10: Phase 32 64-bit quilt output on the compute ranks, production `d2f854ed`
+
+**What.** `frame/module_io_quilt_old.F`, `frame/collect_on_comm.c`, `frame/pack_utils.c`, `frame/module_quilt_outbuf_ops.F`: the compute-rank frame buffer size, cursor and send count, the per-field store on the I/O server and the gathered transfer counts became 64-bit; each transfer is split into MPI messages of at most 1 GiB (`collect_on_comm8`). All run namelists set `nocolons = .true.`.
+
+**Why.** The WUS 9 km 30-day run crashed writing its first restart (~3.1 GB per compute rank > 2^31 bytes): the phase 21 64-bit quilt change had covered only the I/O server. Testing the fix showed that a PnetCDF restart read with `nocolons = .false.` cannot open the colon file name (old binary too).
+
+**Result.** MPI unit test at 2.5 GiB on every path PASS; the old binary reproduces the crash, the new one writes the 12.4 GB restart byte identical to an unquilted run, and a restart continuation is bitwise identical to the continuous run. Installed `d2f854ed`: 5 km gates, 1 km 8 A100 quilted, ocean 7-day 43/43 and coastal 7-day 37/37 (with `nocolons`) byte identical to `6f31f38a`; speed unchanged. Remaining limit: one field on one compute patch < 2^31 elements.
+
+**Records.** `diagnostics/phase32_quilt_client64_20261009/README.md`; `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`
+<!-- src: diagnostics/phase32_quilt_client64_20261009/README.md; diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md -->

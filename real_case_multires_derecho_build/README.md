@@ -9,11 +9,11 @@ binary and every run script checks it before launching.
 
 | item | value |
 | --- | --- |
-| binary | `wrf.exe` `6f31f38a` (installed 2026-10-09, build job 7775699), `real.exe` `cc5dfced` |
-| what is in it | `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU + phase 31 Noah-MP carrier stage 12 (tiles with sea-ice columns on the GPU) (`0493240f` = `78e0a820` + phase 28 New Tiedtke `cu_physics=16` on the GPU); see [README_Current_States.md](../README_Current_States.md) |
-| source tree | `build/WRFV4.8.0` (per-file hashes of the last installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`, `provenance/PHASE31_INSTALL.txt`) |
-| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `0493240f`) |
-| install record | `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md` |
+| binary | `wrf.exe` `d2f854ed` (installed 2026-10-10, build job 7779220), `real.exe` `16ab554e` |
+| what is in it | `6f31f38a` + phase 32 64-bit quilt output on the compute ranks (`6f31f38a` = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU + phase 31 Noah-MP carrier stage 12 (tiles with sea-ice columns on the GPU)) (`0493240f` = `78e0a820` + phase 28 New Tiedtke `cu_physics=16` on the GPU); see [README_Current_States.md](../README_Current_States.md) |
+| source tree | `build/WRFV4.8.0` (per-file hashes of the last installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`, `provenance/PHASE31_INSTALL.txt`, `provenance/PHASE32_INSTALL.txt`) |
+| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `6f31f38a`) |
+| install record | `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md` |
 
 ## What is in this folder
 
@@ -36,7 +36,7 @@ Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash
 
 ## How a new production binary is installed
 
-The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820`, `0493240f` and `6f31f38a`:
+The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820`, `0493240f`, `6f31f38a` and `d2f854ed`:
 
 1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
 2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in
