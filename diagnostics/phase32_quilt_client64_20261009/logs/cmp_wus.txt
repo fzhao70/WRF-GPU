@@ -1,0 +1,35 @@
+== wus45 base vs q64c
+same wrfout_d01_2013-08-01_00_00_00
+same wrfout_d01_2013-08-01_01_00_00
+same wrfout_d01_2013-08-01_02_00_00
+same wrfout_d01_2013-08-01_03_00_00
+same wrfout_d01_2013-08-01_04_00_00
+same wrfout_d01_2013-08-01_05_00_00
+same wrfout_d01_2013-08-01_06_00_00
+same wrfrst_d01_2013-08-01_06_00_00
+== wus9 base (crashed at restart) vs q64c wrfout
+same wrfout_d01_2013-08-01_00_00_00
+same wrfout_d01_2013-08-01_01_00_00
+same wrfout_d01_2013-08-01_02_00_00
+same wrfout_d01_2013-08-01_03_00_00
+same wrfout_d01_2013-08-01_04_00_00
+same wrfout_d01_2013-08-01_05_00_00
+same wrfout_d01_2013-08-01_06_00_00
+== wus9 q64c quilted vs unquilted
+same wrfout_d01_2013-08-01_00_00_00
+same wrfout_d01_2013-08-01_01_00_00
+same wrfout_d01_2013-08-01_02_00_00
+same wrfout_d01_2013-08-01_03_00_00
+same wrfout_d01_2013-08-01_04_00_00
+same wrfout_d01_2013-08-01_05_00_00
+same wrfout_d01_2013-08-01_06_00_00
+same wrfrst_d01_2013-08-01_06_00_00
+== wus9 6h run vs 7h run (common files)
+same wrfout_d01_2013-08-01_00_00_00
+same wrfout_d01_2013-08-01_01_00_00
+same wrfout_d01_2013-08-01_02_00_00
+same wrfout_d01_2013-08-01_03_00_00
+same wrfout_d01_2013-08-01_04_00_00
+same wrfout_d01_2013-08-01_05_00_00
+same wrfout_d01_2013-08-01_06_00_00
+DIFF wrfrst_d01_2013-08-01_06_00_00

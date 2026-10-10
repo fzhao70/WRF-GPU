@@ -1489,3 +1489,63 @@ END MODULE module_quilt_outbuf_ops
     RETURN
   END SUBROUTINE retrieve_pieces_of_field
 
+! Phase 32 quilt client64: INTEGER(KIND=8) byte counts for the per-field buffers (one field of all clients of a
+! server can exceed 2^31 bytes). Same behaviour as the three routines above.
+  SUBROUTINE add_to_bufsize_for_field8( VarName, Nbytes )
+    USE module_quilt_outbuf_ops
+    IMPLICIT NONE
+    CHARACTER*(*)    , INTENT(IN) :: VarName
+    INTEGER(KIND=8)  , INTENT(IN) :: Nbytes
+! Local
+    INTEGER               :: i
+    INTEGER               :: VarNameAsInts( 256 )
+    VarNameAsInts( 1 ) = len(trim(VarName))
+    DO i = 2, len(trim(VarName)) + 1
+      VarNameAsInts( i ) = ICHAR( VarName(i-1:i-1) )
+    ENDDO
+    CALL add_to_bufsize_for_field_c8 ( VarNameAsInts, Nbytes )
+    RETURN
+  END SUBROUTINE add_to_bufsize_for_field8
+
+  SUBROUTINE store_piece_of_field8( inbuf, VarName, Nbytes )
+    USE module_quilt_outbuf_ops
+    IMPLICIT NONE
+    INTEGER(KIND=8) ,        INTENT(IN) :: Nbytes
+    INTEGER , DIMENSION(*) , INTENT(IN) :: inbuf
+    CHARACTER*(*)          , INTENT(IN) :: VarName
+! Local
+    INTEGER               :: i, ierr
+    INTEGER               :: VarNameAsInts( 256 )
+    VarNameAsInts( 1 ) = len(trim(VarName))
+    DO i = 2, len(trim(VarName)) + 1
+      VarNameAsInts( i ) = ICHAR( VarName(i-1:i-1) )
+    ENDDO
+    CALL store_piece_of_field_c8 ( inbuf, VarNameAsInts, Nbytes, ierr )
+    IF ( ierr .NE. 0 ) CALL wrf_error_fatal ( "store_piece_of_field8" )
+    RETURN
+  END SUBROUTINE store_piece_of_field8
+
+  SUBROUTINE retrieve_pieces_of_field8( outbuf, VarName, obufsz, Nbytes_tot, lret )
+    USE module_quilt_outbuf_ops
+    IMPLICIT NONE
+    INTEGER(KIND=8) ,        INTENT(IN) :: obufsz
+    INTEGER(KIND=8) ,        INTENT(OUT) :: Nbytes_tot
+    INTEGER , DIMENSION(*) , INTENT(OUT) :: outbuf
+    CHARACTER*(*)    , INTENT(OUT) :: VarName
+    LOGICAL                       :: lret   ! true if more, false if not
+! Local
+    INTEGER               :: i, iret
+    INTEGER               :: VarNameAsInts( 256 )
+    CALL retrieve_pieces_of_field_c8 ( outbuf, VarNameAsInts, obufsz, Nbytes_tot, iret )
+    IF ( iret .NE.  0 ) THEN
+       lret = .FALSE.
+    ELSE
+       lret = .TRUE.
+       VarName = ' '
+       DO i = 2, VarNameAsInts(1) + 1
+         VarName(i-1:i-1) = CHAR(VarNameAsInts( i ))
+       ENDDO
+    ENDIF
+    RETURN
+  END SUBROUTINE retrieve_pieces_of_field8
+

@@ -1,0 +1,4 @@
+ocean_A_r1 vs ocean_C_r1: GATE PASS
+ocean_C_r1 vs ocean_C_r2: GATE PASS
+coast_A_r1 vs coast_C_r1: GATE PASS
+coast_C_r1 vs coast_C_r2: GATE PASS

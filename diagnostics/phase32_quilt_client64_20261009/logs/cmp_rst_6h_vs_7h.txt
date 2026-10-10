@@ -1,0 +1,2 @@
+variables: 853, differing: 2 ['LAI', 'SST']
+global attributes differing: [('WRF_ALARM_ISRINGING_01', 1, 0), ('WRF_ALARM_ISRINGING_30', 1, 0)]

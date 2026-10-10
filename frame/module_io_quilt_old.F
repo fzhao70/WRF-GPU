@@ -75,9 +75,11 @@ MODULE module_wrf_quilt
   INTEGER, PARAMETER :: int_num_handles = 99
   INTEGER, PARAMETER :: max_servers = int_num_handles+1  ! why +1?
   LOGICAL, DIMENSION(0:int_num_handles) :: okay_to_write, int_handle_in_use, okay_to_commit
-  INTEGER, DIMENSION(0:int_num_handles) :: int_num_bytes_to_write, io_form
+  ! Phase 32 quilt client64: a compute task's buffered frame can exceed 2^31 bytes.
+  INTEGER(KIND=8), DIMENSION(0:int_num_handles) :: int_num_bytes_to_write
+  INTEGER, DIMENSION(0:int_num_handles) :: io_form
   REAL, POINTER,SAVE :: int_local_output_buffer(:)
-  INTEGER,      SAVE :: int_local_output_cursor
+  INTEGER(KIND=8), SAVE :: int_local_output_cursor
   LOGICAL          :: quilting_enabled
   LOGICAL          :: disable_quilt = .FALSE.
   INTEGER          :: prev_server_for_handle = -1
@@ -541,7 +543,8 @@ MODULE module_wrf_quilt
       INTEGER   :: nout_set = 0
       ! Phase 21 quilt64: server byte totals and scan offsets can exceed 2^31.
       INTEGER(KIND=8) :: obufsize, icurs
-      INTEGER   :: bigbufsize, chunksize, sz
+      ! Phase 32 quilt client64: per-field byte counts (one field of all clients of a server) are 64-bit.
+      INTEGER(KIND=8) :: bigbufsize, chunksize, sz
       REAL, DIMENSION(1)      :: dummy
       INTEGER, ALLOCATABLE, DIMENSION(:) :: obuf, bigbuf
       REAL,    ALLOCATABLE, DIMENSION(:) :: RDATA
@@ -792,7 +795,7 @@ okay_to_w = .false.
                                                 DomainStart , DomainEnd ,                                    &
                                                 MemoryStart , MemoryEnd ,                                    &
                                                 PatchStart , PatchEnd )
-              chunksize = (PatchEnd(1)-PatchStart(1)+1)*(PatchEnd(2)-PatchStart(2)+1)* &
+              chunksize = INT(PatchEnd(1)-PatchStart(1)+1,8)*(PatchEnd(2)-PatchStart(2)+1)* &
                           (PatchEnd(3)-PatchStart(3)+1)*ftypesize
 
               IF ( DomainDesc .EQ. 333933 ) THEN  ! Training write, only one per group of tasks
@@ -813,7 +816,7 @@ okay_to_w = .false.
               ! buffersize for this field.
               IF ( DomainDesc .NE. 333933 ) THEN   ! magic number
 !write(0,*) 'X-1a', chunksize, TRIM(VarName)
-                call add_to_bufsize_for_field( VarName, chunksize )
+                call add_to_bufsize_for_field8( VarName, chunksize )
                 icurs = icurs + chunksize
               ENDIF
             CASE ( INT_OPEN_FOR_WRITE_COMMIT )  ! only one per group of tasks
@@ -891,7 +894,7 @@ okay_to_w = .false.
                                                 DomainStart , DomainEnd ,                                    &
                                                 MemoryStart , MemoryEnd ,                                    &
                                                 PatchStart , PatchEnd )
-              chunksize = (PatchEnd(1)-PatchStart(1)+1)*(PatchEnd(2)-PatchStart(2)+1)* &
+              chunksize = INT(PatchEnd(1)-PatchStart(1)+1,8)*(PatchEnd(2)-PatchStart(2)+1)* &
                           (PatchEnd(3)-PatchStart(3)+1)*ftypesize
 
               IF ( DomainDesc .EQ. 333933 ) THEN  ! Training write, only one per group of tasks
@@ -909,7 +912,7 @@ okay_to_w = .false.
               ! this piece of this field.
               IF ( DomainDesc .NE. 333933 ) THEN   ! magic number
 !write(0,*) 'A-1a', chunksize, TRIM(VarName),PatchStart(1:3),PatchEnd(1:3)
-                call store_piece_of_field( obuf(icurs/itypesize), VarName, chunksize )
+                call store_piece_of_field8( obuf(icurs/itypesize), VarName, chunksize )
                 icurs = icurs + chunksize
               ENDIF
             CASE ( INT_OPEN_FOR_WRITE_COMMIT )  ! only one per group of tasks
@@ -938,12 +941,12 @@ okay_to_w = .false.
         CALL init_retrieve_pieces_of_field
 ! Retrieve header and all patches for the first field from the internal 
 ! buffers.  
-        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
-        CALL retrieve_pieces_of_field ( obuf , VarName, &
-                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
+        ! Phase 32 quilt client64: 64-bit capacity and field size.
+        CALL retrieve_pieces_of_field8 ( obuf , VarName, &
+                                       obufsize, sz, retval )
 ! Sum sizes of all headers and patches (data) for this field from all I/O 
 ! servers in this I/O server group onto the I/O server "root".
-        CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER, MPI_SUM, ntasks_local_group-1, mpi_comm_local, ierr )
+        CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER8, MPI_SUM, ntasks_local_group-1, mpi_comm_local, ierr )
 !write(0,*)'seed: sz ',sz,' bigbufsize ',bigbufsize,' VarName ', TRIM(VarName),' retval ',retval
 
 ! Loop until there are no more fields to retrieve from the internal buffers.
@@ -954,7 +957,7 @@ okay_to_w = .false.
 ! I/O server "root" allocates space to collect headers and fields from all
 ! other servers in this I/O server group.
           IF ( mytask_local .EQ. ntasks_local_group-1 ) THEN
-            ALLOCATE( bigbuf( (bigbufsize+1)/itypesize ) )
+            ALLOCATE( bigbuf( (bigbufsize+1_8)/itypesize ) )
          else
             ALLOCATE( bigbuf(1) )
           ENDIF
@@ -1514,12 +1517,12 @@ okay_to_w = .false.
         if(allocated(bigbuf)) deallocate(bigbuf)
 ! Retrieve header and all patches for the next field from the internal 
 ! buffers.  
-        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
-        CALL retrieve_pieces_of_field ( obuf , VarName, &
-                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
+        ! Phase 32 quilt client64: 64-bit capacity and field size.
+        CALL retrieve_pieces_of_field8 ( obuf , VarName, &
+                                       obufsize, sz, retval )
 ! Sum sizes of all headers and patches (data) for this field from all I/O 
 ! servers in this I/O server group onto the I/O server "root".
-        CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER,MPI_SUM, ntasks_local_group-1,mpi_comm_local, ierr )
+        CALL mpi_x_reduce( sz, bigbufsize, 1, MPI_INTEGER8,MPI_SUM, ntasks_local_group-1,mpi_comm_local, ierr )
 ! Then, return to the top of the loop to collect headers and data from all 
 ! I/O servers in this I/O server group onto the I/O server "root" and handle 
 ! the next batch of commands.  
@@ -1587,7 +1590,8 @@ okay_to_w = .false.
       INTEGER   :: nout_set = 0
       ! Phase 21 quilt64: server byte totals and scan offsets can exceed 2^31.
       INTEGER(KIND=8) :: obufsize, icurs
-      INTEGER   :: bigbufsize, chunksize, sz
+      ! Phase 32 quilt client64: per-field byte counts (one field of all clients of a server) are 64-bit.
+      INTEGER(KIND=8) :: bigbufsize, chunksize, sz
       REAL,                 DIMENSION(1) :: dummy
       INTEGER, ALLOCATABLE, DIMENSION(:) :: obuf, bigbuf
       REAL,    ALLOCATABLE, DIMENSION(:) :: RDATA
@@ -1801,7 +1805,7 @@ okay_to_w = .false.
                                                 DomainStart , DomainEnd ,                                    &
                                                 MemoryStart , MemoryEnd ,                                    &
                                                 PatchStart , PatchEnd )
-              chunksize = (PatchEnd(1)-PatchStart(1)+1)*(PatchEnd(2)-PatchStart(2)+1)* &
+              chunksize = INT(PatchEnd(1)-PatchStart(1)+1,8)*(PatchEnd(2)-PatchStart(2)+1)* &
                           (PatchEnd(3)-PatchStart(3)+1)*ftypesize
 
               IF ( DomainDesc .EQ. 333933 ) THEN  ! Training write, only one per group of tasks
@@ -1822,7 +1826,7 @@ okay_to_w = .false.
               ! buffersize for this field.
               IF ( DomainDesc .NE. 333933 ) THEN   ! magic number
 !write(0,*) 'X-1a', chunksize, TRIM(VarName)
-                call add_to_bufsize_for_field( VarName, chunksize )
+                call add_to_bufsize_for_field8( VarName, chunksize )
                 icurs = icurs + chunksize
               ENDIF
             CASE ( INT_OPEN_FOR_WRITE_COMMIT )  ! only one per group of tasks
@@ -1893,7 +1897,7 @@ okay_to_w = .false.
                                                 DomainStart , DomainEnd ,                                    &
                                                 MemoryStart , MemoryEnd ,                                    &
                                                 PatchStart , PatchEnd )
-              chunksize = (PatchEnd(1)-PatchStart(1)+1)*(PatchEnd(2)-PatchStart(2)+1)* &
+              chunksize = INT(PatchEnd(1)-PatchStart(1)+1,8)*(PatchEnd(2)-PatchStart(2)+1)* &
                           (PatchEnd(3)-PatchStart(3)+1)*ftypesize
 
               IF ( DomainDesc .EQ. 333933 ) THEN  ! Training write, only one per group of tasks
@@ -1910,7 +1914,7 @@ okay_to_w = .false.
               ! If this is a real write (i.e. not a training write), store
               ! this piece of this field.
               IF ( DomainDesc .NE. 333933 ) THEN   ! magic number
-                call store_piece_of_field( obuf(icurs/itypesize), VarName, chunksize )
+                call store_piece_of_field8( obuf(icurs/itypesize), VarName, chunksize )
                 icurs = icurs + chunksize
 !write(0,*) 'A-1a',TRIM(VarName),' icurs ',icurs,PatchStart(1:3),PatchEnd(1:3)
               ENDIF
@@ -1940,9 +1944,9 @@ okay_to_w = .false.
        CALL init_retrieve_pieces_of_field
 ! Retrieve header and all patches for the first field from the internal 
 ! buffers.  
-       ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
-       CALL retrieve_pieces_of_field ( obuf , VarName, &
-                                      INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
+       ! Phase 32 quilt client64: 64-bit capacity and field size.
+       CALL retrieve_pieces_of_field8 ( obuf , VarName, &
+                                      obufsize, sz, retval )
        written_record = .false.
 
 ! Loop until there are no more fields to retrieve from the internal buffers.
@@ -2568,9 +2572,9 @@ okay_to_w = .false.
 
 ! Retrieve header and all patches for the next field from the internal 
 ! buffers.  
-        ! Phase 21 quilt64: per-field sizes are INTEGER; cap capacity at HUGE(sz) < 2^31.
-        CALL retrieve_pieces_of_field ( obuf , VarName, &
-                                       INT(MIN(obufsize,INT(HUGE(sz),KIND=8))), sz, retval )
+        ! Phase 32 quilt client64: 64-bit capacity and field size.
+        CALL retrieve_pieces_of_field8 ( obuf , VarName, &
+                                       obufsize, sz, retval )
       END DO !}
 
       DEALLOCATE( obuf )
@@ -3280,7 +3284,9 @@ SUBROUTINE wrf_quilt_iosync ( DataHandle, Status )
   INTEGER ,       INTENT(IN)  :: DataHandle
   INTEGER ,       INTENT(OUT) :: Status
 
-  INTEGER locsize , itypesize
+  ! Phase 32 quilt client64: the byte count of this task's buffered frame is 64-bit.
+  INTEGER(KIND=8) :: locsize
+  INTEGER itypesize
   INTEGER ierr, tasks_in_group, comm_io_group, dummy, i
 
   CALL wrf_debug ( DEBUG_LVL, 'in wrf_quilt_iosync' ) 
@@ -3310,16 +3316,17 @@ SUBROUTINE wrf_quilt_iosync ( DataHandle, Status )
 !    CALL end_timing("MPI_Reduce in wrf_quilt_iosync")
 
     ! send data to the i/o processor
+    ! Phase 32 quilt client64: 64-bit send count; collect_on_comm moves it in chunks of at most 1 GiB.
 #ifdef DEREF_KLUDGE
-    CALL collect_on_comm_debug(__FILE__,__LINE__, comm_io_group,            &
+    CALL collect_on_comm8(comm_io_group,                       &
                           onebyte,                       &
                           int_local_output_buffer(1), locsize , &
-                          dummy, 0 )
+                          dummy, 0_8 )
 #else
-    CALL collect_on_comm_debug(__FILE__,__LINE__, comm_io_group,            &
+    CALL collect_on_comm8(comm_io_group,                       &
                           onebyte,                       &
                           int_local_output_buffer, locsize , &
-                          dummy, 0 )
+                          dummy, 0_8 )
 #endif
 
 
@@ -4967,7 +4974,8 @@ SUBROUTINE wrf_quilt_write_field ( DataHandle , DateStr , VarName , Field , Fiel
                                MemoryStart , MemoryEnd ,                                    &
                                PatchStart , PatchEnd )
 
-      int_num_bytes_to_write(DataHandle) = int_num_bytes_to_write(DataHandle) + locsize * typesize + hdrbufsize
+      ! Phase 32 quilt client64: accumulate the frame size in 64-bit arithmetic.
+      int_num_bytes_to_write(DataHandle) = int_num_bytes_to_write(DataHandle) + INT(locsize,8) * typesize + hdrbufsize
 
       ! Send the hdr for the write in case the interface is calling the I/O API in "learn" mode
 
@@ -5007,7 +5015,7 @@ SUBROUTINE wrf_quilt_write_field ( DataHandle , DateStr , VarName , Field , Fiel
   ELSE
 
     IF ( .NOT. associated( int_local_output_buffer ) ) THEN
-      ALLOCATE ( int_local_output_buffer( (int_num_bytes_to_write( DataHandle )+1)/itypesize ), Stat=ierr )
+      ALLOCATE ( int_local_output_buffer( (int_num_bytes_to_write( DataHandle )+1_8)/itypesize ), Stat=ierr )
       IF(ierr /= 0)THEN
          CALL wrf_error_fatal("frame/module_io_quilt.F: wrf_quilt_write_field: allocate of int_local_output_buffer failed" )
       END IF
@@ -5027,19 +5035,19 @@ SUBROUTINE wrf_quilt_write_field ( DataHandle , DateStr , VarName , Field , Fiel
     ! Pack header into int_local_output_buffer.  It will be sent to the 
     ! I/O servers during the next "iosync" operation.  
 #ifdef DEREF_KLUDGE
-    CALL int_pack_data ( hdrbuf , hdrbufsize , int_local_output_buffer(1), int_local_output_cursor )
+    CALL int_pack_data ( hdrbuf , INT(hdrbufsize,8) , int_local_output_buffer(1), int_local_output_cursor )
 #else
-    CALL int_pack_data ( hdrbuf , hdrbufsize , int_local_output_buffer, int_local_output_cursor )
+    CALL int_pack_data ( hdrbuf , INT(hdrbufsize,8) , int_local_output_buffer, int_local_output_cursor )
 #endif
 
     ! Pack field data into int_local_output_buffer.  It will be sent to the 
     ! I/O servers during the next "iosync" operation.  
 #ifdef DEREF_KLUDGE
     CALL int_pack_data ( Field(PatchStart(1):PatchEnd(1),PatchStart(2):PatchEnd(2),PatchStart(3):PatchEnd(3) ), &
-                                  locsize * typesize , int_local_output_buffer(1), int_local_output_cursor )
+                                  INT(locsize,8) * typesize , int_local_output_buffer(1), int_local_output_cursor )
 #else
     CALL int_pack_data ( Field(PatchStart(1):PatchEnd(1),PatchStart(2):PatchEnd(2),PatchStart(3):PatchEnd(3) ), &
-                                  locsize * typesize , int_local_output_buffer, int_local_output_cursor )
+                                  INT(locsize,8) * typesize , int_local_output_buffer, int_local_output_cursor )
 #endif
 
   ENDIF
@@ -5218,13 +5226,15 @@ SUBROUTINE collect_on_comm_debug2(file,line,var,tag,sz,hdr_rec_size, &
                         outbuf, outbufsize                   )
   IMPLICIT NONE
   CHARACTER*(*) file,var
-  INTEGER line,tag,sz,hdr_rec_size
+  INTEGER line,tag,hdr_rec_size
+  ! Phase 32 quilt client64: the field sizes collected across an I/O server group are 64-bit.
+  INTEGER(KIND=8) sz
   INTEGER comm_io_group
   INTEGER sze
   INTEGER hdrbuf(*), outbuf(*)
-  INTEGER hdrbufsize, outbufsize
+  INTEGER(KIND=8) hdrbufsize, outbufsize
 
-  CALL collect_on_comm( comm_io_group,                       &
+  CALL collect_on_comm8( comm_io_group,                      &
                         sze,                                 &
                         hdrbuf, hdrbufsize ,                 &
                         outbuf, outbufsize                   )

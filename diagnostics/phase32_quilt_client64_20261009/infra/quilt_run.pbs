@@ -1,0 +1,60 @@
+#!/bin/bash
+#PBS -N p32_quilt
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+# Phase 32: one WUS run in the production layout (arm namelist, adaptive dt, 1 quilt rank) for quilt / restart tests.
+#   qsub -v CASE=wus45|wus9|wus45_30d|wus9_30d,BIN=/abs/bin_dir,LABEL=name[,NOQUILT=1][,HOURS=6][,RST_MIN=360][,FROM=/abs/run_dir_with_wrfrst,FROM_HOUR=06] quilt_run.pbs
+# HOURS: run length; history every 60 min; RST_MIN: restart_interval (minutes).
+# FROM: restart from FROM/wrfrst_d01_2013-08-01_<FROM_HOUR>_00_00 and run HOURS more.
+# NOQUILT=1: nio_tasks_per_group = 0 (compute ranks write PnetCDF directly).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase32_quilt_client64_20261009
+: "${CASE:?}" "${BIN:?}" "${LABEL:?}"
+HOURS=${HOURS:-6}; RST_MIN=${RST_MIN:-360}
+case $CASE in
+  wus45) arm=$ROOT/real_case_wus_45km_derecho_2a100; ng=2 ;;
+  wus9)  arm=$ROOT/real_case_wus_9km_derecho_4a100;  ng=4 ;;
+  # the 7-day arms were removed on 2026-10-09/10; the 30-day arms have the same inputs over the first 30 days
+  wus45_30d) arm=$ROOT/real_case_wus_45km_30d_derecho_2a100; ng=2 ;;
+  wus9_30d)  arm=$ROOT/real_case_wus_9km_30d_derecho_4a100;  ng=4 ;;
+  *) echo "bad CASE"; exit 1 ;;
+esac
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+D=$P/runs/${LABEL}.${PBS_JOBID%%.*}; mkdir -p "$D"; cd "$D" || exit 1
+exec > >(tee "$D/job.log") 2>&1
+for f in "$arm"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+for f in $ROOT/diagnostics/phase26_thompson_mp_20261007/tables/*.dat; do [[ -e $f ]] && ln -sfn "$f" "$(basename "$f")"; done
+sed -e 's/^ run_days .*/ run_days                            = 0,/' \
+    -e "s/^ run_hours .*/ run_hours                           = ${HOURS},/" \
+    -e 's/^ history_interval .*/ history_interval                    = 60,/' \
+    -e 's/^ frames_per_outfile .*/ frames_per_outfile                  = 1,/' \
+    -e "s/^ restart_interval .*/ restart_interval                    = ${RST_MIN},/" "$arm/namelist.input" > namelist.input
+if [[ -n ${FROM:-} ]]; then
+  FH=${FROM_HOUR:-06}
+  sed -i -e 's/^ restart  .*/ restart                             = .true.,/' -e "s/^ start_hour .*/ start_hour                          = ${FH},/" namelist.input
+  ln -sfn "$FROM/wrfrst_d01_2013-08-01_${FH}_00_00" .
+  # PnetCDF/MPI-IO cannot open a name with colons (wrfrst_..._06:00:00): read the underscore name
+  grep -qiE "^ *nocolons" namelist.input || sed -i "s/^ \&time_control/ \&time_control\n nocolons = .true.,/" namelist.input
+fi
+[[ ${NOQUILT:-0} == 1 ]] && sed -i 's/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/' namelist.input
+nr=$ng; grep -qE '^ nio_tasks_per_group = 1,' namelist.input && nr=$((ng+1))
+grep -E '^ (run_hours|history_interval|frames_per_outfile|restart_interval|restart|start_hour|nio_tasks_per_group|io_form_history|io_form_restart) ' namelist.input | tr -s ' ' | tr '\n' ';'; echo
+cp "$BIN/wrf.exe" wrf.exe; echo "binary $(sha256sum wrf.exe | cut -c1-16) ranks $nr node $(hostname) $(date)"
+source "$arm/environment.sh" >/dev/null 2>&1
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=$ng NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$D/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+t0=$(date +%s)
+wrf_mpiexec $nr $nr "$arm/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+rc=$?
+echo "WRF exit $rc wall $(( $(date +%s)-t0 )) s; SUCCESS lines $(grep -c 'SUCCESS COMPLETE' rsl.error.0000 2>/dev/null)"
+grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; n++} END{printf "steps %d mean %.5f s/step\n", n, s/n}'
+grep -h 'Timing for Writing' rsl.error.0000 | tail -3
+ls -la wrfout_d01_* wrfrst_d01_* 2>/dev/null | awk '{print $5, $9}'
+[[ $rc -eq 0 ]] || { tail -5 wrf.log; tail -5 rsl.error.0000; }
+rm -rf tmp
+echo "JOB END $(date)"
