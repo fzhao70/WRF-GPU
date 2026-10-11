@@ -1,0 +1,6 @@
+# Phase 33 install (2026-10-11): FDDA (grid nudging) on the GPU, 5 files from diagnostics/phase33_fdda_port_20261010/tracks/SPN/tree (tested binary f394d995) applied to build/WRFV4.8.0 (before -> after sha256)
+f870e2a01acd2146edb30ed5fa647044ffedeafdd2131b0678a6f74a6c4c0ca5 -> 789b2aadfea7f596b647f9d70012372341e03413ce0911e327f07bd0bc619701  dyn_em/module_first_rk_step_part1.F
+8b8ab14cd4b42a86ff416e76f5f0f35adf5c73e76588ce16bfdd8e853a646501 -> 66a4681d830cd8dd0e743952f2430d4b1961d160d31dc716d37fb011311baf61  external/RSL_LITE/f_xpose.F90
+51fac7bd84e80675743e590373293ea946b058fc708593c8fc5a7aecb2b16bfa -> f0421727932bcc73c0edf9bc2086e8ebf31f4820c3187dc2b41093cd80ead99c  phys/module_fdda_spnudging.F
+7d5432fa88b3ae7d8ca78d9c7abaf02232c3ed23ca1a3e1bdfb799879c1b3692 -> dddc00d574bcd1ff2c7ffd6f4aca2cf97c6895f05b3c48a7ff1730b7d68b1aaa  phys/module_fddagd_driver.F
+1cbffea26a1e053c1c5be45370e98a6d81918fdc9b4e08d39e4076d257257236 -> 1d49dbbc202b331ba61f1d48498f1184a1c14946d03bc9809b2e1cc4bfd9870c  dyn_em/module_big_step_utilities_em.F
