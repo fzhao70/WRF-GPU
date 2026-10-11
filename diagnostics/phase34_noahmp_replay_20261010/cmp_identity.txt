@@ -1,0 +1,12 @@
+7788493/coast_ib_off vs 7788493/coast_if_off GATE PASS
+7788493/coast_if_on vs 7788493/coast_if_on_rep GATE PASS
+7788494/ocean_base vs 7788494/ocean_fix GATE PASS
+7788494/coast_base vs 7788494/coast_fix GATE PASS
+7788494/coast_fix vs 7788494/coast_fix_rep GATE PASS
+7788494/glac_base vs 7788494/glac_fix GATE PASS
+7788494/noah_base vs 7788494/noah_fix GATE PASS
+7788494/coast_base vs 7788493/coast_if_off GATE PASS
+7788495/ocean_A_r1 vs 7788495/ocean_X_r1 GATE PASS
+7788495/ocean_X_r1 vs 7788495/ocean_X_r2 GATE PASS
+7788495/coast_A_r1 vs 7788495/coast_X_r1 GATE PASS
+7788495/coast_X_r1 vs 7788495/coast_X_r2 GATE PASS

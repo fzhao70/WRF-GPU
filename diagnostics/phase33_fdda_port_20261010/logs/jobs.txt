@@ -1,0 +1,21 @@
+build 7782384.desched1; gate 7782387.desched1; hist1km 7782388.desched1; ocean7d 7782389.desched1; coast7d 7782390.desched1
+fdda_gpu 7787788.desched1; fdda_cpu 7787789.desched1
+fdda_gpu (cancelled 7787788 after 2 s3 arms; 7.6 s/step FDDA on); fdda_gpu2 7787959.desched1
+build2 (f_xpose host pack) 7788122.desched1
+fdda_gpu3 (step2 repeats + 6 h) 7788123.desched1
+gate_s2 (FDDA off 5 km) 7788124.desched1
+CANCELLED 7788123 7788124: bin.step2 51214103 lacks the f_xpose fix (librsl_lite.a not rebuilt by incremental compile)
+build3 (f_xpose host pack; librsl_lite.a + f_xpose.o deleted first) 7788187.desched1
+step2 binary ffbd8c08: fdda_gpu3 7788306.desched1; gate_s2 7788307.desched1
+cancelled 7787959 (step-1 trk_on_h6 nondeterministic); fdda_gpu_off 7788308.desched1
+step2 ffbd8c08 FDDA-off gates: hist1km_s2 7788823.desched1; ocean7d_s2 7788824.desched1; coast7d_s2 7788825.desched1
+build_spn (spectral_nudging_acc projection) 7789102.desched1
+SPN binary ce9ee1a6: fdda_gpu_spn 7789143.desched1; gate_spn 7789144.desched1
+fdda_prof 7789531.desched1
+fdda_prof (retry, direct mpiexec) 7789662.desched1; NOTE production now 6432b880 (phase 34) since 22:53
+build_spn2 (driver zeroing on device) 7789801.desched1; fdda_prof2 7789802.desched1
+fdda_prof_um (UM faults + gpumem, binary 07ad1a80) 7789945.desched1
+build_spn3 (phy_prep_part2 fdda decouple on device) 7790136.desched1; fdda_prof3 7790137.desched1
+build_spn4 (device MPI buffers + presum + wzfac once) 7790200.desched1; fdda_prof4 7790201.desched1; fdda_gpu_spn4 7790202.desched1
+cancelled 7790202; e1e4c3c1 FAILED (GPU-aware Allgather Invalid count); build_spn5 (host-staged gather) 7790237.desched1; fdda_prof5 7790238.desched1; fdda_gpu_spn5 7790239.desched1
+gate_f394 (FDDA off 5 km, binary f394d995) 7790337.desched1

@@ -1957,6 +1957,13 @@ BENCH_END(shcu_driver_tim)
 #endif
       CALL wrf_debug ( 200 , ' call fddagd_driver' )
 
+! Phase 33: fddagd_driver runs on the host.  The last (X) unpack of HALO_EM_FDDA_SFC above is async(1)
+! and spectral/analysis nudging read its halo cells (pblh(i-1,j), z_at_w(i-1,..), regime, znt), so
+! drain queue 1 first.  Same condition as the driver's early return (module_fddagd_driver.F).
+      IF ( config_flags%grid_fdda .NE. 0 .OR. config_flags%grid_sfdda .NE. 0 ) THEN
+      !$acc wait(1)
+      END IF
+
 BENCH_START(fdda_driver_tim)
       CALL fddagd_driver(itimestep=grid%itimestep,dt=grid%dt,xtime=grid%XTIME,      &
                   curr_mins2=curr_mins2, id=grid%id,                                &

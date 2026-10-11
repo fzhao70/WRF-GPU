@@ -1,3 +1,16 @@
+! Phase 33 (GPU port): under WRF_OPENACC, f_pack_int/f_unpack_int (f_pack.F90) launch async(1) device kernels on
+! deviceptr buffers made for the halo exchange (acc_malloc).  Here the buffers are automatic (host stack) arrays of this routine,
+! arrays, and nothing waits before mpi_alltoallv or before the caller reads the result: spectral nudging was
+! nondeterministic.  The transposes serve host code (spectral nudging, polar filters, stochastic perturbations), so in
+! the GPU build they pack and unpack on the host (xpose_pack_int_host / xpose_unpack_int_host below, DATA_ORDER_XZY,
+! the only order the Registry generates for XPOSE).  The 8-byte path (f_pack_lint) is host code already.
+#ifdef WRF_OPENACC
+#define F_PACK_INT xpose_pack_int_host
+#define F_UNPACK_INT xpose_unpack_int_host
+#else
+#define F_PACK_INT f_pack_int
+#define F_UNPACK_INT f_unpack_int
+#endif
       subroutine trans_z2x ( np, comm, dir, r_wordsize, i_wordsize, memorder, &
                                a, &
                                sd1, ed1, sd2, ed2, sd3, ed3, & 
@@ -100,11 +113,11 @@
          do p = 1, np
            if ( r_wordsize .eq. i_wordsize ) then
              if ( dir .eq. 1 ) then
-               call f_pack_int ( a, zbuf(sc), memorder,                                     &
+               call F_PACK_INT ( a, zbuf(sc), memorder,                                     &
      &                                        jps, jpe, ks(p), ke(p), ips, ipe,             &
      &                                        jms, jme, kms, kme, ims, ime, sendcurs(p) )
              else
-               call f_pack_int ( ax, xbuf(sc), memorder,                                    &
+               call F_PACK_INT ( ax, xbuf(sc), memorder,                                    &
      &                                        jpsx, jpex, kpsx, kpex, is(p), ie(p),         &
      &                                        jmsx, jmex, kmsx, kmex, imsx, imex, sendcurs(p) )
              endif
@@ -150,11 +163,11 @@
          do p = 1, np
            if ( r_wordsize .eq. i_wordsize ) then
              if ( dir .eq. 1 ) then
-               call f_unpack_int ( xbuf(rdispls(p)), ax, memorder,                        &
+               call F_UNPACK_INT ( xbuf(rdispls(p)), ax, memorder,                        &
      &                                        jpsx, jpex, kpsx, kpex, is(p), ie(p),       &
      &                                        jmsx, jmex, kmsx, kmex, imsx, imex, curs )
              else
-               call f_unpack_int ( zbuf(rdispls(p)), a, memorder,                         &
+               call F_UNPACK_INT ( zbuf(rdispls(p)), a, memorder,                         &
      &                                        jps, jpe, ks(p), ke(p), ips, ipe,           &
      &                                        jms, jme, kms, kme, ims, ime, curs )
              endif
@@ -282,11 +295,11 @@
          do p = 1, np
            if ( r_wordsize .eq. i_wordsize ) then
              if ( dir .eq. 1 ) then
-               call f_pack_int ( ax, xbuf(sc), memorder,                                    &
+               call F_PACK_INT ( ax, xbuf(sc), memorder,                                    &
      &                                         jpsx, jpex, kpsx, kpex, is(p), ie(p),        &
      &                                         jmsx, jmex, kmsx, kmex, imsx, imex, sendcurs(p) )
              else
-               call f_pack_int ( ay, ybuf(sc), memorder,                                    &
+               call F_PACK_INT ( ay, ybuf(sc), memorder,                                    &
      &                                         js(p), je(p), kpsy, kpey, ipsy, ipey,        &
      &                                         jmsy, jmey, kmsy, kmey, imsy, imey, sendcurs(p) )
              endif
@@ -334,11 +347,11 @@
          do p = 1, np
            if ( r_wordsize .eq. i_wordsize ) then
              if ( dir .eq. 1 ) then
-               call f_unpack_int ( ybuf(rdispls(p)), ay, memorder,                                  &
+               call F_UNPACK_INT ( ybuf(rdispls(p)), ay, memorder,                                  &
      &                                                   js(p), je(p), kpsy, kpey, ipsy, ipey,      &
      &                                                   jmsy, jmey, kmsy, kmey, imsy, imey, curs )
              else
-               call f_unpack_int ( xbuf(rdispls(p)), ax, memorder,                                  &
+               call F_UNPACK_INT ( xbuf(rdispls(p)), ax, memorder,                                  &
      &                                                   jpsx, jpex, kpsx, kpex, is(p), ie(p),      &
      &                                                   jmsx, jmex, kmsx, kmex, imsx, imex, curs )
              endif
@@ -361,3 +374,56 @@
          return
       end subroutine trans_x2y
 
+#ifdef WRF_OPENACC
+      SUBROUTINE xpose_pack_int_host ( inbuf, outbuf, memorder, js, je, ks, ke,     &
+     &                    is, ie, jms, jme, kms, kme, ims, ime, curs )
+        USE duplicate_of_driver_constants
+        IMPLICIT NONE
+        INTEGER, INTENT(IN) ::  memorder
+        INTEGER ims, ime, jms, jme, kms, kme
+        INTEGER inbuf(ims:ime,kms:kme,jms:jme), outbuf(*)
+        INTEGER js, je, ks, ke, is, ie, curs
+        INTEGER i, j, k, p
+        IF ( memorder .NE. DATA_ORDER_XZY ) THEN
+          write(0,*)'RSL_LITE xpose_pack_int_host: only DATA_ORDER_XZY is supported, got ', memorder
+          call mpi_abort(1)
+        ENDIF
+        p = 1
+        DO j = js, je
+          DO k = ks, ke
+            DO i = is, ie
+              outbuf(p) = inbuf(i,k,j)
+              p = p + 1
+            ENDDO
+          ENDDO
+        ENDDO
+        curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
+        RETURN
+      END SUBROUTINE xpose_pack_int_host
+
+      SUBROUTINE xpose_unpack_int_host ( inbuf, outbuf, memorder, js, je, ks, ke,   &
+     &                      is, ie, jms, jme, kms, kme, ims, ime, curs )
+        USE duplicate_of_driver_constants
+        IMPLICIT NONE
+        INTEGER, INTENT(IN) ::  memorder
+        INTEGER jms, jme, kms, kme, ims, ime
+        INTEGER outbuf(ims:ime,kms:kme,jms:jme), inbuf(*)
+        INTEGER js, je, ks, ke, is, ie, curs
+        INTEGER i, j, k, p
+        IF ( memorder .NE. DATA_ORDER_XZY ) THEN
+          write(0,*)'RSL_LITE xpose_unpack_int_host: only DATA_ORDER_XZY is supported, got ', memorder
+          call mpi_abort(1)
+        ENDIF
+        p = 1
+        DO j = js, je
+          DO k = ks, ke
+            DO i = is, ie
+              outbuf(i,k,j) = inbuf(p)
+              p = p + 1
+            ENDDO
+          ENDDO
+        ENDDO
+        curs = (ie-is+1)*(je-js+1)*(ke-ks+1)
+        RETURN
+      END SUBROUTINE xpose_unpack_int_host
+#endif

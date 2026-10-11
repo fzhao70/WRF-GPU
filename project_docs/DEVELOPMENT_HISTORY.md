@@ -2181,3 +2181,14 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 **Records.** `diagnostics/phase32_quilt_client64_20261009/README.md`; `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`
 <!-- src: diagnostics/phase32_quilt_client64_20261009/README.md; diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md -->
+
+### 2026-10-10: Phase 34 Noah-MP host-replay fix, production `6432b880`
+
+**What.** Noah-MP carrier stage 13 (`patches/noahmp_gpu_port/13_host_replay_output_map.patch`): after `call NoahmpDriverMain(NoahmpIO, inputs_on_device)` in `NoahmpWRFmainMod.F90`, `inputs_on_device = inputs_on_device .and. NoahmpGpuResident(NoahmpIO)`.
+
+**Why.** The EC-Earth3 2030 6 km 30-day GPU run (job 7781832) aborted at 2030-08-29_20:43 with "data in PRESENT clause was not found on device: name=noahmpio". A glacier column melted (status 101); `NoahmpGpuRun` recomputed it on the host and `NoahmpGpuResidencyFinalize` deleted `NoahmpIO` from the device, while the output map still required it (`present(NoahmpIO) if(inputs_on_device)`). The `.not. handled` path of `NoahmpDriverMain` had the same stale flag.
+
+**Result.** A test-only hook (`NOAHMP_FORCE_REPLAY_STEP`) flags one column per tile: d2f854ed code aborts at the same line, the fix completes; replayed columns differ from the GPU result by <= 2.7e-5 relative and all other columns are bit identical; forced repeats identical. Installed `6432b880`: 5 km gates, 1 km 8 A100 quilted, ocean 7-day 43/43 and coastal 7-day 37/37 byte identical to `d2f854ed`; speed unchanged.
+
+**Records.** `diagnostics/phase34_noahmp_replay_20261010/README.md`; `diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md`
+<!-- src: diagnostics/phase34_noahmp_replay_20261010/README.md; diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md -->

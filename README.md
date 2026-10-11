@@ -101,6 +101,22 @@ Rules of thumb:
 Measured memory and step times per GPU count, and the reasoning behind the V100/H100 estimates:
 [README.GPU.md](README.GPU.md#gpu-sizing-measurements).
 
+**Grid nudging (FDDA) needs more GPU.** With `grid_fdda = 2` each GPU also holds 18 more 3-D fields (10 analysis
+fields `u/v/t/ph/q_ndg_old/new`, 5 nudging tendencies, 3 filter work arrays) plus the PBL weights, about
+**0.006 GB per 1,000 columns per GPU** (60 levels) on top of the rule above, and every step is **6–7% slower**.
+So on a 40 GB A100 the limit drops from about 250,000 to about **230,000 columns per GPU**:
+
+| grid | columns | A100 40 GB without FDDA: fits on / recommended | with `grid_fdda = 2` *estimate* |
+| --- | ---: | --- | --- |
+| 5 km, 250 × 250 × 60 | 62,000 | 1 / 2–4 | 1 / 2–4 |
+| 2.5 km, 500 × 500 × 60 | 249,000 | 1 / 4 | **2** / 4 |
+| 1 km, 1000 × 1000 × 60 | 998,000 | 4 / 8 (2 nodes) | **5** / 8 (2 nodes) |
+| 1500 × 1200 × 50 | 1,500,000 | 6 / 8 (2 nodes) | 6 / 8 (2 nodes) |
+
+Measured (EC-Earth3 2030 CONUS, 1130 × 800 × 51 at 6 km, 8 A100, 113,000 columns per GPU): FDDA arrays 0.56 GB per
+GPU, peak use 30.8 GiB (31,529 MiB) per GPU; step 0.356 s with FDDA vs 0.336 s without (6 h, mean; median +7.0%). The CPU reference
+on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_port_20261010/README.md`.
+
 #### What is ported  ####
 
 | component | namelist option | where the code lives |
@@ -117,10 +133,13 @@ Measured memory and step times per GPU count, and the reasoning behind the V100/
 | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
 | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–12); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
+| **Grid nudging: spectral (FDDA)** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
 | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
-and PBL schemes); they run their CPU code under managed memory. Before phase 24, KF-Eta and BMJ on that path made the
+and PBL schemes, analysis nudging `grid_fdda = 1` and observation nudging `obs_nudge_opt = 1`); they run their CPU code
+under managed memory. Before phase 33, spectral nudging made the 6 km step about 22x slower (7.37 vs 0.336 s, 6 h mean) and was
+not reproducible run to run. Before phase 24, KF-Eta and BMJ on that path made the
 5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it
 about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
 sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
