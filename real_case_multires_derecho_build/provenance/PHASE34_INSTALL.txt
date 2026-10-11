@@ -1,0 +1,2 @@
+# Phase 34 install (2026-10-10): Noah-MP carrier stage 13 applied to build/WRFV4.8.0 (before -> after sha256)
+edcfc7224317127be560469a2824d234ec901bc7d222bfd5fd1033e736e9591e -> a09a2cdd74ee68ebf6ba6c0b9d8de28ff2a969fb2ea1aa2bd5fa97162be2259b  phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
