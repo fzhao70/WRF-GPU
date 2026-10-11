@@ -1,0 +1,2 @@
+A | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin |
+X | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase34_noahmp_replay_20261010/tracks/FIX/bin |

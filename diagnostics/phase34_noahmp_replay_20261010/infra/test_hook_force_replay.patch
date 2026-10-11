@@ -1,0 +1,43 @@
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -1966,6 +1966,23 @@
+     NoahmpGpuP22Opt = p22_opt
+   end function NoahmpGpuP22Opt
+ 
++  ! PHASE 34 TEST HOOK (not for install)
++  integer function NoahmpForceReplayStep()
++    integer, save :: step = -2
++    character(len=32) :: v
++    integer :: n, ios
++    if (step == -2) then
++      step = -1
++      call get_environment_variable('NOAHMP_FORCE_REPLAY_STEP', v, length=n)
++      if (n > 0) then
++        read(v, *, iostat=ios) step
++        if (ios /= 0) step = -1
++      end if
++      write(*,'(a,i0)') 'NOAHMP_FORCE_REPLAY_STEP=', step
++    end if
++    NoahmpForceReplayStep = step
++  end function NoahmpForceReplayStep
++
+   subroutine NoahmpGpuRelease()
+     if (state_present) then
+       !$acc exit data delete(column_state, status, ColumnList, parameters, cached_lat, cached_veg, cached_soil)
+@@ -2118,6 +2135,16 @@
+     status = noahmp_status_type()
+     !$acc update device(status)
+     end if
++    ! PHASE 34 TEST HOOK (not for install): NOAHMP_FORCE_REPLAY_STEP=<n> flags the middle column of every
++    ! land tile at time step n, so the column kernel skips it and the host replay path runs.
++    if (NoahmpIO%ITIMESTEP == NoahmpForceReplayStep()) then
++      c = (ncol + 1) / 2
++      !$acc serial present(status) firstprivate(c)
++      status(c)%code = 101
++      status(c)%severity = 1
++      status(c)%stage = 4
++      !$acc end serial
++    end if
+ 
+     call NoahmpGpuResidencyInit(NoahmpIO)
+     call NoahmpGpuUpdateParentScalars(NoahmpIO)

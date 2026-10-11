@@ -1,0 +1,2 @@
+wrfout_d01_2020-07-15_00_00_00 frames=2 vars=279 bytes_identical=True ALL VARIABLES BIT-IDENTICAL
+GATE PASS
