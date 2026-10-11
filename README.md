@@ -119,22 +119,22 @@ on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_p
 
 #### What is ported  ####
 
-| component | namelist option | where the code lives |
-| --- | --- | --- |
-| EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y` or `specified = .true.`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
-| Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
-| Microphysics: Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
-| **Microphysics: Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path) | `phys/module_mp_thompson.F` |
-| RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
-| **Cumulus: Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` (since phase 27 KF-Eta also runs the RQVFTEN decoupling on the GPU and the RK-stage batch `t2_batch`: 5 km -8.0%) | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
-| **Cumulus: Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
-| **Cumulus: New Tiedtke** | `cu_physics = 16` | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; the scheme file `phys/physics_mmm/cu_ntiedtke.F90` as a patch: `patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch` |
-| Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
-| Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
-| **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–12); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
-| **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
-| **Grid nudging: spectral (FDDA)** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
-| **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
+| section | component | namelist option | where the code lives |
+| --- | --- | --- | --- |
+| **Dynamics** | EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y` or `specified = .true.`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
+|  | Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
+| **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
+|  | **Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path) | `phys/module_mp_thompson.F` |
+| **Radiation** | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
+| **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` (since phase 27 KF-Eta also runs the RQVFTEN decoupling on the GPU and the RK-stage batch `t2_batch`: 5 km -8.0%) | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+|  | **Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+|  | **New Tiedtke** | `cu_physics = 16` | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; the scheme file `phys/physics_mmm/cu_ntiedtke.F90` as a patch: `patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch` |
+| **Boundary layer** | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
+| **Surface layer** | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
+| **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
+|  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–12); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **Lake** | **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
+| **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes, analysis nudging `grid_fdda = 1` and observation nudging `obs_nudge_opt = 1`); they run their CPU code
