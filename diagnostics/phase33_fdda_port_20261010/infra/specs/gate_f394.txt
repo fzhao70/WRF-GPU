@@ -1,0 +1,10 @@
+ocean_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin.d2f854ed |
+ocean_f394 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |
+coast_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin.d2f854ed |
+coast_f394 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |
+coast_f394_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |
+glac_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin.d2f854ed |
+glac_f394 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |
+noah_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin.d2f854ed |
+noah_f394 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |
+noah_f394_rep | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase33_fdda_port_20261010/tracks/SPN/bin.f394d995 |

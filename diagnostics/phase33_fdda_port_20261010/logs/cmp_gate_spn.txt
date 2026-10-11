@@ -1,0 +1,6 @@
+7789144/ocean_base vs 7789144/ocean_spn GATE PASS
+7789144/coast_base vs 7789144/coast_spn GATE PASS
+7789144/coast_spn vs 7789144/coast_spn_rep GATE PASS
+7789144/glac_base vs 7789144/glac_spn GATE PASS
+7789144/noah_base vs 7789144/noah_spn GATE PASS
+7789144/noah_spn vs 7789144/noah_spn_rep GATE PASS
