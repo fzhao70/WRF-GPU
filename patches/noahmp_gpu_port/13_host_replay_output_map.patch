@@ -1,0 +1,12 @@
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -831,6 +831,9 @@
+ #endif
+     !-------- call main Noah-MP driver ------------
+     call NoahmpDriverMain(NoahmpIO, inputs_on_device)
++    ! A host fallback or column replay inside NoahmpDriverMain detaches NoahmpIO from the device
++    ! (NoahmpGpuResidencyFinalize); the output map below must then run on the host.
++    inputs_on_device = inputs_on_device .and. NoahmpGpuResident(NoahmpIO)
+ 
+ #ifdef NOAHMP_PROFILE
+     if (profile_noahmp) profile_time(3) = NoahmpProfileNow()

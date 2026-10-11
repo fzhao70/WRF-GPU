@@ -293,3 +293,17 @@ comment only. WUS ERA5 2013 cases (domains to 70/87 N): 9 km 4 A100 2.237 -> 0.4
 Gates: no-sea-ice cases byte identical to 0493240f; repeats identical; NOAHMP_GPU_FORCE_HOST=1 byte identical; the ice
 tile's land cells match the GPU result of the same cells on an ice-free tile (1x4 decomposition). Record:
 `diagnostics/phase31_seaice_20261009/README.md`.
+
+## 13 - output map after a host replay (phase 34)
+
+`13_host_replay_output_map.patch`. Applies on top of 12 with `--fuzz=0 -p0`; 1 file. When a GPU column returns a
+non-OK status (for example code 101, glacier melted), `NoahmpGpuRun` recomputes it on the host and then
+`NoahmpGpuResidencyFinalize` deletes `NoahmpIO` from the device (the `.not. handled` path of `NoahmpDriverMain` does the
+same). `inputs_on_device` was not updated, so the output map in `NoahmpWRFmainMod.F90`
+(`present(NoahmpIO) if(inputs_on_device)`) aborted with "data in PRESENT clause was not found on device: name=noahmpio"
+(EC-Earth3 6 km 30-day run 7781832, day 28.86). After `NoahmpDriverMain` the flag is now ANDed with
+`NoahmpGpuResident(NoahmpIO)`: the output map of that step runs on the host, the next step re-enters residency.
+Gates (track 7b3ebae9): forced host replay (test-only hook) reproduces the abort without the fix and completes with it;
+replayed columns differ from the GPU result by <= 2.7e-5 relative, every other column bit identical; without a replay
+byte identical to d2f854ed (5 km set, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37). Record:
+`diagnostics/phase34_noahmp_replay_20261010/README.md`.
