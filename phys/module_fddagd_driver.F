@@ -243,6 +243,7 @@ CONTAINS
 
 !
    INTEGER :: i,J,K,NK,jj,ij
+   INTEGER :: zis,zie,zjs,zje,zke   ! Phase 33: device zero loop bounds
    CHARACTER (LEN=256) :: message
 
 !------------------------------------------------------------------
@@ -294,6 +295,35 @@ CONTAINS
 
   IF (mod(itimestep-1,STEPFG) .eq. 0 .and. config_flags%fgdtzero .eq. 1) THEN
 
+#ifdef WRF_OPENACC
+! Phase 33: zero on the device.  The host stores pulled the five managed tendency arrays to the host every
+! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1)
+! writes these arrays on the host afterwards, so drain the queue for it.
+   DO ij = 1 , num_tiles
+      zis = i_start(ij) ; zie = i_end(ij) ; zjs = j_start(ij) ; zje = j_end(ij) ; zke = min(kte+1,kde)
+      !$acc parallel loop gang vector collapse(3) async(1)
+      DO j=zjs,zje
+      DO k=kts,zke
+      DO i=zis,zie
+            RTHNDGDTEN(I,K,J)=0.
+            RUNDGDTEN(I,K,J)=0.
+            RVNDGDTEN(I,K,J)=0.
+            RPHNDGDTEN(I,K,J)=0.
+            RQVNDGDTEN(I,K,J)=0.
+      ENDDO
+      ENDDO
+      ENDDO
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO j=zjs,zje
+      DO i=zis,zie
+         RMUNDGDTEN(I,J)=0.
+      ENDDO
+      ENDDO
+   ENDDO
+   IF ( config_flags%grid_fdda /= SPNUDGING ) THEN
+   !$acc wait(1)
+   ENDIF
+#else
    !$OMP PARALLEL DO   &
    !$OMP PRIVATE ( ij,i,j,k )
    DO ij = 1 , num_tiles
@@ -315,11 +345,41 @@ CONTAINS
 
    ENDDO
    !$OMP END PARALLEL DO
+#endif
 
    ENDIF
 
   IF (itimestep .eq. 1 .or. mod(itimestep,STEPFG) .eq. 0) THEN
 
+#ifdef WRF_OPENACC
+! Phase 33: zero on the device.  The host stores pulled the five managed tendency arrays to the host every
+! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1)
+! writes these arrays on the host afterwards, so drain the queue for it.
+   DO ij = 1 , num_tiles
+      zis = i_start(ij) ; zie = i_end(ij) ; zjs = j_start(ij) ; zje = j_end(ij) ; zke = min(kte+1,kde)
+      !$acc parallel loop gang vector collapse(3) async(1)
+      DO j=zjs,zje
+      DO k=kts,zke
+      DO i=zis,zie
+            RTHNDGDTEN(I,K,J)=0.
+            RUNDGDTEN(I,K,J)=0.
+            RVNDGDTEN(I,K,J)=0.
+            RPHNDGDTEN(I,K,J)=0.
+            RQVNDGDTEN(I,K,J)=0.
+      ENDDO
+      ENDDO
+      ENDDO
+      !$acc parallel loop gang vector collapse(2) async(1)
+      DO j=zjs,zje
+      DO i=zis,zie
+         RMUNDGDTEN(I,J)=0.
+      ENDDO
+      ENDDO
+   ENDDO
+   IF ( config_flags%grid_fdda /= SPNUDGING ) THEN
+   !$acc wait(1)
+   ENDIF
+#else
    !$OMP PARALLEL DO   &
    !$OMP PRIVATE ( ij,i,j,k )
    DO ij = 1 , num_tiles
@@ -341,6 +401,7 @@ CONTAINS
 
    ENDDO
    !$OMP END PARALLEL DO
+#endif
 
 !
    IF( config_flags%grid_fdda /= 0 ) THEN
@@ -569,7 +630,12 @@ CONTAINS
 
       CASE (SPNUDGING)
         CALL wrf_debug(100,'in SPECTRAL NUDGING scheme')
+! Phase 33: GPU build uses the device version (low-wavenumber projection instead of FFT + transposes)
+#if defined( WRF_OPENACC ) && defined( DM_PARALLEL ) && ! defined( STUBMPI )
+           CALL SPECTRAL_NUDGING_ACC(grid,itimestep,dt,xtime, &
+#else
            CALL SPECTRAL_NUDGING(grid,itimestep,dt,xtime, &
+#endif
                curr_mins2, id, &
                config_flags%auxinput10_interval_m, &
                config_flags%auxinput10_end_h, &

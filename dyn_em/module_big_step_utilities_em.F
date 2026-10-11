@@ -5718,6 +5718,7 @@ END SUBROUTINE phy_prep
       i_startu=MAX(its,ids+1)
       j_startv=MAX(jts,jds+1)
 
+      !$acc parallel loop gang vector collapse(3) async(1)   ! Phase 33: was host code (faulted 5 tendency arrays + mu every step)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_startu,i_end
@@ -5725,6 +5726,7 @@ END SUBROUTINE phy_prep
       ENDDO
       ENDDO
       ENDDO
+      !$acc parallel loop gang vector collapse(3) async(1)   ! Phase 33: was host code (faulted 5 tendency arrays + mu every step)
       DO J=j_startv,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5732,6 +5734,7 @@ END SUBROUTINE phy_prep
       ENDDO
       ENDDO
       ENDDO
+      !$acc parallel loop gang vector collapse(3) async(1)   ! Phase 33: was host code (faulted 5 tendency arrays + mu every step)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5742,6 +5745,7 @@ END SUBROUTINE phy_prep
       ENDDO
 
       IF (config_flags%grid_fdda .EQ. 2) THEN
+      !$acc parallel loop gang vector collapse(3) async(1)   ! Phase 33: was host code (faulted 5 tendency arrays + mu every step)
       DO J=j_start,j_end
       DO K=k_start,kte
       DO I=i_start,i_end
@@ -5752,6 +5756,7 @@ END SUBROUTINE phy_prep
 
       ELSE IF (config_flags%grid_fdda .GE. 1) THEN
       IF (P_QV .ge. PARAM_FIRST_SCALAR) THEN
+         !$acc parallel loop gang vector collapse(3) async(1)   ! Phase 33: was host code (faulted 5 tendency arrays + mu every step)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
