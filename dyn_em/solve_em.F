@@ -167,11 +167,28 @@ SUBROUTINE solve_em ( grid , config_flags  &
 
 ! moist_tend and moist_old are kept across calls instead (allocated below): as automatic
 ! arrays they were a real managed allocation of num_moist 3-D fields each, every step.
+! scalar/tracer/chem use the same persistence; with mp_physics=8 the scalar pair faulted every step
+! in init_zero_tendency and rk_update_scalar (diagnostics/conus_perf_attribution_20261011).
 #define I1_PERSIST_moist
+#define I1_PERSIST_scalar
+#define I1_PERSIST_tracer
+#define I1_PERSIST_chem
 #include "i1_decl.inc"
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_tend
 #ifndef NO_I1_OLD
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_old
+#endif
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_tend
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_old
+#endif
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_tend
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_old
+#endif
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_tend
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_old
 #endif
 ! Previous time level of tracer arrays now defined as i1 variables;
 ! the state 4d arrays now redefined as 1-time level arrays in Registry.
@@ -292,6 +309,54 @@ SUBROUTINE solve_em ( grid , config_flags  &
       ALLOCATE(moist_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_moist))
 #ifndef NO_I1_OLD
       ALLOCATE(moist_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_moist))
+#endif
+   END IF
+
+   IF (ALLOCATED(scalar_tend)) THEN
+      IF (ANY(LBOUND(scalar_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
+          ANY(UBOUND(scalar_tend) /= (/ grid%em31, grid%em32, grid%em33, num_scalar /))) THEN
+         DEALLOCATE(scalar_tend)
+#ifndef NO_I1_OLD
+         DEALLOCATE(scalar_old)
+#endif
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(scalar_tend)) THEN
+      ALLOCATE(scalar_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_scalar))
+#ifndef NO_I1_OLD
+      ALLOCATE(scalar_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_scalar))
+#endif
+   END IF
+
+   IF (ALLOCATED(tracer_tend)) THEN
+      IF (ANY(LBOUND(tracer_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
+          ANY(UBOUND(tracer_tend) /= (/ grid%em31, grid%em32, grid%em33, num_tracer /))) THEN
+         DEALLOCATE(tracer_tend)
+#ifndef NO_I1_OLD
+         DEALLOCATE(tracer_old)
+#endif
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(tracer_tend)) THEN
+      ALLOCATE(tracer_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_tracer))
+#ifndef NO_I1_OLD
+      ALLOCATE(tracer_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_tracer))
+#endif
+   END IF
+
+   IF (ALLOCATED(chem_tend)) THEN
+      IF (ANY(LBOUND(chem_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
+          ANY(UBOUND(chem_tend) /= (/ grid%em31, grid%em32, grid%em33, num_chem /))) THEN
+         DEALLOCATE(chem_tend)
+#ifndef NO_I1_OLD
+         DEALLOCATE(chem_old)
+#endif
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(chem_tend)) THEN
+      ALLOCATE(chem_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_chem))
+#ifndef NO_I1_OLD
+      ALLOCATE(chem_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_chem))
 #endif
    END IF
 
@@ -619,6 +684,8 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! keeps the phase-18 batches unchanged.  Phase 27: Tiedtke (cu_physics=6) and KF-Eta (cu_physics=1)
 ! audited and enabled (their only batched cumulus statement is the device set_tend of RQVFTEN).  Phase 28: New
 ! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
+! Scalars (2026-10-11, diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md): Thompson (mp_physics=8: qni, qnr)
+! audited and enabled without have_bcs_scalar or nesting; chem and tracer species stay excluded.
    t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
         .AND. config_flags%non_hydrostatic                                                          &
         .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
@@ -630,7 +697,8 @@ SUBROUTINE solve_em ( grid , config_flags  &
         .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
         .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
-        .AND. num_3d_s < PARAM_FIRST_SCALAR                                                           &
+        .AND. ( num_3d_s < PARAM_FIRST_SCALAR .OR. ( config_flags%mp_physics == THOMPSON               &
+                .AND. .NOT. config_flags%have_bcs_scalar .AND. .NOT. config_flags%nested ) )           &
         .AND. .NOT. ( config_flags%cu_physics == GDSCHEME    .OR. config_flags%cu_physics == G3SCHEME     .OR. &
                       config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == MSKFSCHEME )
 

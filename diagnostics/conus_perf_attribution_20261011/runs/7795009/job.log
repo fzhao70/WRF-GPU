@@ -1,0 +1,28 @@
+nodes: deg0042.hsn.de.hpc.ucar.edu deg0044.hsn.de.hpc.ucar.edu   Sun Oct 11 10:52:47 PM MDT 2026
+wrf.exe: OK
+ run_days                            = 0,
+ run_hours                           = 0,
+ run_minutes                         = 12,
+ history_interval                    = 600,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 120,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ e_we = 1000,
+ e_sn = 1000,
+ e_vert                              = 60,    60,   60,  60,
+ mp_physics                          = 8,    51,    51,  51,
+ radt                                = 5,    9,    3,  3,
+binary 6432b8801710589e
+PASS ocean_thompson WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=0 Sun Oct 11 10:52:50 PM MDT 2026
+  rc=0  wall 112 s
+  steps 90
+-rw-r--r-- 1 fzhao ncar 66748416 Oct 11 22:54 traces/rank0.sqlite
+-rw-r--r-- 1 fzhao ncar 79147008 Oct 11 22:54 traces/rank1.sqlite
+-rw-r--r-- 1 fzhao ncar 77799424 Oct 11 22:54 traces/rank2.sqlite
+-rw-r--r-- 1 fzhao ncar 66494464 Oct 11 22:54 traces/rank3.sqlite
+-rw-r--r-- 1 fzhao ncar 66613248 Oct 11 22:54 traces/rank4.sqlite
+-rw-r--r-- 1 fzhao ncar 78372864 Oct 11 22:54 traces/rank5.sqlite
+-rw-r--r-- 1 fzhao ncar 78233600 Oct 11 22:54 traces/rank6.sqlite
+-rw-r--r-- 1 fzhao ncar 66088960 Oct 11 22:54 traces/rank7.sqlite
+JOB END Sun Oct 11 10:54:50 PM MDT 2026

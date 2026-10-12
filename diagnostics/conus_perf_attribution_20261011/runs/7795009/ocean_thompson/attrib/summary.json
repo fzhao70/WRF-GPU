@@ -1,0 +1,4090 @@
+{
+  "label": "ocean_thompson",
+  "marker": "module_small_step_em_small_step_prep_144_gpu",
+  "pass_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/runs/7795009/ocean_thompson",
+  "out_dir": "/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/runs/7795009/ocean_thompson/attrib",
+  "ranks": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "expected_substeps": null,
+  "aggregation": "Equal mean of per-rank ordinary-step means; absent names contribute zero.",
+  "definitions": {
+    "step_index": "Zero-based; intervals [marker_i.start, marker_(i+1).start).",
+    "ordinary": "Exclude first/last intervals, radiation, wall >= 2*non-radiation median, then substep mismatches.",
+    "exclusion_counts": "Exclusive in that order; radiation_steps separately counts radiation in all intervals.",
+    "gpu_counts_and_sums": "Starts in the step; duration sums clipped at its end; full bytes assigned by start; MB=1e6 bytes.",
+    "gpu_unions": "All overlapping events, including those starting before the step.",
+    "kernel_overlap": "kernel_sum - kernel_union; carry-in can lower this start-attributed quantity.",
+    "runtime": "Calls whose starts are in the step, with full call durations; concurrent calls may overlap.",
+    "mpi": "Call durations split across steps; mpi_wait is GPU-idle intersection with the union of ALL MPI calls.",
+    "gaps": "Real busy-component gaps clipped to steps; clipped length >20 us; MPI union overlap >50%.",
+    "category_csv_units": "Fixed ms column names are retained for requested MB/count rows; consult unit.",
+    "share_of_kernel_sum": "Ratio of rank-mean category duration to rank-mean kernel_sum; blank for pseudo-categories."
+  },
+  "category_patterns": [
+    [
+      "radiation",
+      "^(rrtmg_|mcica_|module_ra_)"
+    ],
+    [
+      "microphysics",
+      "^(mp_wsm6|module_mp_|mp_thompson|module_mp_thompson|mp_gt_driver|thompson|module_microphysics_driver_|module_microphysics_zero_out)|effectrad"
+    ],
+    [
+      "pbl",
+      "^(bl_ysu|module_bl_|module_pbl_driver_)"
+    ],
+    [
+      "surface_layer",
+      "^(module_sf_sfclay|sfclayrev|module_sf_sfclayrev)"
+    ],
+    [
+      "lsm",
+      "^((?i:noahmp|module_sf_noahmp|noahmpgpu|noahmpdriver)|module_sf_noahlsm|module_sf_sstskin|module_sf_lake|module_sf_ocean|module_sf_slab)"
+    ],
+    [
+      "surface_driver",
+      "^module_surface_driver_"
+    ],
+    [
+      "cumulus",
+      "^(module_cu_|module_cumulus_driver_)"
+    ],
+    [
+      "fdda",
+      "^(module_fdda|module_fddagd)"
+    ],
+    [
+      "dyn_acoustic",
+      "^(module_small_step_em_|module_ieva_em_|module_big_step_utilities_em_calc_coef_w)"
+    ],
+    [
+      "dyn_advection",
+      "^(module_advect_em_|module_em_rk_update_scalar|module_em_rk_scalar_tend)"
+    ],
+    [
+      "dyn_diffusion",
+      "^(module_diffusion_em_|module_big_step_utilities_em_calculate_km_kh)"
+    ],
+    [
+      "dyn_boundary",
+      "^(module_bc_|module_bc_em_)"
+    ],
+    [
+      "halo_pack",
+      "(pack|unpack|^rsl_|halo)"
+    ],
+    [
+      "physics_glue",
+      "^(module_big_step_utilities_em_phy_prep|module_big_step_utilities_em_moist_physics_|module_em_calculate_phy_tend|module_physics_addtendc_|module_diagnostics_driver_|module_big_step_utilities_em_conv_t_tendf|module_physics_|module_em_phys_|module_first_rk_step_part)"
+    ],
+    [
+      "rad_driver_every_step",
+      "^module_radiation_driver_"
+    ],
+    [
+      "dyn_other",
+      "^(module_big_step_utilities_em_|module_em_|module_first_rk_step|module_solve_em|solve_em|module_adapt_timestep|adapt_timestep)"
+    ],
+    [
+      "other",
+      ".*"
+    ]
+  ],
+  "per_rank": {
+    "0": {
+      "rank": 0,
+      "marker_launches": 90,
+      "first_marker_start_ns": 67944553604,
+      "marker_interval_ms": {
+        "median": 264.975963,
+        "min": 258.399247,
+        "max": 1864.372962
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.86857,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5144310117647,
+        "n_kernels": 2074,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 112,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 229.92747631764706,
+        "busy_union_ms": 232.1313050352941,
+        "kernel_union_ms": 229.92747631764706,
+        "copy_only_ms": 2.203828717647059,
+        "idle_ms": 43.38312597647059,
+        "mpi_wait_ms": 15.19126354117647,
+        "host_idle_ms": 28.19186243529412,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 281.01176470588234,
+        "cpy1_mb": 1.2554972705882352,
+        "cpy1_ms": 0.39978570588235296,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.06309494117647059,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 57,
+        "cpy10_mb": 67.363668,
+        "cpy10_ms": 1.2945121411764706,
+        "cpy11_n": 92.44705882352942,
+        "cpy11_mb": 5.516107294117647,
+        "cpy11_ms": 0.3929019882352941,
+        "cpy12_n": 97.2235294117647,
+        "cpy12_mb": 5.515866352941177,
+        "cpy12_ms": 0.3834153294117647,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.061595,
+        "api_cuLaunchKernel_n": 2073.8,
+        "api_cuLaunchKernel_ms": 8.927796576470588,
+        "api_cuStreamSynchronize_n": 585.9882352941177,
+        "api_cuStreamSynchronize_ms": 224.76902071764707,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06614110588235295,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8452804823529412,
+        "api_other_n": 1948.7764705882353,
+        "api_other_ms": 4.498382847058823,
+        "mpi_Wait_ms": 15.009948917647058,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.4977183647058824,
+        "mpi_Irecv_ms": 0.5608448352941177,
+        "mpi_other_ms": 0.4430025411764706
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.03855062352941,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08280241634639379
+        },
+        "pbl": {
+          "value_per_step": 7.5533513647058825,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.032851016701765795
+        },
+        "surface_layer": {
+          "value_per_step": 1.1124836235294118,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0048384109691723175
+        },
+        "lsm": {
+          "value_per_step": 0.562800905882353,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0024477322801770675
+        },
+        "surface_driver": {
+          "value_per_step": 1.3350789411764703,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.00580652196317784
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.55589847058824,
+          "launches_per_step": 235.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.19378240123435195
+        },
+        "dyn_advection": {
+          "value_per_step": 62.68581390588234,
+          "launches_per_step": 340.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2726329837121392
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.455867905882354,
+          "launches_per_step": 195.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0802682141406423
+        },
+        "dyn_boundary": {
+          "value_per_step": 4.203291776470589,
+          "launches_per_step": 816.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.01828094599126422
+        },
+        "halo_pack": {
+          "value_per_step": 3.611380188235294,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.015706605604830528
+        },
+        "physics_glue": {
+          "value_per_step": 4.726594388235293,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.020556892390300743
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 62.086364223529415,
+          "launches_per_step": 171.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2700258586657842
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 229.92747631764706,
+          "unit": "ms",
+          "launches_per_step": 2074,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 229.92747631764706,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 2.203828717647059,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 15.19126354117647,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 28.19186243529412,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5144310117647,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 2074,
+          "unit": "launches",
+          "launches_per_step": 2074,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.061595,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.39978570588235296,
+          "unit": "ms",
+          "launches_per_step": 281.01176470588234,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.2554972705882352,
+          "unit": "MB",
+          "launches_per_step": 281.01176470588234,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.06309494117647059,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 1.2945121411764706,
+          "unit": "ms",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 67.363668,
+          "unit": "MB",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.3929019882352941,
+          "unit": "ms",
+          "launches_per_step": 92.44705882352942,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 5.516107294117647,
+          "unit": "MB",
+          "launches_per_step": 92.44705882352942,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.3834153294117647,
+          "unit": "ms",
+          "launches_per_step": 97.2235294117647,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 5.515866352941177,
+          "unit": "MB",
+          "launches_per_step": 97.2235294117647,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.1574622636540519,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 7.540000002831221
+    },
+    "1": {
+      "rank": 1,
+      "marker_launches": 90,
+      "first_marker_start_ns": 67191385179,
+      "marker_interval_ms": {
+        "median": 264.994372,
+        "min": 257.472083,
+        "max": 1865.024641
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.884666,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.50406342352943,
+        "n_kernels": 1642,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 104,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 223.53434988235293,
+        "busy_union_ms": 227.22521032941177,
+        "kernel_union_ms": 223.53434988235293,
+        "copy_only_ms": 3.6908604470588235,
+        "idle_ms": 48.27885309411765,
+        "mpi_wait_ms": 22.028009388235294,
+        "host_idle_ms": 26.250843705882353,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 282.88235294117646,
+        "cpy1_mb": 1.350727105882353,
+        "cpy1_ms": 0.4043092235294118,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.06265008235294117,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 114,
+        "cpy10_mb": 134.727336,
+        "cpy10_ms": 2.7121432588235295,
+        "cpy11_n": 98.58823529411765,
+        "cpy11_mb": 6.419106635294117,
+        "cpy11_ms": 0.4327906,
+        "cpy12_n": 107.5764705882353,
+        "cpy12_mb": 6.418865694117647,
+        "cpy12_ms": 0.43613947058823527,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06219574117647059,
+        "api_cuLaunchKernel_n": 1641.8,
+        "api_cuLaunchKernel_ms": 7.238098529411765,
+        "api_cuStreamSynchronize_n": 585.9882352941177,
+        "api_cuStreamSynchronize_ms": 218.61198685882354,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06602023529411764,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8681762,
+        "api_other_n": 3954.9176470588236,
+        "api_other_ms": 6.121478211764706,
+        "mpi_Wait_ms": 22.963190670588236,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.6883146470588235,
+        "mpi_Irecv_ms": 0.6324236470588235,
+        "mpi_other_ms": 0.4664081294117647
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.13638597647059,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08560825656791518
+        },
+        "pbl": {
+          "value_per_step": 7.5637289058823525,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.03383698706647625
+        },
+        "surface_layer": {
+          "value_per_step": 1.1166165647058826,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.004995279541124497
+        },
+        "lsm": {
+          "value_per_step": 0.6204815882352942,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.002775777362905774
+        },
+        "surface_driver": {
+          "value_per_step": 1.3264699176470591,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0059340764331977875
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.81739395294117,
+          "launches_per_step": 235.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.20049443844549508
+        },
+        "dyn_advection": {
+          "value_per_step": 60.27260616470588,
+          "launches_per_step": 332.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2696346498711612
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.56375961176471,
+          "launches_per_step": 192.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0830465636334411
+        },
+        "dyn_boundary": {
+          "value_per_step": 1.5937945647058824,
+          "launches_per_step": 410.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.007129976066518203
+        },
+        "halo_pack": {
+          "value_per_step": 4.9158214941176475,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.021991347176417698
+        },
+        "physics_glue": {
+          "value_per_step": 4.761915247058823,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.02130283443938276
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 58.84537589411765,
+          "launches_per_step": 156.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.26324981339596454
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 223.53434988235293,
+          "unit": "ms",
+          "launches_per_step": 1642,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 223.53434988235293,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 3.6908604470588235,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 22.028009388235294,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 26.250843705882353,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.50406342352943,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 1642,
+          "unit": "launches",
+          "launches_per_step": 1642,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06219574117647059,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.4043092235294118,
+          "unit": "ms",
+          "launches_per_step": 282.88235294117646,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.350727105882353,
+          "unit": "MB",
+          "launches_per_step": 282.88235294117646,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.06265008235294117,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 2.7121432588235295,
+          "unit": "ms",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 134.727336,
+          "unit": "MB",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.4327906,
+          "unit": "ms",
+          "launches_per_step": 98.58823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.419106635294117,
+          "unit": "MB",
+          "launches_per_step": 98.58823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.43613947058823527,
+          "unit": "ms",
+          "launches_per_step": 107.5764705882353,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.418865694117647,
+          "unit": "MB",
+          "launches_per_step": 107.5764705882353,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.17523826144044594,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 4.330000001937151
+    },
+    "2": {
+      "rank": 2,
+      "marker_launches": 90,
+      "first_marker_start_ns": 67019075316,
+      "marker_interval_ms": {
+        "median": 264.981848,
+        "min": 256.977185,
+        "max": 1864.470544
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.961145,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5081634117647,
+        "n_kernels": 1642,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 104,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 227.62151272941176,
+        "busy_union_ms": 231.33985963529412,
+        "kernel_union_ms": 227.62151272941176,
+        "copy_only_ms": 3.718346905882353,
+        "idle_ms": 44.16830377647059,
+        "mpi_wait_ms": 18.202448894117648,
+        "host_idle_ms": 25.965854882352943,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 275.05882352941177,
+        "cpy1_mb": 1.334709788235294,
+        "cpy1_ms": 0.39742088235294115,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.06127636470588235,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 114,
+        "cpy10_mb": 134.727336,
+        "cpy10_ms": 2.7380159529411765,
+        "cpy11_n": 100.63529411764706,
+        "cpy11_mb": 6.4306718117647055,
+        "cpy11_ms": 0.4432086823529412,
+        "cpy12_n": 106.8,
+        "cpy12_mb": 6.430430870588236,
+        "cpy12_ms": 0.4422341411764706,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06228116470588235,
+        "api_cuLaunchKernel_n": 1641.8,
+        "api_cuLaunchKernel_ms": 6.960187670588235,
+        "api_cuStreamSynchronize_n": 585.9882352941177,
+        "api_cuStreamSynchronize_ms": 222.9661828,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06555785882352941,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8821617647058824,
+        "api_other_n": 3802.0470588235294,
+        "api_other_ms": 5.979803988235294,
+        "mpi_Wait_ms": 19.155206670588235,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.6404724941176471,
+        "mpi_Irecv_ms": 0.6463356823529411,
+        "mpi_other_ms": 0.4912324470588235
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.245131,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.084548823040632
+        },
+        "pbl": {
+          "value_per_step": 7.57537625882353,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.03328058129474284
+        },
+        "surface_layer": {
+          "value_per_step": 1.1339750705882352,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.004981844892386177
+        },
+        "lsm": {
+          "value_per_step": 0.6228378,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0027362870606189456
+        },
+        "surface_driver": {
+          "value_per_step": 1.3962095411764703,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.006133908541571964
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.853508411764714,
+          "launches_per_step": 235.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.19705302839756164
+        },
+        "dyn_advection": {
+          "value_per_step": 60.94682335294118,
+          "launches_per_step": 332.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2677551107631578
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.60498357647059,
+          "launches_per_step": 192.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08173649034038151
+        },
+        "dyn_boundary": {
+          "value_per_step": 1.610145705882353,
+          "launches_per_step": 410.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.007073785278794962
+        },
+        "halo_pack": {
+          "value_per_step": 4.902106894117646,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.021536219645219096
+        },
+        "physics_glue": {
+          "value_per_step": 4.764507788235293,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.02093171129171419
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 61.96590732941176,
+          "launches_per_step": 156.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2722322094532189
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 227.62151272941176,
+          "unit": "ms",
+          "launches_per_step": 1642,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 227.62151272941176,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 3.718346905882353,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 18.202448894117648,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 25.965854882352943,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5081634117647,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 1642,
+          "unit": "launches",
+          "launches_per_step": 1642,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06228116470588235,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.39742088235294115,
+          "unit": "ms",
+          "launches_per_step": 275.05882352941177,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.334709788235294,
+          "unit": "MB",
+          "launches_per_step": 275.05882352941177,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.06127636470588235,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 2.7380159529411765,
+          "unit": "ms",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 134.727336,
+          "unit": "MB",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.4432086823529412,
+          "unit": "ms",
+          "launches_per_step": 100.63529411764706,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.4306718117647055,
+          "unit": "MB",
+          "launches_per_step": 100.63529411764706,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.4422341411764706,
+          "unit": "ms",
+          "launches_per_step": 106.8,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.430430870588236,
+          "unit": "MB",
+          "launches_per_step": 106.8,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.16031577151657103,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 4.219999998807907
+    },
+    "3": {
+      "rank": 3,
+      "marker_launches": 90,
+      "first_marker_start_ns": 66999619277,
+      "marker_interval_ms": {
+        "median": 265.101384,
+        "min": 257.226179,
+        "max": 1864.429058
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.959468,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5030472,
+        "n_kernels": 2087,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 112,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 225.10301996470588,
+        "busy_union_ms": 227.33883542352942,
+        "kernel_union_ms": 225.10301996470588,
+        "copy_only_ms": 2.2358154588235295,
+        "idle_ms": 48.16421177647059,
+        "mpi_wait_ms": 20.1027882,
+        "host_idle_ms": 28.061423576470588,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 276.4823529411765,
+        "cpy1_mb": 1.246229505882353,
+        "cpy1_ms": 0.3893409294117647,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.05601705882352941,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 57,
+        "cpy10_mb": 67.363668,
+        "cpy10_ms": 1.2778191647058823,
+        "cpy11_n": 97.65882352941176,
+        "cpy11_mb": 6.334247152941177,
+        "cpy11_ms": 0.42965731764705883,
+        "cpy12_n": 110.89411764705882,
+        "cpy12_mb": 6.333283388235294,
+        "cpy12_ms": 0.4371271294117647,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.062246552941176474,
+        "api_cuLaunchKernel_n": 2086.8,
+        "api_cuLaunchKernel_ms": 8.8012768,
+        "api_cuStreamSynchronize_n": 585.9882352941177,
+        "api_cuStreamSynchronize_ms": 219.22351232941176,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.0633305294117647,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8118823529411765,
+        "api_other_n": 1902.870588235294,
+        "api_other_ms": 4.479900905882353,
+        "mpi_Wait_ms": 19.909458,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.4801588117647059,
+        "mpi_Irecv_ms": 0.45543185882352943,
+        "mpi_other_ms": 0.5593986588235295
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.056276647058823,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08465580181930334
+        },
+        "pbl": {
+          "value_per_step": 7.516715988235294,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.033392337381408066
+        },
+        "surface_layer": {
+          "value_per_step": 1.1176842470588235,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0049652121381315376
+        },
+        "lsm": {
+          "value_per_step": 0.6178876823529412,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0027449106744539477
+        },
+        "surface_driver": {
+          "value_per_step": 1.2991159647058832,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.005771206289944812
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.571289294117655,
+          "launches_per_step": 248.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.1980039597030108
+        },
+        "dyn_advection": {
+          "value_per_step": 61.4966848117647,
+          "launches_per_step": 340.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.27319351300309885
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.41860221176471,
+          "launches_per_step": 195.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08182299026753431
+        },
+        "dyn_boundary": {
+          "value_per_step": 4.241821094117647,
+          "launches_per_step": 816.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.018843910200683784
+        },
+        "halo_pack": {
+          "value_per_step": 3.6265582941176473,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.01611066033092874
+        },
+        "physics_glue": {
+          "value_per_step": 4.658497705882354,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.020694958719846425
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 58.48188602352941,
+          "launches_per_step": 171.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.25980053947165543
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 225.10301996470588,
+          "unit": "ms",
+          "launches_per_step": 2087,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 225.10301996470588,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 2.2358154588235295,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 20.1027882,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 28.061423576470588,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5030472,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 2087,
+          "unit": "launches",
+          "launches_per_step": 2087,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.062246552941176474,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.3893409294117647,
+          "unit": "ms",
+          "launches_per_step": 276.4823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.246229505882353,
+          "unit": "MB",
+          "launches_per_step": 276.4823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.05601705882352941,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 1.2778191647058823,
+          "unit": "ms",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 67.363668,
+          "unit": "MB",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.42965731764705883,
+          "unit": "ms",
+          "launches_per_step": 97.65882352941176,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.334247152941177,
+          "unit": "MB",
+          "launches_per_step": 97.65882352941176,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.4371271294117647,
+          "unit": "ms",
+          "launches_per_step": 110.89411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.333283388235294,
+          "unit": "MB",
+          "launches_per_step": 110.89411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.17482279149350397,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 7.670000001788139
+    },
+    "4": {
+      "rank": 4,
+      "marker_launches": 90,
+      "first_marker_start_ns": 66838470594,
+      "marker_interval_ms": {
+        "median": 265.052845,
+        "min": 258.33895,
+        "max": 1864.166116
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.809378,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5108991764706,
+        "n_kernels": 2087,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 112,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 230.9129130235294,
+        "busy_union_ms": 233.1951520235294,
+        "kernel_union_ms": 230.9129130235294,
+        "copy_only_ms": 2.282239,
+        "idle_ms": 42.31574715294118,
+        "mpi_wait_ms": 14.339360776470588,
+        "host_idle_ms": 27.97638637647059,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 266.3411764705882,
+        "cpy1_mb": 1.2254688470588235,
+        "cpy1_ms": 0.37907715294117644,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.0619732,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 57,
+        "cpy10_mb": 67.363668,
+        "cpy10_ms": 1.297283094117647,
+        "cpy11_n": 99.09411764705882,
+        "cpy11_mb": 6.325669647058824,
+        "cpy11_ms": 0.4362659882352941,
+        "cpy12_n": 111.44705882352942,
+        "cpy12_mb": 6.325428705882353,
+        "cpy12_ms": 0.44330102352941175,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06156204705882353,
+        "api_cuLaunchKernel_n": 2086.8,
+        "api_cuLaunchKernel_ms": 8.389714847058823,
+        "api_cuStreamSynchronize_n": 586.9882352941177,
+        "api_cuStreamSynchronize_ms": 226.28469663529413,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.065239,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.794444882352941,
+        "api_other_n": 1921.105882352941,
+        "api_other_ms": 4.242151317647059,
+        "mpi_Wait_ms": 14.131546505882353,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.4453849294117647,
+        "mpi_Irecv_ms": 0.49456185882352943,
+        "mpi_other_ms": 0.5709369882352942
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.18641062352941,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08308937933485933
+        },
+        "pbl": {
+          "value_per_step": 7.5635943999999995,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0327551816005599
+        },
+        "surface_layer": {
+          "value_per_step": 1.1228619882352942,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0048627076482330705
+        },
+        "lsm": {
+          "value_per_step": 0.6182352352941176,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0026773523715025896
+        },
+        "surface_driver": {
+          "value_per_step": 1.3585688117647061,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.005883468334342444
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.5580901882353,
+          "launches_per_step": 248.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.19296491306960797
+        },
+        "dyn_advection": {
+          "value_per_step": 62.779828870588254,
+          "launches_per_step": 340.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2718766484236902
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.464688705882356,
+          "launches_per_step": 195.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.07996386370995569
+        },
+        "dyn_boundary": {
+          "value_per_step": 4.065383105882352,
+          "launches_per_step": 816.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.017605698410933394
+        },
+        "halo_pack": {
+          "value_per_step": 3.9442515411764703,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0170811215775298
+        },
+        "physics_glue": {
+          "value_per_step": 4.711648152941176,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.020404437721770335
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 62.539351399999994,
+          "launches_per_step": 171.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2708352277970154
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 230.9129130235294,
+          "unit": "ms",
+          "launches_per_step": 2087,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 230.9129130235294,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 2.282239,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 14.339360776470588,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 27.97638637647059,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5108991764706,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 2087,
+          "unit": "launches",
+          "launches_per_step": 2087,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06156204705882353,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.37907715294117644,
+          "unit": "ms",
+          "launches_per_step": 266.3411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.2254688470588235,
+          "unit": "MB",
+          "launches_per_step": 266.3411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.0619732,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 1.297283094117647,
+          "unit": "ms",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 67.363668,
+          "unit": "MB",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.4362659882352941,
+          "unit": "ms",
+          "launches_per_step": 99.09411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.325669647058824,
+          "unit": "MB",
+          "launches_per_step": 99.09411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.44330102352941175,
+          "unit": "ms",
+          "launches_per_step": 111.44705882352942,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.325428705882353,
+          "unit": "MB",
+          "launches_per_step": 111.44705882352942,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.15359010216810712,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 10.449999999254942
+    },
+    "5": {
+      "rank": 5,
+      "marker_launches": 90,
+      "first_marker_start_ns": 66680364486,
+      "marker_interval_ms": {
+        "median": 265.071875,
+        "min": 257.726965,
+        "max": 1864.302902
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 264.99968,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5108890235294,
+        "n_kernels": 1655,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 104,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 223.8622179882353,
+        "busy_union_ms": 227.56481470588236,
+        "kernel_union_ms": 223.8622179882353,
+        "copy_only_ms": 3.702596717647059,
+        "idle_ms": 47.94607431764706,
+        "mpi_wait_ms": 21.789942505882355,
+        "host_idle_ms": 26.156131811764705,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 265.32941176470587,
+        "cpy1_mb": 1.3147892235294119,
+        "cpy1_ms": 0.38362121176470587,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.06210643529411765,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 114,
+        "cpy10_mb": 134.727336,
+        "cpy10_ms": 2.715562623529412,
+        "cpy11_n": 98.97647058823529,
+        "cpy11_mb": 6.388073411764706,
+        "cpy11_ms": 0.4352449411764706,
+        "cpy12_n": 111.69411764705882,
+        "cpy12_mb": 6.3878324705882354,
+        "cpy12_ms": 0.4468893529411765,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06148525882352941,
+        "api_cuLaunchKernel_n": 1654.8,
+        "api_cuLaunchKernel_ms": 6.7697212235294115,
+        "api_cuStreamSynchronize_n": 586.9882352941177,
+        "api_cuStreamSynchronize_ms": 219.80574911764705,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06492518823529411,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8435846588235294,
+        "api_other_n": 3887.823529411765,
+        "api_other_ms": 5.973340964705883,
+        "mpi_Wait_ms": 22.85607603529412,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.676164894117647,
+        "mpi_Irecv_ms": 0.5870494352941177,
+        "mpi_other_ms": 0.3729208705882353
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.185904729411767,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08570407682827501
+        },
+        "pbl": {
+          "value_per_step": 7.5454810352941175,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.033705915643570804
+        },
+        "surface_layer": {
+          "value_per_step": 1.1302820470588235,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.005049007631641636
+        },
+        "lsm": {
+          "value_per_step": 0.6205064470588235,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.002771823010756702
+        },
+        "surface_driver": {
+          "value_per_step": 1.322031070588236,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.00590555692009499
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.70907354117645,
+          "launches_per_step": 248.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.19971692384253095
+        },
+        "dyn_advection": {
+          "value_per_step": 60.22700672941174,
+          "launches_per_step": 332.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.26903604936397474
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.491322282352936,
+          "launches_per_step": 192.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08260135385295216
+        },
+        "dyn_boundary": {
+          "value_per_step": 1.5613192000000002,
+          "launches_per_step": 410.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.006974464981321916
+        },
+        "halo_pack": {
+          "value_per_step": 4.9793296,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.022242831527121205
+        },
+        "physics_glue": {
+          "value_per_step": 4.754773482352941,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.021239731854183718
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 59.33518782352942,
+          "launches_per_step": 156.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.265052264543576
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 223.8622179882353,
+          "unit": "ms",
+          "launches_per_step": 1655,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 223.8622179882353,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 3.702596717647059,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 21.789942505882355,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 26.156131811764705,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5108890235294,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 1655,
+          "unit": "launches",
+          "launches_per_step": 1655,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06148525882352941,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.38362121176470587,
+          "unit": "ms",
+          "launches_per_step": 265.32941176470587,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.3147892235294119,
+          "unit": "MB",
+          "launches_per_step": 265.32941176470587,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.06210643529411765,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 2.715562623529412,
+          "unit": "ms",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 134.727336,
+          "unit": "MB",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.4352449411764706,
+          "unit": "ms",
+          "launches_per_step": 98.97647058823529,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.388073411764706,
+          "unit": "MB",
+          "launches_per_step": 98.97647058823529,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.4468893529411765,
+          "unit": "ms",
+          "launches_per_step": 111.69411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.3878324705882354,
+          "unit": "MB",
+          "launches_per_step": 111.69411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.17402605932411017,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 4.239999998360872
+    },
+    "6": {
+      "rank": 6,
+      "marker_launches": 90,
+      "first_marker_start_ns": 67139827176,
+      "marker_interval_ms": {
+        "median": 265.324106,
+        "min": 258.058929,
+        "max": 1863.766962
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 265.145159,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.5288249529412,
+        "n_kernels": 1655,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 104,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 227.20520397647059,
+        "busy_union_ms": 230.9341747647059,
+        "kernel_union_ms": 227.20520397647059,
+        "copy_only_ms": 3.7289707882352943,
+        "idle_ms": 44.59465018823529,
+        "mpi_wait_ms": 17.90633702352941,
+        "host_idle_ms": 26.68831316470588,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 269.11764705882354,
+        "cpy1_mb": 1.3225456470588235,
+        "cpy1_ms": 0.39283729411764706,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.06392630588235294,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 114,
+        "cpy10_mb": 134.727336,
+        "cpy10_ms": 2.7176054,
+        "cpy11_n": 96.92941176470588,
+        "cpy11_mb": 6.387543341176471,
+        "cpy11_ms": 0.4395484,
+        "cpy12_n": 111.69411764705882,
+        "cpy12_mb": 6.3873024,
+        "cpy12_ms": 0.4566722117647059,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06188622352941176,
+        "api_cuLaunchKernel_n": 1654.7882352941176,
+        "api_cuLaunchKernel_ms": 6.967378670588236,
+        "api_cuStreamSynchronize_n": 586.9882352941177,
+        "api_cuStreamSynchronize_ms": 223.04975035294117,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06567305882352942,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.8459363529411765,
+        "api_other_n": 3879.423529411765,
+        "api_other_ms": 5.851259364705882,
+        "mpi_Wait_ms": 18.825040235294118,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.6473495294117647,
+        "mpi_Irecv_ms": 0.6259840235294117,
+        "mpi_other_ms": 0.5108021764705882
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.11966845882353,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08415154285288098
+        },
+        "pbl": {
+          "value_per_step": 7.561909635294118,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.03328229064716859
+        },
+        "surface_layer": {
+          "value_per_step": 1.1191711529411765,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.004925816545368732
+        },
+        "lsm": {
+          "value_per_step": 0.6162342117647059,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.002712236343972664
+        },
+        "surface_driver": {
+          "value_per_step": 1.3333761529411765,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0058685986482917936
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.84886351764706,
+          "launches_per_step": 248.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.19739364562394274
+        },
+        "dyn_advection": {
+          "value_per_step": 60.98850483529411,
+          "launches_per_step": 332.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.26842917225439117
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.53171123529412,
+          "launches_per_step": 192.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08156376223325092
+        },
+        "dyn_boundary": {
+          "value_per_step": 1.5547975882352942,
+          "launches_per_step": 410.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.006843142503004946
+        },
+        "halo_pack": {
+          "value_per_step": 5.009381364705882,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.022047828469741626
+        },
+        "physics_glue": {
+          "value_per_step": 4.75377145882353,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.020922810638245026
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 61.767814364705885,
+          "launches_per_step": 156.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2718591532397408
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 227.20520397647059,
+          "unit": "ms",
+          "launches_per_step": 1655,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 227.20520397647059,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 3.7289707882352943,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 17.90633702352941,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 26.68831316470588,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.5288249529412,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 1655,
+          "unit": "launches",
+          "launches_per_step": 1655,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06188622352941176,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.39283729411764706,
+          "unit": "ms",
+          "launches_per_step": 269.11764705882354,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.3225456470588235,
+          "unit": "MB",
+          "launches_per_step": 269.11764705882354,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.06392630588235294,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 2.7176054,
+          "unit": "ms",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 134.727336,
+          "unit": "MB",
+          "launches_per_step": 114,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.4395484,
+          "unit": "ms",
+          "launches_per_step": 96.92941176470588,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.387543341176471,
+          "unit": "MB",
+          "launches_per_step": 96.92941176470588,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.4566722117647059,
+          "unit": "ms",
+          "launches_per_step": 111.69411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.3873024,
+          "unit": "MB",
+          "launches_per_step": 111.69411764705882,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.16185112463587725,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 4.029999997466803
+    },
+    "7": {
+      "rank": 7,
+      "marker_launches": 90,
+      "first_marker_start_ns": 66677714437,
+      "marker_interval_ms": {
+        "median": 265.073296,
+        "min": 257.690345,
+        "max": 1863.304094
+      },
+      "step_counts": {
+        "total_steps": 89,
+        "radiation_steps": 2,
+        "edge_steps_excluded": 2,
+        "radiation_steps_excluded": 2,
+        "outlier_steps_excluded": 0,
+        "substep_mismatch_steps_excluded": 0,
+        "ordinary_steps": 85
+      },
+      "non_radiation_wall_median_ms": 265.050633,
+      "ordinary_step_indices": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87
+      ],
+      "advance_w_distinct_names": [
+        "module_small_step_em_advance_w_1434_gpu",
+        "module_small_step_em_advance_w_1465_gpu",
+        "module_small_step_em_advance_w_1484_gpu",
+        "module_small_step_em_advance_w_1506_gpu"
+      ],
+      "advance_w_distinct_count": 4,
+      "smallstep_histogram": {
+        "10": 87
+      },
+      "ordinary_smallstep_histogram": {
+        "10": 85
+      },
+      "ordinary_step_means": {
+        "wall_ms": 275.52839869411764,
+        "n_kernels": 2100,
+        "n_rad_kernels": 0,
+        "n_advect_scalar_pd": 112,
+        "n_advect_scalar": 57,
+        "n_rk_update_scalar": 120,
+        "kernel_sum_ms": 225.38154744705884,
+        "busy_union_ms": 227.6389205529412,
+        "kernel_union_ms": 225.38154744705884,
+        "copy_only_ms": 2.257373105882353,
+        "idle_ms": 47.88947814117647,
+        "mpi_wait_ms": 19.176595894117646,
+        "host_idle_ms": 28.712882247058822,
+        "kernel_overlap_ms": 0.0,
+        "kernel_carry_in_ms": 0.0,
+        "n_advance_w_launches": 40,
+        "n_smallstep": 10.0,
+        "cpy1_n": 267.61176470588236,
+        "cpy1_mb": 1.2280667764705882,
+        "cpy1_ms": 0.3784932588235294,
+        "cpy2_n": 10,
+        "cpy2_mb": 0.667384,
+        "cpy2_ms": 0.05801611764705882,
+        "cpy8_n": 0,
+        "cpy8_mb": 0.0,
+        "cpy8_ms": 0.0,
+        "cpy10_n": 57,
+        "cpy10_mb": 67.363668,
+        "cpy10_ms": 1.2783870470588234,
+        "cpy11_n": 98.43529411764706,
+        "cpy11_mb": 6.328368188235294,
+        "cpy11_ms": 0.43425020000000003,
+        "cpy12_n": 111.58823529411765,
+        "cpy12_mb": 6.327404423529412,
+        "cpy12_ms": 0.4415979294117647,
+        "cpy13_n": 0,
+        "cpy13_mb": 0.0,
+        "cpy13_ms": 0.0,
+        "memset_n": 55,
+        "memset_ms": 0.06159135294117647,
+        "api_cuLaunchKernel_n": 2099.8,
+        "api_cuLaunchKernel_ms": 8.373333894117646,
+        "api_cuStreamSynchronize_n": 586.9882352941177,
+        "api_cuStreamSynchronize_ms": 220.67110525882353,
+        "api_cuCtxSynchronize_n": 0,
+        "api_cuCtxSynchronize_ms": 0.0,
+        "api_cuStreamWaitEvent_n": 0,
+        "api_cuStreamWaitEvent_ms": 0.0,
+        "api_cuEventSynchronize_n": 39,
+        "api_cuEventSynchronize_ms": 0.06388009411764706,
+        "api_cuMemcpy_n": 258.98823529411766,
+        "api_cuMemcpy_ms": 1.7877392588235295,
+        "api_other_n": 1839.4941176470588,
+        "api_other_ms": 4.311600447058823,
+        "mpi_Wait_ms": 19.098912705882352,
+        "mpi_Waitall_ms": 0.0,
+        "mpi_Allreduce_ms": 0.0,
+        "mpi_Isend_ms": 0.39269102352941176,
+        "mpi_Irecv_ms": 0.4139729411764706,
+        "mpi_other_ms": 0.5631996352941177
+      },
+      "categories": {
+        "radiation": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "microphysics": {
+          "value_per_step": 19.08139491764706,
+          "launches_per_step": 4.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08466263158535282
+        },
+        "pbl": {
+          "value_per_step": 7.528432482352942,
+          "launches_per_step": 8.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.03340305614026072
+        },
+        "surface_layer": {
+          "value_per_step": 1.1117384470588234,
+          "launches_per_step": 1.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.004932695065996767
+        },
+        "lsm": {
+          "value_per_step": 0.6159092117647058,
+          "launches_per_step": 11.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0027327401854376756
+        },
+        "surface_driver": {
+          "value_per_step": 1.3312617529411765,
+          "launches_per_step": 24.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.005906702514117241
+        },
+        "cumulus": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "fdda": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_acoustic": {
+          "value_per_step": 44.590665305882354,
+          "launches_per_step": 261.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.1978452353840392
+        },
+        "dyn_advection": {
+          "value_per_step": 61.4178441764706,
+          "launches_per_step": 340.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.27250608966067813
+        },
+        "dyn_diffusion": {
+          "value_per_step": 18.39698371764706,
+          "launches_per_step": 195.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.08162595352651233
+        },
+        "dyn_boundary": {
+          "value_per_step": 4.083981741176471,
+          "launches_per_step": 816.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.01812030216065395
+        },
+        "halo_pack": {
+          "value_per_step": 3.9353774235294114,
+          "launches_per_step": 228.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.017460956622696963
+        },
+        "physics_glue": {
+          "value_per_step": 4.694631647058824,
+          "launches_per_step": 41.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.020829707224197545
+        },
+        "rad_driver_every_step": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "dyn_other": {
+          "value_per_step": 58.59332662352942,
+          "launches_per_step": 171.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.2599739299300567
+        },
+        "other": {
+          "value_per_step": 0.0,
+          "launches_per_step": 0.0,
+          "unit": "ms",
+          "share_of_kernel_sum": 0.0
+        },
+        "kernel_sum_total": {
+          "value_per_step": 225.38154744705884,
+          "unit": "ms",
+          "launches_per_step": 2100,
+          "share_of_kernel_sum": 1.0
+        },
+        "kernel_union": {
+          "value_per_step": 225.38154744705884,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "copy_only": {
+          "value_per_step": 2.257373105882353,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "mpi_wait": {
+          "value_per_step": 19.176595894117646,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "host_idle": {
+          "value_per_step": 28.712882247058822,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "kernel_overlap": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "wall": {
+          "value_per_step": 275.52839869411764,
+          "unit": "ms",
+          "launches_per_step": null,
+          "share_of_kernel_sum": null
+        },
+        "n_kernels": {
+          "value_per_step": 2100,
+          "unit": "launches",
+          "launches_per_step": 2100,
+          "share_of_kernel_sum": null
+        },
+        "memset": {
+          "value_per_step": 0.06159135294117647,
+          "unit": "ms",
+          "launches_per_step": 55,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_ms": {
+          "value_per_step": 0.3784932588235294,
+          "unit": "ms",
+          "launches_per_step": 267.61176470588236,
+          "share_of_kernel_sum": null
+        },
+        "cpy1_mb": {
+          "value_per_step": 1.2280667764705882,
+          "unit": "MB",
+          "launches_per_step": 267.61176470588236,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_ms": {
+          "value_per_step": 0.05801611764705882,
+          "unit": "ms",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy2_mb": {
+          "value_per_step": 0.667384,
+          "unit": "MB",
+          "launches_per_step": 10,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy8_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_ms": {
+          "value_per_step": 1.2783870470588234,
+          "unit": "ms",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy10_mb": {
+          "value_per_step": 67.363668,
+          "unit": "MB",
+          "launches_per_step": 57,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_ms": {
+          "value_per_step": 0.43425020000000003,
+          "unit": "ms",
+          "launches_per_step": 98.43529411764706,
+          "share_of_kernel_sum": null
+        },
+        "cpy11_mb": {
+          "value_per_step": 6.328368188235294,
+          "unit": "MB",
+          "launches_per_step": 98.43529411764706,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_ms": {
+          "value_per_step": 0.4415979294117647,
+          "unit": "ms",
+          "launches_per_step": 111.58823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy12_mb": {
+          "value_per_step": 6.327404423529412,
+          "unit": "MB",
+          "launches_per_step": 111.58823529411765,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_ms": {
+          "value_per_step": 0.0,
+          "unit": "ms",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        },
+        "cpy13_mb": {
+          "value_per_step": 0.0,
+          "unit": "MB",
+          "launches_per_step": 0,
+          "share_of_kernel_sum": null
+        }
+      },
+      "radiation_launches_outside_steps": {
+        "before_first_marker": 4142,
+        "at_or_after_last_marker": 0
+      },
+      "radiation_driver_glue_exceptions": [],
+      "gpu_idle_fraction": 0.17380959047470732,
+      "identity_check": {
+        "formula": "kernel_union + copy_only + mpi_wait + host_idle == wall",
+        "max_abs_error_ns": 0,
+        "max_relative_error": 0.0,
+        "partition_bounds_ok": true,
+        "passed": true
+      },
+      "notes": [
+        "Radiation launches outside bounded steps: before first marker=4142, at/after last marker=0"
+      ],
+      "elapsed_seconds": 10.350000001490116
+    }
+  },
+  "ordinary_step_mean_wall_ms": 275.5135896117647,
+  "categories": [
+    {
+      "label": "ocean_thompson",
+      "category": "radiation",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0.0,
+      "share_of_kernel_sum": 0.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "microphysics",
+      "ms_per_step_mean": 19.131215372058826,
+      "ms_min_rank": 19.03855062352941,
+      "ms_max_rank": 19.245131,
+      "rank0_ms": 19.03855062352941,
+      "launches_per_step_mean": 4.0,
+      "share_of_kernel_sum": 0.08439241895450122,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "pbl",
+      "ms_per_step_mean": 7.551073758823529,
+      "ms_min_rank": 7.516715988235294,
+      "ms_max_rank": 7.57537625882353,
+      "rank0_ms": 7.5533513647058825,
+      "launches_per_step_mean": 8.0,
+      "share_of_kernel_sum": 0.033309612997284285,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "surface_layer",
+      "ms_per_step_mean": 1.1206016426470589,
+      "ms_min_rank": 1.1117384470588234,
+      "ms_max_rank": 1.1339750705882352,
+      "rank0_ms": 1.1124836235294118,
+      "launches_per_step_mean": 1.0,
+      "share_of_kernel_sum": 0.00494324492554158,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "lsm",
+      "ms_per_step_mean": 0.6118616352941176,
+      "ms_min_rank": 0.562800905882353,
+      "ms_max_rank": 0.6228378,
+      "rank0_ms": 0.562800905882353,
+      "launches_per_step_mean": 11.0,
+      "share_of_kernel_sum": 0.002699069686045278,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "surface_driver",
+      "ms_per_step_mean": 1.3377640191176472,
+      "ms_min_rank": 1.2991159647058832,
+      "ms_max_rank": 1.3962095411764703,
+      "rank0_ms": 1.3350789411764703,
+      "launches_per_step_mean": 24.0,
+      "share_of_kernel_sum": 0.00590120070095078,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cumulus",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0.0,
+      "share_of_kernel_sum": 0.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "fdda",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0.0,
+      "share_of_kernel_sum": 0.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "dyn_acoustic",
+      "ms_per_step_mean": 44.688097835294116,
+      "ms_min_rank": 44.55589847058824,
+      "ms_max_rank": 44.853508411764714,
+      "rank0_ms": 44.55589847058824,
+      "launches_per_step_mean": 244.75,
+      "share_of_kernel_sum": 0.19713000985310764,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "dyn_advection",
+      "ms_per_step_mean": 61.35188910588235,
+      "ms_min_rank": 60.22700672941174,
+      "ms_max_rank": 62.779828870588254,
+      "rank0_ms": 62.68581390588234,
+      "launches_per_step_mean": 336.0,
+      "share_of_kernel_sum": 0.27063802421228644,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "dyn_diffusion",
+      "ms_per_step_mean": 18.490989905882355,
+      "ms_min_rank": 18.39698371764706,
+      "ms_max_rank": 18.60498357647059,
+      "rank0_ms": 18.455867905882354,
+      "launches_per_step_mean": 193.5,
+      "share_of_kernel_sum": 0.08156822954906404,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "dyn_boundary",
+      "ms_per_step_mean": 2.8643168470588236,
+      "ms_min_rank": 1.5547975882352942,
+      "ms_max_rank": 4.241821094117647,
+      "rank0_ms": 4.203291776470589,
+      "launches_per_step_mean": 613.0,
+      "share_of_kernel_sum": 0.012635194506694354,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "halo_pack",
+      "ms_per_step_mean": 4.36552585,
+      "ms_min_rank": 3.611380188235294,
+      "ms_max_rank": 5.009381364705882,
+      "rank0_ms": 3.611380188235294,
+      "launches_per_step_mean": 228.0,
+      "share_of_kernel_sum": 0.01925739056954945,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "physics_glue",
+      "ms_per_step_mean": 4.728292483823529,
+      "ms_min_rank": 4.658497705882354,
+      "ms_max_rank": 4.764507788235293,
+      "rank0_ms": 4.726594388235293,
+      "launches_per_step_mean": 41.0,
+      "share_of_kernel_sum": 0.020857641946629354,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "rad_driver_every_step",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0.0,
+      "share_of_kernel_sum": 0.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "dyn_other",
+      "ms_per_step_mean": 60.45190171029412,
+      "ms_min_rank": 58.48188602352941,
+      "ms_max_rank": 62.539351399999994,
+      "rank0_ms": 62.086364223529415,
+      "launches_per_step_mean": 163.5,
+      "share_of_kernel_sum": 0.26666796209834565,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "other",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0.0,
+      "share_of_kernel_sum": 0.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "kernel_sum_total",
+      "ms_per_step_mean": 226.69353016617646,
+      "ms_min_rank": 223.53434988235293,
+      "ms_max_rank": 230.9129130235294,
+      "rank0_ms": 229.92747631764706,
+      "launches_per_step_mean": 1867.75,
+      "share_of_kernel_sum": 1.0,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "kernel_union",
+      "ms_per_step_mean": 226.69353016617646,
+      "ms_min_rank": 223.53434988235293,
+      "ms_max_rank": 230.9129130235294,
+      "rank0_ms": 229.92747631764706,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "copy_only",
+      "ms_per_step_mean": 2.977503892647059,
+      "ms_min_rank": 2.203828717647059,
+      "ms_max_rank": 3.7289707882352943,
+      "rank0_ms": 2.203828717647059,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "mpi_wait",
+      "ms_per_step_mean": 18.592093277941178,
+      "ms_min_rank": 14.339360776470588,
+      "ms_max_rank": 22.028009388235294,
+      "rank0_ms": 15.19126354117647,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "host_idle",
+      "ms_per_step_mean": 27.250462275,
+      "ms_min_rank": 25.965854882352943,
+      "ms_max_rank": 28.712882247058822,
+      "rank0_ms": 28.19186243529412,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "kernel_overlap",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "wall",
+      "ms_per_step_mean": 275.5135896117647,
+      "ms_min_rank": 275.5030472,
+      "ms_max_rank": 275.5288249529412,
+      "rank0_ms": 275.5144310117647,
+      "launches_per_step_mean": null,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "n_kernels",
+      "ms_per_step_mean": 1867.75,
+      "ms_min_rank": 1642,
+      "ms_max_rank": 2100,
+      "rank0_ms": 2074,
+      "launches_per_step_mean": 1867.75,
+      "share_of_kernel_sum": null,
+      "unit": "launches"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "memset",
+      "ms_per_step_mean": 0.061855417647058826,
+      "ms_min_rank": 0.06148525882352941,
+      "ms_max_rank": 0.06228116470588235,
+      "rank0_ms": 0.061595,
+      "launches_per_step_mean": 55,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy1_ms",
+      "ms_per_step_mean": 0.3906107073529412,
+      "ms_min_rank": 0.3784932588235294,
+      "ms_max_rank": 0.4043092235294118,
+      "rank0_ms": 0.39978570588235296,
+      "launches_per_step_mean": 272.9794117647059,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy1_mb",
+      "ms_per_step_mean": 1.2847542705882353,
+      "ms_min_rank": 1.2254688470588235,
+      "ms_max_rank": 1.350727105882353,
+      "rank0_ms": 1.2554972705882352,
+      "launches_per_step_mean": 272.9794117647059,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy2_ms",
+      "ms_per_step_mean": 0.06113256323529412,
+      "ms_min_rank": 0.05601705882352941,
+      "ms_max_rank": 0.06392630588235294,
+      "rank0_ms": 0.06309494117647059,
+      "launches_per_step_mean": 10,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy2_mb",
+      "ms_per_step_mean": 0.667384,
+      "ms_min_rank": 0.667384,
+      "ms_max_rank": 0.667384,
+      "rank0_ms": 0.667384,
+      "launches_per_step_mean": 10,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy8_ms",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy8_mb",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy10_ms",
+      "ms_per_step_mean": 2.003916085294118,
+      "ms_min_rank": 1.2778191647058823,
+      "ms_max_rank": 2.7380159529411765,
+      "rank0_ms": 1.2945121411764706,
+      "launches_per_step_mean": 85.5,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy10_mb",
+      "ms_per_step_mean": 101.045502,
+      "ms_min_rank": 67.363668,
+      "ms_max_rank": 134.727336,
+      "rank0_ms": 67.363668,
+      "launches_per_step_mean": 85.5,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy11_ms",
+      "ms_per_step_mean": 0.43048351470588236,
+      "ms_min_rank": 0.3929019882352941,
+      "ms_max_rank": 0.4432086823529412,
+      "rank0_ms": 0.3929019882352941,
+      "launches_per_step_mean": 97.84558823529412,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy11_mb",
+      "ms_per_step_mean": 6.266223435294117,
+      "ms_min_rank": 5.516107294117647,
+      "ms_max_rank": 6.4306718117647055,
+      "rank0_ms": 5.516107294117647,
+      "launches_per_step_mean": 97.84558823529412,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy12_ms",
+      "ms_per_step_mean": 0.43592207352941176,
+      "ms_min_rank": 0.3834153294117647,
+      "ms_max_rank": 0.4566722117647059,
+      "rank0_ms": 0.3834153294117647,
+      "launches_per_step_mean": 108.61470588235294,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy12_mb",
+      "ms_per_step_mean": 6.2658017882352945,
+      "ms_min_rank": 5.515866352941177,
+      "ms_max_rank": 6.430430870588236,
+      "rank0_ms": 5.515866352941177,
+      "launches_per_step_mean": 108.61470588235294,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy13_ms",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0,
+      "share_of_kernel_sum": null,
+      "unit": "ms"
+    },
+    {
+      "label": "ocean_thompson",
+      "category": "cpy13_mb",
+      "ms_per_step_mean": 0.0,
+      "ms_min_rank": 0.0,
+      "ms_max_rank": 0.0,
+      "rank0_ms": 0.0,
+      "launches_per_step_mean": 0,
+      "share_of_kernel_sum": null,
+      "unit": "MB"
+    }
+  ],
+  "smallstep_histogram": {
+    "10": 696
+  },
+  "ordinary_launch_means": {
+    "n_advect_scalar_pd": 108,
+    "n_advect_scalar": 57,
+    "n_rk_update_scalar": 120
+  },
+  "gpu_idle_fraction": 0.16638945330261,
+  "gpu_idle_fraction_mean_over_ranks": 0.16638949558842184,
+  "identity_check": {
+    "passed": true,
+    "max_abs_error_ns": 0,
+    "max_relative_error": 0.0
+  },
+  "other_kernels": []
+}

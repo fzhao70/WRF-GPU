@@ -1,0 +1,72 @@
+== 7795316/ocean/traces/rank0.sqlite  ordinary steps used 39 (radiation excluded 1)
+   GPU fault groups/step 28.1  faults/step 2356  fault-group time/step 6.24 ms
+           474 faults/step    0.51 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+           430 faults/step    0.42 ms/step  module_big_step_utilities_em_rhs_ph_1594_gpu
+           324 faults/step    0.39 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           256 faults/step    0.16 ms/step  module_em_calculate_phy_tend_2341_gpu
+           256 faults/step    0.22 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+           216 faults/step    0.12 ms/step  module_bc_relax_bdytend_core_1366_gpu
+           141 faults/step    0.28 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           108 faults/step    0.33 ms/step  module_big_step_utilities_em_phy_prep_5122_gpu
+   CPU faults/step 58.8
+          58.8 /step  :0
+== 7795316/ocean/traces/rank1.sqlite  ordinary steps used 39 (radiation excluded 1)
+   GPU fault groups/step 28.9  faults/step 2375  fault-group time/step 6.27 ms
+           489 faults/step    0.50 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+           428 faults/step    0.39 ms/step  module_big_step_utilities_em_rhs_ph_1594_gpu
+           324 faults/step    0.37 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           256 faults/step    0.19 ms/step  module_em_calculate_phy_tend_2341_gpu
+           256 faults/step    0.21 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+           216 faults/step    0.12 ms/step  module_bc_relax_bdytend_core_1366_gpu
+           140 faults/step    0.26 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           108 faults/step    0.39 ms/step  module_big_step_utilities_em_phy_prep_5122_gpu
+   CPU faults/step 60.1
+          60.1 /step  :0
+== 7795316/ocean_thompson/traces/rank0.sqlite  ordinary steps used 39 (radiation excluded 1)
+   GPU fault groups/step 377.8  faults/step 7660  fault-group time/step 79.45 ms
+          2298 faults/step   35.88 ms/step  module_em_init_zero_tendency_2125_gpu
+          1963 faults/step   21.11 ms/step  module_em_rk_update_scalar_1740_gpu
+           932 faults/step    0.65 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           318 faults/step    5.27 ms/step  module_em_rk_tendency_377_gpu
+           256 faults/step    0.17 ms/step  module_em_calculate_phy_tend_2341_gpu
+           256 faults/step    0.21 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+           253 faults/step    0.18 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           236 faults/step    0.17 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+   CPU faults/step 49.0
+          49.0 /step  :0
+== 7795316/ocean_thompson/traces/rank1.sqlite  ordinary steps used 39 (radiation excluded 1)
+   GPU fault groups/step 409.6  faults/step 8133  fault-group time/step 83.17 ms
+          2511 faults/step   37.31 ms/step  module_em_init_zero_tendency_2125_gpu
+          1996 faults/step   20.48 ms/step  module_em_rk_update_scalar_1740_gpu
+           942 faults/step    0.66 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           311 faults/step    5.19 ms/step  module_em_rk_tendency_377_gpu
+           256 faults/step    0.19 ms/step  module_em_calculate_phy_tend_2341_gpu
+           256 faults/step    0.21 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+           253 faults/step    0.19 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           253 faults/step    0.17 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+   CPU faults/step 54.4
+          54.4 /step  :0
+== 7795316/conus/traces/rank0.sqlite  ordinary steps used 53 (radiation excluded 5)
+   GPU fault groups/step 166.5  faults/step 4467  fault-group time/step 34.30 ms
+          1549 faults/step   16.61 ms/step  module_em_rk_update_scalar_1740_gpu
+           940 faults/step    1.11 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           256 faults/step    0.24 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+           256 faults/step    0.19 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           256 faults/step    0.15 ms/step  module_em_calculate_phy_tend_2341_gpu
+           212 faults/step    0.11 ms/step  module_bc_relax_bdytend_core_1366_gpu
+           208 faults/step    0.18 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+           116 faults/step    0.19 ms/step  module_big_step_utilities_em_phy_prep_5122_gpu
+   CPU faults/step 56.4
+          56.4 /step  :0
+== 7795316/conus/traces/rank1.sqlite  ordinary steps used 52 (radiation excluded 5)
+   GPU fault groups/step 288.8  faults/step 6255  fault-group time/step 59.58 ms
+          1853 faults/step   28.80 ms/step  module_em_init_zero_tendency_2125_gpu
+          1522 faults/step   15.69 ms/step  module_em_rk_update_scalar_1740_gpu
+           936 faults/step    1.15 ms/step  module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu
+           256 faults/step    0.19 ms/step  module_big_step_utilities_em_calc_p_rho_phi_1110_gpu
+           256 faults/step    0.18 ms/step  module_em_calculate_phy_tend_2341_gpu
+           249 faults/step    0.28 ms/step  module_big_step_utilities_em_phy_prep_part2_5272_gpu
+           216 faults/step    0.12 ms/step  module_bc_relax_bdytend_core_1366_gpu
+           216 faults/step    0.21 ms/step  module_diffusion_em_cal_deform_and_div_206_gpu
+   CPU faults/step 53.1
+          53.1 /step  :0

@@ -1,0 +1,3 @@
+Created [F2_audit.md](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md).
+
+Verdict: **CLEAN** for the audited configuration. Includes the complete scalar-path inventory, host-access findings, and verified halo waits. Source files were unchanged.

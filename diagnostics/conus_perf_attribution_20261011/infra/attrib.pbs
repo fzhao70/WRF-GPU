@@ -1,0 +1,20 @@
+#!/bin/bash
+#PBS -N conus_attrib
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mem=100GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/logs/attrib.pbs.log
+# Per-ordinary-step attribution of the three traced passes (attrib_nsys.py). qsub -v RUNS="ocean:J1 ocean_thompson:J2 conus:J1[:SUBSTEPS]"
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+for spec in $RUNS; do
+  IFS=: read -r lab job sub <<< "$spec"
+  d=$W/runs/$job/$lab
+  extra=(); [[ -n $sub ]] && extra=(--substeps "$sub")
+  $PY -I $W/infra/attrib_nsys.py "$d" --label "$lab" "${extra[@]}" > "$d/attrib_stdout.txt" 2>&1 &
+done
+wait
+echo "ATTRIB END $(date)"

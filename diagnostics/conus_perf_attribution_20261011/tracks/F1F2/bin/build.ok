@@ -1,0 +1,5 @@
+TREE=F1F2
+PROFILE=0
+PBS_JOBID=7795546.desched1
+SHA=b4759b1e86e442b9cc6e6509df4449ecd2eefb6219b62d4115dae4bf798cf01f
+LOG=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/tracks/F1F2/logs/build.7795546
