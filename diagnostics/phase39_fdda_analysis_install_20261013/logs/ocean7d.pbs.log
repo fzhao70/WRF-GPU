@@ -1,0 +1,64 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+NODES: deg0048.hsn.de.hpc.ucar.edu   binary 1ceab20e915848af  mpiexec /opt/cray/pals/default/bin/mpiexec  POOL=100
+ run_hours                           = 168,
+ start_day                           = 15,   01,   01, 01,
+ history_interval                    = 60,  360,   360, 360,
+ frames_per_outfile                  = 4, 1, 1, 1,
+ restart                             = .false.,
+ use_adaptive_time_step              = .true.
+ nproc_x                             = 2,
+ nproc_y                             = 2,
+ nio_tasks_per_group = 0,
+10.14.64.3@tcp:10.14.64.4@tcp:/desc1  200T   40T  161T  20% /glade/derecho/scratch
+WRF exit 0   wall 1287 s
+SUCCESS
+steps 15120, mean 0.08368 s/step
+wrfout files: 43
+DIFFER wrfout_d01_2020-07-15_00_00_00
+DIFFER wrfout_d01_2020-07-15_04_00_00
+DIFFER wrfout_d01_2020-07-15_08_00_00
+DIFFER wrfout_d01_2020-07-15_12_00_00
+DIFFER wrfout_d01_2020-07-15_16_00_00
+DIFFER wrfout_d01_2020-07-15_20_00_00
+DIFFER wrfout_d01_2020-07-16_00_00_00
+DIFFER wrfout_d01_2020-07-16_04_00_00
+DIFFER wrfout_d01_2020-07-16_08_00_00
+DIFFER wrfout_d01_2020-07-16_12_00_00
+DIFFER wrfout_d01_2020-07-16_16_00_00
+DIFFER wrfout_d01_2020-07-16_20_00_00
+DIFFER wrfout_d01_2020-07-17_00_00_00
+DIFFER wrfout_d01_2020-07-17_04_00_00
+DIFFER wrfout_d01_2020-07-17_08_00_00
+DIFFER wrfout_d01_2020-07-17_12_00_00
+DIFFER wrfout_d01_2020-07-17_16_00_00
+DIFFER wrfout_d01_2020-07-17_20_00_00
+DIFFER wrfout_d01_2020-07-18_00_00_00
+DIFFER wrfout_d01_2020-07-18_04_00_00
+DIFFER wrfout_d01_2020-07-18_08_00_00
+DIFFER wrfout_d01_2020-07-18_12_00_00
+DIFFER wrfout_d01_2020-07-18_16_00_00
+DIFFER wrfout_d01_2020-07-18_20_00_00
+DIFFER wrfout_d01_2020-07-19_00_00_00
+DIFFER wrfout_d01_2020-07-19_04_00_00
+DIFFER wrfout_d01_2020-07-19_08_00_00
+DIFFER wrfout_d01_2020-07-19_12_00_00
+DIFFER wrfout_d01_2020-07-19_16_00_00
+DIFFER wrfout_d01_2020-07-19_20_00_00
+DIFFER wrfout_d01_2020-07-20_00_00_00
+DIFFER wrfout_d01_2020-07-20_04_00_00
+DIFFER wrfout_d01_2020-07-20_08_00_00
+DIFFER wrfout_d01_2020-07-20_12_00_00
+DIFFER wrfout_d01_2020-07-20_16_00_00
+DIFFER wrfout_d01_2020-07-20_20_00_00
+DIFFER wrfout_d01_2020-07-21_00_00_00
+DIFFER wrfout_d01_2020-07-21_04_00_00
+DIFFER wrfout_d01_2020-07-21_08_00_00
+DIFFER wrfout_d01_2020-07-21_12_00_00
+DIFFER wrfout_d01_2020-07-21_16_00_00
+DIFFER wrfout_d01_2020-07-21_20_00_00
+DIFFER wrfout_d01_2020-07-22_00_00_00
+IDENTITY vs /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run: 0/43 byte-identical (reference has 43)
+JOB END: Tue Oct 13 10:33:08 AM MDT 2026

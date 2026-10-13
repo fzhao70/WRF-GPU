@@ -1,0 +1,4 @@
+< ./phys/module_fddagd_driver.F
+> ./phys/module_fddagd_driver.F
+< ./phys/module_fdda_psufddagd.F
+> ./phys/module_fdda_psufddagd.F

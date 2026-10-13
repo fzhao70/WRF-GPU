@@ -1,0 +1,4 @@
+wus45_a1 | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/tracks/A1/bin |
+wus45_a1rep | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/tracks/A1/bin |
+wus9_a1 | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/tracks/A1/bin |
+wus9_a1rep | wus9 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/tracks/A1/bin |

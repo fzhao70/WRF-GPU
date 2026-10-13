@@ -48,8 +48,9 @@ Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana 
 | 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.2008 s, **1.98x** | 0.2084 s, **1.97x** |
 
 Job IDs, the CPU timings and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
-The latest change (phase 38, 2026-10-13, production `80e3ce08`) makes the 1 km rows another 2.7% (ocean) and 2.6%
-(coastal) faster; the table above was measured with `46b9c755` (phase 23).
+Phase 38 (2026-10-13, production `80e3ce08`) makes the 1 km rows another 2.7% (ocean) and 2.6%
+(coastal) faster; the table above was measured with `46b9c755` (phase 23). The latest production, `c42f4a4e` (phase 39),
+adds analysis nudging (`grid_fdda = 1`) on the GPU; output and speed without it are unchanged.
 
 Regional applications: total of the WRF main-loop timers (history output and boundary reads included) over the
 common simulated period; per node = speed-up x CPU nodes / GPU nodes. The CPU reference is pristine WRF 4.8.0 (ifort).
@@ -152,9 +153,10 @@ on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_p
 |  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–14); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
 | **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
+|  | **Analysis (grid) nudging** | `grid_fdda = 1` (phase 36, in production since phase 39; surface nudging `grid_sfdda >= 1` stays on the host); output byte identical to the host `fddagd`; GPU vs CPU checked over 6 h; CONUS 6 km, 8 A100, 6 h mean step 0.246 s vs 0.547 s with the host code | `phys/module_fdda_psufddagd.F`, `phys/module_fddagd_driver.F` |
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
-and PBL schemes, analysis nudging `grid_fdda = 1` and observation nudging `obs_nudge_opt = 1`); they run their CPU code
+and PBL schemes, and observation nudging `obs_nudge_opt = 1`); they run their CPU code
 under managed memory. Before phase 33, spectral nudging made the 6 km step about 22x slower (7.37 vs 0.336 s, 6 h mean) and was
 not reproducible run to run. Before phase 24, KF-Eta and BMJ on that path made the
 5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it

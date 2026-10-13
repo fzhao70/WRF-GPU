@@ -1,0 +1,26 @@
+#!/bin/bash
+#PBS -N p39_cmpid
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=4:mpiprocs=1:mem=32GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:00:00
+#PBS -j oe
+# Phase 39: copy of phase38 install/infra/cmp_identity.pbs, I repointed, output file OUTNAME (default cmp_identity.txt). Phase 38 install: whole-file byte identity (cmp) of every wrfout_d01_* in NEW_DIR against REF_DIR.
+#   qsub -v PAIRS=/abs/pairs.txt -o logs/cmp_identity.pbs.log infra/cmp_identity.pbs
+# pairs.txt: label | /abs/ref_dir | /abs/new_dir [| prefixes, space separated, default wrfout_d01_]
+set -uo pipefail
+I=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013
+: "${PAIRS:?}"; O=$I/${OUTNAME:-cmp_identity.txt}; : > "$O"
+while IFS='|' read -r lab ref new pre; do
+  lab=$(echo "$lab" | xargs); ref=$(echo "$ref" | xargs); new=$(echo "$new" | xargs); pre=$(echo "${pre:-}" | xargs); pre=${pre:-wrfout_d01_}
+  [[ -z $lab || $lab == \#* ]] && continue
+  n=0; ok=0
+  for f in $(for x in $pre; do ls -d "$new"/$x* 2>/dev/null; done); do
+    [[ -e $f ]] || continue; n=$((n+1)); b=$(basename "$f")
+    if cmp -s "$ref/$b" "$f"; then ok=$((ok+1)); else echo "  DIFF $lab $b" >> "$O"; fi
+  done
+  [[ $n -gt 0 && $ok -eq $n ]] && v=PASS || v=FAIL
+  echo "$lab: $ok/$n byte identical $v ($(for x in $pre; do md5sum "$new"/$x* 2>/dev/null; done | awk '{print $1}' | md5sum | cut -c1-12))" >> "$O"
+done < "$PAIRS"
+cat "$O"; echo "GATE $(grep -c ' PASS ' "$O")/$(grep -c 'byte identical' "$O") PASS"; echo "END $(date)"
