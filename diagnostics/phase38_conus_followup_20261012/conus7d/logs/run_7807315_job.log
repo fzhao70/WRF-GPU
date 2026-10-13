@@ -1,0 +1,42 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+
+Currently Loaded Modules:
+  1) ncarenv/25.10 (S)   4) craype/2.7.34       7) hdf5/1.14.6
+  2) nvhpc/25.9          5) libfabric/1.22.0    8) netcdf/4.9.3
+  3) cuda/12.9.0         6) cray-mpich/8.1.32   9) parallel-netcdf/1.14.1
+
+  Where:
+   S:  Module is Sticky, requires --force to unload or purge
+
+ 
+
+NODE: deg0045
+0, NVIDIA A100-SXM4-40GB, GPU-131c7bf1-92a2-b202-6dea-1aaf4576bd08, 40960 MiB, 580.65.06
+1, NVIDIA A100-SXM4-40GB, GPU-9f3da473-9689-a7c4-2a5b-1ed1b12c34fd, 40960 MiB, 580.65.06
+2, NVIDIA A100-SXM4-40GB, GPU-7f69548a-0442-2252-57da-1064fb35832f, 40960 MiB, 580.65.06
+3, NVIDIA A100-SXM4-40GB, GPU-e23b49c5-0fb3-b585-c328-234f396000ae, 40960 MiB, 580.65.06
+wrf.exe: OK
+real.exe: OK
+binary: 80e3ce081ec931fd
+a20ac439513e2111bc75f87db55975c4  wrfinput_d01
+d8698180ff18cdcea841db9ca6851a0c  wrfbdy_d01
+1e301691f0aa620e3d7d797d28f90916  wrflowinp_d01
+ run_days                            = 7,
+ history_interval                    = 180,
+ time_step                           = 36,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ mp_physics                          = 8,
+ cu_physics                          = 0,
+ radt                                = 9,
+wrf_quilt_setup: 2 I/O server(s), one per node; 10 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,8,4,5,6,7,9
+ nio_tasks_per_group = 2,
+WRF exit status: 0   wall: 5336 s
+steps recorded: 23156
+steps 23156, sum 5280.5 s, mean 0.22804 s/step
+wrfout files: 8
+outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_ecearth3_2030_6km_30d_derecho_8a100/runs/7807315
+JOB END: Tue Oct 13 02:47:28 AM MDT 2026

@@ -30,4 +30,4 @@ and coastal 7-day 37/37; TH2 <= 2 ULP (user-accepted).
 | ocean | 0.19920 | 0.19388 / 0.19385 | -2.7% | 0.17556 -> 0.17009 / 0.17011 |
 | coastal | 0.20675 | 0.20131 / 0.20139 | -2.6% | 0.18313 -> 0.17759 / 0.17771 |
 
-CONUS 6 km 7-day rerun on 80e3ce08: `conus7d/README.md`.
+CONUS 6 km 7-day rerun on 80e3ce08 (job 7807315): main loop 5280.5 s vs 6386.4 s on 54f923a7 (run 7800936, -17.3%); 4.49x the 4-node CPU run, 8.98 per node; all 8 wrfout files vs 7800936: every variable except TH2 bit identical, TH2 <= 2 ULP (job 7807944). Record: `conus7d/README.md`.
