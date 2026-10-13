@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N p38c_ocean7d
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=04:00:00
+#PBS -j oe
+# Phase 38 combined: copy of phase34_noahmp_replay_20261010/infra/ocean_7day.pbs (install 6432b880 recipe); binary dir BIN, label LABEL, outputs under combined/. Original: Phase 23: 5 km 4 A100 7-day gate of $W/bin/wrf.exe (ocean case), launched exactly as advf2/long_M_5km_7day.pbs
+# (Cray MPICH, PALS mpiexec + mpich/gpu_bind_pals.sh, 4 ranks). Reference: COMB2 7-day (ADVF2/M matched it 43/43, job 7670277).
+# Outputs deleted if identical.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/combined; BIN=${BIN:?qsub -v BIN=/abs/bin_dir,LABEL=name}; LABEL=${LABEL:?}
+MP=$ROOT/diagnostics/phase21_1km_scaling_20260930/mpich
+C=$ROOT/real_case_5km_derecho_4a100
+REF=$ROOT/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+SHA=$(awk '$2=="wrf.exe"{print $1}' "$BIN/SHA256SUMS")
+mkdir -p "$W/logs" "$W/runs"; LOG=$W/logs/ocean7d_${LABEL}.${PBS_JOBID}; mkdir -p "$LOG"
+exec > >(tee "$LOG/job.log") 2>&1
+source "$MP/environment_mpich.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 WRF_PPN=4
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$LOG/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODES: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  binary ${SHA:0:16}  mpiexec $(which mpiexec)  POOL=${NVCOMPILER_ACC_POOL_THRESHOLD:-unset}"
+D=$W/runs/ocean7d_${LABEL}.${PBS_JOBID}; mkdir -p "$D"; cd "$D" || exit 1
+for f in "$C"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+cp "$BIN/wrf.exe" wrf.exe; [[ $(sha256sum wrf.exe | cut -d' ' -f1) == "$SHA" ]] || { echo 'binary hash' >&2; exit 1; }
+sed -e "s/@SEG_HOURS@/168/" -e 's/@RESTART@/.false./' -e 's/@SY@/2020/' -e 's/@SM@/07/' -e 's/@SD@/15/' -e 's/@SH@/00/' \
+    "$C/namelist.input.7day" > namelist.input
+! grep -q '@' namelist.input || { echo 'placeholder left' >&2; exit 1; }
+grep -qE '^ grid_fdda +=  *0' namelist.input || { echo 'grid_fdda on' >&2; exit 1; }
+cp namelist.input "$LOG/"
+grep -E '^ (restart|run_hours|start_day|use_adaptive_time_step|nproc_x|nproc_y|nio_tasks_per_group|history_interval|frames_per_outfile) ' namelist.input
+df -h . | tail -1
+t0=$(date +%s)
+mpiexec -n 4 --ppn 4 --cpu-bind core "$MP/gpu_bind_pals.sh" ./wrf.exe > wrf.log 2>&1
+rc=$?; echo "WRF exit $rc   wall $(( $(date +%s)-t0 )) s"
+cp rsl.out.0000 rsl.error.0000 "$LOG/" 2>/dev/null
+grep -q 'SUCCESS COMPLETE WRF' rsl.out.0000 rsl.error.0000 && echo SUCCESS || { tail -40 rsl.error.0000; tail -20 wrf.log; exit 1; }
+grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{s+=$1; n++} END{printf "steps %d, mean %.5f s/step\n", n, s/n}'
+echo "wrfout files: $(ls wrfout_d01_* | wc -l)"
+n=0; bad=0
+for f in wrfout_d01_*; do n=$((n+1)); cmp -s "$f" "$REF/$f" || { bad=$((bad+1)); echo "DIFFER $f"; }; done
+echo "IDENTITY vs $REF: $((n-bad))/$n byte-identical (reference has $(ls "$REF"/wrfout_d01_* | wc -l))"
+[[ $bad == 0 ]] && { rm -f wrfout_d01_* wrfrst_d01_*; echo "identical: wrfout/wrfrst deleted"; }
+echo "JOB END: $(date)"

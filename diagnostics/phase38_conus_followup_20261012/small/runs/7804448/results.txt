@@ -1,0 +1,11 @@
+RESULT ocean           base  r1 steps  147 mean 0.19930 ord_median 0.17567 ord_mean 0.17582 rad_mean 1.3260 (3) wrfout_md5set 2f854bc93700
+RESULT ocean           V3    r1 steps  147 mean 0.19714 ord_median 0.17339 ord_mean 0.17369 rad_mean 1.3231 (3) wrfout_md5set 2f854bc93700
+RESULT ocean           V3    r2 steps  147 mean 0.19704 ord_median 0.17332 ord_mean 0.17358 rad_mean 1.3235 (3) wrfout_md5set 2f854bc93700
+RESULT ocean           base  r2 steps  147 mean 0.19978 ord_median 0.17606 ord_mean 0.17634 rad_mean 1.3249 (3) wrfout_md5set 2f854bc93700
+RESULT coast           base  r1 steps  147 mean 0.20714 ord_median 0.18358 ord_mean 0.18366 rad_mean 1.3346 (3) wrfout_md5set f68b1ba9ee3e
+RESULT coast           V3    r1 steps  147 mean 0.20428 ord_median 0.18057 ord_mean 0.18083 rad_mean 1.3303 (3) wrfout_md5set f68b1ba9ee3e
+RESULT coast           V3    r2 steps  147 mean 0.20421 ord_median 0.18052 ord_mean 0.18076 rad_mean 1.3299 (3) wrfout_md5set f68b1ba9ee3e
+RESULT conus           base  r1 steps  147 mean 0.32034 ord_median 0.20774 ord_mean 0.20452 rad_mean 1.5141 (13) wrfout_md5set f2b053fee22b
+RESULT conus           V3    r1 steps  147 mean 0.31841 ord_median 0.20513 ord_mean 0.20241 rad_mean 1.5141 (13) wrfout_md5set f2b053fee22b
+RESULT conus           V3    r2 steps  147 mean 0.31872 ord_median 0.20532 ord_mean 0.20272 rad_mean 1.5144 (13) wrfout_md5set f2b053fee22b
+RESULT conus           base  r2 steps  147 mean 0.31975 ord_median 0.20842 ord_mean 0.20435 rad_mean 1.5092 (13) wrfout_md5set f2b053fee22b

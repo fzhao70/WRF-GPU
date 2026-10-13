@@ -1,0 +1,22 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+NODES: deg0020.hsn.de.hpc.ucar.edu   binary 54f923a7ad926a31  mpiexec /opt/cray/pals/default/bin/mpiexec  POOL=100
+ run_hours                           = 168,
+ start_day                           = 15,   01,   01, 01,
+ history_interval                    = 60,  360,   360, 360,
+ frames_per_outfile                  = 4, 1, 1, 1,
+ restart                             = .false.,
+ use_adaptive_time_step              = .true.
+ nproc_x                             = 2,
+ nproc_y                             = 2,
+ nio_tasks_per_group = 0,
+10.14.64.3@tcp:10.14.64.4@tcp:/desc1  200T   39T  162T  20% /glade/derecho/scratch
+WRF exit 0   wall 1320 s
+SUCCESS
+steps 15120, mean 0.08602 s/step
+wrfout files: 43
+IDENTITY vs /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run: 43/43 byte-identical (reference has 43)
+identical: wrfout/wrfrst deleted
+JOB END: Mon Oct 12 09:21:46 PM MDT 2026

@@ -1,0 +1,75 @@
+nodes: deg0058.hsn.de.hpc.ucar.edu deg0060.hsn.de.hpc.ucar.edu   Mon Oct 12 05:19:51 PM MDT 2026
+wrf.exe: OK
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+0, NVIDIA A100-SXM4-40GB, GPU-e2abadda-968c-ccf5-82df-9600307fbe03
+1, NVIDIA A100-SXM4-40GB, GPU-795ccc97-fcfb-154b-aa7c-6a22efe5d80e
+2, NVIDIA A100-SXM4-40GB, GPU-d18420be-c7ea-3212-53bb-4500fb4ff963
+3, NVIDIA A100-SXM4-40GB, GPU-9b61e537-c063-aaca-fbcd-5739222a423d
+wrf_quilt_setup: 2 I/O server(s), one per node; 10 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,8,4,5,6,7,9
+ run_days                            = 0,
+ run_hours                           = 8,
+ end_day                             = 01,
+ end_hour                            = 08,
+ history_interval                    = 480,
+ frames_per_outfile                  = 1,
+ restart                             = .false.,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ nio_tasks_per_group = 2,
+ARM A1_4x2 4x2 start Mon Oct 12 05:19:55 PM MDT 2026
+  rc=0  wall 289 s
+  steps 773
+a96e4ecad0bc463162c8417c387fba03  wrfout_d01_2030-08-01_00_00_00
+5ca290d119be1cfb7c864e4d2f070635  wrfout_d01_2030-08-01_08_00_00
+wrf_quilt_setup: 2 I/O server(s), one per node; 10 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,8,4,5,6,7,9
+ run_days                            = 0,
+ run_hours                           = 8,
+ end_day                             = 01,
+ end_hour                            = 08,
+ history_interval                    = 480,
+ frames_per_outfile                  = 1,
+ restart                             = .false.,
+ nproc_x                             = 2,
+ nproc_y                             = 4,
+ nio_tasks_per_group = 2,
+ARM B1_2x4 2x4 start Mon Oct 12 05:25:03 PM MDT 2026
+  rc=0  wall 291 s
+  steps 776
+a83ddc61a9d0368013140666f68e97eb  wrfout_d01_2030-08-01_00_00_00
+04d4f36f88822943875f860a11180f6f  wrfout_d01_2030-08-01_08_00_00
+wrf_quilt_setup: 2 I/O server(s), one per node; 10 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,8,4,5,6,7,9
+ run_days                            = 0,
+ run_hours                           = 8,
+ end_day                             = 01,
+ end_hour                            = 08,
+ history_interval                    = 480,
+ frames_per_outfile                  = 1,
+ restart                             = .false.,
+ nproc_x                             = 2,
+ nproc_y                             = 4,
+ nio_tasks_per_group = 2,
+ARM B2_2x4 2x4 start Mon Oct 12 05:30:13 PM MDT 2026
+  rc=0  wall 291 s
+  steps 776
+a83ddc61a9d0368013140666f68e97eb  wrfout_d01_2030-08-01_00_00_00
+04d4f36f88822943875f860a11180f6f  wrfout_d01_2030-08-01_08_00_00
+wrf_quilt_setup: 2 I/O server(s), one per node; 10 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,8,4,5,6,7,9
+ run_days                            = 0,
+ run_hours                           = 8,
+ end_day                             = 01,
+ end_hour                            = 08,
+ history_interval                    = 480,
+ frames_per_outfile                  = 1,
+ restart                             = .false.,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ nio_tasks_per_group = 2,
+ARM A2_4x2 4x2 start Mon Oct 12 05:35:23 PM MDT 2026
+  rc=0  wall 277 s
+  steps 773
+a96e4ecad0bc463162c8417c387fba03  wrfout_d01_2030-08-01_00_00_00
+5ca290d119be1cfb7c864e4d2f070635  wrfout_d01_2030-08-01_08_00_00
+JOB END Mon Oct 12 05:40:18 PM MDT 2026

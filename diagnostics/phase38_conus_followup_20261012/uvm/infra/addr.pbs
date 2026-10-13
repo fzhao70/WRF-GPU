@@ -1,0 +1,17 @@
+#!/bin/bash
+#PBS -N uvm_addr
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=2:mem=30GB
+#PBS -l walltime=00:20:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm/logs/addr.pbs.log
+# addr_groups.py: fault-address spans per key in the first radiation interval of rank 0 (CONUS, ocean), trace 7803208.
+U=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+mkdir -p $U/analysis/addr
+for c in conus ocean; do
+  $PY -I $U/infra/addr_groups.py $U/runs/7803208/$c/traces/rank0.sqlite $U/bin/wrf.exe 0 > $U/analysis/addr/${c}_rank0_rad0.txt 2>&1
+done
+echo "ADDR END $(date)"

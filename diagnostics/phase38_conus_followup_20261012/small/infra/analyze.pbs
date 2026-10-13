@@ -1,0 +1,20 @@
+#!/bin/bash
+#PBS -N small_uvm_anal
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=4:mem=60GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+# Phase 38 small: copy of uvm/infra/analyze.pbs; uvm_cpuf.py on one small/infra/prof_uvm.pbs run (RUN=<job id>), exe = $BINDIR/wrf.exe.
+set -uo pipefail
+S=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small
+BINDIR=${BINDIR:-$S/tracks/S1/bin}
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+d=$S/uvm_runs/${RUN:?set RUN}
+for c in ocean conus; do
+    $PY -I $S/infra/uvm_cpuf.py --pass-dir $d/$c --exe $BINDIR/wrf.exe --label $c --rsl $d/$c/timing_main.txt \
+        --out $d/$c/uvm > /dev/null 2> $d/$c/uvm.err &
+done
+wait
+echo "ANALYZE END $RUN $(date)"

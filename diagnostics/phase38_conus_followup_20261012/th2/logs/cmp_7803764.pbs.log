@@ -1,0 +1,10 @@
+=== ocean base_r1 vs T1_r1
+DIFF wrfout_d01_2020-07-15_00_00_00 TH2          frame 1 n_diff 1664 of 998001 max_ulp 1 n_ulp1 1664
+FILE wrfout_d01_2020-07-15_00_00_00 identical_vars 278 differing_vars 1
+=== coast base_r1 vs T1_r1
+DIFF wrfout_d01_2020-07-15_00_00_00 TH2          frame 1 n_diff 831 of 998001 max_ulp 2 n_ulp1 827
+FILE wrfout_d01_2020-07-15_00_00_00 identical_vars 278 differing_vars 1
+=== conus base_r1 vs T1_r1
+DIFF wrfout_d01_2030-08-01_00_00_00 TH2          frame 1 n_diff 2825 of 902071 max_ulp 2 n_ulp1 2445
+DIFF wrfout_d01_2030-08-01_00_00_00 TH2          frame 2 n_diff 2657 of 902071 max_ulp 2 n_ulp1 2329
+FILE wrfout_d01_2030-08-01_00_00_00 identical_vars 280 differing_vars 1

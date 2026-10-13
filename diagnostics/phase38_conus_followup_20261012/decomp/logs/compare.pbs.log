@@ -1,0 +1,8 @@
+==> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/compare_A1_B1_00_00_00.txt <==
+global attributes that differ: ['NTASKS_X', 'NTASKS_Y']
+SUMMARY /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/A1_4x2/wrfout_d01_2030-08-01_00_00_00 vs /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/B1_2x4/wrfout_d01_2030-08-01_00_00_00: 0 of 281 variables differ
+
+==> /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/compare_A1_B1_08_00_00.txt <==
+DIFF ZSNSO 243 6314497 0.034428052604198456 2.0780599117279053
+global attributes that differ: ['DT', 'NTASKS_X', 'NTASKS_Y']
+SUMMARY /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/A1_4x2/wrfout_d01_2030-08-01_08_00_00 vs /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/runs/7803201/B1_2x4/wrfout_d01_2030-08-01_08_00_00: 137 of 281 variables differ

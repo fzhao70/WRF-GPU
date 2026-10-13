@@ -1,0 +1,18 @@
+#!/bin/bash
+#PBS -N th2_cmp
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:00:00
+#PBS -j oe
+# Field comparison of kept wrfout sets of one ab.pbs run: base_r1 vs T1_r1 per case (infra/cmp_wrfout.py).
+#   qsub -v RUN=<ab job id> -o logs/cmp_<id>.pbs.log infra/cmp.pbs
+set -uo pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/th2
+: "${RUN:?}"; R=$W/runs/$RUN
+for cs in ocean coast conus; do
+  [[ -d $R/${cs}_base_r1/out && -d $R/${cs}_T1_r1/out ]] || continue
+  echo "=== $cs base_r1 vs T1_r1"
+  /glade/u/apps/opt/conda/envs/npl-2025b/bin/python -I $W/infra/cmp_wrfout.py $R/${cs}_base_r1/out $R/${cs}_T1_r1/out | tee $R/cmp_${cs}_base_T1.txt
+done

@@ -1,0 +1,1 @@
+negtest_small_S1_ocean | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/gates/7804213/ocean_base | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/gates/7804213/ocean_s1 | wrfout

@@ -1,0 +1,80 @@
+nodes: deg0079.hsn.de.hpc.ucar.edu deg0081.hsn.de.hpc.ucar.edu   Mon Oct 12 05:20:26 PM MDT 2026
+wrf.exe: OK
+ run_days                            = 0,
+ run_hours                           = 0,
+ run_minutes                         = 12,
+ history_interval                    = 8,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 120,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ e_we = 1000,
+ e_sn = 1000,
+ e_vert                              = 60,    60,   60,  60,
+ mp_physics                          = 6,    51,    51,  51,
+ radt                                = 5,    9,    3,  3,
+ nio_tasks_per_group = 0,
+binary 54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4  wrf.exe
+PASS ocean WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=0 Mon Oct 12 05:20:29 PM MDT 2026
+  rc=0  wall 140 s
+  steps 90
+Timing for Writing wrfout_d01_2020-07-15_00_00_00 for domain        1:   12.46397 elapsed seconds
+Timing for Writing wrf3d_d01_2020-07-15_00_00_00 for domain        1:    0.00002 elapsed seconds
+Timing for Writing wrf5min_d01_2020-07-15_00_00_00 for domain        1:    0.00001 elapsed seconds
+Timing for Writing wrf2d_d01_2020-07-15_00_00_00 for domain        1:    0.00001 elapsed seconds
+Timing for Writing wrf5min_d01_2020-07-15_00_05_00 for domain        1:    0.00002 elapsed seconds
+Timing for Writing wrfout_d01_2020-07-15_00_08_00 for domain        1:   12.63827 elapsed seconds
+Timing for Writing wrf5min_d01_2020-07-15_00_10_00 for domain        1:    0.00002 elapsed seconds
+-rw-rw-r-- 1 fzhao ncar 24883416 Oct 12 17:22 traces/rank0.nsys-rep
+-rw-r--r-- 1 fzhao ncar 66449408 Oct 12 17:22 traces/rank0.sqlite
+-rw-rw-r-- 1 fzhao ncar 27390153 Oct 12 17:22 traces/rank1.nsys-rep
+-rw-r--r-- 1 fzhao ncar 74305536 Oct 12 17:22 traces/rank1.sqlite
+-rw-rw-r-- 1 fzhao ncar 27703664 Oct 12 17:22 traces/rank2.nsys-rep
+-rw-r--r-- 1 fzhao ncar 74985472 Oct 12 17:22 traces/rank2.sqlite
+-rw-rw-r-- 1 fzhao ncar 24995387 Oct 12 17:22 traces/rank3.nsys-rep
+-rw-r--r-- 1 fzhao ncar 66351104 Oct 12 17:22 traces/rank3.sqlite
+-rw-rw-r-- 1 fzhao ncar 24819470 Oct 12 17:22 traces/rank4.nsys-rep
+-rw-r--r-- 1 fzhao ncar 66043904 Oct 12 17:22 traces/rank4.sqlite
+-rw-rw-r-- 1 fzhao ncar 27406554 Oct 12 17:22 traces/rank5.nsys-rep
+-rw-r--r-- 1 fzhao ncar 74141696 Oct 12 17:22 traces/rank5.sqlite
+-rw-rw-r-- 1 fzhao ncar 27152499 Oct 12 17:22 traces/rank6.nsys-rep
+-rw-r--r-- 1 fzhao ncar 72945664 Oct 12 17:22 traces/rank6.sqlite
+-rw-rw-r-- 1 fzhao ncar 24828083 Oct 12 17:22 traces/rank7.nsys-rep
+-rw-r--r-- 1 fzhao ncar 65785856 Oct 12 17:22 traces/rank7.sqlite
+ run_days                            = 0,
+ run_hours                           = 7,
+ run_minutes                         = 0,
+ history_interval                    = 390,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 36,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ e_we                                = 1130,
+ e_sn                                = 800,
+ e_vert                              = 51,
+ mp_physics                          = 8,
+ radt                                = 9,
+ nio_tasks_per_group = 0,
+binary 54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4  wrf.exe
+PASS conus WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=215 Mon Oct 12 05:23:00 PM MDT 2026
+  rc=0  wall 280 s
+  steps 652
+Timing for Writing wrfout_d01_2030-08-01_00_00_00 for domain        1:    8.05665 elapsed seconds
+Timing for Writing wrfout_d01_2030-08-01_06_30_00 for domain        1:   10.33711 elapsed seconds
+-rw-rw-r-- 1 fzhao ncar 24979343 Oct 12 17:27 traces/rank0.nsys-rep
+-rw-r--r-- 1 fzhao ncar 62054400 Oct 12 17:27 traces/rank0.sqlite
+-rw-rw-r-- 1 fzhao ncar 27101944 Oct 12 17:27 traces/rank1.nsys-rep
+-rw-r--r-- 1 fzhao ncar 68345856 Oct 12 17:27 traces/rank1.sqlite
+-rw-rw-r-- 1 fzhao ncar 27341521 Oct 12 17:27 traces/rank2.nsys-rep
+-rw-r--r-- 1 fzhao ncar 68931584 Oct 12 17:27 traces/rank2.sqlite
+-rw-rw-r-- 1 fzhao ncar 25018052 Oct 12 17:27 traces/rank3.nsys-rep
+-rw-r--r-- 1 fzhao ncar 62304256 Oct 12 17:27 traces/rank3.sqlite
+-rw-rw-r-- 1 fzhao ncar 24901345 Oct 12 17:27 traces/rank4.nsys-rep
+-rw-r--r-- 1 fzhao ncar 62005248 Oct 12 17:27 traces/rank4.sqlite
+-rw-rw-r-- 1 fzhao ncar 26691253 Oct 12 17:27 traces/rank5.nsys-rep
+-rw-r--r-- 1 fzhao ncar 67145728 Oct 12 17:27 traces/rank5.sqlite
+-rw-rw-r-- 1 fzhao ncar 26796218 Oct 12 17:27 traces/rank6.nsys-rep
+-rw-r--r-- 1 fzhao ncar 67440640 Oct 12 17:27 traces/rank6.sqlite
+-rw-rw-r-- 1 fzhao ncar 24975912 Oct 12 17:27 traces/rank7.nsys-rep
+-rw-r--r-- 1 fzhao ncar 62017536 Oct 12 17:27 traces/rank7.sqlite
+JOB END Mon Oct 12 05:27:47 PM MDT 2026

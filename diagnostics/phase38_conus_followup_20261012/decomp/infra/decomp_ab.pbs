@@ -1,0 +1,68 @@
+#!/bin/bash
+#PBS -N conus_decomp
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l walltime=01:15:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/logs/decomp_ab.pbs.log
+# Phase 38 decomposition A/B: CONUS EC-Earth3 2030 6 km (1130x800x51) on 8 A100 (2 nodes), production binary
+# 54f923a7 (copied into ../bin). Arms 4x2 (A, current) and 2x4 (B), palindrome order A B B A on the same nodes.
+# Launch/env = real_case_ecearth3_2030_6km_30d_derecho_8a100/run_a100.pbs (one quilt server per node via
+# wrf_quilt_setup, gpu_bind_pbs.sh, wrf_mpiexec). Namelist = that case's namelist.input with: 8 h run from
+# 2030-08-01_00, history at 0 h and 8 h only (one frame per file), restart off, nproc_x/nproc_y per arm.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=$ROOT/diagnostics/phase38_conus_followup_20261012/decomp
+CASE=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100
+EXPECT_SHA=54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4
+NGPU=4; RANKS=8
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+J=${PBS_JOBID%%.*}
+R=$W/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
+( cd "$W/bin" && sha256sum -c SHA256SUMS ) || exit 1
+[[ $(sha256sum "$W/bin/wrf.exe" | cut -d' ' -f1) == "$EXPECT_SHA" ]] || { echo 'binary sha mismatch'; exit 1; }
+source "$W/infra/environment.sh"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA
+export WRF_NGPU=$NGPU
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+nvidia-smi --query-gpu=index,name,uuid --format=csv,noheader
+
+arm () {   # LABEL NPX NPY
+    local label=$1 npx=$2 npy=$3 d=$R/$1 f
+    mkdir -p "$d"; cd "$d" || return 1
+    for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+    sed -e "s/^ run_days .*/ run_days                            = 0,/" \
+        -e "s/^ run_hours .*/ run_hours                           = 8,/" \
+        -e "s/^ end_day .*/ end_day                             = 01,/" \
+        -e "s/^ end_hour .*/ end_hour                            = 08,/" \
+        -e "s/^ history_interval .*/ history_interval                    = 480,/" \
+        -e "s/^ frames_per_outfile .*/ frames_per_outfile                  = 1,/" \
+        -e "s/^ restart  .*/ restart                             = .false.,/" \
+        -e "s/^ nproc_x .*/ nproc_x                             = $npx,/" \
+        -e "s/^ nproc_y .*/ nproc_y                             = $npy,/" \
+        "$W/infra/namelist.input" > namelist.input
+    cp "$W/bin/wrf.exe" wrf.exe
+    [[ $(sha256sum wrf.exe | cut -d' ' -f1) == "$EXPECT_SHA" ]] || { echo 'BINARY MISMATCH'; return 1; }
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    wrf_quilt_setup $RANKS $NGPU namelist.input || return 1
+    grep -E '^ (run_days|run_hours|end_day|end_hour|history_interval|frames_per_outfile|restart|nproc_x|nproc_y|nio_tasks_per_group) ' namelist.input
+    echo "ARM $label ${npx}x${npy} start $(date)"
+    local t0=$(date +%s)
+    wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE "$W/infra/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    local rc=$?
+    echo "  rc=$rc  wall $(( $(date +%s) - t0 )) s"
+    grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $label"; tail -30 rsl.error.0000; }
+    grep 'Timing for main' rsl.error.0000 > timing_main.txt
+    echo "  steps $(wc -l < timing_main.txt)"
+    md5sum wrfout_d01_* | tee wrfout.md5
+    rm -rf tmp
+}
+arm A1_4x2 4 2
+arm B1_2x4 2 4
+arm B2_2x4 2 4
+arm A2_4x2 4 2
+echo "JOB END $(date)"

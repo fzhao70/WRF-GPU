@@ -1,0 +1,52 @@
+label,type,key,faults_per_step_mean,faults_per_step_max,idle_ms_per_step_nompi,idle_ms_per_step_mpi,faults_r0,faults_r1
+ocean_6432b880,ordinary,module_surface_driver_surface_driver_ | build/WRFV4.8.0/phys/module_surface_driver.f90:3771,18.0,18.0,2.202549280487805,0.0,18.0,18.0
+ocean_6432b880,ordinary,libnvc.so:__c_mcopy4_avx2 [next launch f_pack_fused_int_27_gpu],7.0,7.0,0.7696335836720866,0.0,7.0,7.0
+ocean_6432b880,ordinary,libnvc.so:__c_mset16_avx [next launch f_pack_fused_int_27_gpu],5.841463414634147,5.878048780487805,0.6900375626693769,0.0,5.8,5.88
+ocean_6432b880,ordinary,libnvc.so:__c_mcopy4_avx2 [next launch module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu],4.951219512195122,4.951219512195122,1.0926829268292683e-05,0.0,4.95,4.95
+ocean_6432b880,ordinary,libnvc.so:__c_mset4_avx [next launch module_diffusion_em_compute_diff_metrics_7940_gpu],4.5,6.560975609756097,0.0016893658536585364,0.0,6.56,2.44
+ocean_6432b880,ordinary,noahmpdrivermainmod_noahmpdriverprepareocean_ | build/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176,3.5,6.0,0.9662839024390244,0.0,1.0,6.0
+ocean_6432b880,ordinary,solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:1131,3.0,3.0,0.0,0.0,3.0,3.0
+ocean_6432b880,ordinary,module_big_step_utilities_em_phy_prep_part2_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:5265,1.975609756097561,1.975609756097561,0.16839623170731707,0.0,1.98,1.98
+ocean_6432b880,ordinary,module_big_step_utilities_em_phy_prep_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:4978,1.7317073170731707,1.975609756097561,0.11304221951219512,0.0,1.49,1.98
+ocean_6432b880,ordinary,module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4417,1.5365853658536586,1.5365853658536586,0.0,0.0,1.54,1.54
+ocean_6432b880,ordinary,module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4418,1.5365853658536586,1.5365853658536586,2.5365853658536585e-05,0.0,1.54,1.54
+ocean_6432b880,ordinary,module_bc_em_lbc_fcx_gcx_ | build/WRFV4.8.0/share/../dyn_em/module_bc_em.f90:1373,1.0,1.0,0.42703873577235774,0.0,1.0,1.0
+ocean_6432b880,ordinary,module_diffusion_em_cal_deform_and_div_ | build/WRFV4.8.0/dyn_em/module_diffusion_em.f90:171,1.0,1.0,0.12387814634146341,0.0,1.0,1.0
+ocean_6432b880,ordinary,module_advect_em_advect_u_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:1358,1.0,1.0,0.0,0.0,1.0,1.0
+ocean_6432b880,ordinary,module_advect_em_advect_u_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:1359,1.0,1.0,0.0,0.0,1.0,1.0
+ocean_6432b880,ordinary,libnvf.so:pgf90_trima [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu],0.6463414634146342,1.2926829268292683,0.22065404471544717,0.0,1.29,0.0
+ocean_6432b880,ordinary,libmpi_nvidia.so.12.0.0:_cray_mpi_memcpy_rome [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu],0.43902439024390244,0.8780487804878049,0.18495092682926828,0.0,0.0,0.88
+ocean_6432b880,ordinary,solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:4553,0.3170731707317073,0.43902439024390244,0.004381646341463414,0.0,0.2,0.44
+ocean_6432b880,ordinary,libnvf.so:pgf90_trima [next launch module_radiation_driver_radiation_driver_3077_gpu],0.20731707317073172,0.21951219512195122,0.02740057926829268,0.0,0.2,0.22
+ocean_6432b880,ordinary,module_first_rk_step_part1_first_rk_step_part1_ | build/WRFV4.8.0/dyn_em/module_first_rk_step_part1.f90:240,0.10975609756097561,0.21951219512195122,0.012034701219512195,0.0,0.0,0.22
+ocean_6432b880,ordinary,module_big_step_utilities_em_w_damp_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:2771,0.04878048780487805,0.04878048780487805,0.0,0.0,0.05,0.05
+ocean_6432b880,radiation,module_surface_driver_surface_driver_ | build/WRFV4.8.0/phys/module_surface_driver.f90:3771,18.0,18.0,2.041055,0.0,18.0,18.0
+ocean_6432b880,radiation,module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13351,16.0,16.0,1.8265657416666667,0.0,16.0,16.0
+ocean_6432b880,radiation,module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13352,15.0,15.0,1.7105658666666668,0.0,15.0,15.0
+ocean_6432b880,radiation,module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13355,15.0,15.0,1.7105658666666668,0.0,15.0,15.0
+ocean_6432b880,radiation,rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11943,8.0,8.0,0.7266501666666667,0.0,8.0,8.0
+ocean_6432b880,radiation,rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11944,8.0,8.0,0.7266501666666667,0.0,8.0,8.0
+ocean_6432b880,radiation,rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11945,8.0,8.0,0.7266501666666667,0.0,8.0,8.0
+ocean_6432b880,radiation,module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13361,7.0,7.0,0.7894835124999999,0.0,7.0,7.0
+ocean_6432b880,radiation,libnvc.so:__c_mcopy4_avx2 [next launch f_pack_fused_int_27_gpu],7.0,7.0,0.6696973888888889,0.0,7.0,7.0
+ocean_6432b880,radiation,libnvc.so:__c_mset16_avx [next launch f_pack_fused_int_27_gpu],6.0,6.0,0.7662861111111112,0.0,6.0,6.0
+ocean_6432b880,radiation,libnvc.so:__c_mcopy4_avx2 [next launch module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu],5.0,5.0,0.0,0.0,5.0,5.0
+ocean_6432b880,radiation,module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13339,5.0,5.0,0.5368620124999999,0.0,5.0,5.0
+ocean_6432b880,radiation,noahmpdrivermainmod_noahmpdriverprepareocean_ | build/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176,3.5,6.0,1.4909115,0.0,1.0,6.0
+ocean_6432b880,radiation,solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:1131,3.0,3.0,0.0,0.0,3.0,3.0
+ocean_6432b880,radiation,mcica_subcol_gen_sw_generate_stochastic_clouds_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:2132,3.0,3.0,0.28334933333333334,0.0,3.0,3.0
+ocean_6432b880,radiation,module_big_step_utilities_em_phy_prep_part2_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:5265,2.0,2.0,0.1927515,0.0,2.0,2.0
+ocean_6432b880,radiation,libnvf.so:pgf90_trima [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu],2.0,2.0,3.7058963333333335,0.0,2.0,2.0
+ocean_6432b880,radiation,libnvc.so:__c_mset16_avx [next launch mcica_subcol_gen_lw_generate_stochastic_clouds_2712_gpu],2.0,2.0,0.5004475,0.0,2.0,2.0
+ocean_6432b880,radiation,libnvc.so:__c_mset4_avx [next launch mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu],2.0,2.0,0.18635733333333335,0.0,2.0,2.0
+ocean_6432b880,radiation,libnvc.so:__c_mset4_avx [next launch module_diffusion_em_compute_diff_metrics_7940_gpu],2.0,2.0,0.0,0.0,2.0,2.0
+ocean_6432b880,radiation,module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4417,1.0,1.0,0.0,0.0,1.0,1.0
+ocean_6432b880,radiation,module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4418,1.0,1.0,0.0,0.0,1.0,1.0
+ocean_6432b880,radiation,module_bc_em_lbc_fcx_gcx_ | build/WRFV4.8.0/share/../dyn_em/module_bc_em.f90:1373,1.0,1.0,1.8529481666666667,0.0,1.0,1.0
+ocean_6432b880,radiation,module_big_step_utilities_em_phy_prep_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:4978,1.0,1.0,0.0,0.0,1.0,1.0
+ocean_6432b880,radiation,module_radiation_driver_calc_coszen_ | build/WRFV4.8.0/phys/module_radiation_driver.f90:3418,1.0,1.0,0.45363716666666665,0.0,1.0,1.0
+ocean_6432b880,radiation,module_radiation_driver_calc_coszen_ | build/WRFV4.8.0/phys/module_radiation_driver.f90:3420,1.0,1.0,0.45363716666666665,0.0,1.0,1.0
+ocean_6432b880,radiation,module_radiation_driver_calc_coszen_ | build/WRFV4.8.0/phys/module_radiation_driver.f90:3423,1.0,1.0,0.45363716666666665,0.0,1.0,1.0
+ocean_6432b880,radiation,mcica_subcol_gen_lw_generate_stochastic_clouds_ | build/WRFV4.8.0/phys/module_ra_rrtmg_lw.f90:2702,1.0,1.0,0.35672000000000004,0.0,1.0,1.0
+ocean_6432b880,radiation,libnvc.so:__c_mset16_avx [next launch mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu],1.0,1.0,0.08936533333333334,0.0,1.0,1.0
+ocean_6432b880,radiation,module_diffusion_em_cal_deform_and_div_ | build/WRFV4.8.0/dyn_em/module_diffusion_em.f90:171,1.0,1.0,0.13663950000000002,0.0,1.0,1.0

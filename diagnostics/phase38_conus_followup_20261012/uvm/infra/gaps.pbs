@@ -1,0 +1,21 @@
+#!/bin/bash
+#PBS -N uvm_gaps
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=4:mem=60GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm/logs/gaps.pbs.log
+# gaps_by_type.py on the reference trace 7802786 (no fault tracing) and on the fault trace 7803208.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+U=$ROOT/diagnostics/phase38_conus_followup_20261012/uvm
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+mkdir -p $U/analysis/gaps
+$PY -I $U/infra/gaps_by_type.py conus_7802786 $ROOT/paper/figures/compute/prof_runs/7802786/conus > $U/analysis/gaps/conus_7802786.csv 2>&1 &
+$PY -I $U/infra/gaps_by_type.py ocean_7802786 $ROOT/paper/figures/compute/prof_runs/7802786/ocean > $U/analysis/gaps/ocean_7802786.csv 2>&1 &
+$PY -I $U/infra/gaps_by_type.py conus_7803208 $U/runs/7803208/conus > $U/analysis/gaps/conus_7803208.csv 2>&1 &
+$PY -I $U/infra/gaps_by_type.py ocean_7803208 $U/runs/7803208/ocean > $U/analysis/gaps/ocean_7803208.csv 2>&1 &
+wait
+echo "GAPS END $(date)"

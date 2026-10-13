@@ -2731,6 +2731,7 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
    integer :: total
    REAL :: msfuxt , msfxffl
    REAL :: max_cfl_diag        ! separate accumulator for the serial diagnostic pass (GPU path)
+   REAL :: vcfl_red, hcfl_red  ! S1: local reduction targets; the dummies alias managed solve_em storage
    
    REAL    :: w_damp_on
    REAL    :: w_crit_cfl    = 2.0
@@ -2837,8 +2838,14 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 ! point with vert_cfl > 2) are NOT computed here: they are inherently serial and are only
 ! ever printed when some1 > 0, i.e. when the run is already near blow-up.  The original host
 ! loop is re-run below in that case, so the emitted diagnostics are unchanged.
+! S1 (phase 38 small): reduce into LOCAL scalars.  Reducing straight into the dummies made the device
+! write the results into solve_em's managed max_vert_cfl_tmp/max_horiz_cfl_tmp, which solve_em
+! (CFL max) and the next w_damp call (zeroing) then read/wrote on the host: 3-5 CPU faults/step.
+! max is exact and order-independent and both start from 0., so the values are unchanged.
+   vcfl_red = 0.
+   hcfl_red = 0.
 !$acc parallel loop collapse(3) private(vert_cfl,horiz_cfl,msfuxt) &
-!$acc          reduction(max:max_vert_cfl,max_horiz_cfl) reduction(+:some1) async(1)
+!$acc          reduction(max:vcfl_red,hcfl_red) reduction(+:some1) async(1)
    DO j = jts,jtf
      DO k = 2,kde-1
        DO i = its,itf
@@ -2851,12 +2858,12 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
             msfuxt = msfux(i,j)
          ENDIF
 
-         max_vert_cfl = MAX( max_vert_cfl, vert_cfl )
+         vcfl_red = MAX( vcfl_red, vert_cfl )
 
          horiz_cfl = max( abs(u(i,k,j) * rdx * msfuxt     * dt),    &
                           abs(v(i,k,j) * rdy * msfvy(i,j) * dt) )
 
-         max_horiz_cfl = MAX( max_horiz_cfl, horiz_cfl )
+         hcfl_red = MAX( hcfl_red, horiz_cfl )
 
          IF (vert_cfl .gt. 2.) some1 = some1 + 1
 
@@ -2870,6 +2877,8 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
      ENDDO
    ENDDO
    !$acc wait(1)
+   max_vert_cfl  = vcfl_red
+   max_horiz_cfl = hcfl_red
 
 ! Serial diagnostic pass -- only when the run is already in trouble.  Recovers maxi/maxj/maxk/
 ! maxdub/maxdeta and emits the identical per-point wrf_debug messages.  Deliberately does NOT
@@ -5138,7 +5147,7 @@ END SUBROUTINE pole_point_bc
 
    REAL, DIMENSION( kms:kme ) ,            INTENT(IN   ) ::     c1h, c2h, c1f, c2f
 
-   REAL, DIMENSION( kms:kme ) :: c1, c2
+!  REAL, DIMENSION( kms:kme ) :: c1, c2   ! S1: unused (kernels use c1h/c2h)
    INTEGER :: i_start, i_end, j_start, j_end, k_start, k_end, i_startu, j_startv
    INTEGER :: i, j, k
    REAL    :: w1, w2, z0, z1, z2
@@ -5154,8 +5163,8 @@ END SUBROUTINE pole_point_bc
 !
 !</DESCRIPTION>
 
-    c1 = c1h
-    c2 = c2h
+!   c1 = c1h   ! S1: removed; kernels read c1h/c2h directly (host read of managed c1h faulted)
+!   c2 = c2h   ! S1: removed
 !  set up loop bounds for this grid's boundary conditions
 
     i_start = its
@@ -5308,7 +5317,7 @@ END SUBROUTINE pole_point_bc
        do n = PARAM_FIRST_SCALAR,n_moist
               qtot = qtot + moist(i,k,j,n)
        enddo
-       p_hyd_w(i,k,j) = p_hyd_w(i,k+1,j) - (1.+qtot)*(c1(k)*MUT(i,j)+c2(k))*dnw(k)
+       p_hyd_w(i,k,j) = p_hyd_w(i,k+1,j) - (1.+qtot)*(c1h(k)*MUT(i,j)+c2h(k))*dnw(k)
 !      p_hyd_w(i,k,j) = p_hyd_w(i,k+1,j)+1./alt(i,k,j)*(1.+moist(i,k,j,P_QV))*g*dz8w(i,k,j)
     enddo
     enddo
@@ -5416,7 +5425,7 @@ END SUBROUTINE phy_prep
 
    REAL, DIMENSION( kms:kme ) ,            INTENT(IN   ) ::     c1h, c2h, c1f, c2f
 
-   REAL, DIMENSION( kms:kme ) :: c1, c2
+!  REAL, DIMENSION( kms:kme ) :: c1, c2   ! S1: unused (kernels use c1h/c2h)
 
    INTEGER :: i_start, i_end, j_start, j_end, k_start, k_end, i_startu, j_startv
    INTEGER :: i, j, k
@@ -5441,8 +5450,8 @@ END SUBROUTINE phy_prep
     k_start = kts
     k_end = min( kte, kde-1 )
 
-    c1 = c1h
-    c2 = c2h
+!   c1 = c1h   ! S1: removed; kernels read c1h/c2h directly (host read of managed c1h faulted)
+!   c2 = c2h   ! S1: removed
 
 ! decouple all physics tendencies
 
@@ -5452,7 +5461,7 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
-         RTHRATEN(I,K,J)=RTHRATEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+         RTHRATEN(I,K,J)=RTHRATEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
       ENDDO
       ENDDO
       ENDDO
@@ -5465,9 +5474,9 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
-         RUCUTEN(I,K,J) =RUCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RVCUTEN(I,K,J) =RVCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RTHCUTEN(I,K,J)=RTHCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+         RUCUTEN(I,K,J) =RUCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RVCUTEN(I,K,J) =RVCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RTHCUTEN(I,K,J)=RTHCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
       ENDDO
       ENDDO
       ENDDO
@@ -5477,7 +5486,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQVCUTEN(I,K,J)=RQVCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQVCUTEN(I,K,J)=RQVCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5488,7 +5497,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQCCUTEN(I,K,J)=RQCCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQCCUTEN(I,K,J)=RQCCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5499,7 +5508,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQRCUTEN(I,K,J)=RQRCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQRCUTEN(I,K,J)=RQRCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5510,7 +5519,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQICUTEN(I,K,J)=RQICUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQICUTEN(I,K,J)=RQICUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5521,7 +5530,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQSCUTEN(I,K,J)=RQSCUTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQSCUTEN(I,K,J)=RQSCUTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5536,9 +5545,9 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
-         RUSHTEN(I,K,J) =RUSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RVSHTEN(I,K,J) =RVSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RTHSHTEN(I,K,J)=RTHSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+         RUSHTEN(I,K,J) =RUSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RVSHTEN(I,K,J) =RVSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RTHSHTEN(I,K,J)=RTHSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
       ENDDO
       ENDDO
       ENDDO
@@ -5547,7 +5556,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQVSHTEN(I,K,J)=RQVSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQVSHTEN(I,K,J)=RQVSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5557,7 +5566,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQCSHTEN(I,K,J)=RQCSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQCSHTEN(I,K,J)=RQCSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5567,7 +5576,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQRSHTEN(I,K,J)=RQRSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQRSHTEN(I,K,J)=RQRSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5577,7 +5586,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQISHTEN(I,K,J)=RQISHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQISHTEN(I,K,J)=RQISHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5587,7 +5596,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQSSHTEN(I,K,J)=RQSSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQSSHTEN(I,K,J)=RQSSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5597,7 +5606,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQGSHTEN(I,K,J)=RQGSHTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQGSHTEN(I,K,J)=RQGSHTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5611,9 +5620,9 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
-         RUBLTEN(I,K,J) =RUBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RVBLTEN(I,K,J) =RVBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
-         RTHBLTEN(I,K,J)=RTHBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+         RUBLTEN(I,K,J) =RUBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RVBLTEN(I,K,J) =RVBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
+         RTHBLTEN(I,K,J)=RTHBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
       ENDDO
       ENDDO
       ENDDO
@@ -5623,7 +5632,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQVBLTEN(I,K,J)=RQVBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQVBLTEN(I,K,J)=RQVBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5634,7 +5643,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-           RQCBLTEN(I,K,J)=RQCBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+           RQCBLTEN(I,K,J)=RQCBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5645,7 +5654,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQIBLTEN(I,K,J)=RQIBLTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQIBLTEN(I,K,J)=RQIBLTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO
@@ -5669,7 +5678,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
             DO I=i_start,i_end
-               RQVFTEN(I,K,J)=RQVFTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+               RQVFTEN(I,K,J)=RQVFTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
             ENDDO
          ENDDO
          ENDDO
@@ -5688,7 +5697,7 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
          DO I=i_start,i_end
-            RTHFTEN(I,K,J)=RTHFTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RTHFTEN(I,K,J)=RTHFTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
       ENDDO
       ENDDO
@@ -5738,7 +5747,7 @@ END SUBROUTINE phy_prep
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
-         RTHNDGDTEN(I,K,J)=RTHNDGDTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+         RTHNDGDTEN(I,K,J)=RTHNDGDTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
 !        RMUNDGDTEN(I,J) - no coupling
       ENDDO
       ENDDO
@@ -5760,7 +5769,7 @@ END SUBROUTINE phy_prep
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
-            RQVNDGDTEN(I,K,J)=RQVNDGDTEN(I,K,J)/(c1(k)*MUT(I,J)+c2(k))
+            RQVNDGDTEN(I,K,J)=RQVNDGDTEN(I,K,J)/(c1h(k)*MUT(I,J)+c2h(k))
          ENDDO
          ENDDO
          ENDDO

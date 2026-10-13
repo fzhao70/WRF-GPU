@@ -1,0 +1,4 @@
+g5_coast: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 2, TH2 differing point-frames 166 | GATE PASS 1/1
+g5_ocean: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 1, TH2 differing point-frames 283 | GATE PASS 1/1
+g5_glac: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 2, TH2 differing point-frames 166 | GATE PASS 1/1
+g5_thom: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 1, TH2 differing point-frames 283 | GATE PASS 1/1

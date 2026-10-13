@@ -1,0 +1,48 @@
+nodes: deg0069.hsn.de.hpc.ucar.edu deg0071.hsn.de.hpc.ucar.edu   Mon Oct 12 05:19:51 PM MDT 2026
+wrf.exe: OK
+ run_days                            = 0,
+ run_hours                           = 7,
+ run_minutes                         = 0,
+ history_interval                    = 600,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 36,
+ nproc_x                             = 2,
+ nproc_y                             = 4,
+ mp_physics                          = 8,
+ radt                                = 9,
+ nio_tasks_per_group = 0,
+binary 54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4  wrf.exe
+PASS T_2x4 WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=215 Mon Oct 12 05:19:55 PM MDT 2026
+  rc=0  wall 264 s
+  steps 656
+-rw-r--r-- 1 fzhao ncar 72204288 Oct 12 17:24 traces/rank0.sqlite
+-rw-r--r-- 1 fzhao ncar 72355840 Oct 12 17:24 traces/rank1.sqlite
+-rw-r--r-- 1 fzhao ncar 66445312 Oct 12 17:24 traces/rank2.sqlite
+-rw-r--r-- 1 fzhao ncar 67719168 Oct 12 17:24 traces/rank3.sqlite
+-rw-r--r-- 1 fzhao ncar 66887680 Oct 12 17:24 traces/rank4.sqlite
+-rw-r--r-- 1 fzhao ncar 67510272 Oct 12 17:24 traces/rank5.sqlite
+-rw-r--r-- 1 fzhao ncar 73109504 Oct 12 17:24 traces/rank6.sqlite
+-rw-r--r-- 1 fzhao ncar 73146368 Oct 12 17:24 traces/rank7.sqlite
+ run_days                            = 0,
+ run_hours                           = 7,
+ run_minutes                         = 0,
+ history_interval                    = 600,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 36,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ mp_physics                          = 8,
+ radt                                = 9,
+ nio_tasks_per_group = 0,
+binary 54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4  wrf.exe
+PASS T_4x2 WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=215 Mon Oct 12 05:24:29 PM MDT 2026
+  rc=0  wall 246 s
+  steps 652
+-rw-r--r-- 1 fzhao ncar 37711872 Oct 12 17:28 traces/rank0.sqlite
+-rw-r--r-- 1 fzhao ncar 41725952 Oct 12 17:28 traces/rank1.sqlite
+-rw-r--r-- 1 fzhao ncar 41611264 Oct 12 17:28 traces/rank2.sqlite
+-rw-r--r-- 1 fzhao ncar 38244352 Oct 12 17:28 traces/rank3.sqlite
+-rw-r--r-- 1 fzhao ncar 37654528 Oct 12 17:28 traces/rank4.sqlite
+-rw-r--r-- 1 fzhao ncar 41082880 Oct 12 17:28 traces/rank5.sqlite
+-rw-r--r-- 1 fzhao ncar 41938944 Oct 12 17:28 traces/rank6.sqlite
+-rw-r--r-- 1 fzhao ncar 38346752 Oct 12 17:28 traces/rank7.sqlite

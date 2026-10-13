@@ -1,0 +1,81 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+NODE deg0024 Mon Oct 12 09:10:26 PM MDT 2026 WRF_MPI=cray-mpich
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+ocean_base       bin=54f923a7ad926a31 rc=0 success=1 steps=3 wall=25s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+7.10158 3.19449 3.15268 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+ocean_c1         bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=22s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.96351 3.17798 3.10023 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+ocean_c1rep      bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=22s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.87959 3.13915 3.08813 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+coast_base       bin=54f923a7ad926a31 rc=0 success=1 steps=3 wall=24s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+7.23061 3.18137 3.07736 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+coast_c1         bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=23s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.94739 3.14959 3.10853 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+coast_c1rep      bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=23s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.09313 3.13266 3.10162 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+glac_base        bin=54f923a7ad926a31 rc=0 success=1 steps=3 wall=23s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.04435 3.20657 3.16522 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+glac_c1          bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=22s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.03980 3.20021 3.15765 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+glac_c1rep       bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=23s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.95758 3.16717 3.12595 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 8, 8, 8, 8,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+thom_base        bin=54f923a7ad926a31 rc=0 success=1 steps=3 wall=26s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.61014 3.44328 3.41174 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 8, 8, 8, 8,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+thom_c1          bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=25s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.41808 3.47183 3.43840 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 8, 8, 8, 8,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 4, 4, 4, 4,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+thom_c1rep       bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=25s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+6.58868 3.49830 3.47034 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 2, 2, 2, 2,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+noah_base        bin=54f923a7ad926a31 rc=0 success=1 steps=3 wall=21s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.64535 2.88148 2.83439 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 2, 2, 2, 2,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+noah_c1          bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=21s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.58074 2.94639 2.90726 
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; use_adaptive_time_step = .false.; mp_physics = 6, 51, 51, 51,; cu_physics = 0, 6, 0, 0,; sf_surface_physics = 2, 2, 2, 2,; cudt = 0, 0, 0, 0, ; sf_lake_physics		 = 0, 0, 0, 0,; use_lakedepth			 = 0, 0, 0, 0,; nio_tasks_per_group = 0,;
+noah_c1rep       bin=ac4ee4f120e30d56 rc=0 success=1 steps=3 wall=21s host_tile_msgs=0
+lake msgs: 0 lakegrid; 0 lake-warnings
+
+5.58248 2.89502 2.86504 
+END Mon Oct 12 09:16:38 PM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/combined/gates/7805592

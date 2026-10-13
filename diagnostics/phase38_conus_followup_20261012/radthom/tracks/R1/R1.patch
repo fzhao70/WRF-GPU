@@ -1,0 +1,17 @@
+--- ../../module_radiation_driver.F.orig	2026-10-04 21:30:29.000000000 -0600
++++ phys/module_radiation_driver.F	2026-10-12 18:08:57.000000000 -0600
+@@ -1346,10 +1346,13 @@
+       solar_opt_local = solar_opt
+    END IF
+ ! Scoped residency path; unsupported physics retains the existing host loops.
++! PHASE 38 radthom: Thompson (mp_physics = 8) added. It reaches the same loops as WSM6 (F_QC/F_QI/F_QS,
++! icloud = 1, cal_cldfra1 on the device); its re_cloud/re_ice/re_snow are written by the Thompson device
++! kernel (mp_gt_driver, thom_gpu) and read only by the RRTMG device kernels, as before.
+    residency_supported = .false.
+ #if (EM_CORE == 1) && (WRF_CHEM == 0) && (WRF_CMAQ == 0)
+    residency_supported = lw_physics == RRTMG_LWSCHEME .and. &
+-                         sw_physics == RRTMG_SWSCHEME .and. mp_physics == 6 .and. &
++                         sw_physics == RRTMG_SWSCHEME .and. (mp_physics == 6 .or. mp_physics == 8) .and. &
+                          icloud == 1 .and. swint_opt == 0 .and. solar_opt_local == 0 .and. &
+                          sw_eclipse == 0 .and. icloud_cu == 0 .and. aercu_opt == 0 .and. &
+                          aer_opt == 0 .and. id == 1 .and. num_tiles == 1 .and. kts == 1

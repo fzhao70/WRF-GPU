@@ -1,0 +1,15 @@
+nodes: deg0025.hsn.de.hpc.ucar.edu deg0027.hsn.de.hpc.ucar.edu   Mon Oct 12 06:33:04 PM MDT 2026
+BIN base 54f923a7ad926a31
+BIN S1 ea81f95c3c1dda74
+RESULT ocean           base  r1 steps  147 mean 0.19905 ord_median 0.17544 ord_mean 0.17564 rad_mean 1.3231 (3) wrfout_md5set 2f854bc93700
+RESULT ocean           S1    r1 steps  147 mean 0.19639 ord_median 0.17269 ord_mean 0.17294 rad_mean 1.3217 (3) wrfout_md5set 4b635a975355
+RESULT ocean           S1    r2 steps  147 mean 0.19627 ord_median 0.17258 ord_mean 0.17284 rad_mean 1.3208 (3) wrfout_md5set 4b635a975355
+RESULT ocean           base  r2 steps  147 mean 0.19916 ord_median 0.17547 ord_mean 0.17574 rad_mean 1.3233 (3) wrfout_md5set 2f854bc93700
+RESULT coast           base  r1 steps  147 mean 0.20755 ord_median 0.18295 ord_mean 0.18415 rad_mean 1.3310 (3) wrfout_md5set f68b1ba9ee3e
+RESULT coast           S1    r1 steps  147 mean 0.20364 ord_median 0.17991 ord_mean 0.18020 rad_mean 1.3284 (3) wrfout_md5set af65b17c7c7e
+RESULT coast           S1    r2 steps  147 mean 0.20365 ord_median 0.17997 ord_mean 0.18020 rad_mean 1.3295 (3) wrfout_md5set af65b17c7c7e
+RESULT conus           base  r1 steps  147 mean 0.32048 ord_median 0.20742 ord_mean 0.20439 rad_mean 1.5171 (13) wrfout_md5set f2b053fee22b
+RESULT conus           S1    r1 steps  147 mean 0.31789 ord_median 0.20531 ord_mean 0.20198 rad_mean 1.5126 (13) wrfout_md5set e1c5339d5353
+RESULT conus           S1    r2 steps  147 mean 0.31786 ord_median 0.20536 ord_mean 0.20192 rad_mean 1.5129 (13) wrfout_md5set e1c5339d5353
+RESULT conus           base  r2 steps  147 mean 0.32043 ord_median 0.20721 ord_mean 0.20425 rad_mean 1.5179 (13) wrfout_md5set f2b053fee22b
+JOB END Mon Oct 12 06:56:24 PM MDT 2026

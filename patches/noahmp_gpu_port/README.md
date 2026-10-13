@@ -307,3 +307,15 @@ Gates (track 7b3ebae9): forced host replay (test-only hook) reproduces the abort
 replayed columns differ from the GPU result by <= 2.7e-5 relative, every other column bit identical; without a replay
 byte identical to d2f854ed (5 km set, 1 km 8 A100, ocean 7-day 43/43, coastal 7-day 37/37). Record:
 `diagnostics/phase34_noahmp_replay_20261010/README.md`.
+
+## 14 - sea-ice prepare on the device (phase 38)
+
+`14_seaice_prepare_on_device.patch`. Applies on top of 13 with `--fuzz=0 -p0`; 1 file (`NoahmpDriverMainMod.F90`).
+`NoahmpDriverPrepareOcean` ran the sea-ice test (`XICE >= XICE_THRESHOLD`) and the sea-ice `SH2O`/`LAI` writes on the
+host every step. `XICE` was last written by the device input map, so the host loop faulted its managed pages back each
+step. From step 2, when `NoahmpIO` is device resident (`NoahmpGpuResident`), the same test and the same constant stores
+run in one device loop (`reduction(+:nice)` sets `ICE = 1`); the `I`/`J` cursors end as the host loop leaves them.
+Step 1 and the non-resident path keep the host loop. Part of phase 38 track V3 (small CPU-fault fixes) and of the
+installed combination C1. Gates: wrfout byte identical to 54f923a7 (TH2 aside, which another C1 file changes) on the 5 km
+set, WUS 45 km (sea-ice tile) and 9 km, 1 km ocean/coastal, CONUS 6 km, ocean 7-day 43/43, coastal 7-day 37/37. Record:
+`diagnostics/phase38_conus_followup_20261012/small/RESULTS.md`, `combined/RESULTS.md`.

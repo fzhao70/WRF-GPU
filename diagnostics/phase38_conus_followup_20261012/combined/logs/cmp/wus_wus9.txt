@@ -1,0 +1,3 @@
+wrfout_d01_2013-08-01_00_00_00 bytes_identical=False frames=11 TH2(ndiff,maxULP)/frame=[(0, 0), (1392, 2), (1438, 2), (1403, 2), (1386, 2), (1429, 2), (1357, 2), (1370, 2), (1335, 2), (1327, 2), (1333, 2)] others=ALL BIT-IDENTICAL PASS
+SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 2, TH2 differing point-frames 13770
+GATE PASS 1/1

@@ -1,0 +1,37 @@
+--- phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+@@ -139,8 +139,34 @@
+   end subroutine NoahmpDriverPrepare
+ 
+   subroutine NoahmpDriverPrepareOcean(NoahmpIO)
++    use NoahmpGpuCapabilityMod, only : NoahmpGpuResident
+     type(NoahmpIO_type), intent(inout) :: NoahmpIO
+     integer :: I, J, K
++    integer :: nice
++    ! S1 (phase 38 small): after the first step, when NoahmpIO is device resident, do the sea-ice
++    ! test and the sea-ice SH2O/LAI writes on the device.  XICE was last written by the device input
++    ! map, so the host ILOOP test faulted its pages back every step (~5 CPU faults/step).  Same
++    ! stores (constants) at the same points; ICE and the I/J cursors end as the host loop leaves them.
++    if ( NoahmpIO%ITIMESTEP /= 1 .and. NoahmpGpuResident(NoahmpIO) .and. &
++         NoahmpIO%ITS <= NoahmpIO%ITE .and. NoahmpIO%JTS <= NoahmpIO%JTE ) then
++       nice = 0
++       !$acc parallel loop collapse(2) gang vector present(NoahmpIO) reduction(+:nice)
++       do J = NoahmpIO%JTS, NoahmpIO%JTE
++          do I = NoahmpIO%ITS, NoahmpIO%ITE
++             if ( NoahmpIO%XICE(I,J) >= NoahmpIO%XICE_THRESHOLD ) then
++                nice = nice + 1
++                do K = 1, NoahmpIO%NSOIL
++                   NoahmpIO%SH2O(I,K,J) = 1.0
++                enddo
++                NoahmpIO%LAI(I,J) = 0.01
++             endif
++          enddo
++       enddo
++       if ( nice > 0 ) NoahmpIO%ICE = 1
++       NoahmpIO%I = NoahmpIO%ITE
++       NoahmpIO%J = NoahmpIO%JTE
++       return
++    endif
+     ! Called on the host before the GPU region. Sea-ice points are not in ColumnList; their
+     ! SH2O/LAI writes below reach the device output map through managed memory.
+     ! Retain the row-by-row ocean initialization and ILOOP skip/write order.

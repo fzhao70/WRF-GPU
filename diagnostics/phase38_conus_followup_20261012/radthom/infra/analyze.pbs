@@ -1,0 +1,17 @@
+#!/bin/bash
+#PBS -N radthom_anal
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=4:mem=60GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/radthom/logs/analyze.pbs.log
+# uvm_cpuf.py (copy of phase38 uvm/infra/uvm_cpuf.py) on the R1 CONUS fault trace (RUN=<prof_uvm job id>).
+set -uo pipefail
+U=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/radthom/uvm
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+d=$U/runs/${RUN:?set RUN}
+$PY -I /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/radthom/infra/uvm_cpuf.py --pass-dir $d/conus --exe $U/bin/wrf.exe --label conus_R1 --rsl $d/conus/timing_main.txt \
+    --out $d/conus/uvm > $d/conus/uvm_stdout.txt 2> $d/conus/uvm.err
+echo "ANALYZE END $RUN rc=$? $(date)"

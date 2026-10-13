@@ -1,0 +1,74 @@
+#!/bin/bash
+#PBS -N radthom_uvm
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/radthom/logs/prof_uvm.pbs.log
+# RADTHOM R1 (CONUS only): copy of phase38 uvm/infra/prof_uvm.pbs (job 7803208 recipe), binary = R1 (radthom/uvm/bin).
+# CPU page faults on managed memory (nsys --cuda-um-cpu-page-faults=true, + cuda,mpi trace, all 8 compute ranks).
+# Copy of paper/figures/compute/fig17_time_profile.pbs (trace 7802786: same launch, env, unquilted, delay 215 s),
+# changed: binary = uvm/bin/wrf.exe (54f923a7, same copy used for addr2line), wrapper rank_nsys_uvm.sh,
+# no untraced passes, and ONE history write inside each trace window (to classify history-output faults):
+#   ocean : 12 min, history_interval 8  -> writes at 0 and 8 min (radiation at 0, 5, 10 min)
+#   conus : 7 h,    history_interval 390 -> writes at 0 and 06:30 (radiation every 9 min; trace ~06:05-07:00)
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+U=$ROOT/diagnostics/phase38_conus_followup_20261012/radthom/uvm
+I=$ROOT/diagnostics/phase38_conus_followup_20261012/radthom/infra
+EXPECT_SHA=d1d06c2efb86308ed872c28fb8576cb52b799870e6c7deba76f74b781f7d3dcb
+WRAP=$I/rank_nsys_uvm.sh
+NSYS=/glade/u/apps/common/25.10/spack/opt/spack/cuda/12.9.0/b74h/bin/nsys
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+R=$U/runs/${PBS_JOBID%%.*}; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
+( cd "$U/bin" && sha256sum -c SHA256SUMS ) || exit 1
+[[ $(sha256sum "$U/bin/wrf.exe" | cut -d' ' -f1) == "$EXPECT_SHA" ]] || { echo "binary sha mismatch"; exit 1; }
+pass () {   # LABEL CASE_DIR NAMELIST_SRC RUN_HOURS RUN_MINUTES NSYS_DELAY HIST_MIN
+    local label=$1 C=$2 nml=$3 hrs=$4 mins=$5 delay=$6 hist=$7 d=$R/$1 f
+    mkdir -p "$d/traces"; cd "$d" || return 1
+    for f in "$C"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+    rm -f namelist.input wrf.exe
+    sed -e "s/^ run_days .*/ run_days                            = 0,/" \
+        -e "s/^ run_hours .*/ run_hours                           = $hrs,/" \
+        -e "s/^ run_minutes .*/ run_minutes                         = $mins,/" \
+        -e "s/^ history_interval .*/ history_interval                    = $hist,  360,   360, 360,/" \
+        -e "s/^ restart  .*/ restart                             = .false.,/" \
+        "$nml" > namelist.input
+    cp "$U/bin/wrf.exe" wrf.exe
+    sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input
+    grep -E '^ (run_days|run_hours|run_minutes|history_interval|restart|time_step|nproc_x|nproc_y|mp_physics|radt|e_we|e_sn|e_vert|nio_tasks_per_group) ' namelist.input
+    (
+      source "$C/environment.sh" >/dev/null 2>&1
+      sha256sum wrf.exe | sed 's/^/binary /'
+      export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+      export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+      export NTRACE=8 WRF_PPN=4 WRF_NRANKS=8 WRF_RANKS_PER_NODE=4
+      if [[ $delay -gt 0 ]]; then export NSYS_DELAY=$delay; else unset NSYS_DELAY; fi
+      echo "PASS $label WRF_MPI=$WRF_MPI NVCOMPILER_ACC_POOL_THRESHOLD=$NVCOMPILER_ACC_POOL_THRESHOLD NSYS_DELAY=${NSYS_DELAY:-0} $(date)"
+      t0=$(date +%s)
+      timeout 2400 mpiexec -n "$WRF_NRANKS" --ppn "$WRF_RANKS_PER_NODE" --cpu-bind core "$C/gpu_bind_pbs.sh" \
+          "$WRAP" ./wrf.exe > wrf.log 2>&1
+      echo "  rc=$?  wall $(( $(date +%s) - t0 )) s"
+    )
+    grep 'Timing for main' rsl.out.0000 > timing_main.txt
+    grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+    grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $label"; tail -30 rsl.error.0000; }
+    echo "  steps $(wc -l < steps.txt)"
+    grep 'Timing for Writing' rsl.error.0000
+    rm -rf wrfout_d01_* tmp
+    local r pids=()
+    for r in $(seq 0 7); do
+        timeout 1800 "$NSYS" export --type=sqlite --output traces/rank$r.sqlite traces/rank$r.nsys-rep > traces/export$r.log 2>&1 &
+        pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p"; done
+    ls -la traces/*.nsys-rep traces/*.sqlite
+}
+OC=$ROOT/real_case_1km_derecho_8a100
+CO=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100
+pass conus $CO $CO/runs/7792233/namelist.input    7  0 215 390
+echo "JOB END $(date)"

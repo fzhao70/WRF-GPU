@@ -1,0 +1,18 @@
+#!/bin/bash
+#PBS -N decomp_cmp
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=4:mem=100GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/logs/compare.pbs.log
+# Per-variable wrfout comparison 4x2 (A1) vs 2x4 (B1) of decomp_ab run $RUN, frames 0 h and 8 h.
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+d=$W/runs/${RUN:?set RUN}
+for t in 00_00_00 08_00_00; do
+  $PY -I $W/infra/compare_wrfout.py $d/A1_4x2/wrfout_d01_2030-08-01_$t $d/B1_2x4/wrfout_d01_2030-08-01_$t > $d/compare_A1_B1_$t.txt 2>&1 &
+done
+wait
+tail -n 3 $d/compare_A1_B1_*.txt

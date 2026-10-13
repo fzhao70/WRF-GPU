@@ -1,0 +1,28 @@
+#!/bin/bash
+#PBS -N uvm_anal
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=4:mem=60GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm/logs/analyze.pbs.log
+# uvm_cpuf.py on one profiling run (RUN=<job id> of prof_uvm.pbs), or on the old 6432b880 fault trace (RUN=old7795316).
+set -uo pipefail
+U=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+if [[ ${RUN:?set RUN} == old7795316 ]]; then
+    O=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/runs/7795316
+    for c in ocean conus; do
+        $PY -I $U/infra/uvm_cpuf.py --pass-dir $O/$c --exe $O/$c/wrf.exe --label ${c}_6432b880 --ranks 0 1 \
+            --rsl $O/$c/timing_main.txt --out $U/analysis/old7795316/$c > /dev/null 2> $U/analysis/old7795316_$c.err &
+    done
+else
+    d=$U/runs/$RUN
+    for c in ocean conus; do
+        $PY -I $U/infra/uvm_cpuf.py --pass-dir $d/$c --exe $U/bin/wrf.exe --label $c --rsl $d/$c/timing_main.txt \
+            --out $d/$c/uvm > /dev/null 2> $d/$c/uvm.err &
+    done
+fi
+wait
+echo "ANALYZE END $RUN $(date)"

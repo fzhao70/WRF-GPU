@@ -1,0 +1,63 @@
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm/runs/7803208/conus/traces/rank0.sqlite: radiation interval 18 (1035.1 ms), faults 905
+[ 0]   147 faults   147 blocks span     70.2 MiB [0x15515ddd3000, 0x155162410000]  libnvc.so:__c_mcopy4_avx2 [after module_big_step_utilities_em_phy_prep_5140_gpu / before module_radiation_driver_cal_cldfra1_3748_gpu]
+[ 1]   147 faults   147 blocks span     70.2 MiB [0x15515ddd3000, 0x155162410000]  libnvc.so:__c_mcopy4_avx2 [after module_ra_rrtmg_sw_rrtmg_swrad_14120_gpu / before module_surface_driver_surface_driver_1552_gpu]
+[ 2]    76 faults    76 blocks span   1318.3 MiB [0x1550cca31000, 0x15511f07d000]  libnvc.so:__c_mcopy4_avx2 [after module_ra_rrtmg_lw_rrtmg_lwrad_15364_gpu / before module_ra_rrtmg_sw_rrtmg_swrad_13448_gpu]
+[ 3]    75 faults    75 blocks span     22.8 MiB [0x15512323f000, 0x155124900000]  module_radiation_driver_ozn_p_int_ phys/module_radiation_driver.f90:4972
+[ 4]    70 faults    70 blocks span  24554.8 MiB [0x154b43b2f000, 0x155142600000]  libnvc.so:__c_mcopy4_avx2 [after module_radiation_driver_cal_cldfra1_3748_gpu / before module_ra_rrtmg_lw_rrtmg_lwrad_14411_gpu]
+[ 5]    70 faults    70 blocks span     22.3 MiB [0x1550d7e09000, 0x1550d944e000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3149
+[ 6]    66 faults    66 blocks span     99.9 MiB [0x1550cca40000, 0x1550d2e20000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1874
+[ 7]    42 faults    42 blocks span     22.7 MiB [0x1550d17c8000, 0x1550d2e80000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1871
+[ 8]    39 faults    39 blocks span     22.3 MiB [0x1550cca31000, 0x1550ce080000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1869
+[ 9]    16 faults    16 blocks span      1.7 MiB [0x1551400d4000, 0x155140280000]  module_surface_driver_surface_driver_ phys/module_surface_driver.f90:3771
+[10]    13 faults    13 blocks span  22200.8 MiB [0x154b575c7000, 0x1550c2e90000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1861
+[11]    11 faults     5 blocks span      0.2 MiB [0x1551980d4000, 0x155198110000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3418
+[12]    11 faults     4 blocks span      0.2 MiB [0x155198052000, 0x155198080000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3420
+[13]     8 faults     8 blocks span     42.0 MiB [0x154b3fe7a000, 0x154b42880000]  libnvc.so:__c_mset4_avx [after module_big_step_utilities_em_phy_prep_5140_gpu / before module_radiation_driver_cal_cldfra1_3748_gpu]
+[14]     8 faults     2 blocks span      0.1 MiB [0x155189554000, 0x155189562000]  libnvc.so:__c_mset4_avx [after module_diffusion_em_compute_diff_metrics_7843_gpu / before module_diffusion_em_compute_diff_metrics_7940_gpu]
+[15]     7 faults     7 blocks span      0.4 MiB [0x1550d0ad8000, 0x1550d0b40000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13416
+[16]     6 faults     1 blocks span      0.0 MiB [0x154b43b16000, 0x154b43b17000]  solve_em_ dyn_em/solve_em.f90:1172
+[17]     6 faults     6 blocks span      0.4 MiB [0x154b5739e000, 0x154b57410000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13339
+[18]     6 faults     6 blocks span      0.3 MiB [0x1550d546d000, 0x1550d54c0000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3082
+[19]     5 faults     5 blocks span      0.4 MiB [0x1550c2e38000, 0x1550c2ea0000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1858
+[20]     5 faults     5 blocks span      0.3 MiB [0x1550d54f0000, 0x1550d5540000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3083
+[21]     5 faults     5 blocks span      0.4 MiB [0x15502c5aa000, 0x15502c610000]  noahmpdrivermainmod_noahmpdriverprepareocean_ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176
+[22]     5 faults     5 blocks span      0.4 MiB [0x154b5771c000, 0x154b57780000]  libnvc.so:__c_mcopy4_avx2 [after bl_ysu_bl_ysu_gpu_staged_3140_gpu / before f_pack_fused_int_27_gpu]
+[23]     4 faults     1 blocks span      0.0 MiB [0x154b3d711000, 0x154b3d714000]  mcica_subcol_gen_lw_generate_stochastic_clouds_ phys/module_ra_rrtmg_lw.f90:2702
+[24]     4 faults     4 blocks span      0.2 MiB [0x1550d55c3000, 0x1550d5600000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3084
+[25]     4 faults     4 blocks span      0.2 MiB [0x1550d0a56000, 0x1550d0a80000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3087
+[26]     3 faults     1 blocks span      0.0 MiB [0x1550766bf000, 0x1550766bf000]  libnvc.so:__c_mcopy4_avx2 [after module_big_step_utilities_em_rhs_ph_2182_gpu / before module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu]
+[27]     3 faults     1 blocks span      0.0 MiB [0x154b43b16000, 0x154b43b17000]  module_big_step_utilities_em_w_damp_ dyn_em/module_big_step_utilities_em.f90:2772
+[28]     3 faults     3 blocks span     42.1 MiB [0x154b3fe80000, 0x154b428a0000]  libnvc.so:__c_mset16_avx [after module_big_step_utilities_em_phy_prep_5140_gpu / before module_radiation_driver_cal_cldfra1_3748_gpu]
+[29]     3 faults     3 blocks span      0.2 MiB [0x1550c2ab9000, 0x1550c2ae0000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1855
+[30]     3 faults     3 blocks span      0.1 MiB [0x1550d2fc2000, 0x1550d2fe0000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:2666
+[31]     2 faults     1 blocks span      0.0 MiB [0x154b43b22000, 0x154b43b22000]  module_advect_em_advect_scalar_ dyn_em/module_advect_em.f90:4417
+[32]     2 faults     1 blocks span      0.0 MiB [0x154b43b30000, 0x154b43b30000]  module_advect_em_advect_scalar_ dyn_em/module_advect_em.f90:4418
+[33]     2 faults     1 blocks span      0.0 MiB [0x154b43b16000, 0x154b43b16000]  module_big_step_utilities_em_w_damp_ dyn_em/module_big_step_utilities_em.f90:2771
+[34]     2 faults     2 blocks span      0.0 MiB [0x154b5771d000, 0x154b57720000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1860
+[35]     2 faults     2 blocks span      0.0 MiB [0x1550d0fff000, 0x1550d1000000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:2769
+[36]     2 faults     2 blocks span   5823.7 MiB [0x15502c055000, 0x155198000000]  noahmpwrfmainmod_noahmpwrfmain_ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.tmp.f90:505
+[37]     2 faults     2 blocks span      0.0 MiB [0x155189558000, 0x155189560000]  libnvc.so:__c_mset16_avx [after module_diffusion_em_compute_diff_metrics_7843_gpu / before module_diffusion_em_compute_diff_metrics_7940_gpu]
+[38]     1 faults     1 blocks span      0.0 MiB [0x1550766bf000, 0x1550766bf000]  module_big_step_utilities_em_phy_prep_part2_ dyn_em/module_big_step_utilities_em.f90:5265
+[39]     1 faults     1 blocks span      0.0 MiB [0x155097c35000, 0x155097c35000]  libnvc.so:__c_mset16_avx [after module_big_step_utilities_em_moist_physics_prep_em_5772_gpu / before f_pack_fused_int_27_gpu]
+[40]     1 faults     1 blocks span      0.0 MiB [0x154b43b16000, 0x154b43b16000]  solve_em_ dyn_em/solve_em.f90:4594
+[41]     1 faults     1 blocks span      0.0 MiB [0x154b43b17000, 0x154b43b17000]  libnvf.so:pgf90_trima [after f_pack_fused_int_27_gpu / before module_big_step_utilities_em_initialize_moist_old_6836_gpu]
+[42]     1 faults     1 blocks span      0.0 MiB [0x154b43b21000, 0x154b43b21000]  libmpi_nvidia.so.12.0.0:_cray_mpi_memcpy_rome [after f_pack_fused_int_27_gpu / before module_big_step_utilities_em_initialize_moist_old_6836_gpu]
+[43]     1 faults     1 blocks span      0.0 MiB [0x155114000000, 0x155114000000]  module_bc_em_lbc_fcx_gcx_ share/../dyn_em/module_bc_em.f90:1373
+[44]     1 faults     1 blocks span      0.0 MiB [0x1550766bf000, 0x1550766bf000]  module_big_step_utilities_em_phy_prep_ dyn_em/module_big_step_utilities_em.f90:4978
+[45]     1 faults     1 blocks span      0.0 MiB [0x154b43b16000, 0x154b43b16000]  libnvf.so:pgf90_trima [after module_big_step_utilities_em_phy_prep_5140_gpu / before module_radiation_driver_cal_cldfra1_3748_gpu]
+[46]     1 faults     1 blocks span      0.0 MiB [0x15511b60b000, 0x15511b60b000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3423
+[47]     1 faults     1 blocks span      0.0 MiB [0x1550c29e5000, 0x1550c29e5000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1854
+[48]     1 faults     1 blocks span      0.0 MiB [0x1550c2ce2000, 0x1550c2ce2000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1857
+[49]     1 faults     1 blocks span      0.0 MiB [0x1550d6f13000, 0x1550d6f13000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:1859
+[50]     1 faults     1 blocks span      0.0 MiB [0x154b43b17000, 0x154b43b17000]  libnvc.so:__c_mset16_avx [after module_radiation_driver_cal_cldfra1_3748_gpu / before module_ra_rrtmg_lw_rrtmg_lwrad_14411_gpu]
+[51]     1 faults     1 blocks span      0.0 MiB [0x1550e8000000, 0x1550e8000000]  module_radiation_driver_ozn_p_int_ phys/module_radiation_driver.f90:4957
+[52]     1 faults     1 blocks span      0.0 MiB [0x1550d52c6000, 0x1550d52c6000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3080
+[53]     1 faults     1 blocks span      0.0 MiB [0x1550d539a000, 0x1550d539a000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3081
+[54]     1 faults     1 blocks span      0.0 MiB [0x1550d0900000, 0x1550d0900000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3085
+[55]     1 faults     1 blocks span      0.0 MiB [0x1550d7d00000, 0x1550d7d00000]  module_radiation_driver_radiation_driver_ phys/module_radiation_driver.f90:3123
+[56]     1 faults     1 blocks span      0.0 MiB [0x154b396c2000, 0x154b396c2000]  libc.so.6:__memcpy_avx_unaligned_erms [after noahmpgpudrivermod_noahmpbuildcolumnlist_1901_gpu__red / before noahmpgpudrivermod_noahmpgpurun_2054_gpu]
+[57]     1 faults     1 blocks span      0.0 MiB [0x155176971000, 0x155176971000]  module_diffusion_em_cal_deform_and_div_ dyn_em/module_diffusion_em.f90:171
+shared 64 KiB blocks between keys (>= 5):
+  [ 0] & [ 1]: 147
+  [ 2] & [ 6]: 36
+  [ 2] & [ 8]: 39
