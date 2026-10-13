@@ -1,0 +1,6 @@
+RESULT ocean           base  r1 steps  147 mean 0.19920 ord_median 0.17556 ord_mean 0.17574 rad_mean 1.3254 (3) wrfout_md5set 2f854bc93700 gpumem_peak 22361/40960 MiB
+RESULT ocean           N     r1 steps  147 mean 0.19388 ord_median 0.17009 ord_mean 0.17040 rad_mean 1.3210 (3) wrfout_md5set 10454a000a81 gpumem_peak 22361/40960 MiB
+RESULT ocean           N     r2 steps  147 mean 0.19385 ord_median 0.17011 ord_mean 0.17040 rad_mean 1.3196 (3) wrfout_md5set 10454a000a81 gpumem_peak 22361/40960 MiB
+RESULT coast           base  r1 steps  147 mean 0.20675 ord_median 0.18313 ord_mean 0.18330 rad_mean 1.3324 (3) wrfout_md5set f68b1ba9ee3e gpumem_peak 22661/40960 MiB
+RESULT coast           N     r1 steps  147 mean 0.20131 ord_median 0.17759 ord_mean 0.17792 rad_mean 1.3243 (3) wrfout_md5set fa3c828dd933 gpumem_peak 22661/40960 MiB
+RESULT coast           N     r2 steps  147 mean 0.20139 ord_median 0.17771 ord_mean 0.17799 rad_mean 1.3248 (3) wrfout_md5set fa3c828dd933 gpumem_peak 22661/40960 MiB

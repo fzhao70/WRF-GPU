@@ -1,0 +1,18 @@
+g5_ocean_new_vs_C1: 1/1 byte identical PASS (2a728094f1e5)
+g5_ocean_newrep_vs_new: 1/1 byte identical PASS (2a728094f1e5)
+g5_coast_new_vs_C1: 1/1 byte identical PASS (bedf0955b564)
+g5_coast_newrep_vs_new: 1/1 byte identical PASS (bedf0955b564)
+g5_glac_new_vs_C1: 1/1 byte identical PASS (d1d1e17908bc)
+g5_glac_newrep_vs_new: 1/1 byte identical PASS (d1d1e17908bc)
+g5_thom_new_vs_C1: 1/1 byte identical PASS (e47bb3d0960a)
+g5_thom_newrep_vs_new: 1/1 byte identical PASS (e47bb3d0960a)
+g5_noah_new_vs_C1: 1/1 byte identical PASS (364eff3fb40a)
+g5_noah_newrep_vs_new: 1/1 byte identical PASS (364eff3fb40a)
+wus45_new_vs_C1: 1/1 byte identical PASS (9183e76c782e)
+wus45_newrep_vs_new: 1/1 byte identical PASS (9183e76c782e)
+wus9_new_vs_C1: 1/1 byte identical PASS (254024828e5b)
+wus9_newrep_vs_new: 1/1 byte identical PASS (254024828e5b)
+1km_ocean_N_vs_C1: 1/1 byte identical PASS (4f35d3dbe654)
+1km_coast_N_vs_C1: 1/1 byte identical PASS (99b39a43bb6b)
+GATE 16/16 PASS
+END Tue Oct 13 12:55:23 AM MDT 2026

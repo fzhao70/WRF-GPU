@@ -1,0 +1,11 @@
+# Phase 38 install (2026-10-12): C1 = 54f923a7 + T14 + R1 + V3 + TH2. 8 files copied from repo commit b68ed2541 (= diagnostics/phase38_conus_followup_20261012/combined/tracks/C1 tested binary ac4ee4f1 source) and Noah-MP carrier stage 14 (patches/noahmp_gpu_port/14_seaice_prepare_on_device.patch, --fuzz=0 -p0) applied to build/WRFV4.8.0 (54f923a7 tree; before -> after sha256).
+64da01143200d6da34098a6d9322b44e8e3f55a7ab81810ae2dd32f328641223 -> b83b31001a02b08b753460dbb18b947bee306a8a5c6a5538e778677f440a058d  phys/module_mp_thompson.F
+ed147f3b6d71657f76cd2216fca67b716db13d6914ba4c6043a0be4528cbf715 -> 54ce7f801f846c29bc73a41fa7a55dea340b31c80a29296e1fb032b024dad7e6  phys/Makefile
+5c85ea826c8040f95dd55a9d9927555a45812d6c88efe04d10d16875b86504a8 -> f9c8b40b6113d931565298e1c9f374c08b75195a59f6cc2f0ab7d3d0fd82eb28  phys/module_radiation_driver.F
+db4197ab9ba15b173d3c18082f3bc065a78833705704b9a2097bfaa09eb06570 -> 7cf2ad6251b0dcbcdb60011a01ba8cab55b520690655fa6f6112ed554fc799f8  phys/module_surface_driver.F
+1d49dbbc202b331ba61f1d48498f1184a1c14946d03bc9809b2e1cc4bfd9870c -> 670efdbe3e9522f2c949d7c9a88e9a319e33682e6c380b11bbea54b0f83c4576  dyn_em/module_big_step_utilities_em.F
+486879b215acccb843491529c1d4207805bdf9ad9fd9457f8965cfc957fb5dc9 -> 1fb44a44582cd1b4fab7024cd3684240d207ae502c1de8d0ca0c9d1dfd46f61a  dyn_em/module_advect_em.F
+eeba2ce422109ba23132c9a8773c400eea87453f4609e9864e3de829b6384426 -> a37160b6b0f89bede952d3fc0ff9fdcaa2a6fbee00cb0c32cb9603da6e03e54e  dyn_em/module_bc_em.F
+7709368cf78587c04629bdbf310d4e552dabbf1becf193641f8aa8c96a5808a5 -> 125cd3bcdab3621ed7c124031f4a9294889080bb33be113b8dc9650012312641  dyn_em/module_diffusion_em.F
+7a48de2b945cf3c3256585c0f1ec5bd740d53871f25a26b7e243f1707ec7a438 -> c8ee68afec64eefc40bb2b56e20fdcaf9e068f51e35491b8f4cfd1c768d489b5  phys/noahmp/drivers/wrf/NoahmpDriverMainMod.F90
+# build 7806236 (clean, 0 NVFORTRAN-S/F): wrf.exe 80e3ce081ec931fd48f557c4dfa820ca3b56c33257326b117096be3c9c28e871, real.exe a7fa5a40fed7180cabddd8cd8eaadd79cbf78146cf49cb2ed452127cfbe140d1; build tree = combined/logs/track_post.sha256 (9155/9155 files); previous production kept in {bin,build}.54f923a7
