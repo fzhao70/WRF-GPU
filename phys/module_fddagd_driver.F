@@ -297,8 +297,8 @@ CONTAINS
 
 #ifdef WRF_OPENACC
 ! Phase 33: zero on the device.  The host stores pulled the five managed tendency arrays to the host every
-! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1)
-! writes these arrays on the host afterwards, so drain the queue for it.
+! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1 with
+! grid_sfdda >= 1; phase 36 moved grid_fdda 1 alone to the device) writes these arrays on the host afterwards.
    DO ij = 1 , num_tiles
       zis = i_start(ij) ; zie = i_end(ij) ; zjs = j_start(ij) ; zje = j_end(ij) ; zke = min(kte+1,kde)
       !$acc parallel loop gang vector collapse(3) async(1)
@@ -320,7 +320,7 @@ CONTAINS
       ENDDO
       ENDDO
    ENDDO
-   IF ( config_flags%grid_fdda /= SPNUDGING ) THEN
+   IF ( config_flags%grid_fdda == PSUFDDAGD .AND. config_flags%grid_sfdda /= 0 ) THEN   ! Phase 36: only the host fddagd
    !$acc wait(1)
    ENDIF
 #else
@@ -353,8 +353,8 @@ CONTAINS
 
 #ifdef WRF_OPENACC
 ! Phase 33: zero on the device.  The host stores pulled the five managed tendency arrays to the host every
-! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1)
-! writes these arrays on the host afterwards, so drain the queue for it.
+! step (STEPFG = 1 with fgdt = 0) and the next device kernels faulted them back.  Host FDDA (grid_fdda 1 with
+! grid_sfdda >= 1; phase 36 moved grid_fdda 1 alone to the device) writes these arrays on the host afterwards.
    DO ij = 1 , num_tiles
       zis = i_start(ij) ; zie = i_end(ij) ; zjs = j_start(ij) ; zje = j_end(ij) ; zke = min(kte+1,kde)
       !$acc parallel loop gang vector collapse(3) async(1)
@@ -376,7 +376,7 @@ CONTAINS
       ENDDO
       ENDDO
    ENDDO
-   IF ( config_flags%grid_fdda /= SPNUDGING ) THEN
+   IF ( config_flags%grid_fdda == PSUFDDAGD .AND. config_flags%grid_sfdda /= 0 ) THEN   ! Phase 36: only the host fddagd
    !$acc wait(1)
    ENDIF
 #else

@@ -1,0 +1,12 @@
+ocean_base   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+ocean_v3     | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+coast_base   | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+coast_v3     | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+coast_v3rep  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+glac_base    | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+glac_v3      | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/coast_land_perf_20261002/cases/glac5km/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+thom_base    | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+thom_v3      | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+noah_base    | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+noah_v3      | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |
+ocean_v3rep  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/V3/bin |

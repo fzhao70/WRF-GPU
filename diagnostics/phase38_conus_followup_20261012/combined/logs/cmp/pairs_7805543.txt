@@ -1,0 +1,2 @@
+selftest_th2_coast | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/th2/runs/7803764/coast_base_r1/out | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/th2/runs/7803764/coast_T1_r1/out | wrfout
+selftest_th2_conus | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/th2/runs/7803764/conus_base_r1/out | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/th2/runs/7803764/conus_T1_r1/out | wrfout

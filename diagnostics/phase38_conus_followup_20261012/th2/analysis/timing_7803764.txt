@@ -1,0 +1,12 @@
+== ocean n base 4 n T1 4
+ord_median base 0.17563 [0.17552-0.17577] T1 0.17292 [0.17278-0.17305] change -1.54% (-2.70 ms); base spread 0.14%, T1 spread 0.16%
+mean base 0.19927 [0.19914-0.19934] T1 0.19664 [0.19642-0.19677] change -1.32% (-2.63 ms); base spread 0.10%, T1 spread 0.18%
+ord_mean base 0.17582 [0.17570-0.17589] T1 0.17318 [0.17302-0.17333] change -1.50% (-2.64 ms); base spread 0.11%, T1 spread 0.18%
+== coast n base 2 n T1 2
+ord_median base 0.18286 [0.18278-0.18295] T1 0.18014 [0.18012-0.18016] change -1.49% (-2.73 ms); base spread 0.09%, T1 spread 0.02%
+mean base 0.20641 [0.20630-0.20651] T1 0.20371 [0.20367-0.20376] change -1.30% (-2.69 ms); base spread 0.10%, T1 spread 0.04%
+ord_mean base 0.18298 [0.18288-0.18308] T1 0.18031 [0.18027-0.18035] change -1.46% (-2.67 ms); base spread 0.11%, T1 spread 0.04%
+== conus n base 4 n T1 4
+ord_median base 0.20750 [0.20738-0.20761] T1 0.20552 [0.20519-0.20575] change -0.96% (-1.98 ms); base spread 0.11%, T1 spread 0.27%
+mean base 0.32014 [0.32005-0.32022] T1 0.31829 [0.31823-0.31837] change -0.58% (-1.84 ms); base spread 0.05%, T1 spread 0.04%
+ord_mean base 0.20419 [0.20405-0.20429] T1 0.20227 [0.20222-0.20241] change -0.94% (-1.92 ms); base spread 0.12%, T1 spread 0.09%

@@ -1361,10 +1361,39 @@ CONTAINS
   
      INTEGER :: loop
      REAL :: spongeweight
+     ! S1 (phase 38 small): fixed-size (stack, not managed) host buffers.  The specified-BC values are
+     ! computed on the host exactly as before, then stored into fcx/gcx by a device kernel, so the
+     ! host no longer writes the managed fcx/gcx pages that the relaxation kernels keep on the device
+     ! (1 CPU fault per step, called every step from adapt_timestep).
+     INTEGER, PARAMETER :: S1_NBMAX = 64
+     REAL :: fcx_h(S1_NBMAX), gcx_h(S1_NBMAX)
+     INTEGER :: lo, hi
   
-     IF (specified) THEN
+     IF (specified .AND. (spec_zone + relax_zone) .LE. S1_NBMAX) THEN
        
        ! Arrays for specified boundary conditions
+       
+       lo = spec_zone + 1
+       hi = spec_zone + relax_zone
+       DO loop = lo, hi
+         fcx_h(loop) = 0.1 / dt * (spec_zone + relax_zone - loop) / (relax_zone - 1)
+         gcx_h(loop) = 1.0 / dt / 50. * (spec_zone + relax_zone - loop) / (relax_zone - 1)
+         spongeweight=exp(-(loop-(spec_zone + 1))*spec_exp)
+         fcx_h(loop) = fcx_h(loop)*spongeweight
+         gcx_h(loop) = gcx_h(loop)*spongeweight
+       ENDDO   
+       IF ( hi .GE. lo ) THEN
+         !$acc parallel loop gang vector copyin(fcx_h(lo:hi), gcx_h(lo:hi)) async(1)
+         DO loop = lo, hi
+           fcx(loop) = fcx_h(loop)
+           gcx(loop) = gcx_h(loop)
+         ENDDO
+         !$acc wait(1)
+       ENDIF
+       
+     ELSE IF (specified) THEN
+       
+       ! Arrays for specified boundary conditions (original host path; spec_zone+relax_zone > S1_NBMAX)
        
        DO loop = spec_zone + 1, spec_zone + relax_zone
          fcx(loop) = 0.1 / dt * (spec_zone + relax_zone - loop) / (relax_zone - 1)

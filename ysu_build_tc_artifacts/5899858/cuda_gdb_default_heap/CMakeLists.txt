@@ -1,1 +1,0 @@
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/test/em_tropical_cyclone/CMakeLists.txt

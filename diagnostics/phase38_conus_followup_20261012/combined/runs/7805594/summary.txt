@@ -1,0 +1,10 @@
+ocean           base  n=2 ord_median 0.17573 (+0.0%, spread 0.00004)  mean 0.19943 (+0.0%)  md5 2f854bc93700  mem 22361/40960
+ocean           C1    n=2 ord_median 0.17036 (-3.1%, spread 0.00004)  mean 0.19406 (-2.7%)  md5 10454a000a81  mem 22361/40960
+ocean_thompson  base  n=1 ord_median 0.19532 (+0.0%, spread 0.00000)  mean 0.22653 (+0.0%)  md5 afd5d31ff86f  mem 21575/40960
+ocean_thompson  C1    n=1 ord_median 0.17301 (-11.4%, spread 0.00000)  mean 0.19709 (-13.0%)  md5 93551126baf4  mem 21703/40960
+coast           base  n=2 ord_median 0.18284 (+0.0%, spread 0.00019)  mean 0.20646 (+0.0%)  md5 f68b1ba9ee3e  mem 22661/40960
+coast           C1    n=2 ord_median 0.17764 (-2.8%, spread 0.00009)  mean 0.20133 (-2.5%)  md5 fa3c828dd933  mem 22661/40960
+conus           base  n=2 ord_median 0.20746 (+0.0%, spread 0.00061)  mean 0.32034 (+0.0%)  md5 f2b053fee22b  mem 19309/40960
+conus           C1    n=2 ord_median 0.17977 (-13.3%, spread 0.00019)  mean 0.27082 (-15.5%)  md5 7a3035bb6335  mem 21485/40960
+conus7          base  n=2 ord_median 0.21229 (+0.0%, spread 0.00038)  mean 0.28505 (+0.0%)  md5 d3bb58e4f7a4  mem 19309/40960
+conus7          C1    n=2 ord_median 0.18076 (-14.9%, spread 0.00018)  mean 0.23611 (-17.2%)  md5 ec500b04bf25  mem 21485/40960

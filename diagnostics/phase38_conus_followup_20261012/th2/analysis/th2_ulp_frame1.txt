@@ -1,0 +1,27 @@
+== ocean wrfout_d01_2020-07-15_00_00_00 frame 1
+RCP 0.2857143 points 998001 differ 1664
+base all points: matches {'p_cr': 997430, 'p-1ulp': 428362, 'p+1ulp': 427266} none 0 | ulp to correctly rounded TH2: max 1 n>0 142278
+base differing points: matches {'p_cr': 1406, 'p-1ulp': 817, 'p+1ulp': 495}
+T1 all points: matches {'p_cr': 996282, 'p-1ulp': 428206, 'p+1ulp': 427704} none 0 | ulp to correctly rounded TH2: max 1 n>0 142332
+T1 differing points: matches {'p_cr': 258, 'p-1ulp': 661, 'p+1ulp': 933}
+== coast wrfout_d01_2020-07-15_00_00_00 frame 1
+RCP 0.2857143 points 998001 differ 831
+base all points: matches {'p_cr': 997617, 'p-1ulp': 373196, 'p+1ulp': 371946} none 0 | ulp to correctly rounded TH2: max 1 n>0 160608
+base differing points: matches {'p_cr': 648, 'p-1ulp': 410, 'p+1ulp': 212}
+T1 all points: matches {'p_cr': 997152, 'p-1ulp': 373089, 'p+1ulp': 372203} none 0 | ulp to correctly rounded TH2: max 1 n>0 160597
+T1 differing points: matches {'p_cr': 183, 'p-1ulp': 303, 'p+1ulp': 469}
+2ULP pt 725539 T2 300.91855 PSFC 99713.16 q 1.0028766 p_cr 1.0008211 base 301.16565 T1 301.1656 exact 301.16562 T2*p_cr 301.16565 T2*pm 301.1656 T2*pp 301.16568
+2ULP pt 786217 T2 301.93576 PSFC 99326.41 q 1.0067816 p_cr 1.001933 base 302.5194 T1 302.51935 exact 302.51938 T2*p_cr 302.5194 T2*pm 302.51935 T2*pp 302.51944
+2ULP pt 895214 T2 298.31705 PSFC 99385.164 q 1.0061864 p_cr 1.0017636 base 298.84314 T1 298.8432 exact 298.84317 T2*p_cr 298.84314 T2*pm 298.8431 T2*pp 298.8432
+2ULP pt 967069 T2 301.11548 PSFC 98845.836 q 1.0116764 p_cr 1.0033222 base 302.11584 T1 302.1159 exact 302.11588 T2*p_cr 302.11584 T2*pm 302.1158 T2*pp 302.1159
+== conus wrfout_d01_2030-08-01_00_00_00 frame 1
+RCP 0.2857143 points 902071 differ 2825
+base all points: matches {'p_cr': 901433, 'p-1ulp': 226170, 'p+1ulp': 225892} none 0 | ulp to correctly rounded TH2: max 1 n>0 183071
+base differing points: matches {'p_cr': 2489, 'p-1ulp': 265, 'p+1ulp': 396}
+T1 all points: matches {'p_cr': 899280, 'p-1ulp': 227464, 'p+1ulp': 226499} none 0 | ulp to correctly rounded TH2: max 1 n>0 183064
+T1 differing points: matches {'p_cr': 336, 'p-1ulp': 1559, 'p+1ulp': 1003}
+2ULP pt 8328 T2 295.95654 PSFC 94125.02 q 1.0624168 p_cr 1.0174494 base 301.12085 T1 301.1208 exact 301.12082 T2*p_cr 301.1208 T2*pm 301.12076 T2*pp 301.12085
+2ULP pt 33201 T2 298.40106 PSFC 98181.75 q 1.0185193 p_cr 1.0052565 base 299.96967 T1 299.9696 exact 299.96964 T2*p_cr 299.9696 T2*pm 299.96957 T2*pp 299.96967
+2ULP pt 43327 T2 288.39032 PSFC 78820.47 q 1.268706 p_cr 1.0703645 base 308.68274 T1 308.6828 exact 308.68277 T2*p_cr 308.68274 T2*pm 308.6827 T2*pp 308.6828
+2ULP pt 47807 T2 290.59616 PSFC 84073.984 q 1.1894286 p_cr 1.0508126 base 305.36212 T1 305.36206 exact 305.3621 T2*p_cr 305.36212 T2*pm 305.36206 T2*pp 305.36215
+2ULP pt 48912 T2 292.8725 PSFC 87944.42 q 1.1370817 p_cr 1.0373862 base 303.82193 T1 303.82187 exact 303.8219 T2*p_cr 303.82187 T2*pm 303.82184 T2*pp 303.82193

@@ -613,6 +613,8 @@ include ../configure.wrf
 module_bl_ysu.o: module_ysu_gpu_workspace.o
 
 module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
+# phase38 track: register cap for the Thompson kernel (254 regs = 8 warps/SM on A100).
+module_mp_thompson.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:96 -Minfo=accel
 
 non_nmm : $(MODULES) $(FIRE_MODULES) $(OBJS) $(DIAGNOSTIC_MODULES_EM) $(NOAHMP_MODULES)
 

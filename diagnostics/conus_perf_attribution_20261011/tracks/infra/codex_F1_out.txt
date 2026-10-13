@@ -1,0 +1,89 @@
+```diff
+--- F1/solve_em.F.orig	2026-10-08 17:42:21.000000000 -0600
++++ F1/tree/WRFV4.8.0/dyn_em/solve_em.F	2026-10-11 23:32:59.000000000 -0600
+@@ -167,12 +167,29 @@
+ 
+ ! moist_tend and moist_old are kept across calls instead (allocated below): as automatic
+ ! arrays they were a real managed allocation of num_moist 3-D fields each, every step.
++! scalar/tracer/chem use the same persistence; with mp_physics=8 the scalar pair faulted every step
++! in init_zero_tendency and rk_update_scalar (diagnostics/conus_perf_attribution_20261011).
+ #define I1_PERSIST_moist
++#define I1_PERSIST_scalar
++#define I1_PERSIST_tracer
++#define I1_PERSIST_chem
+ #include "i1_decl.inc"
+    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_tend
+ #ifndef NO_I1_OLD
+    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_old
+ #endif
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_tend
++#ifndef NO_I1_OLD
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_old
++#endif
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_tend
++#ifndef NO_I1_OLD
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_old
++#endif
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_tend
++#ifndef NO_I1_OLD
++   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_old
++#endif
+ ! Previous time level of tracer arrays now defined as i1 variables;
+ ! the state 4d arrays now redefined as 1-time level arrays in Registry.
+ ! Benefit: save memory in nested runs, since only 1 domain is active at a
+@@ -295,6 +312,54 @@
+ #endif
+    END IF
+ 
++   IF (ALLOCATED(scalar_tend)) THEN
++      IF (ANY(LBOUND(scalar_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
++          ANY(UBOUND(scalar_tend) /= (/ grid%em31, grid%em32, grid%em33, num_scalar /))) THEN
++         DEALLOCATE(scalar_tend)
++#ifndef NO_I1_OLD
++         DEALLOCATE(scalar_old)
++#endif
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(scalar_tend)) THEN
++      ALLOCATE(scalar_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_scalar))
++#ifndef NO_I1_OLD
++      ALLOCATE(scalar_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_scalar))
++#endif
++   END IF
++
++   IF (ALLOCATED(tracer_tend)) THEN
++      IF (ANY(LBOUND(tracer_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
++          ANY(UBOUND(tracer_tend) /= (/ grid%em31, grid%em32, grid%em33, num_tracer /))) THEN
++         DEALLOCATE(tracer_tend)
++#ifndef NO_I1_OLD
++         DEALLOCATE(tracer_old)
++#endif
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(tracer_tend)) THEN
++      ALLOCATE(tracer_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_tracer))
++#ifndef NO_I1_OLD
++      ALLOCATE(tracer_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_tracer))
++#endif
++   END IF
++
++   IF (ALLOCATED(chem_tend)) THEN
++      IF (ANY(LBOUND(chem_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
++          ANY(UBOUND(chem_tend) /= (/ grid%em31, grid%em32, grid%em33, num_chem /))) THEN
++         DEALLOCATE(chem_tend)
++#ifndef NO_I1_OLD
++         DEALLOCATE(chem_old)
++#endif
++      END IF
++   END IF
++   IF (.NOT. ALLOCATED(chem_tend)) THEN
++      ALLOCATE(chem_tend(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_chem))
++#ifndef NO_I1_OLD
++      ALLOCATE(chem_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_chem))
++#endif
++   END IF
++
+ #if (WRF_CMAQ == 1)
+    if (firstime) then
+       CALL nl_get_feedback_restart ( .false., feedback_restart )
+```

@@ -1,0 +1,21 @@
+--- F1F2/solve_em.F.F1	2026-10-11 23:32:59.000000000 -0600
++++ F1F2/tree/WRFV4.8.0/dyn_em/solve_em.F	2026-10-11 23:54:42.000000000 -0600
+@@ -684,6 +684,8 @@
+ ! keeps the phase-18 batches unchanged.  Phase 27: Tiedtke (cu_physics=6) and KF-Eta (cu_physics=1)
+ ! audited and enabled (their only batched cumulus statement is the device set_tend of RQVFTEN).  Phase 28: New
+ ! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
++! Scalars (2026-10-11, diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md): Thompson (mp_physics=8: qni, qnr)
++! audited and enabled without have_bcs_scalar or nesting; chem and tracer species stay excluded.
+    t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
+         .AND. config_flags%non_hydrostatic                                                          &
+         .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
+@@ -695,7 +697,8 @@
+         .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
+         .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
+         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
+-        .AND. num_3d_s < PARAM_FIRST_SCALAR                                                           &
++        .AND. ( num_3d_s < PARAM_FIRST_SCALAR .OR. ( config_flags%mp_physics == THOMPSON               &
++                .AND. .NOT. config_flags%have_bcs_scalar .AND. .NOT. config_flags%nested ) )           &
+         .AND. .NOT. ( config_flags%cu_physics == GDSCHEME    .OR. config_flags%cu_physics == G3SCHEME     .OR. &
+                       config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == MSKFSCHEME )
+ 

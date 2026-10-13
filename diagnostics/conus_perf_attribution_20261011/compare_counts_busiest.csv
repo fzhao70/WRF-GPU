@@ -1,0 +1,15 @@
+quantity,ocean_wsm6,ocean_thompson_dry,conus
+n_kernels,2138.00,2087.00,1574.62
+api_cuStreamSynchronize_n,298.00,586.99,597.56
+api_cuStreamSynchronize_ms,150.60,226.28,216.26
+api_cuEventSynchronize_n,271.00,39.00,39.02
+api_cuLaunchKernel_ms,7.97,8.39,6.63
+n_smallstep,10.00,10.00,7.00
+n_advect_scalar_pd,84.00,112.00,104.00
+n_advect_scalar,45.00,57.00,57.00
+n_rk_update_scalar,90.00,120.00,120.00
+cpy11_mb,7.26,6.33,6.78
+cpy12_mb,7.27,6.33,6.77
+cpy10_mb,61.81,67.36,89.29
+cpy1_mb,1.23,1.23,1.32
+idle_ms,27.47,42.32,41.19

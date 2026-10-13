@@ -1,0 +1,100 @@
+--- a/phys/module_mp_thompson.F
++++ b/phys/module_mp_thompson.F
+@@ -648,6 +648,9 @@
+ #endif
+       INTEGER, PRIVATE, SAVE :: thom_ws_nslot = 0, thom_ws_kts = 0, thom_ws_kte = -1
+       LOGICAL, PRIVATE, SAVE :: thom_dev_ready = .false.
++!..phase38 T3: GPU column order (key = cloudy-level count, perm = heavy-first order); see mp_gt_driver.
++      INTEGER, ALLOCATABLE, PRIVATE, SAVE :: thom_key(:), thom_perm(:)
++!$acc declare create(thom_key, thom_perm)
+       PRIVATE :: thom_ws_alloc
+ 
+ ! Module constants and lookup tables used by the column routines.
+@@ -1803,10 +1806,15 @@
+       CHARACTER*256:: mp_debug
+       
+       integer :: kediagloc
+-      INTEGER, PARAMETER :: THOM_NSLOT_MAX = 32768
++!..phase38 T1: 32768 -> 131072 so a rank's columns (CONUS 6 km ~113k, ocean 1 km 125k) go in one launch; 32768 made
++!.. 256-block launches = 1.19 waves of 216 resident blocks (254 regs, 2x128-thread blocks per SM on A100).
++      INTEGER, PARAMETER :: THOM_NSLOT_MAX = 131072
+       INTEGER :: ni_, ncol, c0, nb, ic, islot, lin
+       LOGICAL :: thom_gpu
+       INTEGER :: aer_opt_d, wif_opt_d
++      INTEGER, PARAMETER :: THOM_NBIN_MAX = 512
++      INTEGER :: nk, kb, nbin, ncnt
++      INTEGER :: binpos(0:THOM_NBIN_MAX)
+ 
+ !+---+
+ 
+@@ -1905,14 +1913,57 @@
+             thom_dev_ready = .true.
+          ENDIF
+ #if ( WRF_CHEM != 1 )
++!..phase38 T3: heavy-first column order. key = number of levels with qc, qi, qr, qs or qg > R1; a host stable counting
++!.. sort (descending key, raster order within a key) gives thom_perm; thread ic of a chunk does column thom_perm(c0+ic-1).
++!.. Each column's arithmetic is unchanged; only which thread (and workspace slot) does it.
++         IF (ALLOCATED(thom_perm)) THEN
++            IF (SIZE(thom_perm) < ncol) DEALLOCATE(thom_key, thom_perm)
++         ENDIF
++         IF (.NOT. ALLOCATED(thom_perm)) ALLOCATE(thom_key(ncol), thom_perm(ncol))
++         nbin = kte - kts + 1
++         IF (nbin <= THOM_NBIN_MAX) THEN
++!$acc parallel loop gang vector private(i, j, k, nk)
++            DO lin = 1, ncol
++               j = j_start + (lin-1)/ni_
++               i = i_start + MOD(lin-1, ni_)
++               nk = 0
++               DO k = kts, kte
++                  IF (qc(i,k,j).gt.R1 .or. qi(i,k,j).gt.R1 .or. qr(i,k,j).gt.R1 .or.           &
++                      qs(i,k,j).gt.R1 .or. qg(i,k,j).gt.R1) nk = nk + 1
++               ENDDO
++               thom_key(lin) = nk
++            ENDDO
++!$acc update self(thom_key(1:ncol))
++            binpos(0:nbin) = 0
++            DO lin = 1, ncol
++               binpos(thom_key(lin)) = binpos(thom_key(lin)) + 1
++            ENDDO
++            nk = 1
++            DO kb = nbin, 0, -1
++               ncnt = binpos(kb)
++               binpos(kb) = nk
++               nk = nk + ncnt
++            ENDDO
++            DO lin = 1, ncol
++               kb = thom_key(lin)
++               thom_perm(binpos(kb)) = lin
++               binpos(kb) = binpos(kb) + 1
++            ENDDO
++         ELSE
++            DO lin = 1, ncol
++               thom_perm(lin) = lin
++            ENDDO
++         ENDIF
++!$acc update device(thom_perm(1:ncol))
+          DO c0 = 1, ncol, THOM_NSLOT_MAX
+             nb = MIN(THOM_NSLOT_MAX, ncol-c0+1)
+-!$acc parallel loop gang vector &
++!..phase38 T2: vector_length(32) (one warp per block) so each warp retires on its own; 254 regs keep 8 warps/SM.
++!$acc parallel loop gang vector vector_length(32) &
+ !$acc& private(i, j, k, islot, lin, pptrain, pptsnow, pptgraul, pptice, &
+ !$acc&         ygra1, zans1, N0_exp, lam_exp, lamg)
+             DO ic = 1, nb
+                islot = ic
+-               lin = c0 + ic - 1
++               lin = thom_perm(c0 + ic - 1)
+                j = j_start + (lin-1)/ni_
+                i = i_start + MOD(lin-1, ni_)
+          pptrain = 0.
+--- a/phys/Makefile
++++ b/phys/Makefile
+@@ -613,6 +613,8 @@
+ module_bl_ysu.o: module_ysu_gpu_workspace.o
+ 
+ module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
++# phase38 track: register cap for the Thompson kernel (254 regs = 8 warps/SM on A100).
++module_mp_thompson.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:168 -Minfo=accel
+ 
+ non_nmm : $(MODULES) $(FIRE_MODULES) $(OBJS) $(DIAGNOSTIC_MODULES_EM) $(NOAHMP_MODULES)
+ 

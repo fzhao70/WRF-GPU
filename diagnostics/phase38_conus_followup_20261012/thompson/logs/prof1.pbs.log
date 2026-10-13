@@ -1,0 +1,106 @@
+nodes: deg0077.hsn.de.hpc.ucar.edu deg0079.hsn.de.hpc.ucar.edu   Mon Oct 12 05:38:16 PM MDT 2026
+binary 54f923a7ad926a31
+PASS conus base Mon Oct 12 05:38:19 PM MDT 2026
+  rc=0  wall 131 s
+  steps 150
+rank 0 calls 151 launches/call 3.97 grid [112, 256] block 128 regs 254 mean 47.038 ms/call median 44.862
+rank 1 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 mean 54.792 ms/call median 54.399
+rank 2 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 mean 30.004 ms/call median 29.089
+rank 3 calls 150 launches/call 4.00 grid [108, 256] block 128 regs 254 mean 28.097 ms/call median 26.165
+rank 4 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 mean 35.147 ms/call median 33.375
+rank 5 calls 151 launches/call 3.97 grid [109, 256] block 128 regs 254 mean 37.899 ms/call median 35.714
+rank 6 calls 151 launches/call 3.97 grid [109, 256] block 128 regs 254 mean 31.981 ms/call median 30.347
+rank 7 calls 150 launches/call 4.00 grid [106, 256] block 128 regs 254 mean 34.058 ms/call median 32.478
+ALL calls 150 mean_over_ranks 37.366 ms/call  mean_of_max_rank 55.019 ms/call
+binary 59aebdd1de14cfcc
+PASS conus T1 Mon Oct 12 05:40:45 PM MDT 2026
+  rc=0  wall 123 s
+  steps 150
+rank 0 calls 150 launches/call 1.00 grid [880] block 128 regs 254 mean 46.883 ms/call median 36.374
+rank 1 calls 150 launches/call 1.00 grid [880] block 128 regs 254 mean 61.902 ms/call median 54.184
+rank 2 calls 150 launches/call 1.00 grid [880] block 128 regs 254 mean 31.667 ms/call median 23.183
+rank 3 calls 150 launches/call 1.00 grid [876] block 128 regs 254 mean 30.220 ms/call median 20.047
+rank 4 calls 150 launches/call 1.00 grid [877] block 128 regs 254 mean 36.103 ms/call median 25.918
+rank 5 calls 150 launches/call 1.00 grid [877] block 128 regs 254 mean 38.247 ms/call median 27.107
+rank 6 calls 150 launches/call 1.00 grid [877] block 128 regs 254 mean 33.682 ms/call median 23.144
+rank 7 calls 150 launches/call 1.00 grid [874] block 128 regs 254 mean 34.987 ms/call median 25.599
+ALL calls 150 mean_over_ranks 39.211 ms/call  mean_of_max_rank 63.063 ms/call
+binary 1f3d5e3260d120f0
+PASS conus T2 Mon Oct 12 05:43:01 PM MDT 2026
+  rc=0  wall 123 s
+  steps 150
+rank 0 calls 150 launches/call 1.00 grid [3517] block 32 regs 254 mean 51.512 ms/call median 40.029
+rank 1 calls 150 launches/call 1.00 grid [3517] block 32 regs 254 mean 70.533 ms/call median 63.061
+rank 2 calls 150 launches/call 1.00 grid [3517] block 32 regs 254 mean 31.967 ms/call median 23.158
+rank 3 calls 150 launches/call 1.00 grid [3504] block 32 regs 254 mean 31.549 ms/call median 21.016
+rank 4 calls 150 launches/call 1.00 grid [3508] block 32 regs 254 mean 38.510 ms/call median 26.304
+rank 5 calls 150 launches/call 1.00 grid [3508] block 32 regs 254 mean 40.054 ms/call median 28.555
+rank 6 calls 150 launches/call 1.00 grid [3508] block 32 regs 254 mean 34.395 ms/call median 22.380
+rank 7 calls 150 launches/call 1.00 grid [3495] block 32 regs 254 mean 36.176 ms/call median 24.324
+ALL calls 150 mean_over_ranks 41.837 ms/call  mean_of_max_rank 72.509 ms/call
+binary c9c64356aa7eec6d
+PASS conus T3 Mon Oct 12 05:45:19 PM MDT 2026
+  rc=0  wall 121 s
+  steps 150
+rank 0 calls 150 launches/call 2.00 grid [880, 3517] block 128 regs 17 mean 44.032 ms/call median 31.511
+rank 1 calls 150 launches/call 2.00 grid [880, 3517] block 128 regs 17 mean 55.058 ms/call median 44.658
+rank 2 calls 150 launches/call 2.00 grid [880, 3517] block 128 regs 17 mean 31.929 ms/call median 23.387
+rank 3 calls 150 launches/call 2.00 grid [876, 3504] block 128 regs 17 mean 32.019 ms/call median 21.478
+rank 4 calls 151 launches/call 1.99 grid [877, 3508] block 128 regs 17 mean 32.611 ms/call median 20.874
+rank 5 calls 150 launches/call 2.00 grid [877, 3508] block 128 regs 17 mean 35.433 ms/call median 24.412
+rank 6 calls 150 launches/call 2.00 grid [877, 3508] block 128 regs 17 mean 33.188 ms/call median 22.105
+rank 7 calls 150 launches/call 2.00 grid [874, 3495] block 128 regs 17 mean 34.406 ms/call median 23.344
+ALL calls 150 mean_over_ranks 37.344 ms/call  mean_of_max_rank 56.450 ms/call
+binary 54f923a7ad926a31
+PASS ocean_thompson base Mon Oct 12 05:47:35 PM MDT 2026
+  rc=0  wall 121 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [203, 256] block 128 regs 254 mean 21.545 ms/call median 19.037
+rank 1 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 mean 21.529 ms/call median 19.124
+rank 2 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 mean 21.722 ms/call median 19.211
+rank 3 calls 150 launches/call 4.00 grid [199, 256] block 128 regs 254 mean 21.316 ms/call median 18.830
+rank 4 calls 150 launches/call 4.00 grid [201, 256] block 128 regs 254 mean 21.797 ms/call median 19.210
+rank 5 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 mean 21.654 ms/call median 19.197
+rank 6 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 mean 21.670 ms/call median 19.135
+rank 7 calls 150 launches/call 4.00 grid [197, 256] block 128 regs 254 mean 21.272 ms/call median 18.826
+ALL calls 150 mean_over_ranks 21.563 ms/call  mean_of_max_rank 21.851 ms/call
+binary 59aebdd1de14cfcc
+PASS ocean_thompson T1 Mon Oct 12 05:49:49 PM MDT 2026
+  rc=0  wall 119 s
+  steps 150
+rank 0 calls 150 launches/call 1.00 grid [971] block 128 regs 254 mean 29.497 ms/call median 16.201
+rank 1 calls 150 launches/call 1.00 grid [975] block 128 regs 254 mean 28.534 ms/call median 15.984
+rank 2 calls 150 launches/call 1.00 grid [975] block 128 regs 254 mean 29.098 ms/call median 16.040
+rank 3 calls 150 launches/call 1.00 grid [967] block 128 regs 254 mean 26.672 ms/call median 14.904
+rank 4 calls 150 launches/call 1.00 grid [969] block 128 regs 254 mean 29.408 ms/call median 15.942
+rank 5 calls 150 launches/call 1.00 grid [973] block 128 regs 254 mean 27.672 ms/call median 15.419
+rank 6 calls 150 launches/call 1.00 grid [973] block 128 regs 254 mean 28.153 ms/call median 15.419
+rank 7 calls 150 launches/call 1.00 grid [965] block 128 regs 254 mean 25.490 ms/call median 14.561
+ALL calls 150 mean_over_ranks 28.065 ms/call  mean_of_max_rank 29.680 ms/call
+binary 1f3d5e3260d120f0
+PASS ocean_thompson T2 Mon Oct 12 05:52:01 PM MDT 2026
+  rc=0  wall 121 s
+  steps 150
+rank 0 calls 150 launches/call 1.00 grid [3883] block 32 regs 254 mean 34.806 ms/call median 17.905
+rank 1 calls 150 launches/call 1.00 grid [3899] block 32 regs 254 mean 32.480 ms/call median 17.428
+rank 2 calls 150 launches/call 1.00 grid [3899] block 32 regs 254 mean 32.019 ms/call median 17.404
+rank 3 calls 150 launches/call 1.00 grid [3868] block 32 regs 254 mean 28.956 ms/call median 15.100
+rank 4 calls 150 launches/call 1.00 grid [3876] block 32 regs 254 mean 32.942 ms/call median 17.418
+rank 5 calls 150 launches/call 1.00 grid [3891] block 32 regs 254 mean 28.610 ms/call median 16.098
+rank 6 calls 150 launches/call 1.00 grid [3891] block 32 regs 254 mean 31.767 ms/call median 16.146
+rank 7 calls 150 launches/call 1.00 grid [3860] block 32 regs 254 mean 25.844 ms/call median 14.714
+ALL calls 150 mean_over_ranks 30.928 ms/call  mean_of_max_rank 34.808 ms/call
+binary c9c64356aa7eec6d
+PASS ocean_thompson T3 Mon Oct 12 05:54:16 PM MDT 2026
+  rc=0  wall 119 s
+  steps 150
+rank 0 calls 150 launches/call 2.00 grid [971, 3883] block 128 regs 17 mean 35.233 ms/call median 18.636
+rank 1 calls 150 launches/call 2.00 grid [975, 3899] block 128 regs 17 mean 32.555 ms/call median 18.081
+rank 2 calls 150 launches/call 2.00 grid [975, 3899] block 128 regs 17 mean 34.008 ms/call median 18.155
+rank 3 calls 150 launches/call 2.00 grid [967, 3868] block 128 regs 17 mean 28.822 ms/call median 15.783
+rank 4 calls 150 launches/call 2.00 grid [969, 3876] block 128 regs 17 mean 34.711 ms/call median 18.171
+rank 5 calls 151 launches/call 1.99 grid [973, 3891] block 128 regs 17 mean 31.568 ms/call median 16.852
+rank 6 calls 150 launches/call 2.00 grid [973, 3891] block 128 regs 17 mean 31.215 ms/call median 16.879
+rank 7 calls 150 launches/call 2.00 grid [965, 3860] block 128 regs 17 mean 26.639 ms/call median 15.400
+ALL calls 150 mean_over_ranks 31.856 ms/call  mean_of_max_rank 35.234 ms/call
+JOB END Mon Oct 12 05:56:26 PM MDT 2026

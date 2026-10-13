@@ -1,0 +1,27 @@
+#!/bin/bash
+#PBS -N p38c_cmp
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=1:mem=200GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+# Phase 38 combined: TH2-exception field comparison (infra/cmp_th2.py) of directory pairs, up to NPAR in parallel.
+#   qsub -v PAIRS=/abs/pairs.txt[,NPAR=4] -o logs/cmp_<name>.pbs.log infra/cmp.pbs
+# pairs.txt: label | /abs/ref_dir | /abs/new_dir | prefixes (space separated, default wrfout)
+# Output: logs/cmp/<label>.txt; verdict lines appended to logs/cmp/verdicts_<jobid>.txt
+set -uo pipefail
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/combined
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+: "${PAIRS:?}"; J=${PBS_JOBID%%.*}; O=$W/logs/cmp; mkdir -p "$O"; V=$O/verdicts_$J.txt; : > "$V"
+cp "$PAIRS" "$O/pairs_$J.txt"
+n=0
+while IFS='|' read -r lab ref new pre; do
+  lab=$(echo "$lab" | xargs); ref=$(echo "$ref" | xargs); new=$(echo "$new" | xargs); pre=$(echo "${pre:-}" | xargs)
+  [[ -z $lab || $lab == \#* ]] && continue
+  ( $PY -I $W/infra/cmp_th2.py "$ref" "$new" $pre > "$O/$lab.txt" 2>&1
+    echo "$lab: $(grep -E '^SUMMARY' "$O/$lab.txt") | $(grep -E '^GATE' "$O/$lab.txt" || echo 'GATE ERROR')" >> "$V" ) &
+  n=$((n+1)); (( n % ${NPAR:-4} == 0 )) && wait
+done < "$O/pairs_$J.txt"
+wait
+sort "$V"; echo "END $(date)"

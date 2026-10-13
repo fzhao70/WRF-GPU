@@ -1,0 +1,53 @@
+nodes: deg0007.hsn.de.hpc.ucar.edu deg0014.hsn.de.hpc.ucar.edu   Sun Oct 11 10:52:04 PM MDT 2026
+wrf.exe: OK
+ run_days                            = 0,
+ run_hours                           = 0,
+ run_minutes                         = 12,
+ history_interval                    = 600,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 120,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ e_we = 1000,
+ e_sn = 1000,
+ e_vert                              = 60,    60,   60,  60,
+ mp_physics                          = 6,    51,    51,  51,
+ radt                                = 5,    9,    3,  3,
+binary 6432b8801710589e
+PASS ocean WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=0 Sun Oct 11 10:52:07 PM MDT 2026
+  rc=0  wall 98 s
+  steps 90
+-rw-r--r-- 1 fzhao ncar 62869504 Oct 11 22:53 traces/rank0.sqlite
+-rw-r--r-- 1 fzhao ncar 71307264 Oct 11 22:53 traces/rank1.sqlite
+-rw-r--r-- 1 fzhao ncar 70012928 Oct 11 22:53 traces/rank2.sqlite
+-rw-r--r-- 1 fzhao ncar 62779392 Oct 11 22:53 traces/rank3.sqlite
+-rw-r--r-- 1 fzhao ncar 63389696 Oct 11 22:53 traces/rank4.sqlite
+-rw-r--r-- 1 fzhao ncar 72859648 Oct 11 22:53 traces/rank5.sqlite
+-rw-r--r-- 1 fzhao ncar 71921664 Oct 11 22:53 traces/rank6.sqlite
+-rw-r--r-- 1 fzhao ncar 63279104 Oct 11 22:53 traces/rank7.sqlite
+ run_days                            = 0,
+ run_hours                           = 7,
+ run_minutes                         = 0,
+ history_interval                    = 600,  360,   360, 360,
+ restart                             = .false.,
+ time_step                           = 36,
+ nproc_x                             = 4,
+ nproc_y                             = 2,
+ e_we                                = 1130,
+ e_sn                                = 800,
+ e_vert                              = 51,
+ mp_physics                          = 8,
+ radt                                = 9,
+binary 6432b8801710589e
+PASS conus WRF_MPI=cray-mpich NVCOMPILER_ACC_POOL_THRESHOLD=100 NSYS_DELAY=170 Sun Oct 11 10:53:54 PM MDT 2026
+  rc=0  wall 308 s
+  steps 652
+-rw-r--r-- 1 fzhao ncar 197169152 Oct 11 22:59 traces/rank0.sqlite
+-rw-r--r-- 1 fzhao ncar 226881536 Oct 11 22:59 traces/rank1.sqlite
+-rw-r--r-- 1 fzhao ncar 213241856 Oct 11 22:59 traces/rank2.sqlite
+-rw-r--r-- 1 fzhao ncar 193560576 Oct 11 22:59 traces/rank3.sqlite
+-rw-r--r-- 1 fzhao ncar 132378624 Oct 11 22:59 traces/rank4.sqlite
+-rw-r--r-- 1 fzhao ncar 211243008 Oct 11 22:59 traces/rank5.sqlite
+-rw-r--r-- 1 fzhao ncar 214532096 Oct 11 22:59 traces/rank6.sqlite
+-rw-r--r-- 1 fzhao ncar 193384448 Oct 11 22:59 traces/rank7.sqlite
+JOB END Sun Oct 11 10:59:16 PM MDT 2026

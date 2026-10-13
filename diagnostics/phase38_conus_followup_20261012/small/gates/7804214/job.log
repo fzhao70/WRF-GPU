@@ -1,0 +1,17 @@
+NODE deg0021 Mon Oct 12 06:33:00 PM MDT 2026
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_base       case=wus45 bin=54f923a7ad926a31 rc=0 success=1 steps=10 wall=66s host_tile_msgs=0
+14.14104 3.99981 3.99621 3.98477 3.94475 4.40336 3.99277 3.98406 3.93600 3.93737 
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_s1         case=wus45 bin=ea81f95c3c1dda74 rc=0 success=1 steps=10 wall=57s host_tile_msgs=0
+7.43705 3.94165 3.94850 3.94520 3.89844 4.35997 3.95063 4.00376 3.91462 3.91078 
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_s1rep      case=wus45 bin=ea81f95c3c1dda74 rc=0 success=1 steps=10 wall=57s host_tile_msgs=0
+7.47887 3.94676 3.96020 3.94506 3.90200 4.34536 3.95232 3.94257 3.91225 3.90652 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_base        case=wus9 bin=54f923a7ad926a31 rc=0 success=1 steps=10 wall=401s host_tile_msgs=0
+39.36602 23.75365 23.72750 23.72399 23.74990 23.72906 29.90310 45.78790 45.58123 45.58118 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_s1          case=wus9 bin=ea81f95c3c1dda74 rc=0 success=1 steps=10 wall=399s host_tile_msgs=0
+31.81442 24.25733 24.26868 24.25275 24.24509 24.25848 30.41506 46.43633 46.40815 46.45486 
+END Mon Oct 12 06:49:28 PM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/gates/7804214

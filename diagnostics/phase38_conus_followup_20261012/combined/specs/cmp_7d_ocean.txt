@@ -1,0 +1,1 @@
+d7_ocean_C1_vs_COMB2 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/combined/runs/ocean7d_C1.7805595.desched1 | wrfout

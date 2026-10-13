@@ -1,0 +1,49 @@
+#!/bin/bash
+#PBS -N p36_fdda_gpu
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+# Phase 36 FDDA-on correctness, GPU side: EC-Earth3 2030 6 km (1130x800x51), 8 A100 (4x2) + 1 quilt server per node,
+# launched as real_case_ecearth3_2030_6km_30d_derecho_8a100/run_a100.pbs. Namelists from infra/make_nml.sh.
+#   qsub -v ARMS="label:bin:mode:fdda ..." infra/fdda_gpu.pbs     (bin = base | trk | s2 | spn)
+# All arms run on the same two nodes, in the order given. Outputs in fddaon/<jobid>/<label>.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase36_fdda_analysis_20261011
+CASE=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100
+FDDA_FILE=/glade/derecho/scratch/leihuang/conus/ec-earth3/F/real/2030/real1/wrffdda_d01
+declare -A BIN=( [prod]=$ROOT/real_case_multires_derecho_build/bin [ana]=$P/tracks/ANA/bin )
+: "${ARMS:?qsub -v ARMS=...}"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+OUT=$P/fddaon/${PBS_JOBID%%.*}; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+echo "NODES: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ') $(date)"
+for b in prod ana; do echo "bin $b $(sha256sum ${BIN[$b]}/wrf.exe | cut -c1-16)"; done
+for arm in $ARMS; do
+  IFS=: read -r label bin mode fdda <<< "$arm"
+  d=$OUT/$label; mkdir -p "$d"; cd "$d" || exit 1
+  for f in "$CASE"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  ln -sfn "$FDDA_FILE" wrffdda_d01
+  "$P/infra/make_nml.sh" "$mode" "$fdda" gpu namelist.input
+  cp "${BIN[$bin]}/wrf.exe" wrf.exe
+  (
+    source "$CASE/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    t0=$(date +%s)
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$CASE/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$? wall=$(( $(date +%s)-t0 ))" > rc.txt
+  )
+  rm -rf tmp
+  ok=$(grep -c 'SUCCESS COMPLETE WRF' rsl.error.0000 2>/dev/null)
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  printf 'ARM %-14s bin=%s %s mode=%s fdda=%s success=%s steps=%s mean=%s %s\n' "$label" "$(sha256sum wrf.exe | cut -c1-8)" \
+    "$(cat rc.txt)" "$mode" "$fdda" "$ok" "$(wc -l < steps.txt)" "$(awk 'NR>3{s+=$1;n++} END{if(n) printf "%.4f", s/n}' steps.txt)" \
+    "$(grep -m1 -i 'spectral\|fdda' rsl.out.0000 | head -c 80)"
+  [[ $ok == 1 ]] || { tail -20 rsl.error.0000; tail -10 wrf.log; }
+done
+echo "END $(date)"

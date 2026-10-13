@@ -1,0 +1,3 @@
+selftest_th2_coast: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 2, TH2 differing point-frames 831 | GATE PASS 1/1
+selftest_th2_conus: SUMMARY files 1 (reference has 1), pass 1, TH2 max ULP 2, TH2 differing point-frames 5482 | GATE PASS 1/1
+END Mon Oct 12 08:58:53 PM MDT 2026

@@ -1,0 +1,16 @@
+#!/bin/bash
+#PBS -N conus_attrib7
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=4:mem=60GB
+#PBS -l walltime=00:45:00
+#PBS -l job_priority=premium
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/logs/attrib_ss7.pbs.log
+# CONUS steady regime only: ordinary steps with 7 acoustic small steps (ns=4, dt ~28 s), as in hours 5+ of the 7-day run.
+W=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011
+d=$W/runs/7795008/conus
+R="--ranks 0-3,5-7"   # rank 4 sqlite has no CUPTI_ACTIVITY_KIND_KERNEL table (kernel records lost by nsys)
+/glade/u/apps/opt/conda/envs/npl-2025b/bin/python -I $W/infra/attrib_nsys.py $d $R --label conus_ss7 --substeps 7 --out $d/attrib_ss7 > $d/attrib_ss7_stdout.txt 2>&1
+/glade/u/apps/opt/conda/envs/npl-2025b/bin/python -I $W/infra/attrib_nsys.py $d $R --label conus_all > $d/attrib_stdout.txt 2>&1
+echo "ATTRIB END $(date)"

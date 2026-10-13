@@ -1,0 +1,61 @@
+Task: write ONE Python 3 script `attrib_nsys.py` in the current folder (diagnostics/conus_perf_attribution_20261011/infra). Never delete any file anywhere. Do not modify files outside this folder. Only standard library (sqlite3, json, re, argparse, statistics, collections, glob, os, csv).
+
+Purpose: per-ordinary-step GPU time attribution of a WRF (OpenACC, NVHPC) run from Nsight Systems sqlite exports, one file per MPI rank: PASS_DIR/traces/rank<r>.sqlite (r = 0..7). Each rank has its own clock; analyse each rank independently, then aggregate.
+
+CLI: `attrib_nsys.py PASS_DIR --label NAME [--marker KERNEL_SHORTNAME] [--ranks 0-7] [--substeps N]`
+Writes PASS_DIR/attrib/ : steps_rank<r>.csv, categories.csv, kernels_top.csv, gaps_top.csv, summary.json, and prints a readable summary to stdout.
+
+Schema facts (nsys 2025 export):
+- StringIds(id, value). CUPTI_ACTIVITY_KIND_KERNEL(start, end, streamId, shortName -> StringIds.id, gridX..., correlationId).
+- CUPTI_ACTIVITY_KIND_MEMCPY(start, end, bytes, copyKind, streamId). copyKind: 1 HtoD, 2 DtoH, 8 DtoD, 10 PtoP, 11 UVM HtoD, 12 UVM DtoH, 13 UVM DtoD (11-13 = unified-memory page migrations).
+- CUPTI_ACTIVITY_KIND_MEMSET(start, end, bytes).
+- CUPTI_ACTIVITY_KIND_RUNTIME(start, end, nameId -> StringIds.id, correlationId, globalTid) : CUDA driver/runtime API calls on the host (e.g. cuLaunchKernel, cuStreamSynchronize, cuMemcpy..., cuCtxSynchronize).
+- MPI tables (may be missing; wrap in try): MPI_P2P_EVENTS, MPI_START_WAIT_EVENTS, MPI_COLLECTIVES_EVENTS, MPI_OTHER_EVENTS, each with start, end, and textId -> StringIds (call name, e.g. MPI_Wait). Use `select start, end, textId from T`; if textId column is absent fall back to name 'MPI'.
+- Open each db read-only: sqlite3.connect(f'file:{p}?immutable=1', uri=True).
+
+Step delimitation: the marker kernel (default 'module_small_step_em_small_step_prep_144_gpu') is launched once per model time step. Steps are the intervals [m_i, m_{i+1}) between consecutive marker kernel START times, on each rank. Verify per rank and print: number of marker launches, median and min/max interval. If --marker is not given and the default marker does not exist, auto-pick: among kernels whose launch count is within 2 of the median count of 'module_small_step_em_advance_w*' launches divided by the per-step count... -- simpler: just fail with a clear message listing the 20 most frequently launched kernel names whose counts are smallest-but->=10, so the user can choose.
+
+Per step (per rank) compute and write to steps_rank<r>.csv one row per step:
+- idx, start_ns (relative to first marker), wall_ms
+- n_kernels (kernel launches whose START is in the step), kernel_sum_ms (sum of durations of those kernels, clipped to the step)
+- busy_union_ms: union of kernel + memcpy + memset intervals clipped to the step; kernel_union_ms: union of kernel intervals only
+- copy_only_ms = busy_union - kernel_union
+- idle_ms = wall - busy_union; mpi_wait_ms = part of idle that overlaps the union of MPI call intervals; host_idle_ms = idle - mpi_wait (the fig15 definition)
+- memcpy per kind: count, MB, ms (sum of durations) for kinds 1,2,8,10,11,12,13 (columns like cpy1_n, cpy1_mb, cpy1_ms ...), memset count/ms
+- n_rad_kernels: launches whose name matches the radiation category (below); is_rad = n_rad_kernels > 0
+- n_smallstep: number of launches of kernels whose short name starts with 'module_small_step_em_advance_w' divided by the number of distinct such kernel names (print that number); this equals the number of acoustic small steps in the step (1 + ns/2 + ns for RK3; 7 for ns=4, 10 for ns=6). Also write n_advect_scalar_pd = launches of names starting 'module_advect_em_advect_scalar_pd' and n_advect_scalar = names starting 'module_advect_em_advect_scalar_' but NOT '_pd' (i.e. regex ^module_advect_em_advect_scalar_\d+_gpu), and n_rk_update_scalar = names starting 'module_em_rk_update_scalar' .
+- runtime API per step: count and ms of cuLaunchKernel* , cuStreamSynchronize, cuCtxSynchronize, cuStreamWaitEvent, cuEventSynchronize, cuMemcpy* (any name starting cuMemcpy), all other API (lump), using API calls whose start lies in the step.
+- MPI per step: ms by call name (MPI_Wait, MPI_Waitall, MPI_Allreduce, MPI_Isend, MPI_Irecv, other).
+
+Ordinary steps: is_rad false AND wall < 2.0 x median(wall over non-radiation steps) AND (if --substeps given) n_smallstep == that value. Skip the first and last step of the trace. Print counts of: total steps, radiation steps, outlier steps excluded, substep-mismatch steps excluded, ordinary steps used, and the histogram of n_smallstep over all non-radiation steps.
+
+Category map (first regex match on the kernel short name wins; case-sensitive; order matters). Write the table as a list of (category, regex) at the top of the script so it is easy to edit:
+  radiation            : ^(rrtmg_|mcica_|module_ra_|module_radiation_driver_)
+  microphysics         : ^(mp_wsm6|module_mp_|mp_thompson|module_mp_thompson|mp_gt_driver|thompson|module_microphysics_driver_|module_microphysics_zero_out)  and also any name containing 'effectrad'
+  pbl                  : ^(bl_ysu|module_bl_|module_pbl_driver_)
+  surface_layer        : ^(module_sf_sfclay|sfclayrev|module_sf_sfclayrev)
+  lsm                  : ^(noahmp|module_sf_noahmp|noahmpgpu|noahmpdriver|module_sf_noahlsm|module_sf_sstskin|module_sf_lake|module_sf_ocean|module_sf_slab)  (case-insensitive for the noahmp part: use (?i) only for that alternative or lowercase the name before matching this category)
+  surface_driver       : ^module_surface_driver_
+  cumulus              : ^(module_cu_|module_cumulus_driver_)
+  fdda                 : ^(module_fdda|module_fddagd)
+  dyn_acoustic         : ^(module_small_step_em_|module_ieva_em_|module_big_step_utilities_em_calc_coef_w)
+  dyn_advection        : ^(module_advect_em_|module_em_rk_update_scalar|module_em_rk_scalar_tend)
+  dyn_diffusion        : ^(module_diffusion_em_|module_big_step_utilities_em_calculate_km_kh)
+  dyn_boundary         : ^(module_bc_|module_bc_em_)
+  halo_pack            : (pack|unpack|^rsl_|halo)   (e.g. f_pack_fused_int)
+  physics_glue         : ^(module_big_step_utilities_em_phy_prep|module_big_step_utilities_em_moist_physics_|module_em_calculate_phy_tend|module_physics_addtendc_|module_diagnostics_driver_|module_big_step_utilities_em_conv_t_tendf|module_physics_|module_em_phys_|module_first_rk_step_part)
+  dyn_other            : ^(module_big_step_utilities_em_|module_em_|module_first_rk_step|module_solve_em|solve_em|module_adapt_timestep|adapt_timestep)
+  other                : everything else
+Per rank, over ordinary steps: per category mean ms/step of kernel duration sum and mean launches/step. Then add these pseudo-categories (from the step rows): copy_only (busy_union - kernel_union), memcpy kinds (ms and MB per step, especially UVM 11/12/13 and HtoD/DtoH), mpi_wait, host_idle, and also 'kernel_overlap' = kernel_sum - kernel_union (time where concurrent kernels overlap; usually small). Identity to check and print: kernel_union + copy_only + mpi_wait + host_idle == wall (to <0.1%).
+
+categories.csv: one row per category with columns: label, category, ms_per_step_mean (mean over ranks of the per-rank ordinary-step mean), ms_min_rank, ms_max_rank, rank0_ms, launches_per_step_mean, share_of_kernel_sum. Include rows for kernel_sum_total, kernel_union, copy_only, mpi_wait, host_idle, wall, n_kernels, and memcpy rows (cpy<k>_ms, cpy<k>_mb).
+
+kernels_top.csv: per kernel short name (aggregated over ordinary steps, mean over ranks): category, ms_per_step, launches_per_step, mean_us_per_launch, rank0 ms_per_step. All kernels, sorted by ms_per_step descending.
+
+gaps_top.csv: GPU idle gaps inside ordinary steps on each rank: for every gap between consecutive busy-union intervals with length > 20 us, record (previous kernel/copy name -> next kernel/copy name), the gap length, and whether it overlaps an MPI call (yes if >50% of it overlaps). Aggregate by (prev, next, mpi flag): total ms per step (mean over ranks), count per step, mean gap us. Sort descending, write all, print top 25. For a copy, use the name 'memcpy<kind>' / 'memset'.
+
+summary.json: label, marker, per-rank step counts, ordinary-step mean wall, all category numbers, smallstep histogram, n_advect_scalar_pd / n_advect_scalar / n_rk_update_scalar per ordinary step (mean), GPU idle fraction = idle/wall, and the identity check.
+
+Performance: the sqlite files can be ~0.5-1 GB each with ~3 million kernel rows. Load kernels once per rank sorted by start, assign steps with bisect, compute unions with a single sweep. Process ranks sequentially; keep memory moderate. Must finish in < 10 min per rank.
+
+Test: run it on the existing trace /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase23_sync_reduction_20261004/prof/runs/7708773.desched1/p1_n2 (read-only; ranks 0-7; the run had 30 model steps, steps with radiation are near steps 1, ~(5 min/8 s) etc.). That directory is NOT writable for you: add an option --out DIR (default PASS_DIR/attrib) and write the test output to ./test_out_7708773/ in the current folder. Use /glade/u/apps/opt/conda/envs/npl-2025b/bin/python to run. Sanity requirements for the test: ordinary-step wall mean should be about 210 ms (the earlier analysis of this trace gave wall 212 ms, kernel_union 162 ms, mpi_wait 16.8 ms, host 30.3 ms per step on rank 0 for steps 6..25), the identity must hold, n_smallstep should be one constant value for ordinary steps, and 'other' must be < 3% of kernel_sum (if larger, print its top names; extend the category regexes sensibly and report what you added). Report at the end: the stdout of the test for rank 0, and the list of kernel names that fell into 'other' with their ms/step.

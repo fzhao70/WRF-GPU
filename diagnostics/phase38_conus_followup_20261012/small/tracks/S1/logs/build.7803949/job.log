@@ -1,0 +1,48 @@
+tree=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0 PROFILE=0 TOUCH=
+Mon Oct 12 06:15:39 PM MDT 2026
+dec2433
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+compile rc=0 after 710 s
+NVFORTRAN-S-0155-DO loop expected after loop collapse() (module_diffusion_em.f90: 221)
+NVFORTRAN-S-0155-DO loop expected after loop collapse() (module_diffusion_em.f90: 340)
+NVFORTRAN-S-0155-DO loop expected after loop collapse() (module_diffusion_em.f90: 553)
+NVFORTRAN-S-0155-DO loop expected after loop collapse() (module_diffusion_em.f90: 643)
+make[2]: [../configure.wrf:416: module_diffusion_em.o] Error 2 (ignored)
+make[2]: [Makefile:58: dyn_em] Error 1 (ignored)
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/solve_interface.f90:123:(.text+0x2c85): undefined reference to `solve_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/init_modules.f90:77:(.text+0x7b): undefined reference to `init_modules_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:354:(.text+0xe8e): undefined reference to `init_domain_vert_nesting_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:382:(.text+0x12c8): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:386:(.text+0x1461): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:390:(.text+0x1647): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:401:(.text+0x1735): undefined reference to `input_terrain_rsmas_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:409:(.text+0x18a4): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:413:(.text+0x1a44): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:421:(.text+0x1c01): undefined reference to `blend_terrain_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:425:(.text+0x1da0): undefined reference to `blend_terrain_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:429:(.text+0x1f81): undefined reference to `blend_terrain_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:437:(.text+0x2411): undefined reference to `adjust_tempqv_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/share/mediation_integrate.f90:590:(.text+0xa4c3): undefined reference to `init_domain_constants_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/mediation_force_domain.f90:323:(.text+0x22c7): undefined reference to `couple_or_uncouple_em_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/mediation_force_domain.f90:349:(.text+0x50f4): undefined reference to `couple_or_uncouple_em_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/mediation_force_domain.f90:446:(.text+0xdc6f): undefined reference to `couple_or_uncouple_em_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/mediation_force_domain.f90:472:(.text+0x10aa4): undefined reference to `couple_or_uncouple_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/mediation_feedback_domain.f90:361:(.text+0x8d04): undefined reference to `update_after_feedback_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/share/start_domain.f90:122:(.text+0x2c63): undefined reference to `start_domain_em_'
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3317:(.text+0x4dc9b): undefined reference to `cd_feedback_mask_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3323:(.text+0x4dd43): undefined reference to `cd_feedback_mask_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3331:(.text+0x4dfc7): undefined reference to `cd_feedback_mask_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3339:(.text+0x4e24b): undefined reference to `cd_feedback_mask_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3347:(.text+0x4e4cb): undefined reference to `cd_feedback_mask_'
+/usr/bin/ld: libwrflib.a(feedback_domain_em_part2.o):/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/build/WRFV4.8.0/frame/../external/RSL_LITE/feedback_domain_em_part2.f90:3355: more undefined references to `cd_feedback_mask_' follow
+make[1]: [Makefile:17: em_wrf] Error 2 (ignored)
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:562:(.text+0x52d1): undefined reference to `copy_3d_field_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:590:(.text+0x65a9): undefined reference to `blend_terrain_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:727:(.text+0x9c51): undefined reference to `module_big_step_utilities_em_couple_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:731:(.text+0xa1f7): undefined reference to `module_big_step_utilities_em_couple_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:735:(.text+0xa78b): undefined reference to `module_big_step_utilities_em_couple_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:739:(.text+0xad21): undefined reference to `module_big_step_utilities_em_couple_'
+/usr/bin/ld: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/tree/WRFV4.8.0/main/ndown_em.f90:744:(.text+0xb97d): undefined reference to `module_big_step_utilities_em_couple_'

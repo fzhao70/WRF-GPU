@@ -177,3 +177,9 @@ real_case_multires_derecho_build/build.*/
 # The shared build/provenance folder real_case_multires_derecho_build/ stays tracked.
 /real_case_[0-9]*/
 /real_case_coast_*/
+
+# local-only folders, not published (2026-10-13)
+/build_residue/
+/run_ysu_tc/
+/ysu_runtime_diagnosis/
+/ysu_build_tc_artifacts/

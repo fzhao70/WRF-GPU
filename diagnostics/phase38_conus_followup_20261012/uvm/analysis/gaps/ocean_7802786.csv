@@ -1,0 +1,4 @@
+label,type,steps,m12_m12_nompi_n,m12_m12_nompi_ms,m12_m12_mpi_n,m12_m12_mpi_ms,adj_m12_nompi_n,adj_m12_nompi_ms,all_gaps_ms
+ocean_7802786,ordinary,85.000,38.951,3.123,0.812,0.369,56.396,4.702,22.441
+ocean_7802786,radiation,2.000,106.750,9.545,0.438,0.083,162.875,13.567,45.493
+ocean_7802786,cycle,87.000,40.510,3.271,0.803,0.363,58.843,4.906,22.971

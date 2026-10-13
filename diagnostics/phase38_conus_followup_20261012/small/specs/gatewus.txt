@@ -1,0 +1,5 @@
+wus45_base   | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+wus45_s1     | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/bin |
+wus45_s1rep  | wus45 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/bin |
+wus9_base    | wus9  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/bin_base |
+wus9_s1      | wus9  | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/small/tracks/S1/bin |

@@ -1,0 +1,3 @@
+build ANA 7793073.desched1
+fdda_cpu 7793074.desched1; fdda_gpu 7793075.desched1; gate 7793076.desched1
+7793075 FAILED (make_nml.sh not executable after sed -i); fdda_gpu2 7793093.desched1

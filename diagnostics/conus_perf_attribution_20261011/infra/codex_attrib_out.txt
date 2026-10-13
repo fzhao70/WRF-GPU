@@ -1,0 +1,52 @@
+Created [attrib_nsys.py](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/infra/attrib_nsys.py). All eight ranks passed; outputs are in [test_out_7708773](/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/conus_perf_attribution_20261011/infra/test_out_7708773). The synthetic 3-million-kernel test took 24.3 seconds, with 278 MiB peak memory.
+
+One documented category correction: the three recurring radiation-driver diagnostics are classified as `physics_glue`. Their archived source confirms flux accumulation/cloud diagnostics; the original rule selected zero ordinary steps.
+
+Rank 0 stdout:
+
+```text
+=== Rank 0 ===
+Marker launches: 30; interval ms median=208.537964 min=203.845200 max=594.835211
+advance_w distinct kernel names: 4
+Steps: total=29, radiation=0, edges excluded=2, radiation excluded after edges=0, outliers excluded=0, substep mismatches excluded=0, ordinary used=27
+n_smallstep histogram (all non-radiation steps): {"10": 29}
+n_smallstep histogram (ordinary steps): {"10": 27}
+Ordinary means ms/step: wall=212.552512, kernel_sum=162.511682, kernel_union=162.511682, copy_only=2.848873, mpi_wait=17.084808, host_idle=30.107149, kernel_overlap=0.000000
+Ordinary launches/step: kernels=2108.000, n_smallstep=10.0, advect_scalar_pd=84.000, advect_scalar=45.000, rk_update_scalar=90.000
+GPU idle fraction: 22.202493%
+Kernel categories (ms/step, launches/step, share of kernel sum):
+  radiation             0.000000      0.000   0.000%
+  microphysics         18.017756    192.000  11.087%
+  pbl                   7.436703      8.000   4.576%
+  surface_layer         1.327202      1.000   0.817%
+  lsm                   0.568165     11.000   0.350%
+  surface_driver        1.514749     22.000   0.932%
+  cumulus               0.000000      0.000   0.000%
+  fdda                  0.000000      0.000   0.000%
+  dyn_acoustic         45.164979    229.000  27.792%
+  dyn_advection        36.072102    264.000  22.197%
+  dyn_diffusion        16.057717    173.000   9.881%
+  dyn_boundary          4.062285    788.000   2.500%
+  halo_pack             3.336363    212.000   2.053%
+  physics_glue          4.647239     44.000   2.860%
+  dyn_other            24.306423    164.000  14.957%
+  other                 0.000000      0.000   0.000%
+Copies (kind, ms/step, MB/step, count/step):
+   1 HtoD        0.564456     1.254187    432.630
+   2 DtoH        0.077575     0.667428     21.000
+   8 DtoD        0.000000     0.000000      0.000
+  10 PtoP        1.207059    61.806708     53.000
+  11 UVM HtoD    0.854361    12.713832    185.444
+  12 UVM DtoH    0.923311    12.731127    241.963
+  13 UVM DtoD    0.000000     0.000000      0.000
+Other kernels (ms/step):
+  (none)
+Identity kernel_union + copy_only + mpi_wait + host_idle == wall: PASS; max error=0 ns (0.000000000%); partition bounds=PASS
+Note: Every-step flux/cloud diagnostic kernels classified as physics_glue: module_radiation_driver_radiation_driver_3077_gpu, module_radiation_driver_radiation_driver_3113_gpu, module_radiation_driver_radiation_driver_3144_gpu
+Note: Radiation launches outside bounded steps: before first marker=4054, at/after last marker=0
+=== End rank 0 ===
+```
+
+For your reference window, one-based intervals 6–25 reproduce **211.991 ms wall, 162.098 ms kernel union, 16.790 ms MPI idle, and 30.255 ms host idle**.
+
+**Kernels classified as `other`: none on any rank; 0 ms/step.**

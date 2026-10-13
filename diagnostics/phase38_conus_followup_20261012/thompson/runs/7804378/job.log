@@ -1,0 +1,132 @@
+nodes: deg0039.hsn.de.hpc.ucar.edu deg0041.hsn.de.hpc.ucar.edu   Mon Oct 12 06:47:30 PM MDT 2026
+binary 54f923a7ad926a31
+PASS conus base Mon Oct 12 06:47:33 PM MDT 2026
+  rc=0  wall 131 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 first 403.6 ms | steady ksum mean 45.136 median 45.393 span mean 45.228
+rank 1 calls 152 launches/call 3.95 grid [112, 256] block 128 regs 254 first 374.8 ms | steady ksum mean 51.887 median 53.510 span mean 51.975
+rank 2 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 first 212.5 ms | steady ksum mean 28.668 median 29.065 span mean 28.758
+rank 3 calls 150 launches/call 4.00 grid [108, 256] block 128 regs 254 first 356.4 ms | steady ksum mean 25.817 median 26.110 span mean 25.904
+rank 4 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 375.9 ms | steady ksum mean 32.794 median 33.156 span mean 32.883
+rank 5 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 361.5 ms | steady ksum mean 35.835 median 35.662 span mean 35.923
+rank 6 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 295.8 ms | steady ksum mean 30.401 median 30.328 span mean 30.491
+rank 7 calls 151 launches/call 3.97 grid [106, 256] block 128 regs 254 first 359.9 ms | steady ksum mean 31.823 median 32.591 span mean 31.916
+ALL steady calls 149  ksum mean_over_ranks 35.266  max_rank 52.339 | span mean_over_ranks 35.356  max_rank 52.428 ms/call
+binary 8bead040eff8982b
+PASS conus T10 Mon Oct 12 06:49:58 PM MDT 2026
+  rc=0  wall 121 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 first 346.0 ms | steady ksum mean 44.243 median 44.649 span mean 44.334
+rank 1 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 first 360.5 ms | steady ksum mean 52.077 median 53.810 span mean 52.169
+rank 2 calls 150 launches/call 4.00 grid [112, 256] block 128 regs 254 first 168.1 ms | steady ksum mean 26.663 median 26.981 span mean 26.751
+rank 3 calls 150 launches/call 4.00 grid [108, 256] block 128 regs 254 first 300.3 ms | steady ksum mean 23.834 median 24.060 span mean 23.920
+rank 4 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 325.9 ms | steady ksum mean 30.820 median 31.308 span mean 30.934
+rank 5 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 306.5 ms | steady ksum mean 34.273 median 34.342 span mean 34.365
+rank 6 calls 150 launches/call 4.00 grid [109, 256] block 128 regs 254 first 235.4 ms | steady ksum mean 28.520 median 28.232 span mean 28.615
+rank 7 calls 150 launches/call 4.00 grid [106, 256] block 128 regs 254 first 298.4 ms | steady ksum mean 30.293 median 30.960 span mean 30.381
+ALL steady calls 149  ksum mean_over_ranks 33.840  max_rank 52.082 | span mean_over_ranks 33.934  max_rank 52.174 ms/call
+binary efe64395623462a3
+PASS conus T11 Mon Oct 12 06:52:13 PM MDT 2026
+  rc=0  wall 119 s
+  steps 150
+rank 0 calls 150 launches/call 6.00 grid [16, 216] block 128 regs 254 first 294.5 ms | steady ksum mean 33.076 median 33.600 span mean 34.346
+rank 1 calls 156 launches/call 5.77 grid [16, 216] block 128 regs 254 first 316.6 ms | steady ksum mean 40.105 median 42.452 span mean 41.285
+rank 2 calls 150 launches/call 6.00 grid [16, 216] block 128 regs 254 first 153.2 ms | steady ksum mean 28.524 median 28.714 span mean 29.852
+rank 3 calls 151 launches/call 5.96 grid [12, 216] block 128 regs 254 first 270.5 ms | steady ksum mean 24.397 median 24.772 span mean 25.486
+rank 4 calls 151 launches/call 5.96 grid [13, 216] block 128 regs 254 first 268.2 ms | steady ksum mean 25.294 median 25.054 span mean 26.560
+rank 5 calls 154 launches/call 5.84 grid [13, 216] block 128 regs 254 first 256.3 ms | steady ksum mean 31.071 median 32.170 span mean 32.321
+rank 6 calls 158 launches/call 5.70 grid [13, 216] block 128 regs 254 first 189.6 ms | steady ksum mean 24.106 median 25.204 span mean 25.313
+rank 7 calls 151 launches/call 5.96 grid [10, 216] block 128 regs 254 first 250.5 ms | steady ksum mean 25.255 median 25.344 span mean 26.564
+ALL steady calls 149  ksum mean_over_ranks 28.879  max_rank 40.945 | span mean_over_ranks 30.114  max_rank 42.191 ms/call
+binary 62a1edd4339b680e
+PASS conus T12 Mon Oct 12 06:54:27 PM MDT 2026
+  rc=0  wall 118 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [232, 324] block 128 regs 166 first 389.0 ms | steady ksum mean 27.524 median 28.247 span mean 28.734
+rank 1 calls 151 launches/call 3.97 grid [232, 324] block 128 regs 166 first 389.2 ms | steady ksum mean 35.896 median 37.208 span mean 37.045
+rank 2 calls 151 launches/call 3.97 grid [232, 324] block 128 regs 166 first 214.4 ms | steady ksum mean 20.587 median 20.896 span mean 21.709
+rank 3 calls 150 launches/call 4.00 grid [228, 324] block 128 regs 166 first 349.1 ms | steady ksum mean 16.651 median 16.817 span mean 17.745
+rank 4 calls 150 launches/call 4.00 grid [229, 324] block 128 regs 166 first 373.5 ms | steady ksum mean 21.737 median 22.635 span mean 22.992
+rank 5 calls 153 launches/call 3.92 grid [229, 324] block 128 regs 166 first 369.4 ms | steady ksum mean 23.589 median 24.716 span mean 24.760
+rank 6 calls 150 launches/call 4.00 grid [229, 324] block 128 regs 166 first 325.2 ms | steady ksum mean 20.856 median 20.655 span mean 22.047
+rank 7 calls 153 launches/call 3.92 grid [226, 324] block 128 regs 166 first 335.9 ms | steady ksum mean 19.808 median 20.273 span mean 20.836
+ALL steady calls 149  ksum mean_over_ranks 23.307  max_rank 35.960 | span mean_over_ranks 24.459  max_rank 37.117 ms/call
+binary f9e7a125ce33123f
+PASS conus T9 Mon Oct 12 06:56:39 PM MDT 2026
+  rc=0  wall 119 s
+  steps 150
+rank 0 calls 150 launches/call 6.00 grid [16, 216] block 128 regs 254 first 363.3 ms | steady ksum mean 34.122 median 34.899 span mean 35.381
+rank 1 calls 153 launches/call 5.88 grid [16, 216] block 128 regs 254 first 350.2 ms | steady ksum mean 41.525 median 43.633 span mean 42.771
+rank 2 calls 150 launches/call 6.00 grid [16, 216] block 128 regs 254 first 213.3 ms | steady ksum mean 30.060 median 30.231 span mean 31.437
+rank 3 calls 150 launches/call 6.00 grid [12, 216] block 128 regs 254 first 340.1 ms | steady ksum mean 26.566 median 26.843 span mean 27.698
+rank 4 calls 150 launches/call 6.00 grid [13, 216] block 128 regs 254 first 356.8 ms | steady ksum mean 27.433 median 27.012 span mean 28.722
+rank 5 calls 151 launches/call 5.96 grid [13, 216] block 128 regs 254 first 339.5 ms | steady ksum mean 32.911 median 33.429 span mean 34.316
+rank 6 calls 158 launches/call 5.70 grid [13, 216] block 128 regs 254 first 248.5 ms | steady ksum mean 25.774 median 26.884 span mean 26.940
+rank 7 calls 150 launches/call 6.00 grid [10, 216] block 128 regs 254 first 341.8 ms | steady ksum mean 27.026 median 26.895 span mean 28.338
+ALL steady calls 149  ksum mean_over_ranks 30.649  max_rank 42.000 | span mean_over_ranks 31.923  max_rank 43.273 ms/call
+binary 54f923a7ad926a31
+PASS ocean_thompson base Mon Oct 12 06:58:54 PM MDT 2026
+  rc=0  wall 120 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [203, 256] block 128 regs 254 first 400.7 ms | steady ksum mean 19.174 median 19.180 span mean 19.259
+rank 1 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 first 391.5 ms | steady ksum mean 19.004 median 19.013 span mean 19.088
+rank 2 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 first 390.8 ms | steady ksum mean 19.039 median 19.051 span mean 19.124
+rank 3 calls 150 launches/call 4.00 grid [199, 256] block 128 regs 254 first 388.3 ms | steady ksum mean 18.770 median 18.760 span mean 18.852
+rank 4 calls 150 launches/call 4.00 grid [201, 256] block 128 regs 254 first 402.2 ms | steady ksum mean 19.020 median 19.026 span mean 19.103
+rank 5 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 first 389.5 ms | steady ksum mean 19.126 median 19.132 span mean 19.209
+rank 6 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 first 393.6 ms | steady ksum mean 19.161 median 19.174 span mean 19.242
+rank 7 calls 151 launches/call 3.97 grid [197, 256] block 128 regs 254 first 385.5 ms | steady ksum mean 18.734 median 18.862 span mean 18.816
+ALL steady calls 149  ksum mean_over_ranks 19.003  max_rank 19.212 | span mean_over_ranks 19.087  max_rank 19.299 ms/call
+binary 8bead040eff8982b
+PASS ocean_thompson T10 Mon Oct 12 07:01:07 PM MDT 2026
+  rc=0  wall 117 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [203, 256] block 128 regs 254 first 141.8 ms | steady ksum mean 14.428 median 14.459 span mean 14.510
+rank 1 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 first 138.1 ms | steady ksum mean 14.371 median 14.411 span mean 14.456
+rank 2 calls 150 launches/call 4.00 grid [207, 256] block 128 regs 254 first 142.5 ms | steady ksum mean 14.401 median 14.426 span mean 14.483
+rank 3 calls 150 launches/call 4.00 grid [199, 256] block 128 regs 254 first 137.7 ms | steady ksum mean 14.210 median 14.188 span mean 14.292
+rank 4 calls 150 launches/call 4.00 grid [201, 256] block 128 regs 254 first 140.1 ms | steady ksum mean 14.378 median 14.413 span mean 14.463
+rank 5 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 first 138.1 ms | steady ksum mean 14.383 median 14.447 span mean 14.465
+rank 6 calls 150 launches/call 4.00 grid [205, 256] block 128 regs 254 first 140.5 ms | steady ksum mean 14.414 median 14.461 span mean 14.499
+rank 7 calls 150 launches/call 4.00 grid [197, 256] block 128 regs 254 first 137.3 ms | steady ksum mean 14.257 median 14.235 span mean 14.338
+ALL steady calls 149  ksum mean_over_ranks 14.355  max_rank 14.493 | span mean_over_ranks 14.438  max_rank 14.579 ms/call
+binary efe64395623462a3
+PASS ocean_thompson T11 Mon Oct 12 07:03:17 PM MDT 2026
+  rc=0  wall 116 s
+  steps 150
+rank 0 calls 150 launches/call 6.00 grid [107, 216] block 128 regs 254 first 120.5 ms | steady ksum mean 11.600 median 11.612 span mean 12.755
+rank 1 calls 150 launches/call 6.00 grid [111, 216] block 128 regs 254 first 118.4 ms | steady ksum mean 11.611 median 11.623 span mean 12.750
+rank 2 calls 150 launches/call 6.00 grid [111, 216] block 128 regs 254 first 121.1 ms | steady ksum mean 11.575 median 11.594 span mean 12.671
+rank 3 calls 150 launches/call 6.00 grid [103, 216] block 128 regs 254 first 115.7 ms | steady ksum mean 11.308 median 11.310 span mean 12.397
+rank 4 calls 150 launches/call 6.00 grid [105, 216] block 128 regs 254 first 123.1 ms | steady ksum mean 11.529 median 11.535 span mean 12.649
+rank 5 calls 150 launches/call 6.00 grid [109, 216] block 128 regs 254 first 118.5 ms | steady ksum mean 11.597 median 11.614 span mean 12.718
+rank 6 calls 150 launches/call 6.00 grid [109, 216] block 128 regs 254 first 120.8 ms | steady ksum mean 11.599 median 11.619 span mean 12.726
+rank 7 calls 150 launches/call 6.00 grid [101, 216] block 128 regs 254 first 118.2 ms | steady ksum mean 11.358 median 11.362 span mean 12.457
+ALL steady calls 149  ksum mean_over_ranks 11.522  max_rank 11.676 | span mean_over_ranks 12.640  max_rank 13.040 ms/call
+binary 62a1edd4339b680e
+PASS ocean_thompson T12 Mon Oct 12 07:05:26 PM MDT 2026
+  rc=0  wall 115 s
+  steps 150
+rank 0 calls 150 launches/call 4.00 grid [323, 324] block 128 regs 166 first 151.3 ms | steady ksum mean 8.347 median 8.336 span mean 9.146
+rank 1 calls 150 launches/call 5.00 grid [3, 324] block 128 regs 166 first 148.9 ms | steady ksum mean 9.674 median 9.679 span mean 10.486
+rank 2 calls 152 launches/call 4.93 grid [3, 324] block 128 regs 166 first 153.2 ms | steady ksum mean 9.565 median 9.700 span mean 10.371
+rank 3 calls 150 launches/call 4.00 grid [319, 324] block 128 regs 166 first 148.0 ms | steady ksum mean 8.140 median 8.102 span mean 8.921
+rank 4 calls 150 launches/call 4.00 grid [321, 324] block 128 regs 166 first 151.9 ms | steady ksum mean 8.325 median 8.322 span mean 9.094
+rank 5 calls 150 launches/call 5.00 grid [1, 324] block 128 regs 166 first 148.7 ms | steady ksum mean 9.736 median 9.733 span mean 10.548
+rank 6 calls 150 launches/call 5.00 grid [1, 324] block 128 regs 166 first 151.1 ms | steady ksum mean 9.729 median 9.731 span mean 10.541
+rank 7 calls 150 launches/call 4.00 grid [317, 324] block 128 regs 166 first 146.8 ms | steady ksum mean 8.216 median 8.196 span mean 9.009
+ALL steady calls 149  ksum mean_over_ranks 8.966  max_rank 9.822 | span mean_over_ranks 9.764  max_rank 10.739 ms/call
+binary f9e7a125ce33123f
+PASS ocean_thompson T9 Mon Oct 12 07:07:35 PM MDT 2026
+  rc=0  wall 117 s
+  steps 150
+rank 0 calls 150 launches/call 6.00 grid [107, 216] block 128 regs 254 first 381.6 ms | steady ksum mean 15.584 median 15.612 span mean 16.742
+rank 1 calls 150 launches/call 6.00 grid [111, 216] block 128 regs 254 first 368.0 ms | steady ksum mean 15.695 median 15.709 span mean 16.818
+rank 2 calls 150 launches/call 6.00 grid [111, 216] block 128 regs 254 first 372.2 ms | steady ksum mean 15.719 median 15.735 span mean 16.845
+rank 3 calls 150 launches/call 6.00 grid [103, 216] block 128 regs 254 first 353.9 ms | steady ksum mean 15.387 median 15.340 span mean 16.501
+rank 4 calls 150 launches/call 6.00 grid [105, 216] block 128 regs 254 first 360.9 ms | steady ksum mean 15.530 median 15.559 span mean 16.637
+rank 5 calls 150 launches/call 6.00 grid [109, 216] block 128 regs 254 first 354.5 ms | steady ksum mean 15.671 median 15.695 span mean 16.777
+rank 6 calls 150 launches/call 6.00 grid [109, 216] block 128 regs 254 first 376.1 ms | steady ksum mean 15.671 median 15.685 span mean 16.790
+rank 7 calls 150 launches/call 6.00 grid [101, 216] block 128 regs 254 first 353.3 ms | steady ksum mean 15.477 median 15.508 span mean 16.590
+ALL steady calls 149  ksum mean_over_ranks 15.592  max_rank 15.757 | span mean_over_ranks 16.713  max_rank 17.106 ms/call
+JOB END Mon Oct 12 07:09:43 PM MDT 2026

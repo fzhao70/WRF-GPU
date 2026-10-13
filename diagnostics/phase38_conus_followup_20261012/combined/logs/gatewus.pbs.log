@@ -1,0 +1,20 @@
+NODE deg0054 Mon Oct 12 09:12:33 PM MDT 2026
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_base       case=wus45 bin=54f923a7ad926a31 rc=0 success=1 steps=10 wall=65s host_tile_msgs=0
+13.81191 3.97111 3.97205 3.96804 3.91756 4.36681 3.97395 3.96330 3.91809 3.92204 
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_c1         case=wus45 bin=ac4ee4f120e30d56 rc=0 success=1 steps=10 wall=57s host_tile_msgs=0
+7.24894 4.02173 4.01745 4.01032 3.95905 4.31399 4.01453 4.01480 3.96773 3.96680 
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_c1rep      case=wus45 bin=ac4ee4f120e30d56 rc=0 success=1 steps=10 wall=57s host_tile_msgs=0
+7.29414 4.03347 4.04952 4.03673 3.99200 4.33227 4.03413 4.02266 3.97728 3.98613 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_base        case=wus9 bin=54f923a7ad926a31 rc=0 success=1 steps=10 wall=406s host_tile_msgs=0
+39.75655 24.05085 24.06145 24.06249 24.07196 23.93929 30.08177 46.04393 46.12558 46.04539 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_c1          case=wus9 bin=ac4ee4f120e30d56 rc=0 success=1 steps=10 wall=402s host_tile_msgs=0
+31.31028 25.33949 25.35209 25.25687 25.28076 25.24226 30.14105 46.01851 46.03039 46.14975 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_c1rep       case=wus9 bin=ac4ee4f120e30d56 rc=0 success=1 steps=10 wall=401s host_tile_msgs=0
+31.22767 25.22490 25.19909 25.21439 25.20048 25.22480 30.10202 45.92534 45.91817 45.92382 
+END Mon Oct 12 09:35:50 PM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/combined/gates/7805593

@@ -1464,10 +1464,14 @@ END IF
    IF ( config_flags%periodic_x ) i_start = its
    IF ( config_flags%periodic_x ) i_end = ite
 
+! S1: vflux is not used by the vert_order == 3 path (in-kernel fz_hi/fz_lo); skip the host edge zeroing,
+! which touched a freshly allocated managed automatic array on the host (1-2 CPU faults/step).
+   IF ( vert_order /= 3 ) THEN
    DO i = i_start, i_end
      vflux(i,kts)=0.
      vflux(i,kte)=0.
    ENDDO
+   END IF
 
 IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
    !$acc wait(1)
@@ -4520,10 +4524,14 @@ END IF
       j_start = jts
       j_end   = MIN(jte,jde-1)
 
+! S1: vflux is not used by the vert_order == 3 path (in-kernel fz_hi/fz_lo); skip the host edge zeroing,
+! which touched a freshly allocated managed automatic array on the host (1-2 CPU faults/step).
+      IF ( vert_order /= 3 ) THEN
       DO i = i_start, i_end
          vflux(i,kts)=0.
          vflux(i,kte)=0.
       ENDDO
+      END IF
 
 IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
    !$acc wait(1)

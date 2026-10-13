@@ -1,0 +1,13 @@
+tree=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/thompson/tracks/T14/tree/WRFV4.8.0 PROFILE=0 TOUCH=
+Mon Oct 12 07:01:59 PM MDT 2026
+dec2434
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+compile rc=0 after 345 s
+libwrflib.a objects: 746
+recompiled modules: 0
+98eb98eb072df722bc162c19d9cba03e8af32ea23972472d8b871224c3cd0020  wrf.exe
+BUILD OK: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/thompson/tracks/T14/bin/wrf.exe
+Mon Oct 12 07:07:47 PM MDT 2026

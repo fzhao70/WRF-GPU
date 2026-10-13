@@ -1,0 +1,31 @@
+nodes: deg0039.hsn.de.hpc.ucar.edu deg0041.hsn.de.hpc.ucar.edu   Mon Oct 12 07:30:45 PM MDT 2026
+BIN T8 2a2ff7e2aa3418d6
+BIN T9 f9e7a125ce33123f
+BIN T4 ba5696bb686437a5
+BIN T5 519ca8113e22ca34
+BIN T6 19136cdb6ee1e16d
+BIN T7 4bed1eb3d5af3e2b
+BIN T1 59aebdd1de14cfcc
+BIN T2 1f3d5e3260d120f0
+BIN T3 c9c64356aa7eec6d
+BIN T14 98eb98eb072df722
+BIN T13 36bae78fa7273b02
+BIN T12 62a1edd4339b680e
+BIN T11 efe64395623462a3
+BIN T10 8bead040eff8982b
+BIN base 54f923a7ad926a31
+RESULT ocean           base  r1 steps  147 mean 0.19954 ord_median 0.17600 ord_mean 0.17612 rad_mean 1.3236 (3) wrfout_md5set 2f854bc93700 gpumem_peak 22361/40960 MiB
+RESULT ocean           T14   r1 steps  147 mean 0.19895 ord_median 0.17541 ord_mean 0.17556 rad_mean 1.3217 (3) wrfout_md5set 2f854bc93700 gpumem_peak 22361/40960 MiB
+RESULT ocean_thompson  base  r1 steps  147 mean 0.22650 ord_median 0.19534 ord_mean 0.19563 rad_mean 1.7079 (3) wrfout_md5set afd5d31ff86f gpumem_peak 21575/40960 MiB
+RESULT ocean_thompson  T14   r1 steps  147 mean 0.21539 ord_median 0.18412 ord_mean 0.18446 rad_mean 1.7001 (3) wrfout_md5set afd5d31ff86f gpumem_peak 21063/40960 MiB
+RESULT ocean_thompson  T14   r2 steps  147 mean 0.21515 ord_median 0.18402 ord_mean 0.18422 rad_mean 1.6998 (3) wrfout_md5set afd5d31ff86f gpumem_peak 21063/40960 MiB
+RESULT ocean_thompson  base  r2 steps  147 mean 0.22702 ord_median 0.19553 ord_mean 0.19581 rad_mean 1.7246 (3) wrfout_md5set afd5d31ff86f gpumem_peak 21575/40960 MiB
+RESULT conus           base  r1 steps  147 mean 0.31995 ord_median 0.20699 ord_mean 0.20406 rad_mean 1.5145 (13) wrfout_md5set f2b053fee22b gpumem_peak 19309/40960 MiB
+RESULT conus           T14   r1 steps  147 mean 0.30340 ord_median 0.19037 ord_mean 0.18732 rad_mean 1.4998 (13) wrfout_md5set f2b053fee22b gpumem_peak 21229/40960 MiB
+RESULT conus           T14   r2 steps  147 mean 0.30340 ord_median 0.18967 ord_mean 0.18728 rad_mean 1.5003 (13) wrfout_md5set f2b053fee22b gpumem_peak 21229/40960 MiB
+RESULT conus           base  r2 steps  147 mean 0.31977 ord_median 0.20754 ord_mean 0.20405 rad_mean 1.5126 (13) wrfout_md5set f2b053fee22b gpumem_peak 19309/40960 MiB
+RESULT conus7          base  r1 steps  649 mean 0.28533 ord_median 0.21221 ord_mean 0.21350 rad_mean 1.2495 (45) wrfout_md5set d3bb58e4f7a4 gpumem_peak 19309/40960 MiB
+RESULT conus7          T14   r1 steps  649 mean 0.26335 ord_median 0.18965 ord_mean 0.19220 rad_mean 1.2184 (45) wrfout_md5set d3bb58e4f7a4 gpumem_peak 21229/40960 MiB
+RESULT conus7          T14   r2 steps  649 mean 0.26363 ord_median 0.18985 ord_mean 0.19240 rad_mean 1.2197 (45) wrfout_md5set d3bb58e4f7a4 gpumem_peak 21229/40960 MiB
+RESULT conus7          base  r2 steps  649 mean 0.28464 ord_median 0.21215 ord_mean 0.21339 rad_mean 1.2409 (45) wrfout_md5set d3bb58e4f7a4 gpumem_peak 19309/40960 MiB
+JOB END Mon Oct 12 08:09:50 PM MDT 2026

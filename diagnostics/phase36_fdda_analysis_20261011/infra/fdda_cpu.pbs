@@ -1,0 +1,38 @@
+#!/bin/bash
+#PBS -N p36_fdda_cpu
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=4:ncpus=128:mpiprocs=128
+#PBS -l job_priority=premium
+#PBS -l walltime=03:00:00
+#PBS -j oe
+# Phase 36 FDDA-on correctness, CPU side: stock WRF v4.8.0 ifort (CPU_WRF/ecearth3_2030_6km_30d/wrf.exe, md5 c64cc7e3),
+# 4 nodes x 128 ranks, auto decomposition, unquilted; same namelists as the GPU side (infra/make_nml.sh TARGET=cpu).
+#   qsub -v ARMS="label:mode:fdda ..." infra/fdda_cpu.pbs
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU
+P=$ROOT/WRFV4.8.0/diagnostics/phase36_fdda_analysis_20261011
+C=$ROOT/CPU_WRF/ecearth3_2030_6km_30d
+FDDA_FILE=/glade/derecho/scratch/leihuang/conus/ec-earth3/F/real/2030/real1/wrffdda_d01
+: "${ARMS:?qsub -v ARMS=...}"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+OUT=$P/fddaon/${PBS_JOBID%%.*}; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+source $ROOT/CPU_WRF/wrf/env_cpu.sh
+ulimit -s unlimited
+echo "NODES: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ') $(date)  bin $(md5sum $C/wrf.exe | cut -c1-8)"
+for arm in $ARMS; do
+  IFS=: read -r label mode fdda <<< "$arm"
+  d=$OUT/$label; mkdir -p "$d"; cd "$d" || exit 1
+  for f in "$C"/*; do n=$(basename "$f"); case $n in namelist.input|wrf.exe|wrf.sh|log.oe|rsl.*|wrfout_*|wrfrst_*) ;; *) ln -sfn "$(readlink -f "$f")" "$n";; esac; done
+  ln -sfn "$FDDA_FILE" wrffdda_d01
+  "$P/infra/make_nml.sh" "$mode" "$fdda" cpu namelist.input
+  cp "$C/wrf.exe" wrf.exe
+  t0=$(date +%s); mpiexec ./wrf.exe > wrf.log 2>&1; rc=$?
+  ok=$(grep -c 'SUCCESS COMPLETE WRF' rsl.out.0000 2>/dev/null)
+  grep 'Timing for main' rsl.out.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  printf 'ARM %-14s rc=%s wall=%s mode=%s fdda=%s success=%s steps=%s mean=%s\n' "$label" "$rc" "$(( $(date +%s)-t0 ))" "$mode" "$fdda" "$ok" \
+    "$(wc -l < steps.txt)" "$(awk 'NR>3{s+=$1;n++} END{if(n) printf "%.4f", s/n}' steps.txt)"
+  [[ $ok == 1 ]] || { tail -20 rsl.out.0000; tail -10 wrf.log; }
+done
+echo "END $(date)"

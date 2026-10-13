@@ -1,0 +1,67 @@
+rank 0: markers 45, intervals 44, types {'ordinary': 41, 'radiation': 1}, median non-rad wall 183.9 ms, faults in typed steps 2547, mpi tables no
+rank 1: markers 45, intervals 44, types {'ordinary': 41, 'radiation': 1}, median non-rad wall 184.2 ms, faults in typed steps 2614, mpi tables no
+
+== per step type (mean over ranks of per-step means)
+  label=ocean_6432b880, type=ordinary, steps_per_rank=41, cpu_faults=59.341, uvm_dtoh_count=132.024, uvm_dtoh_ms=0.523, uvm_dtoh_MB=6.915, uvm_htod_count=116.463, uvm_htod_ms=0.486, wall_ms=187.041, kernel_idle_ms=26.752, idle_with_faults_nompi_ms=5.912, idle_with_faults_mpi_ms=0.000, cpu_faults_rank_min=58.585, cpu_faults_rank_max=60.098
+  label=ocean_6432b880, type=radiation, steps_per_rank=1, cpu_faults=147.500, uvm_dtoh_count=343.500, uvm_dtoh_ms=1.222, uvm_dtoh_MB=15.919, uvm_htod_count=385.500, uvm_htod_ms=1.380, wall_ms=1392.892, kernel_idle_ms=123.197, idle_with_faults_nompi_ms=22.387, idle_with_faults_mpi_ms=0.000, cpu_faults_rank_min=145.000, cpu_faults_rank_max=150.000
+
+== UVM DtoH migrationCause counts (all ranks, by type)
+  ('ordinary', 2): 4866
+  ('ordinary', 3): 5960
+  ('radiation', 2): 285
+  ('radiation', 3): 402
+
+== top keys, ordinary steps (faults/step mean over ranks; max rank; idle ms/step no-MPI / MPI)
+     18.00    18.00   2.203   0.000  module_surface_driver_surface_driver_ | build/WRFV4.8.0/phys/module_surface_driver.f90:3771
+      7.00     7.00   0.770   0.000  libnvc.so:__c_mcopy4_avx2 [next launch f_pack_fused_int_27_gpu]
+      5.84     5.88   0.690   0.000  libnvc.so:__c_mset16_avx [next launch f_pack_fused_int_27_gpu]
+      4.95     4.95   0.000   0.000  libnvc.so:__c_mcopy4_avx2 [next launch module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu]
+      4.50     6.56   0.002   0.000  libnvc.so:__c_mset4_avx [next launch module_diffusion_em_compute_diff_metrics_7940_gpu]
+      3.50     6.00   0.966   0.000  noahmpdrivermainmod_noahmpdriverprepareocean_ | build/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176
+      3.00     3.00   0.000   0.000  solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:1131
+      1.98     1.98   0.168   0.000  module_big_step_utilities_em_phy_prep_part2_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:5265
+      1.73     1.98   0.113   0.000  module_big_step_utilities_em_phy_prep_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:4978
+      1.54     1.54   0.000   0.000  module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4417
+      1.54     1.54   0.000   0.000  module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4418
+      1.00     1.00   0.427   0.000  module_bc_em_lbc_fcx_gcx_ | build/WRFV4.8.0/share/../dyn_em/module_bc_em.f90:1373
+      1.00     1.00   0.124   0.000  module_diffusion_em_cal_deform_and_div_ | build/WRFV4.8.0/dyn_em/module_diffusion_em.f90:171
+      1.00     1.00   0.000   0.000  module_advect_em_advect_u_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:1358
+      1.00     1.00   0.000   0.000  module_advect_em_advect_u_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:1359
+      0.65     1.29   0.221   0.000  libnvf.so:pgf90_trima [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu]
+      0.44     0.88   0.185   0.000  libmpi_nvidia.so.12.0.0:_cray_mpi_memcpy_rome [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu]
+      0.32     0.44   0.004   0.000  solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:4553
+      0.21     0.22   0.027   0.000  libnvf.so:pgf90_trima [next launch module_radiation_driver_radiation_driver_3077_gpu]
+      0.11     0.22   0.012   0.000  module_first_rk_step_part1_first_rk_step_part1_ | build/WRFV4.8.0/dyn_em/module_first_rk_step_part1.f90:240
+      0.05     0.05   0.000   0.000  module_big_step_utilities_em_w_damp_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:2771
+
+== top keys, radiation steps (faults/step mean over ranks; max rank; idle ms/step no-MPI / MPI)
+     18.00    18.00   2.041   0.000  module_surface_driver_surface_driver_ | build/WRFV4.8.0/phys/module_surface_driver.f90:3771
+     16.00    16.00   1.827   0.000  module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13351
+     15.00    15.00   1.711   0.000  module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13352
+     15.00    15.00   1.711   0.000  module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13355
+      8.00     8.00   0.727   0.000  rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11943
+      8.00     8.00   0.727   0.000  rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11944
+      8.00     8.00   0.727   0.000  rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11945
+      7.00     7.00   0.789   0.000  module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13361
+      7.00     7.00   0.670   0.000  libnvc.so:__c_mcopy4_avx2 [next launch f_pack_fused_int_27_gpu]
+      6.00     6.00   0.766   0.000  libnvc.so:__c_mset16_avx [next launch f_pack_fused_int_27_gpu]
+      5.00     5.00   0.000   0.000  libnvc.so:__c_mcopy4_avx2 [next launch module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu]
+      5.00     5.00   0.537   0.000  module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13339
+      3.50     6.00   1.491   0.000  noahmpdrivermainmod_noahmpdriverprepareocean_ | build/WRFV4.8.0/phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176
+      3.00     3.00   0.000   0.000  solve_em_ | build/WRFV4.8.0/dyn_em/solve_em.f90:1131
+      3.00     3.00   0.283   0.000  mcica_subcol_gen_sw_generate_stochastic_clouds_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:2132
+      2.00     2.00   0.193   0.000  module_big_step_utilities_em_phy_prep_part2_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:5265
+      2.00     2.00   3.706   0.000  libnvf.so:pgf90_trima [next launch module_big_step_utilities_em_initialize_moist_old_6831_gpu]
+      2.00     2.00   0.500   0.000  libnvc.so:__c_mset16_avx [next launch mcica_subcol_gen_lw_generate_stochastic_clouds_2712_gpu]
+      2.00     2.00   0.186   0.000  libnvc.so:__c_mset4_avx [next launch mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu]
+      2.00     2.00   0.000   0.000  libnvc.so:__c_mset4_avx [next launch module_diffusion_em_compute_diff_metrics_7940_gpu]
+      1.00     1.00   0.000   0.000  module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4417
+      1.00     1.00   0.000   0.000  module_advect_em_advect_scalar_ | build/WRFV4.8.0/dyn_em/module_advect_em.f90:4418
+      1.00     1.00   1.853   0.000  module_bc_em_lbc_fcx_gcx_ | build/WRFV4.8.0/share/../dyn_em/module_bc_em.f90:1373
+      1.00     1.00   0.000   0.000  module_big_step_utilities_em_phy_prep_ | build/WRFV4.8.0/dyn_em/module_big_step_utilities_em.f90:4978
+      1.00     1.00   0.454   0.000  module_radiation_driver_calc_coszen_ | build/WRFV4.8.0/phys/module_radiation_driver.f90:3418
+
+== top keys, long steps (faults/step mean over ranks; max rank; idle ms/step no-MPI / MPI)
+
+== rank 0: radiation and long intervals (interval, rsl step, sim time, rsl wall, trace wall ms, faults, top keys)
+    37 radiation step 38 2020-07-15_00:05:04 rsl 0.19374 trace 1392.9 faults 145  16 module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13351; 15 module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13355; 15 module_ra_rrtmg_sw_rrtmg_swrad_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:13352; 8 rrtmg_sw_rad_rrtmg_sw_ | build/WRFV4.8.0/phys/module_ra_rrtmg_sw.f90:11945

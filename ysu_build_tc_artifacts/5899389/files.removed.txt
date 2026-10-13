@@ -1,6 +1,0 @@
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.o
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/module_bl_ysu.f90
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/physics_mmm/bl_ysu.o
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/phys/physics_mmm/bl_ysu.tmp.f90
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main/wrf.exe
-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/main/ideal.exe

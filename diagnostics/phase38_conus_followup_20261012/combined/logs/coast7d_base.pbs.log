@@ -1,0 +1,11 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+binary 54f923a7ad926a31  ref binary: cdec3cf43c38eb5a
+WRF exit 0   wall 1128 s
+SUCCESS
+steps 15120, mean 0.07386 s/step
+IDENTITY vs /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/runs/7690828.desched1: 37/37 byte-identical (reference has 37)
+identical: outputs deleted
+JOB END: Mon Oct 12 09:17:39 PM MDT 2026

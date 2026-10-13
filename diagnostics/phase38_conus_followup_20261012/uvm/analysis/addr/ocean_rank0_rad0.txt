@@ -1,0 +1,33 @@
+/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/uvm/runs/7803208/ocean/traces/rank0.sqlite: radiation interval 37 (1390.2 ms), faults 145
+[ 0]    18 faults    18 blocks span      2.6 MiB [0x14ef02822000, 0x14ef02ac0000]  module_surface_driver_surface_driver_ phys/module_surface_driver.f90:3771
+[ 1]    16 faults     2 blocks span      0.0 MiB [0x14ec0403d000, 0x14ec04040000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13351
+[ 2]    15 faults     2 blocks span      0.1 MiB [0x14ec043d0000, 0x14ec043e0000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13352
+[ 3]    15 faults     2 blocks span      0.1 MiB [0x14ebebfc2000, 0x14ebebfd0000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13355
+[ 4]     8 faults     2 blocks span      1.2 MiB [0x14e946cf4000, 0x14e946e22000]  rrtmg_sw_rad_rrtmg_sw_ phys/module_ra_rrtmg_sw.f90:11943
+[ 5]     8 faults     2 blocks span      1.2 MiB [0x14e94f951000, 0x14e94fa7f000]  rrtmg_sw_rad_rrtmg_sw_ phys/module_ra_rrtmg_sw.f90:11944
+[ 6]     8 faults     2 blocks span      1.2 MiB [0x14e94fefa000, 0x14e950028000]  rrtmg_sw_rad_rrtmg_sw_ phys/module_ra_rrtmg_sw.f90:11945
+[ 7]     7 faults     7 blocks span      0.4 MiB [0x14e78e7d7000, 0x14e78e840000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13361
+[ 8]     7 faults     7 blocks span      0.5 MiB [0x14e788245000, 0x14e7882c0000]  libnvc.so:__c_mcopy4_avx2 [after bl_ysu_bl_ysu_gpu_staged_3140_gpu / before f_pack_fused_int_27_gpu]
+[ 9]     5 faults     2 blocks span  25627.8 MiB [0x14e78cb41000, 0x14edce718000]  libnvc.so:__c_mcopy4_avx2 [after module_big_step_utilities_em_rhs_ph_2182_gpu / before module_big_step_utilities_em_horizontal_pressure_gradient_2433_gpu]
+[10]     5 faults     5 blocks span      0.3 MiB [0x14e792b72000, 0x14e792bc0000]  module_ra_rrtmg_sw_rrtmg_swrad_ phys/module_ra_rrtmg_sw.f90:13339
+[11]     4 faults     4 blocks span      0.4 MiB [0x14ee2b5b8000, 0x14ee2b620000]  libnvc.so:__c_mset16_avx [after module_big_step_utilities_em_moist_physics_prep_em_5772_gpu / before f_pack_fused_int_27_gpu]
+[12]     3 faults     1 blocks span      0.0 MiB [0x14e784051000, 0x14e784051000]  solve_em_ dyn_em/solve_em.f90:1172
+[13]     3 faults     3 blocks span    132.9 MiB [0x14e7840a1000, 0x14e78c590000]  mcica_subcol_gen_sw_generate_stochastic_clouds_sw_ phys/module_ra_rrtmg_sw.f90:2132
+[14]     2 faults     2 blocks span  25627.8 MiB [0x14e78cb41000, 0x14edce718000]  module_big_step_utilities_em_phy_prep_part2_ dyn_em/module_big_step_utilities_em.f90:5265
+[15]     2 faults     2 blocks span    138.9 MiB [0x14e784051000, 0x14e78cb41000]  libnvf.so:pgf90_trima [after f_pack_fused_int_27_gpu / before module_big_step_utilities_em_initialize_moist_old_6836_gpu]
+[16]     2 faults     2 blocks span      0.3 MiB [0x14e78c34b000, 0x14e78c398000]  libnvc.so:__c_mset16_avx [after mcica_subcol_gen_lw_mcica_subcol_lw_2429_gpu / before mcica_subcol_gen_lw_generate_stochastic_clouds_2712_gpu]
+[17]     2 faults     2 blocks span    133.2 MiB [0x14e78409e000, 0x14e78c5cc000]  libnvc.so:__c_mset4_avx [after mcica_subcol_gen_sw_mcica_subcol_sw_1855_gpu / before mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu]
+[18]     2 faults     2 blocks span    138.9 MiB [0x14e784050000, 0x14e78cb41000]  libnvc.so:__c_mset16_avx [after bl_ysu_bl_ysu_gpu_staged_3140_gpu / before f_pack_fused_int_27_gpu]
+[19]     2 faults     2 blocks span      0.0 MiB [0x14ef4ec17000, 0x14ef4ec20000]  libnvc.so:__c_mset4_avx [after module_diffusion_em_compute_diff_metrics_7843_gpu / before module_diffusion_em_compute_diff_metrics_7940_gpu]
+[20]     1 faults     1 blocks span      0.0 MiB [0x14e78408e000, 0x14e78408e000]  module_advect_em_advect_scalar_ dyn_em/module_advect_em.f90:4417
+[21]     1 faults     1 blocks span      0.0 MiB [0x14e78409c000, 0x14e78409c000]  module_advect_em_advect_scalar_ dyn_em/module_advect_em.f90:4418
+[22]     1 faults     1 blocks span      0.0 MiB [0x14eed66cf000, 0x14eed66cf000]  module_bc_em_lbc_fcx_gcx_ share/../dyn_em/module_bc_em.f90:1373
+[23]     1 faults     1 blocks span      0.0 MiB [0x14edce718000, 0x14edce718000]  module_big_step_utilities_em_phy_prep_ dyn_em/module_big_step_utilities_em.f90:4978
+[24]     1 faults     1 blocks span      0.0 MiB [0x14ef842ad000, 0x14ef842ad000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3418
+[25]     1 faults     1 blocks span      0.0 MiB [0x14ef84157000, 0x14ef84157000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3420
+[26]     1 faults     1 blocks span      0.0 MiB [0x14eeead51000, 0x14eeead51000]  module_radiation_driver_calc_coszen_ phys/module_radiation_driver.f90:3423
+[27]     1 faults     1 blocks span      0.0 MiB [0x14e78c3a0000, 0x14e78c3a0000]  mcica_subcol_gen_lw_generate_stochastic_clouds_ phys/module_ra_rrtmg_lw.f90:2702
+[28]     1 faults     1 blocks span      0.0 MiB [0x14e78408e000, 0x14e78408e000]  libnvc.so:__c_mset16_avx [after mcica_subcol_gen_sw_mcica_subcol_sw_1855_gpu / before mcica_subcol_gen_sw_generate_stochastic_clouds_sw_2138_gpu]
+[29]     1 faults     1 blocks span      0.0 MiB [0x14ed90929000, 0x14ed90929000]  noahmpdrivermainmod_noahmpdriverprepareocean_ phys/noahmp/drivers/wrf/NoahmpDriverMainMod.tmp.f90:176
+[30]     1 faults     1 blocks span      0.0 MiB [0x14ef026ce000, 0x14ef026ce000]  module_diffusion_em_cal_deform_and_div_ dyn_em/module_diffusion_em.f90:171
+shared 64 KiB blocks between keys (>= 5):

@@ -1,0 +1,13 @@
+--- a/phys/module_mp_thompson.F
++++ b/phys/module_mp_thompson.F
+@@ -1803,7 +1803,9 @@
+       CHARACTER*256:: mp_debug
+       
+       integer :: kediagloc
+-      INTEGER, PARAMETER :: THOM_NSLOT_MAX = 32768
++!..phase38 T1: 32768 -> 131072 so a rank's columns (CONUS 6 km ~113k, ocean 1 km 125k) go in one launch; 32768 made
++!.. 256-block launches = 1.19 waves of 216 resident blocks (254 regs, 2x128-thread blocks per SM on A100).
++      INTEGER, PARAMETER :: THOM_NSLOT_MAX = 131072
+       INTEGER :: ni_, ncol, c0, nb, ic, islot, lin
+       LOGICAL :: thom_gpu
+       INTEGER :: aer_opt_d, wif_opt_d

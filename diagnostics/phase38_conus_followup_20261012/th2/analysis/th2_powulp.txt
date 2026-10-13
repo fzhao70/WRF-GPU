@@ -1,0 +1,8 @@
+== ocean frame 1
+differing 1664 (TH2 ulp, min pow ulp) -> {(1, 1): 1664}
+== coast frame 1
+differing 831 (TH2 ulp, min pow ulp) -> {(1, 1): 827, (2, 1): 4}
+== conus frame 1
+differing 2825 (TH2 ulp, min pow ulp) -> {(1, 1): 2445, (2, 1): 380}
+== conus frame 2
+differing 2657 (TH2 ulp, min pow ulp) -> {(1, 1): 2329, (2, 1): 328}

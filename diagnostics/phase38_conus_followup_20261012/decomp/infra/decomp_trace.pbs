@@ -1,0 +1,76 @@
+#!/bin/bash
+#PBS -N conus_decomp_nsys
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=2:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l walltime=01:15:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase38_conus_followup_20261012/decomp/logs/decomp_trace.pbs.log
+# Phase 38: Nsight Systems traces of the CONUS 6 km case, 2x4 and 4x2 on the same 2 nodes, binary 54f923a7.
+# Copy of paper/figures/compute/fig17_time_profile.pbs conus pass (same launch, env, nsys options, unquilted,
+# 7 simulated hours, NSYS_DELAY 215 s, history t=0 only, restart off); changed: nproc_x/nproc_y, output folder,
+# no untraced pass. Attribution = fig17_attrib_nsys.py --window radcycles --substeps 7 --min-cycles 2 (as fig17_attrib.pbs).
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=$ROOT/diagnostics/phase38_conus_followup_20261012/decomp
+CO=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100
+EXPECT_SHA=54f923a7ad926a3147b191ea7f346ec34cf843574746531b0bd13482151d38e4
+WRAP=$W/infra/rank_nsys.sh
+NSYS=/glade/u/apps/common/25.10/spack/opt/spack/cuda/12.9.0/b74h/bin/nsys
+PY=/glade/u/apps/opt/conda/envs/npl-2025b/bin/python
+ATTR=$ROOT/paper/figures/compute/fig17_attrib_nsys.py
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+R=$W/runs/${PBS_JOBID%%.*}; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
+( cd "$W/bin" && sha256sum -c SHA256SUMS ) || exit 1
+[[ $(sha256sum "$W/bin/wrf.exe" | cut -d' ' -f1) == "$EXPECT_SHA" ]] || { echo 'binary sha mismatch'; exit 1; }
+pass () {   # LABEL NPX NPY
+    local label=$1 npx=$2 npy=$3 d=$R/$1 f
+    mkdir -p "$d/traces"; cd "$d" || return 1
+    for f in "$CO"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+    sed -e "s/^ run_days .*/ run_days                            = 0,/" \
+        -e "s/^ run_hours .*/ run_hours                           = 7,/" \
+        -e "s/^ run_minutes .*/ run_minutes                         = 0,/" \
+        -e "s/^ history_interval .*/ history_interval                    = 600,  360,   360, 360,/" \
+        -e "s/^ restart  .*/ restart                             = .false.,/" \
+        -e "s/^ nproc_x .*/ nproc_x                             = $npx,/" \
+        -e "s/^ nproc_y .*/ nproc_y                             = $npy,/" \
+        -e "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" \
+        "$W/infra/namelist.input" > namelist.input
+    cp "$W/bin/wrf.exe" wrf.exe
+    grep -E '^ (run_days|run_hours|run_minutes|history_interval|restart|time_step|nproc_x|nproc_y|mp_physics|radt|nio_tasks_per_group) ' namelist.input
+    (
+      source "$W/infra/environment.sh" >/dev/null 2>&1
+      sha256sum wrf.exe | sed 's/^/binary /'
+      export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+      export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" NSYS_TMPDIR="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+      export NTRACE=8 WRF_PPN=4 WRF_NRANKS=8 WRF_RANKS_PER_NODE=4 NSYS_DELAY=215
+      echo "PASS $label WRF_MPI=$WRF_MPI NVCOMPILER_ACC_POOL_THRESHOLD=$NVCOMPILER_ACC_POOL_THRESHOLD NSYS_DELAY=$NSYS_DELAY $(date)"
+      t0=$(date +%s)
+      timeout 3000 mpiexec -n 8 --ppn 4 --cpu-bind core "$W/infra/gpu_bind_pbs.sh" "$WRAP" ./wrf.exe > wrf.log 2>&1
+      echo "  rc=$?  wall $(( $(date +%s) - t0 )) s"
+    )
+    grep 'Timing for main' rsl.out.0000 > timing_main.txt
+    grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+    grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $label"; tail -30 rsl.error.0000; }
+    echo "  steps $(wc -l < steps.txt)"
+    rm -rf wrfout_d01_* tmp
+    local r pids=()
+    for r in $(seq 0 7); do
+        timeout 1800 "$NSYS" export --type=sqlite --output traces/rank$r.sqlite traces/rank$r.nsys-rep > traces/export$r.log 2>&1 &
+        pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p"; done
+    ls -la traces/*.sqlite
+    $PY -I "$ATTR" "$d" --label "conus_6km_$label" --window radcycles --substeps 7 --min-cycles 2 \
+        --rsl-steps "$d/steps.txt" --out "$d/attrib_radcycles" > "$d/attrib_radcycles_stdout.txt" 2>&1 &
+    APIDS+=($!)
+}
+APIDS=()
+pass T_2x4 2 4
+pass T_4x2 4 2
+wait "${APIDS[@]}"   # plain wait also waits for the tee process substitution and hangs (job 7803202, qdel)
+tail -n 3 "$R"/T_*/attrib_radcycles_stdout.txt
+echo "JOB END $(date)"

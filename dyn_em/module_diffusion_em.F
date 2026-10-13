@@ -7877,8 +7877,10 @@ END SUBROUTINE phy_bc
 
     IF ( .NOT. config_flags%periodic_y ) THEN
 
+! S1 (phase 38 small): zero the north/south zy rows on the device (queue 1, after the zy kernels);
+! the host loops (libnvc __c_mset4) wrote managed zy pages the kernels keep on the device.
       IF ( jte == jde ) THEN
-        !$acc wait(1)
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k =1, ktf
         DO i =i_start, i_end
           zy(i,k,jde) = 0.0
@@ -7887,6 +7889,7 @@ END SUBROUTINE phy_bc
       END IF
 
       IF ( jts == jds ) THEN
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k =1, ktf
         DO i =i_start, i_end
           zy(i,k,jds) = 0.0

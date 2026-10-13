@@ -3943,8 +3943,9 @@ CONTAINS
               ENDIF
            ENDDO
            ENDDO
-!  GPU PORT (HRD): TH2 stays on the host. Device powf differs from host powf in the last bit
-!  (85 points, 1 ULP); the formula is the same in all three branches above.
+!  GPU PORT (phase 38 TH2): TH2 on the device. Device powf may differ from host powf by 1 ULP
+!  (accepted, policy <=1 ULP); T2 and PSFC are device-resident, so the host loop faulted every step.
+           !$acc parallel loop gang vector collapse(2)
            DO j=j_start(ij),j_end(ij)
            DO i=i_start(ij),i_end(ij)
               TH2(I,J) = T2(I,J)*(1.E5/PSFC(I,J))**RCP

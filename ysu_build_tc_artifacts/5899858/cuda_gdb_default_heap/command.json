@@ -1,1 +1,0 @@
-["mpiexec", "-n", "1", "--mca", "pml", "ob1", "--mca", "btl", "self,tcp", "--mca", "accelerator", "null", "cuda-gdb", "-nx", "-batch", "-ex", "set pagination off", "-ex", "run", "-ex", "bt", "-ex", "x/8i $pc-16", "--args", "./wrf.exe"]

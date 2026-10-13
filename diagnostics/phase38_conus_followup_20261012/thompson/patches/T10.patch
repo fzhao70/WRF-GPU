@@ -1,0 +1,237 @@
+--- a/phys/module_mp_thompson.F
++++ b/phys/module_mp_thompson.F
+@@ -2419,109 +2419,7 @@
+ !.. where necessary in the tendency equations.
+ !+---+-----------------------------------------------------------------+
+ 
+-      do k = kts, kte
+-         tw_tten(islot,k) = 0.
+-         tw_qvten(islot,k) = 0.
+-         tw_qcten(islot,k) = 0.
+-         tw_qiten(islot,k) = 0.
+-         tw_qrten(islot,k) = 0.
+-         tw_qsten(islot,k) = 0.
+-         tw_qgten(islot,k) = 0.
+-         tw_ngten(islot,k) = 0.
+-         tw_qbten(islot,k) = 0.
+-         tw_niten(islot,k) = 0.
+-         tw_nrten(islot,k) = 0.
+-         tw_ncten(islot,k) = 0.
+-         tw_nwfaten(islot,k) = 0.
+-         tw_nifaten(islot,k) = 0.
+-         tw_nbcaten(islot,k) = 0.
+-
+-         tw_prw_vcd(islot,k) = 0.
+-
+-         tw_pnc_wcd(islot,k) = 0.
+-         tw_pnc_wau(islot,k) = 0.
+-         tw_pnc_rcw(islot,k) = 0.
+-         tw_pnc_scw(islot,k) = 0.
+-         tw_pnc_gcw(islot,k) = 0.
+-
+-         tw_prv_rev(islot,k) = 0.
+-         tw_prr_wau(islot,k) = 0.
+-         tw_prr_rcw(islot,k) = 0.
+-         tw_prr_rcs(islot,k) = 0.
+-         tw_prr_rcg(islot,k) = 0.
+-         tw_prr_sml(islot,k) = 0.
+-         tw_prr_gml(islot,k) = 0.
+-         tw_prr_rci(islot,k) = 0.
+-         tw_pnr_wau(islot,k) = 0.
+-         tw_pnr_rcs(islot,k) = 0.
+-         tw_pnr_rcg(islot,k) = 0.
+-         tw_pnr_rci(islot,k) = 0.
+-         tw_pnr_sml(islot,k) = 0.
+-         tw_pnr_gml(islot,k) = 0.
+-         tw_pnr_rev(islot,k) = 0.
+-         tw_pnr_rcr(islot,k) = 0.
+-         tw_pnr_rfz(islot,k) = 0.
+-
+-         tw_pri_inu(islot,k) = 0.
+-         tw_pni_inu(islot,k) = 0.
+-         tw_pri_ihm(islot,k) = 0.
+-         tw_pni_ihm(islot,k) = 0.
+-         tw_pri_wfz(islot,k) = 0.
+-         tw_pni_wfz(islot,k) = 0.
+-         tw_pri_rfz(islot,k) = 0.
+-         tw_pni_rfz(islot,k) = 0.
+-         tw_pri_ide(islot,k) = 0.
+-         tw_pni_ide(islot,k) = 0.
+-         tw_pri_rci(islot,k) = 0.
+-         tw_pni_rci(islot,k) = 0.
+-         tw_pni_sci(islot,k) = 0.
+-         tw_pni_iau(islot,k) = 0.
+-         tw_pri_iha(islot,k) = 0.
+-         tw_pni_iha(islot,k) = 0.
+-
+-         tw_prs_iau(islot,k) = 0.
+-         tw_prs_sci(islot,k) = 0.
+-         tw_prs_rcs(islot,k) = 0.
+-         tw_prs_scw(islot,k) = 0.
+-         tw_prs_sde(islot,k) = 0.
+-         tw_prs_ihm(islot,k) = 0.
+-         tw_prs_ide(islot,k) = 0.
+-
+-         tw_prg_scw(islot,k) = 0.
+-         tw_prg_rfz(islot,k) = 0.
+-         tw_prg_gde(islot,k) = 0.
+-         tw_prg_gcw(islot,k) = 0.
+-         tw_prg_rci(islot,k) = 0.
+-         tw_prg_rcs(islot,k) = 0.
+-         tw_prg_rcg(islot,k) = 0.
+-         tw_prg_ihm(islot,k) = 0.
+-         !   new source/sink terms for 3-moment graupel
+-         tw_png_scw(islot,k) = 0.
+-         tw_png_rcs(islot,k) = 0.
+-         tw_png_rcg(islot,k) = 0.
+-         tw_png_gde(islot,k) = 0.
+-
+-         tw_pbg_scw(islot,k) = 0.
+-         tw_pbg_rfz(islot,k) = 0.
+-         tw_pbg_gcw(islot,k) = 0.
+-         tw_pbg_rci(islot,k) = 0.
+-         tw_pbg_rcs(islot,k) = 0.
+-         tw_pbg_rcg(islot,k) = 0.
+-         tw_pbg_sml(islot,k) = 0.
+-         tw_pbg_gml(islot,k) = 0.
+-
+-         tw_pna_rca(islot,k) = 0.
+-         tw_pna_sca(islot,k) = 0.
+-         tw_pna_gca(islot,k) = 0.
+-
+-         tw_pnd_rcd(islot,k) = 0.
+-         tw_pnd_scd(islot,k) = 0.
+-         tw_pnd_gcd(islot,k) = 0.
+-
+-         tw_pnb_rcb(islot,k) = 0.
+-         tw_pnb_scb(islot,k) = 0.
+-         tw_pnb_gcb(islot,k) = 0.
+-      enddo
++!..phase38 C: the process-rate zeroing loop moved below the no_micro return (dead for no_micro columns).
+ #if ( WRF_CHEM == 1 )
+     if ( wetscav_on ) then
+       do k = kts, kte
+@@ -2756,6 +2654,114 @@
+          tw_twet(islot,k) = tw_temp(islot,k)
+       enddo
+ 
++!..phase38 C: no_micro is final here; the early return moved ahead of the wet-bulb refinement
++!.. (compT_fr_The Newton solver) and of the rate zeroing, whose results only cloudy columns read.
++      if (no_micro) return
++
++      do k = kts, kte
++         tw_tten(islot,k) = 0.
++         tw_qvten(islot,k) = 0.
++         tw_qcten(islot,k) = 0.
++         tw_qiten(islot,k) = 0.
++         tw_qrten(islot,k) = 0.
++         tw_qsten(islot,k) = 0.
++         tw_qgten(islot,k) = 0.
++         tw_ngten(islot,k) = 0.
++         tw_qbten(islot,k) = 0.
++         tw_niten(islot,k) = 0.
++         tw_nrten(islot,k) = 0.
++         tw_ncten(islot,k) = 0.
++         tw_nwfaten(islot,k) = 0.
++         tw_nifaten(islot,k) = 0.
++         tw_nbcaten(islot,k) = 0.
++
++         tw_prw_vcd(islot,k) = 0.
++
++         tw_pnc_wcd(islot,k) = 0.
++         tw_pnc_wau(islot,k) = 0.
++         tw_pnc_rcw(islot,k) = 0.
++         tw_pnc_scw(islot,k) = 0.
++         tw_pnc_gcw(islot,k) = 0.
++
++         tw_prv_rev(islot,k) = 0.
++         tw_prr_wau(islot,k) = 0.
++         tw_prr_rcw(islot,k) = 0.
++         tw_prr_rcs(islot,k) = 0.
++         tw_prr_rcg(islot,k) = 0.
++         tw_prr_sml(islot,k) = 0.
++         tw_prr_gml(islot,k) = 0.
++         tw_prr_rci(islot,k) = 0.
++         tw_pnr_wau(islot,k) = 0.
++         tw_pnr_rcs(islot,k) = 0.
++         tw_pnr_rcg(islot,k) = 0.
++         tw_pnr_rci(islot,k) = 0.
++         tw_pnr_sml(islot,k) = 0.
++         tw_pnr_gml(islot,k) = 0.
++         tw_pnr_rev(islot,k) = 0.
++         tw_pnr_rcr(islot,k) = 0.
++         tw_pnr_rfz(islot,k) = 0.
++
++         tw_pri_inu(islot,k) = 0.
++         tw_pni_inu(islot,k) = 0.
++         tw_pri_ihm(islot,k) = 0.
++         tw_pni_ihm(islot,k) = 0.
++         tw_pri_wfz(islot,k) = 0.
++         tw_pni_wfz(islot,k) = 0.
++         tw_pri_rfz(islot,k) = 0.
++         tw_pni_rfz(islot,k) = 0.
++         tw_pri_ide(islot,k) = 0.
++         tw_pni_ide(islot,k) = 0.
++         tw_pri_rci(islot,k) = 0.
++         tw_pni_rci(islot,k) = 0.
++         tw_pni_sci(islot,k) = 0.
++         tw_pni_iau(islot,k) = 0.
++         tw_pri_iha(islot,k) = 0.
++         tw_pni_iha(islot,k) = 0.
++
++         tw_prs_iau(islot,k) = 0.
++         tw_prs_sci(islot,k) = 0.
++         tw_prs_rcs(islot,k) = 0.
++         tw_prs_scw(islot,k) = 0.
++         tw_prs_sde(islot,k) = 0.
++         tw_prs_ihm(islot,k) = 0.
++         tw_prs_ide(islot,k) = 0.
++
++         tw_prg_scw(islot,k) = 0.
++         tw_prg_rfz(islot,k) = 0.
++         tw_prg_gde(islot,k) = 0.
++         tw_prg_gcw(islot,k) = 0.
++         tw_prg_rci(islot,k) = 0.
++         tw_prg_rcs(islot,k) = 0.
++         tw_prg_rcg(islot,k) = 0.
++         tw_prg_ihm(islot,k) = 0.
++         !   new source/sink terms for 3-moment graupel
++         tw_png_scw(islot,k) = 0.
++         tw_png_rcs(islot,k) = 0.
++         tw_png_rcg(islot,k) = 0.
++         tw_png_gde(islot,k) = 0.
++
++         tw_pbg_scw(islot,k) = 0.
++         tw_pbg_rfz(islot,k) = 0.
++         tw_pbg_gcw(islot,k) = 0.
++         tw_pbg_rci(islot,k) = 0.
++         tw_pbg_rcs(islot,k) = 0.
++         tw_pbg_rcg(islot,k) = 0.
++         tw_pbg_sml(islot,k) = 0.
++         tw_pbg_gml(islot,k) = 0.
++
++         tw_pna_rca(islot,k) = 0.
++         tw_pna_sca(islot,k) = 0.
++         tw_pna_gca(islot,k) = 0.
++
++         tw_pnd_rcd(islot,k) = 0.
++         tw_pnd_scd(islot,k) = 0.
++         tw_pnd_gcd(islot,k) = 0.
++
++         tw_pnb_rcb(islot,k) = 0.
++         tw_pnb_scb(islot,k) = 0.
++         tw_pnb_gcb(islot,k) = 0.
++      enddo
++
+       if (k_melting .gt. 0) then
+          do k = kts, k_melting
+             if (tw_satw(islot,k) .lt. 0.999) then
+@@ -2772,7 +2778,7 @@
+ !.. condense cloud water, just exit quickly!
+ !+---+-----------------------------------------------------------------+
+ 
+-      if (no_micro) return
++!..phase38 C: early return moved above (before the wet-bulb refinement).
+ 
+ !+---+-----------------------------------------------------------------+
+ !..Calculate y-intercept, slope, and useful moments for snow.
