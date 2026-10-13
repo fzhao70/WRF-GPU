@@ -1,6 +1,0 @@
-#!/bin/bash
-set -e
-if [ "$PWD" = /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0 ]; then
-  exec /usr/bin/make -f /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899389/Makefile.build-only "$@" -j 1 RM=: MV=:
-fi
-exec /usr/bin/make "$@" -j 1 RM=: MV=:

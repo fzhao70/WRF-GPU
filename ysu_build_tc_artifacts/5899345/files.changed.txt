@@ -1,7 +1,0 @@
-CREATED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/files.before.json
-MODIFIED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/job.log
-CREATED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/node_gpu.txt
-CREATED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/pbs_nodes.txt
-CREATED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/protected.sha256.json
-MODIFIED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_submission1.log
-CREATED /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/ysu_build_tc_artifacts/5899345/files.changed.txt
