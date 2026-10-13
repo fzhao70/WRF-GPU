@@ -25,7 +25,8 @@ This is WRF v4.8.0 with the dynamical core and the main physics ported to GPUs w
 with specified lateral boundaries at 5, 2.5 and 1 km. It is built and developed on the NCAR supercomputing systems
 (Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
 only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.3x faster than one CPU node at 5 km; at 1 km, two GPU
-nodes are 1.98x faster than eight CPU nodes. The upstream WRF readme is at the bottom of this file.
+nodes are 1.98x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
+two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is at the bottom of this file.
 
 | read this | for |
 | --- | --- |
@@ -46,9 +47,25 @@ Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana 
 | 1 km, 1000 × 1000 × 60 | 4 A100 (1 node) | 8 CPU nodes | 0.3649 s, 1.09x | 0.3771 s, 1.09x |
 | 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.2008 s, **1.98x** | 0.2084 s, **1.97x** |
 
-The latest change (phase 23, 2026-10-04: fewer GPU synchronizations, no needless host work, less data copying
-in radiation) made every row 5.5–11.7% faster, with byte-identical output. Job IDs, the CPU timings
-and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
+Job IDs, the CPU timings and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
+The latest change (phase 38, 2026-10-13, production `80e3ce08`) makes the 1 km rows another 2.7% (ocean) and 2.6%
+(coastal) faster; the table above was measured with `46b9c755` (phase 23).
+
+Regional applications: total of the WRF main-loop timers (history output and boundary reads included) over the
+common simulated period; per node = speed-up x CPU nodes / GPU nodes. The CPU reference is pristine WRF 4.8.0 (ifort).
+
+| case | period | GPU | compared with | GPU time | speed-up | per node | GPU binary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| WUS 45 km, 300 × 240 × 60 | 30 days | 2 A100 | 1 CPU node | 3190 s | 1.54x | 3.1 | `6f31f38a` |
+| WUS 45 km with spectral nudging | 30 days | 2 A100 | 1 CPU node | 4351 s | 1.58x | 3.2 | `b86d691f` |
+| WUS 9 km, 651 × 701 × 60 | 7 days | 4 A100 | 1 CPU node | 4153 s | 4.55x | 4.6 | `6f31f38a` |
+| CONUS 6 km, 1130 × 800 × 51 | 7 days | 8 A100 | 4 CPU nodes | 5298 s | **4.49x** | **9.0** | `80e3ce08` |
+
+The CONUS case went from 3.25x (`6432b880`) to 3.71x (phase 37, `54f923a7`) to 4.49x (phase 38, `80e3ce08`: Thompson
+kernel, the device-resident radiation path for Thompson, small per-step CPU-fault fixes, the Noah-MP `TH2` loop on the GPU).
+Every variable except `TH2` is bit identical to the previous binary; `TH2` (diagnostic only) differs by at most 2 ULP
+(GPU vs host `powf`). Records: `case_comparision/PERFORMANCE_APPLICATION_CASES.md`,
+`diagnostics/phase38_conus_followup_20261012/`.
 
 #### Quick start  ####
 
@@ -124,7 +141,7 @@ on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_p
 | **Dynamics** | EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y` or `specified = .true.`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
 |  | Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
 | **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
-|  | **Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path) | `phys/module_mp_thompson.F` |
+|  | **Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path); since phase 38 radiation keeps its inputs on the GPU with Thompson as with WSM6 | `phys/module_mp_thompson.F`, `phys/module_radiation_driver.F` |
 | **Radiation** | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
 | **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` (since phase 27 KF-Eta also runs the RQVFTEN decoupling on the GPU and the RK-stage batch `t2_batch`: 5 km -8.0%) | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
 |  | **Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
@@ -132,7 +149,7 @@ on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_p
 | **Boundary layer** | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
 | **Surface layer** | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
 | **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
-|  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–12); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+|  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–14); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
 | **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
 
@@ -170,13 +187,13 @@ for p in ysu_gpu_port/01_bl_ysu_percolumn_and_acc ysu_gpu_workspace/01_bl_ysu_co
   patch --batch --fuzz=0 phys/physics_mmm/bl_ysu.F90 < patches/$p.patch   # target named explicitly: headers differ
 done
 
-# phys/noahmp: the carrier script (CRLF fix, profiler patch, the 161-file GPU port), then stages 01-12
+# phys/noahmp: the carrier script (CRLF fix, profiler patch, the 161-file GPU port), then stages 01-14
 NOAHMP_UPSTREAM=$PWD/phys/noahmp NOAHMP_SCRATCH_ROOT=/path/to/scratch \
   bash patches/noahmp_gpu_port/prepare_noahmp_gpu_sources.sh
-for i in 01 02 03 04 05 06 07 08 09 10 11 12; do
+for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do
   patch --batch --fuzz=0 -p0 < patches/noahmp_gpu_port/${i}_*.patch
 done
-sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 67 OK: the 12 stage patches and the 55 live sources
+sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 69 OK: the 14 stage patches and the 55 live sources
 ```
 
 | folder / file | what it is |
@@ -185,7 +202,7 @@ sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 67 OK: the 12 stage pa
 | `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`, `phase23_sync_reduction/`, `physics_mmm_wsm6_effectRad_openacc.patch` | WSM6 and its effective radii on the GPU (`mp_wsm6.F90`, `mp_wsm6_effectRad.F90`), applied in the order above |
 | `phase28_ntiedtke/` | New Tiedtke cumulus on the GPU (`cu_ntiedtke.F90`) |
 | `ysu_gpu_port/`, `ysu_gpu_workspace/`, `ysu_pool_slot_first/`, `ysu_staged_phase19/` | YSU PBL column routine (`bl_ysu.F90`); the `bl_ysu.F90.*` files are the intermediate states for checking, not extra steps |
-| `noahmp_gpu_port/` | Noah-MP: `prepare_noahmp_gpu_sources.sh` + `noahmp_gpu_port.patch` (the port), stages `01`–`12` (later optimizations and options), `SHA256SUMS.txt`; each stage is described in its `README.md` |
+| `noahmp_gpu_port/` | Noah-MP: `prepare_noahmp_gpu_sources.sh` + `noahmp_gpu_port.patch` (the port), stages `01`–`14` (later optimizations and options), `SHA256SUMS.txt`; each stage is described in its `README.md` |
 | `advf_inkernel_flux/`, `rrtmg_lw_column_port/`, `rrtmg_sw_column_port/` | provenance only: the adopted patches are already in the committed `dyn_em/` and `phys/` files; the ones marked `NOT_ADOPTED` were measured and rejected |
 
 A new change inside a submodule is added the same way: a new patch file (for Noah-MP the next numbered stage, with
