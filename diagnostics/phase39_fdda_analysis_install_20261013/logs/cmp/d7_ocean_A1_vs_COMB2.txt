@@ -1,0 +1,45 @@
+wrfout_d01_2020-07-15_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(0, 0), (97, 1), (89, 1), (73, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-15_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(91, 1), (95, 1), (105, 1), (110, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-15_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(109, 1), (99, 1), (97, 1), (96, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-15_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(110, 1), (79, 1), (102, 1), (102, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-15_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(107, 1), (100, 1), (105, 1), (97, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-15_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(97, 1), (97, 1), (100, 1), (105, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(101, 1), (72, 1), (71, 1), (105, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(89, 1), (101, 1), (85, 1), (95, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(88, 1), (92, 1), (85, 1), (94, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(78, 1), (106, 1), (92, 1), (78, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(97, 1), (84, 1), (91, 1), (87, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-16_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(88, 1), (87, 1), (82, 1), (84, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(96, 1), (72, 1), (82, 1), (81, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(81, 1), (93, 1), (85, 1), (92, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(106, 1), (92, 1), (74, 1), (86, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(93, 1), (85, 1), (84, 1), (84, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(94, 1), (86, 1), (82, 1), (117, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-17_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(88, 1), (67, 1), (79, 1), (84, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(82, 1), (81, 1), (85, 1), (92, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(74, 1), (98, 1), (96, 1), (97, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(78, 1), (74, 1), (81, 1), (76, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(69, 1), (83, 1), (79, 1), (71, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(72, 1), (90, 1), (89, 1), (95, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-18_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(85, 1), (81, 1), (83, 1), (76, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(64, 1), (81, 1), (82, 1), (63, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(78, 1), (80, 1), (91, 1), (82, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(94, 1), (68, 1), (74, 1), (67, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(82, 1), (61, 1), (65, 1), (82, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(72, 1), (87, 1), (99, 1), (91, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-19_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(102, 1), (79, 1), (81, 1), (83, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(81, 1), (92, 1), (93, 1), (79, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(83, 1), (95, 1), (99, 1), (108, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(118, 1), (108, 1), (99, 1), (102, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(100, 1), (111, 1), (115, 1), (110, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(101, 1), (106, 1), (115, 1), (85, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-20_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(106, 1), (101, 1), (92, 1), (98, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_00_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(96, 1), (106, 1), (118, 1), (109, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_04_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(106, 1), (107, 1), (115, 1), (105, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_08_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(105, 1), (96, 1), (104, 1), (97, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_12_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(103, 1), (88, 1), (117, 1), (101, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_16_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(103, 1), (83, 1), (102, 1), (94, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-21_20_00_00 bytes_identical=False frames=4 TH2(ndiff,maxULP)/frame=[(108, 1), (93, 1), (85, 1), (85, 1)] others=ALL BIT-IDENTICAL PASS
+wrfout_d01_2020-07-22_00_00_00 bytes_identical=False frames=1 TH2(ndiff,maxULP)/frame=[(71, 1)] others=ALL BIT-IDENTICAL PASS
+SUMMARY files 43 (reference has 43), pass 43, TH2 max ULP 1, TH2 differing point-frames 15266
+GATE PASS 43/43

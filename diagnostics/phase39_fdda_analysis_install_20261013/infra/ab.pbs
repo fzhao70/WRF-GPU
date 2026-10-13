@@ -1,0 +1,83 @@
+#!/bin/bash
+#PBS -N p39_ab
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=2:ncpus=64:mpiprocs=5:ngpus=4:mem=480GB
+#PBS -l walltime=05:00:00
+#PBS -j oe
+# Phase 39 (analysis nudging install): copy of phase38 install/infra/ab.pbs; W = phase39, labels base = phase39/bin_base (80e3ce08, checked), A1 = phase39/tracks/A1/bin, N = real_case_multires_derecho_build/bin (new production, after install). Phase 38 install (C1 -> production): copy of combined/infra/ab.pbs; W = install, labels base = real_case_multires_derecho_build/bin.54f923a7 (previous production, checked), C1 = combined/tracks/C1/bin (tested, checked ac4ee4f1), N = real_case_multires_derecho_build/bin (new production). Phase 38 combined: copy of thompson/infra/ab.pbs; W = combined, labels base = combined/bin_base (54f923a7, checked) and C1 = tracks/C1/bin; coast case (radthom recipe) added; the wrfout files of repeat 1 of every case/label kept in <pass>/out/ (radthom recipe). Thompson original: Phase 38 Thompson tracks: gates + untraced timing A/B on one 2-node allocation (8 A100, 4x2, one quilt server per
+# node, as production). Copy of diagnostics/conus_perf_attribution_20261011/tracks/infra/ab.pbs (job 7795554 recipe)
+# with: labels base = production 54f923a7 (real_case_multires_derecho_build/bin, read only), T<n> = tracks/T<n>/bin;
+# case conus7 = CONUS 7 h untraced (history 0 and 7 h) for the steady adaptive-dt regime; GPU memory.used peak of
+# node 0 sampled every 0.5 s (nvidia-smi) per pass.
+#   qsub -v ORDER_ocean="base T1",ORDER_ocean_thompson="base T1 T1 base",ORDER_conus="base T1 T1 base" infra/ab.pbs
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=$ROOT/diagnostics/phase39_fdda_analysis_install_20261013
+T=$W/tracks
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+J=${PBS_JOBID%%.*}; R=$W/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
+declare -A BIN=( [base]=$W/bin_base/wrf.exe [A1]=$T/A1/bin/wrf.exe [N]=$ROOT/real_case_multires_derecho_build/bin/wrf.exe )
+[[ $(sha256sum "${BIN[base]}" | cut -c1-8) == 80e3ce08 ]] || { echo "base is not 80e3ce08" >&2; exit 1; }
+for l in "${!BIN[@]}"; do echo "BIN $l $(sha256sum "${BIN[$l]}" | cut -c1-16)"; done
+declare -A NREP
+pass () {   # CASE LABEL
+  local cs=$1 lab=$2 C nml hrs mins hist sedx= d rep smi
+  NREP[$cs$lab]=$(( ${NREP[$cs$lab]:-0} + 1 )); rep=${NREP[$cs$lab]}
+  case $cs in
+    ocean)          C=$ROOT/real_case_1km_derecho_8a100; nml=$C/namelist.input; hrs=0; mins=20; hist=20 ;;
+    coast)          C=$ROOT/real_case_coast_1km_derecho_8a100; nml=$C/namelist.input; hrs=0; mins=20; hist=20 ;;
+    ocean_thompson) C=$ROOT/real_case_1km_derecho_8a100; nml=$C/namelist.input; hrs=0; mins=20; hist=20
+                    sedx="s/^ mp_physics .*/ mp_physics                          = 8,    51,    51,  51,/" ;;
+    conus)          C=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100; nml=$C/runs/7792233/namelist.input
+                    hrs=2; mins=0; hist=60 ;;
+    conus7)         C=$ROOT/real_case_ecearth3_2030_6km_30d_derecho_8a100; nml=$C/runs/7792233/namelist.input
+                    hrs=7; mins=0; hist=420 ;;
+  esac
+  d=$R/${cs}_${lab}_r$rep; mkdir -p "$d"; cd "$d" || return 1
+  for f in "$C"/run/*; do ln -sfn "$(readlink -f "$f")" "$(basename "$f")"; done
+  for f in qr_acr_qg_V4.dat qr_acr_qsV2.dat freezeH2O.dat; do ln -sfn "$ROOT/diagnostics/phase26_thompson_mp_20261007/tables/$f" "$f"; done
+  sed -e "s/^ run_days .*/ run_days                            = 0,/" \
+      -e "s/^ run_hours .*/ run_hours                           = $hrs,/" \
+      -e "s/^ run_minutes .*/ run_minutes                         = $mins,/" \
+      -e "s/^ history_interval .*/ history_interval                    = $hist,  360,   360, 360,/" \
+      -e "s/^ restart  .*/ restart                             = .false.,/" \
+      ${sedx:+-e "$sedx"} "$nml" > namelist.input
+  cp "${BIN[$lab]}" wrf.exe
+  nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader,nounits -lms 500 > gpumem_node0.csv 2>/dev/null & smi=$!
+  (
+    source "$C/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    wrf_quilt_setup 8 4 namelist.input >/dev/null || exit 1
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$C/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$?" > rc.txt
+  )
+  kill $smi 2>/dev/null; wait $smi 2>/dev/null
+  memmax=$(awk -F', *' '{if($2>m)m=$2; t=$3} END{print m"/"t" MiB"}' gpumem_node0.csv)
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' > steps.txt
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 || { echo "FAIL $cs $lab r$rep"; tail -20 rsl.error.0000; }
+  md5sum wrfout_d01_* > wrfout.md5 2>/dev/null
+  if [[ $rep == 1 ]]; then mkdir -p out; mv wrfout_d01_* out/; else rm -f wrfout_d01_*; fi
+  rm -rf tmp
+  /glade/u/apps/opt/conda/envs/npl-2025b/bin/python -I - "$cs" "$lab" "$rep" steps.txt wrfout.md5 "$memmax" <<'PY'
+import sys, statistics as st, hashlib
+v = [float(x) for x in open(sys.argv[4])]; w = v[3:]
+if not w:
+    print('RESULT', sys.argv[1:4], 'NO STEPS'); raise SystemExit
+med = st.median(w); o = [x for x in w if x < 3 * med]; r = [x for x in w if x >= 3 * med]
+h = hashlib.md5(open(sys.argv[5], 'rb').read()).hexdigest()[:12]
+print('RESULT %-15s %-5s r%s steps %4d mean %.5f ord_median %.5f ord_mean %.5f rad_mean %.4f (%d) wrfout_md5set %s gpumem_peak %s' % (
+    sys.argv[1], sys.argv[2], sys.argv[3], len(w), sum(w) / len(w), st.median(o), sum(o) / len(o),
+    (sum(r) / len(r)) if r else 0, len(r), h, sys.argv[6]))
+PY
+}
+for cs in ocean ocean_thompson coast conus conus7; do
+  v=ORDER_$cs; read -r -a OS <<< "${!v:-}"
+  for lab in "${OS[@]}"; do pass "$cs" "$lab"; done
+done
+grep '^RESULT' "$R/job.log" > "$R/results.txt"
+echo "JOB END $(date)"

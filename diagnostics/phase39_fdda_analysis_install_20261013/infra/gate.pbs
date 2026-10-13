@@ -1,0 +1,77 @@
+#!/bin/bash
+#PBS -N p39_gate5
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:30:00
+#PBS -j oe
+#
+# Phase 39: copy of phase38_conus_followup_20261012/install/infra/gate.pbs, P default repointed to phase39. Phase 38 install (C1 -> production): copy of combined/infra/gate.pbs, run with P=install. Phase 38 combined: copy of small/infra/gate.pbs (P repointed to combined). small: copy of phase36_fdda_analysis_20261011/infra/gate.pbs (P repointed; = the script of conus_perf install gate 7798645). Original header: Phase 31 install copy of phase30 LK_base/gate_lake.pbs (= infra/gate_cu.pbs (lake sed fixed for TAB-separated namelist lines; also prints the lake lines; extra 'lake grid'/lake message counts).
+# Phase 22 item 3 gates (copy of coast_land_perf_20261002/infra/gate_arms.pbs; RUNSEC/HIST parameters added): 5 km, 4 A100, 2x2, unquilted, fixed dt = 40 s.
+#   qsub -v ARMS_FILE=/abs/arms.txt[,RUNSEC=120,HIST=40] infra/gate.pbs
+# arms.txt: one arm per line:  label | /abs/run_dir_of_case (run/ with inputs) | /abs/bin_dir (wrf.exe) | env 'K=V;...'
+# TK_base copy of infra/gate.pbs: IOFIELDS="A/B/..." (slash-separated) adds those Registry fields to history (runtime iofields, as phase 24 KFETA/gate_kf.pbs).
+# Namelist: the 5 km arm namelist with run 120 s (3 steps), history every 40 s, io_form 2, adaptive dt off.
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=${P:-/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013}
+NML=$ROOT/real_case_coast_5km_derecho_4a100/namelist.input
+ENVSH=$ROOT/real_case_coast_5km_derecho_4a100/environment.sh
+BINDER=$ROOT/real_case_coast_5km_derecho_4a100/gpu_bind_pbs.sh
+: "${ARMS_FILE:?qsub -v ARMS_FILE=/abs/arms.txt}"
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+OUT=${OUTDIR:-$P}/gates/${PBS_JOBID%%.*}; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+cp "$ARMS_FILE" "$OUT/arms.txt"
+source "$ENVSH"
+export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4
+export NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+export TMPDIR="$OUT/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+echo "NODE $(hostname) $(date) WRF_MPI=$WRF_MPI"
+while IFS='|' read -r label rundir bin envs; do
+  label=$(echo "$label" | xargs); rundir=$(echo "$rundir" | xargs); bin=$(echo "$bin" | xargs)
+  [[ -z $label || $label == \#* ]] && continue
+  d=$OUT/$label; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1
+  for f in "$rundir"/*; do n=$(basename "$f"); case $n in namelist.input|wrf.exe|wrfout_*|rsl.*) ;; *) ln -sfn "$(readlink -f "$f")" "$n";; esac; done
+  # phase 26: precomputed Thompson tables (qr_acr_qg_V4.dat, qr_acr_qsV2.dat, freezeH2O.dat) if present
+  for f in /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase26_thompson_mp_20261007/tables/*.dat; do [[ -e $f ]] && ln -sfn "$f" "$(basename "$f")"; done
+  sed -e 's/^ run_minutes .*/ run_minutes                         = 0,/' \
+      -e "s/^ run_seconds .*/ run_seconds                         = ${RUNSEC:-120},/" \
+      -e "s/^ history_interval .*/ history_interval_s                  = ${HIST:-40},/" \
+      -e 's/^ frames_per_outfile .*/ frames_per_outfile                  = 10,/' \
+      -e 's/^ io_form_history .*/ io_form_history                     = 2/' \
+      -e 's/^ use_adaptive_time_step .*/ use_adaptive_time_step              = .false./' \
+      -e 's/^ time_step  .*/ time_step                           = 40,\n reasonable_time_step_ratio          = 8.5,/' \
+      -e 's/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/' "$NML" > namelist.input
+  # labels noah_*: Noah LSM (sf_surface_physics = 2) instead of Noah-MP, for the module_sf_noahlsm gate
+  # labels kf_* / bmj_*: phase 24 cumulus arms (cu_physics 1 = KF-Eta, 2 = BMJ; cudt stays 0 = every step)
+  [[ $label == kf_* ]] && sed -i 's/^ cu_physics .*/ cu_physics                          = 1,    1,     0,  0,/' namelist.input
+  # phase 27: labels tk_* select Tiedtke (cu_physics = 6) on domain 1 (cudt stays 0 = every step)
+  # phase 28: labels ntk_* select New Tiedtke (cu_physics = 16) on domain 1 (cudt stays 0)
+  [[ $label == ntk_* ]] && sed -i 's/^ cu_physics .*/ cu_physics                          = 16,    16,     0,  0,/' namelist.input
+  [[ $label == tk_* ]] && sed -i 's/^ cu_physics .*/ cu_physics                          = 6,    6,     0,  0,/' namelist.input
+  [[ $label == bmj_* ]] && sed -i 's/^ cu_physics .*/ cu_physics                          = 2,    2,     0,  0,/' namelist.input
+  # phase 26: labels thom_* select Thompson (mp_physics = 8) on all domains
+  [[ $label == thom_* ]] && sed -i 's/^ mp_physics .*/ mp_physics                          = 8,    8,     8,  8,/' namelist.input
+  # TK_base: IOFIELDS="A/B/..." (slash-separated, qsub -v splits on commas) adds those Registry fields to history (runtime iofields)
+  if [[ -n ${IOFIELDS:-} ]]; then echo "+:h:0:${IOFIELDS//\//,}" > tk_iofields.txt
+    sed -i "s/^ \&time_control/ \&time_control\n iofields_filename = 'tk_iofields.txt',/" namelist.input; fi
+  [[ $label == noah_* ]] && sed -i 's/^ sf_surface_physics .*/ sf_surface_physics                  = 2,    2,    2,  2,/' namelist.input
+  # phase 30: labels lake_* select the CLM lake model (sf_lake_physics = 1, use_lakedepth = 1)
+  # LK_base fix: the arm namelist separates these names from '=' with TABs, so infra/gate_cu.pbs's '^ sf_lake_physics .*' never matched
+  [[ $label == lake_* ]] && sed -i -e 's/^ sf_lake_physics[[:space:]].*/ sf_lake_physics                     = 1,    1,    1,  1,/' -e 's/^ use_lakedepth[[:space:]].*/ use_lakedepth                       = 1,    1,    1,  1,/' namelist.input
+  grep -E '^ (run_seconds|history_interval_s|time_step|use_adaptive_time_step|io_form_history|nio_tasks_per_group|sf_surface_physics|sf_lake_physics|use_lakedepth|cu_physics|cudt|mp_physics|iofields_filename)[[:space:]]' namelist.input | tr -s ' ' | tr '\n' ';'; echo
+  cp --remove-destination "$bin/wrf.exe" ./wrf.exe; sha256sum wrf.exe | cut -c1-16 > wrf.sha
+  envkv=(); IFS=';' read -r -a envkv <<< "$(echo "${envs:-}" | xargs)"
+  t0=$(date +%s)
+  env "${envkv[@]}" bash -c "source '$ENVSH' >/dev/null 2>&1; export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824 TMPDIR='$TMPDIR' CUDA_CACHE_PATH='$TMPDIR/cuda_cache'; wrf_mpiexec 4 4 '$BINDER' ./wrf.exe" > wrf.log 2>&1 < /dev/null
+  rc=$?
+  printf '%-16s bin=%s rc=%s success=%s steps=%s wall=%ss host_tile_msgs=%s\n' "$label" "$(cat wrf.sha)" "$rc" \
+     "$(grep -c 'SUCCESS COMPLETE WRF' rsl.error.0000 2>/dev/null)" "$(grep -c 'Timing for main' rsl.error.0000 2>/dev/null)" \
+     "$(( $(date +%s)-t0 ))" "$(cat rsl.out.* rsl.error.* 2>/dev/null | grep -c 'NOAHMP_GPU_HOST\|NOAHMP_STATUS')"
+  [[ $rc -eq 0 ]] || { tail -20 rsl.error.0000; tail -20 wrf.log; }
+  echo "lake msgs: $(grep -h -c 'the total number of lake grid' rsl.out.0000 2>/dev/null) lakegrid; $(cat rsl.out.* rsl.error.* 2>/dev/null | grep -c -i -E 'errsoi|snl is not|Extreme t_soisno|lake-depth|LAKE_ERR') lake-warnings"; grep -h 'the total number of lake grid' rsl.out.* 2>/dev/null | tr '\n' ';'; echo
+  grep 'Timing for main' rsl.error.0000 | grep -oE '[0-9.]+ elapsed' | awk '{print $1}' | tr '\n' ' '; echo
+done < "$OUT/arms.txt"
+echo "END $(date) outputs: $OUT"

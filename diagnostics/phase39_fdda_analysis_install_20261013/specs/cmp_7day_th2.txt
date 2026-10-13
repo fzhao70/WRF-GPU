@@ -1,0 +1,2 @@
+d7_ocean_A1_vs_COMB2 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase19_idle_optimization_II_20260927/gpu7day_5km_comb2/run | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/runs/ocean7d_A1.7809571.desched1 | wrfout
+d7_coast_A1_vs_7690828 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_coast_5km_derecho_4a100/runs/7690828.desched1 | /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase39_fdda_analysis_install_20261013/runs/coast7d_A1.7809572.desched1 | wrfout wrfverify
