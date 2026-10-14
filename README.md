@@ -24,8 +24,8 @@
 This is WRF v4.8.0 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
 with specified lateral boundaries at 5, 2.5 and 1 km. It is built and developed on the NCAR supercomputing systems
 (Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
-only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.3x faster than one CPU node at 5 km; at 1 km, two GPU
-nodes are 1.98x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
+only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km; at 1 km, two GPU
+nodes are 2.04x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
 two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is at the bottom of this file.
 
 | read this | for |
@@ -42,31 +42,32 @@ Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana 
 
 | grid | GPUs | compared with | ocean case: GPU step, speed-up | coastal case: GPU step, speed-up |
 | --- | --- | --- | --- | --- |
-| 5 km, 250 × 250 × 60 | 4 A100 (1 node) | 1 CPU node | 0.0639 s, **3.35x** | 0.0666 s, **3.22x** |
-| 2.5 km, 500 × 500 × 60 | 4 A100 (1 node) | 2 CPU nodes | 0.1305 s, **3.32x** | 0.1352 s, **3.24x** |
-| 1 km, 1000 × 1000 × 60 | 4 A100 (1 node) | 8 CPU nodes | 0.3649 s, 1.09x | 0.3771 s, 1.09x |
-| 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.2008 s, **1.98x** | 0.2084 s, **1.97x** |
+| 5 km, 250 × 250 × 60 | 4 A100 (1 node) | 1 CPU node | 0.0613 s, **3.49x** | 0.0639 s, **3.36x** |
+| 2.5 km, 500 × 500 × 60 | 4 A100 (1 node) | 2 CPU nodes | 0.1250 s, **3.46x** | 0.1293 s, **3.39x** |
+| 1 km, 1000 × 1000 × 60 | 4 A100 (1 node) | 8 CPU nodes | 0.3563 s, 1.11x | 0.3694 s, 1.11x |
+| 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.1941 s, **2.04x** | 0.2016 s, **2.04x** |
 
 Job IDs, the CPU timings and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
-Phase 38 (2026-10-13, production `80e3ce08`) makes the 1 km rows another 2.7% (ocean) and 2.6%
-(coastal) faster; the table above was measured with `46b9c755` (phase 23). The latest production, `c42f4a4e` (phase 39),
-adds analysis nudging (`grid_fdda = 1`) on the GPU; output and speed without it are unchanged.
+Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
+record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging
+(`grid_fdda = 1`) on the GPU to `80e3ce08` (phase 38); output and speed without it are unchanged.
 
 Regional applications: total of the WRF main-loop timers (history output and boundary reads included) over the
 common simulated period; per node = speed-up x CPU nodes / GPU nodes. The CPU reference is pristine WRF 4.8.0 (ifort).
 
 | case | period | GPU | compared with | GPU time | speed-up | per node | GPU binary |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| WUS 45 km, 300 × 240 × 60 | 30 days | 2 A100 | 1 CPU node | 3190 s | 1.54x | 3.1 | `6f31f38a` |
-| WUS 45 km with spectral nudging | 30 days | 2 A100 | 1 CPU node | 4351 s | 1.58x | 3.2 | `b86d691f` |
-| WUS 9 km, 651 × 701 × 60 | 7 days | 4 A100 | 1 CPU node | 4153 s | 4.55x | 4.6 | `6f31f38a` |
+| WUS 45 km, 300 × 240 × 60 | 30 days | 2 A100 | 1 CPU node | 2606 s | 1.88x | 3.8 | `c42f4a4e` |
+| WUS 45 km with spectral nudging | 30 days | 2 A100 | 1 CPU node | 3520 s | 1.95x | 3.9 | `c42f4a4e` |
+| WUS 9 km, 651 × 701 × 60 | 7 days | 4 A100 | 1 CPU node | 3076 s | 6.14x | 6.1 | `c42f4a4e` |
 | CONUS 6 km, 1130 × 800 × 51 | 7 days | 8 A100 | 4 CPU nodes | 5298 s | **4.49x** | **9.0** | `80e3ce08` |
 
 The CONUS case went from 3.25x (`6432b880`) to 3.71x (phase 37, `54f923a7`) to 4.49x (phase 38, `80e3ce08`: Thompson
 kernel, the device-resident radiation path for Thompson, small per-step CPU-fault fixes, the Noah-MP `TH2` loop on the GPU).
-Every variable except `TH2` is bit identical to the previous binary; `TH2` (diagnostic only) differs by at most 2 ULP
+The same changes made the WUS cases 18–26% faster (45 km 3190 -> 2606 s, nudged 4351 -> 3520 s, 9 km 4153 -> 3076 s).
+Every variable except `TH2` is bit identical to the previous binaries; `TH2` (diagnostic only) differs by at most 2 ULP
 (GPU vs host `powf`). Records: `case_comparision/PERFORMANCE_APPLICATION_CASES.md`,
-`diagnostics/phase38_conus_followup_20261012/`.
+`diagnostics/phase38_conus_followup_20261012/`, `diagnostics/phase40_paper_retiming_20261013/`.
 
 #### Quick start  ####
 
