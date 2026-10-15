@@ -147,6 +147,9 @@ CONTAINS
     INTEGER               :: ipatch, icnt
     INTEGER, ALLOCATABLE, DIMENSION(:) :: count_buf
     INTEGER               :: min_count
+    INTEGER, DIMENSION(3) :: ds, de, ps, pe
+    REAL,    ALLOCATABLE, DIMENSION(:,:,:) :: rbuf
+    INTEGER, ALLOCATABLE, DIMENSION(:,:,:) :: ibuf
     LOGICAL               :: do_indep_write ! If no. of patches differs between
                                             ! IO Servers then we will have to 
                                             ! switch pnetcdf into 
@@ -394,7 +397,60 @@ CONTAINS
              ENDIF ! Have additional patches
           ENDIF
 
+#ifdef NETCDF
+        CASE ( IO_NETCDF   )
+
+          ! Serial netCDF (io_form 2) through the PnetCDF quilt server. The one
+          ! I/O server of the group (checked at open in quilt_pnc) holds every
+          ! patch, so quilt them into a domain-sized array and write that, as
+          ! write_outbuf does for the non-PnetCDF quilt server.
+          ds = outpatch_table(ii)%DomainStart ; de = outpatch_table(ii)%DomainEnd
+          IF ( outpatch_table(ii)%FieldType .EQ. WRF_FLOAT ) THEN
+             ALLOCATE( rbuf(ds(1):de(1),ds(2):de(2),ds(3):de(3)) )
+             rbuf = 0.
+             DO ipatch = 1, outpatch_table(ii)%nPatch
+                ps = outpatch_table(ii)%PatchList(ipatch)%PatchStart
+                pe = outpatch_table(ii)%PatchList(ipatch)%PatchEnd
+                rbuf(ps(1):pe(1),ps(2):pe(2),ps(3):pe(3)) = outpatch_table(ii)%PatchList(ipatch)%rptr
+                DEALLOCATE(outpatch_table(ii)%PatchList(ipatch)%rptr)
+             END DO
+             CALL ext_ncd_write_field ( DataHandle ,                          &
+                              TRIM(outpatch_table(ii)%DateStr),               &
+                              TRIM(outpatch_table(ii)%VarName),               &
+                              rbuf, outpatch_table(ii)%FieldType,             &
+                              local_comm, local_comm, DomainDesc ,            &
+                              TRIM(outpatch_table(ii)%MemoryOrder),           &
+                              TRIM(outpatch_table(ii)%Stagger),               &
+                              outpatch_table(ii)%DimNames ,                   &
+                              ds, de, ds, de, ds, de, Status )
+             DEALLOCATE( rbuf )
+          ELSE IF ( outpatch_table(ii)%FieldType .EQ. WRF_INTEGER ) THEN
+             ALLOCATE( ibuf(ds(1):de(1),ds(2):de(2),ds(3):de(3)) )
+             ibuf = 0
+             DO ipatch = 1, outpatch_table(ii)%nPatch
+                ps = outpatch_table(ii)%PatchList(ipatch)%PatchStart
+                pe = outpatch_table(ii)%PatchList(ipatch)%PatchEnd
+                ibuf(ps(1):pe(1),ps(2):pe(2),ps(3):pe(3)) = outpatch_table(ii)%PatchList(ipatch)%iptr
+                DEALLOCATE(outpatch_table(ii)%PatchList(ipatch)%iptr)
+             END DO
+             CALL ext_ncd_write_field ( DataHandle ,                          &
+                              TRIM(outpatch_table(ii)%DateStr),               &
+                              TRIM(outpatch_table(ii)%VarName),               &
+                              ibuf, outpatch_table(ii)%FieldType,             &
+                              local_comm, local_comm, DomainDesc ,            &
+                              TRIM(outpatch_table(ii)%MemoryOrder),           &
+                              TRIM(outpatch_table(ii)%Stagger),               &
+                              outpatch_table(ii)%DimNames ,                   &
+                              ds, de, ds, de, ds, de, Status )
+             DEALLOCATE( ibuf )
+          ENDIF
+#endif
+
         CASE DEFAULT
+          ! Never drop a record silently (an empty wrfout with a full header).
+          WRITE(mess,*)'write_outbuf_pnc: io_form package ',io_form_arg, &
+                       ' cannot be written by the PnetCDF quilt server: ',TRIM(outpatch_table(ii)%VarName)
+          CALL wrf_error_fatal(mess)
       END SELECT
 
     ENDDO ! Loop over output buffers
