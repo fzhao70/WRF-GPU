@@ -10,7 +10,7 @@
 # one quilt server per node, as production). Untraced. Each pass records rsl Timing for main and md5 of every
 # wrfout file (byte identity = equal md5), then removes the wrfout files.
 #   qsub -v ORDER_ocean="base F1",ORDER_ocean_thompson="base F1 F1 base",ORDER_conus="base F1 F1 base" infra/ab.pbs
-# Labels -> binaries: base = 6432b880 (../bin), F1 = F1/bin, F1F2 = F1F2/bin.
+# Labels -> binaries: base = 6432b880 (../bin), F1 = F1/bin, F1F2 = F1F2/bin, prod = current production bin (install check).
 # Cases: ocean = real_case_1km_derecho_8a100, 20 min, history 20 min; ocean_thompson = same with mp_physics = 8
 # (Thompson tables linked); conus = real_case_ecearth3_2030_6km_30d_derecho_8a100 (runs/7792233 namelist), 2 h,
 # history 60 min. Restart off.
@@ -22,8 +22,8 @@ T=$W/tracks
 J=${PBS_JOBID%%.*}; R=$T/runs/$J; mkdir -p "$R"
 exec > >(tee "$R/job.log") 2>&1
 echo "nodes: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
-declare -A BIN=( [base]=$W/bin/wrf.exe [F1]=$T/F1/bin/wrf.exe [F1F2]=$T/F1F2/bin/wrf.exe )
-for l in base F1 F1F2; do [[ -s ${BIN[$l]} ]] && echo "BIN $l $(sha256sum "${BIN[$l]}" | cut -c1-16)"; done
+declare -A BIN=( [base]=$W/bin/wrf.exe [F1]=$T/F1/bin/wrf.exe [F1F2]=$T/F1F2/bin/wrf.exe [prod]=$ROOT/real_case_multires_derecho_build/bin/wrf.exe )
+for l in base F1 F1F2 prod; do [[ -s ${BIN[$l]} ]] && echo "BIN $l $(sha256sum "${BIN[$l]}" | cut -c1-16)"; done
 declare -A NREP
 pass () {   # CASE LABEL
   local cs=$1 lab=$2 C nml hrs mins hist sedx= d rep

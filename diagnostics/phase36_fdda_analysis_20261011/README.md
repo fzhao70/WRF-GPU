@@ -1,6 +1,6 @@
 # Phase 36: analysis (grid) nudging grid_fdda = 1 on the GPU (2026-10-11)
 
-Status: track ANA (binary e8374d75) tested; GPU vs CPU pending (CPU job 7793074 queued). Nothing installed.
+Status: track ANA (binary e8374d75) tested; GPU vs CPU PASS (job 7793074). Nothing installed.
 
 ## Layout
 
@@ -32,3 +32,19 @@ Status: track ANA (binary e8374d75) tested; GPU vs CPU pending (CPU job 7793074 
 
 Analysis nudging on the GPU costs nothing measurable; on the host it cost +89%. (Job 7793075 failed before WRF
 started: `make_nml.sh` had lost its execute bit after `sed -i`; rerun as 7793093.)
+
+## GPU vs CPU (stock v4.8.0 ifort, 4 nodes x 128, job 7793074; same namelists)
+
+First nudging step (frame 2): rel RMS(GPU-CPU) of RUNDGDTEN 4.6e-3; the tendency is the small analysis-minus-model
+difference, so the ordinary GPU-CPU state difference (U 1.3e-5 rel after step 1) shows up relatively larger (as phase 33).
+
+6 h nudging signal (on - off), GPU (ANA on, d2f854ed off 7788308) vs CPU (on 7793074, off 7787789):
+
+| hour | rms sig U gpu / cpu | corr U / V / T / QV | rms(gpu_on-cpu_on) vs rms(gpu_off-cpu_off), U |
+|---|---|---|---|
+| 1 | 0.2771 / 0.2771 | 0.99996 / 0.99996 / 0.99998 / 0.99985 | 0.00167 vs 0.00164 |
+| 3 | 0.9607 / 0.9607 | 0.99957 / 0.99968 / 0.99990 / 0.99950 | 0.0083 vs 0.0270 |
+| 6 | 1.4476 / 1.4472 | 0.99711 / 0.99748 / 0.99936 / 0.99546 | 0.0241 vs 0.1073 |
+
+Signal magnitudes agree within 0.03%; with analysis nudging the GPU and CPU runs stay 4x closer than without it
+(both are pulled to the same analysis). CPU 512 cores: 0.672 s/step with analysis nudging, 0.665 without.
