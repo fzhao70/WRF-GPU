@@ -7900,12 +7900,14 @@ END SUBROUTINE phy_bc
     ELSE
 
       IF ( jte == jde ) THEN
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k=1, ktf
         DO i =i_start, i_end
           zy(i,k,jde) = rdy * ( phb(i,k,jde) - phb(i,k,jde-1) ) / g
         END DO
         END DO
 
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k = 1, ktf
         DO i =i_start, i_end
           zy(i,k,jde) = zy(i,k,jde) + rdy * ( ph(i,k,jde) - ph(i,k,jde-1) ) / g
@@ -7914,12 +7916,14 @@ END SUBROUTINE phy_bc
       END IF
 
       IF ( jts == jds ) THEN
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k = 1, ktf
         DO i =i_start, i_end
           zy(i,k,jds) = rdy * ( phb(i,k,jds) - phb(i,k,jds-1) ) / g
         END DO
         END DO
 
+!$acc parallel loop gang vector collapse(2) async(1)
         DO k = 1, ktf
         DO i =i_start, i_end
           zy(i,k,jds) = zy(i,k,jds) + rdy * ( ph(i,k,jds) - ph(i,k,jds-1) ) / g

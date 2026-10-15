@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -N p41_ideal
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=1:mem=64GB
+#PBS -l job_priority=premium
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/build_ideal_cpu.log
+# Pristine WRF v4.8.0 CPU build of em_les (ideal.exe only used), configure.wrf + env_cpu.sh copied from CPU_WRF/wrf
+# (ifort dmpar, configure option 15). Writes only under /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0.
+set -u
+cd /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0
+source ./env_cpu.sh
+module list
+export WRF_SRC_ROOT_DIR=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0
+./compile -j 8 em_les > compile_em_les.log 2>&1
+echo rc=$?
+ls -la main/*.exe

@@ -1,0 +1,11 @@
+node: deg0055.hsn.de.hpc.ucar.edu   Wed Oct 14 12:12:14 PM MDT 2026
+BIN B c42f4a4ee28d420c
+BIN P1 6504eaab6404a554
+RESULT g1 B r1 OK rc=0 wall=52.916451363 frames=1 md5set=45d3630d71ee
+RESULT g1 P1 r1 OK rc=0 wall=46.241628440 frames=1 md5set=45d3630d71ee
+RESULT g1 P1 r2 OK rc=0 wall=46.141374139 frames=1 md5set=45d3630d71ee
+RESULT g1 B r2 OK rc=0 wall=52.241603428 frames=1 md5set=45d3630d71ee
+RESULT g4 B r1 OK rc=0 wall=55.603426003 frames=1 md5set=8dc5bc507872
+RESULT g4 P1 r1 OK rc=0 wall=51.517042593 frames=1 md5set=8dc5bc507872
+RESULT g4 P1 r2 OK rc=0 wall=50.855079537 frames=1 md5set=8dc5bc507872
+RESULT g4 B r2 OK rc=0 wall=55.035539212 frames=1 md5set=8dc5bc507872

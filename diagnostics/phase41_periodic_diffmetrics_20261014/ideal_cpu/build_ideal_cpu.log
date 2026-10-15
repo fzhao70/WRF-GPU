@@ -1,0 +1,16 @@
+
+Currently Loaded Modules:
+  1) ncarenv/23.06          (S)   6) craype/2.7.20
+  2) intel-classic/2023.0.0       7) netcdf/4.9.2
+  3) hdf5/1.12.2                  8) parallel-netcdf/1.12.3
+  4) cray-mpich/8.1.25            9) ncarcompilers/1.0.0
+  5) ncview/2.1.8
+
+  Where:
+   S:  Module is Sticky, requires --force to unload or purge
+
+ 
+
+rc=0
+-rwxr-xr-x 1 fzhao ncar 58992552 Oct 14 12:10 main/ideal.exe
+-rwxr-xr-x 1 fzhao ncar 74098080 Oct 14 12:10 main/wrf.exe
