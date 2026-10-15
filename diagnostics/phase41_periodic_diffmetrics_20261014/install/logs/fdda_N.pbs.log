@@ -1,0 +1,10 @@
+NODES: deg0010.hsn.de.hpc.ucar.edu deg0032.hsn.de.hpc.ucar.edu  Wed Oct 14 09:07:53 PM MDT 2026
+bin base c42f4a4ee28d420c
+bin N 08fc4a2a1bc68d1e
+ARM n_s3_f1        bin=08fc4a2a rc=0 wall=121 mode=s3 fdda=1 success=1 steps=3 mean= d01 2030-08-01_00:00:00  Input data is acceptable to use: wrffdda_d01
+  md5set n_s3_f1 63e5c114aa38 files 1
+ARM n_h6_f1        bin=08fc4a2a rc=0 wall=219 mode=h6 fdda=1 success=1 steps=600 mean=0.2454 d01 2030-08-01_00:00:00  Input data is acceptable to use: wrffdda_d01
+  md5set n_h6_f1 043ab98e1918 files 1
+ARM n_h6_f2        bin=08fc4a2a rc=0 wall=229 mode=h6 fdda=2 success=1 steps=600 mean=0.2626 D01 Spectral nudging for wind is turned on and Guv=   0.3000E-04 xwave=    4 ywa
+  md5set n_h6_f2 aa4c2947aa3d files 1
+END Wed Oct 14 09:20:29 PM MDT 2026

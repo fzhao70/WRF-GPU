@@ -1,0 +1,14 @@
+NODE deg0020 Wed Oct 14 09:07:49 PM MDT 2026
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_new        case=wus45 bin=08fc4a2a1bc68d1e rc=0 success=1 steps=10 wall=68s host_tile_msgs=0
+14.04175 4.04973 4.02300 4.00682 3.95355 4.30051 3.98898 3.98902 3.94116 3.93645 
+ run_days = 0,; run_seconds = 1200,; history_interval_s = 120,; io_form_history = 2; time_step = 120,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 0,;
+wus45_newrep     case=wus45 bin=08fc4a2a1bc68d1e rc=0 success=1 steps=10 wall=57s host_tile_msgs=0
+7.24278 3.96608 3.98215 3.97231 3.91546 4.28086 3.97245 3.97259 3.92412 3.92567 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_new         case=wus9 bin=08fc4a2a1bc68d1e rc=0 success=1 steps=10 wall=414s host_tile_msgs=0
+40.18888 25.43194 25.43912 25.44069 25.43328 25.38426 30.36599 46.43154 46.39097 46.39488 
+ run_days = 0,; run_seconds = 540,; history_interval_s = 54,; io_form_history = 2; time_step = 54,; use_adaptive_time_step = .false.; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,;
+wus9_newrep      case=wus9 bin=08fc4a2a1bc68d1e rc=0 success=1 steps=10 wall=401s host_tile_msgs=0
+31.10548 25.17304 25.15450 25.14132 25.14741 25.11383 30.01175 45.98125 45.99411 45.96693 
+END Wed Oct 14 09:23:34 PM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/install/gates/7825377

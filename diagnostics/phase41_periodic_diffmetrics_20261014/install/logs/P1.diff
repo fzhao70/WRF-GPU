@@ -1,0 +1,32 @@
+--- /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/install/logs/module_diffusion_em.F.orig	2026-10-12 22:55:34.000000000 -0600
++++ dyn_em/module_diffusion_em.F	2026-10-14 19:23:29.000000000 -0600
+@@ -7900,12 +7900,14 @@
+     ELSE
+ 
+       IF ( jte == jde ) THEN
++!$acc parallel loop gang vector collapse(2) async(1)
+         DO k=1, ktf
+         DO i =i_start, i_end
+           zy(i,k,jde) = rdy * ( phb(i,k,jde) - phb(i,k,jde-1) ) / g
+         END DO
+         END DO
+ 
++!$acc parallel loop gang vector collapse(2) async(1)
+         DO k = 1, ktf
+         DO i =i_start, i_end
+           zy(i,k,jde) = zy(i,k,jde) + rdy * ( ph(i,k,jde) - ph(i,k,jde-1) ) / g
+@@ -7914,12 +7916,14 @@
+       END IF
+ 
+       IF ( jts == jds ) THEN
++!$acc parallel loop gang vector collapse(2) async(1)
+         DO k = 1, ktf
+         DO i =i_start, i_end
+           zy(i,k,jds) = rdy * ( phb(i,k,jds) - phb(i,k,jds-1) ) / g
+         END DO
+         END DO
+ 
++!$acc parallel loop gang vector collapse(2) async(1)
+         DO k = 1, ktf
+         DO i =i_start, i_end
+           zy(i,k,jds) = zy(i,k,jds) + rdy * ( ph(i,k,jds) - ph(i,k,jds-1) ) / g

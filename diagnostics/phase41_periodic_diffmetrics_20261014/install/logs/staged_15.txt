@@ -1,0 +1,15 @@
+5km_derecho_1a100 bin=08fc4a2a old=c42f4a4e
+5km_derecho_2a100 bin=08fc4a2a old=c42f4a4e
+5km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+2.5km_derecho_2a100 bin=08fc4a2a old=c42f4a4e
+2.5km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+1km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+1km_derecho_8a100 bin=08fc4a2a old=c42f4a4e
+coast_5km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+coast_2.5km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+coast_1km_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+coast_1km_derecho_8a100 bin=08fc4a2a old=c42f4a4e
+wus_45km_30d_derecho_2a100 bin=08fc4a2a old=c42f4a4e
+wus_9km_30d_derecho_4a100 bin=08fc4a2a old=c42f4a4e
+wus_45km_30d_fdda_derecho_2a100 bin=08fc4a2a old=c42f4a4e
+ecearth3_2030_6km_30d_derecho_8a100 bin=08fc4a2a old=c42f4a4e
