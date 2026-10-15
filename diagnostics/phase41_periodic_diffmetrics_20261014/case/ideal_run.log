@@ -1,0 +1,7 @@
+ starting wrf task            0  of            1
+rc=0
+DYNAMICS OPTION: Eulerian Mass Coordinate
+   alloc_space_field: domain            1 ,              430799960  bytes allocated
+  wrf: SUCCESS COMPLETE IDEAL INIT
+-rw-r--r-- 1 fzhao ncar 2840120 Oct 14 12:11 wrfinput_d01
+a39784e519259f15f30e1d833e0da55510ef804941ae4a50ce79b78c61acc0f4  wrfinput_d01

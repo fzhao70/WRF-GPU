@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -N p41_ideal_run
+#PBS -A WYOM0247
+#PBS -q develop
+#PBS -l select=1:ncpus=1:mpiprocs=1:mem=16GB
+#PBS -l job_priority=premium
+#PBS -l walltime=00:20:00
+#PBS -j oe
+#PBS -o /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/case/ideal_run.log
+# em_les wrfinput_d01 with pristine CPU WRF v4.8.0 ideal.exe; stock input_sounding; case/namelist.input.
+set -u
+cd /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/case
+source /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0/env_cpu.sh
+cp -p /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0/test/em_les/input_sounding .
+ln -sf /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase41_periodic_diffmetrics_20261014/ideal_cpu/WRFV4.8.0/main/ideal.exe ideal.exe
+mpiexec -n 1 ./ideal.exe
+echo rc=$?
+tail -3 rsl.error.0000
+ls -la wrfinput_d01; sha256sum wrfinput_d01
