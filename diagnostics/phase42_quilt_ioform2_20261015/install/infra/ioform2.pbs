@@ -1,0 +1,81 @@
+#!/bin/bash
+#PBS -N p42_ioform2
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l job_priority=premium
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#
+# Phase 42: functional test of the quilt-server io_form 2 fix (repo 6cbce9c0f) on A100 / Cray MPICH.
+# Launch recipe from install/infra/gate.pbs (copy of the phase 41 gate): 5 km ocean case
+# (real_case_5km_derecho_4a100: its run/ inputs and namelist), run 120 s (3 steps, dt 40 s, adaptive off),
+# history every 40 s into one file (4 frames), io_form_history = 2. Arms:
+#   old_q1 / new_q1 / new_q1rep : quilted, 4 compute (2x2) + 1 I/O server (wrf_quilt_setup 4 4)
+#   old_u  / new_u              : unquilted, 4 compute (2x2), nio_tasks_per_group = 0
+#   new_q2srv                   : 2 compute (2x1) + 2 I/O servers in one group (job 7836826: invalid layout, WRF aborts in
+#                                  quilt setup with MPI_Comm_size(MPI_COMM_NULL) before any output; nproc_y must be >= the
+#                                  servers per group)
+#   new_q2srvy                  : 2 compute (1x2) + 2 I/O servers in one group: the new open-time check must stop
+#                                  the run (wrf_error_fatal "needs nio_tasks_per_group = 1 (or io_form 11)")
+# ARMS="label:bin:mode ..." selects arms (default: the first six).
+# old = real_case_multires_derecho_build/bin.08fc4a2a, new = real_case_multires_derecho_build/bin.
+#   qsub infra/ioform2.pbs
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+P=$ROOT/diagnostics/phase42_quilt_ioform2_20261015/install
+C=$ROOT/real_case_5km_derecho_4a100
+ENVSH=$C/environment.sh
+BINDER=$C/gpu_bind_pbs.sh
+declare -A BIN=( [old]=$ROOT/real_case_multires_derecho_build/bin.08fc4a2a [new]=$ROOT/real_case_multires_derecho_build/bin )
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+[[ $(sha256sum "${BIN[old]}/wrf.exe" | cut -c1-8) == 08fc4a2a ]] || { echo 'old is not 08fc4a2a' >&2; exit 1; }
+OUT=$P/ioform2/${PBS_JOBID%%.*}; mkdir -p "$OUT"
+exec > >(tee "$OUT/job.log") 2>&1
+source "$ENVSH"
+echo "NODE $(hostname) $(date) WRF_MPI=$WRF_MPI PNETCDF_QUILT=$PNETCDF_QUILT"
+for b in old new; do echo "BIN $b $(sha256sum "${BIN[$b]}/wrf.exe" | cut -c1-16)"; done
+arm () {   # LABEL BIN MODE (q1 | u | q2srv)
+  local label=$1 b=$2 mode=$3 d rc
+  d=$OUT/$label; mkdir -p "$d"; cd "$d" || return 1
+  for f in "$C"/run/*; do n=$(basename "$f"); case $n in namelist.input|wrf.exe|wrfout_*|rsl.*) ;; *) ln -sfn "$(readlink -f "$f")" "$n";; esac; done
+  sed -e 's/^ run_minutes .*/ run_minutes                         = 0,/' \
+      -e 's/^ run_seconds .*/ run_seconds                         = 120,/' \
+      -e 's/^ history_interval .*/ history_interval_s                  = 40,/' \
+      -e 's/^ frames_per_outfile .*/ frames_per_outfile                  = 10,/' \
+      -e 's/^ io_form_history .*/ io_form_history                     = 2/' \
+      -e 's/^ use_adaptive_time_step .*/ use_adaptive_time_step              = .false./' \
+      -e 's/^ time_step  .*/ time_step                           = 40,\n reasonable_time_step_ratio          = 8.5,/' \
+      -e 's/^ nio_tasks_per_group .*/ nio_tasks_per_group = 0,/' "$C/namelist.input" > namelist.input
+  cp --remove-destination "${BIN[$b]}/wrf.exe" ./wrf.exe; sha256sum wrf.exe | cut -c1-16 > wrf.sha
+  (
+    source "$ENVSH" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=4 NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    case $mode in
+      q1) wrf_quilt_setup 4 4 namelist.input || exit 1 ;;
+      u)  export WRF_NRANKS=4 WRF_RANKS_PER_NODE=4 ;;
+      q2srv) sed -i -e 's/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 2,/' \
+                    -e 's/^ nproc_x .*/ nproc_x                             = 2,/' \
+                    -e 's/^ nproc_y .*/ nproc_y                             = 1,/' namelist.input
+             export WRF_NRANKS=4 WRF_RANKS_PER_NODE=4 ;;
+      q2srvy) sed -i -e 's/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 2,/' \
+                    -e 's/^ nproc_x .*/ nproc_x                             = 1,/' \
+                    -e 's/^ nproc_y .*/ nproc_y                             = 2,/' namelist.input
+             export WRF_NRANKS=4 WRF_RANKS_PER_NODE=4 ;;
+    esac
+    grep -E '^ (run_seconds|history_interval_s|time_step|io_form_history|nio_tasks_per_group|nio_groups|nproc_x|nproc_y)[[:space:]]' namelist.input | tr -s ' ' | tr '\n' ';'; echo
+    t0=$(date +%s)
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$BINDER" ./wrf.exe > wrf.log 2>&1 < /dev/null
+    echo "rc=$? wall=$(( $(date +%s)-t0 ))" > rc.txt
+  )
+  rm -rf tmp
+  printf 'ARM %-10s bin=%s mode=%s %s success=%s steps=%s files=%s\n' "$label" "$(cat wrf.sha)" "$mode" "$(cat rc.txt)" \
+     "$(grep -c 'SUCCESS COMPLETE WRF' rsl.error.0000 2>/dev/null)" "$(grep -c 'Timing for main' rsl.error.0000 2>/dev/null)" \
+     "$(ls wrfout_d01_* 2>/dev/null | tr '\n' ' ')"
+  grep -h -m3 -E 'FATAL|needs nio_tasks_per_group|cannot be written by the PnetCDF quilt server' rsl.out.* rsl.error.* 2>/dev/null | sort -u | head -5
+  for f in wrfout_d01_*; do [[ -e $f ]] && echo "  $f bytes=$(stat -c %s "$f") Time=$(ncdump -h "$f" | grep -m1 -oE 'Time = UNLIMITED ; // \([0-9]+ currently\)') md5=$(md5sum < "$f" | cut -c1-12)"; done
+}
+ARMS=${ARMS:-old_q1:old:q1 new_q1:new:q1 new_u:new:u old_u:old:u new_q1rep:new:q1 new_q2srv:new:q2srv}
+for a in $ARMS; do IFS=: read -r l b m <<< "$a"; arm "$l" "$b" "$m"; done
+echo "END $(date) outputs: $OUT"

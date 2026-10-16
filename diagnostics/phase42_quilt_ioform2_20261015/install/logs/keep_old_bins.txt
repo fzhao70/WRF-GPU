@@ -1,0 +1,15 @@
+5km_derecho_1a100 kept bin.08fc4a2a=08fc4a2a
+5km_derecho_2a100 kept bin.08fc4a2a=08fc4a2a
+5km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+2.5km_derecho_2a100 kept bin.08fc4a2a=08fc4a2a
+2.5km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+1km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+1km_derecho_8a100 kept bin.08fc4a2a=08fc4a2a
+coast_5km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+coast_2.5km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+coast_1km_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+coast_1km_derecho_8a100 kept bin.08fc4a2a=08fc4a2a
+wus_45km_30d_derecho_2a100 kept bin.08fc4a2a=08fc4a2a
+wus_9km_30d_derecho_4a100 kept bin.08fc4a2a=08fc4a2a
+wus_45km_30d_fdda_derecho_2a100 kept bin.08fc4a2a=08fc4a2a
+ecearth3_2030_6km_30d_derecho_8a100 kept bin.08fc4a2a=08fc4a2a

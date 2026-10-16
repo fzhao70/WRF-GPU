@@ -1,0 +1,28 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+NODE deg0023 Fri Oct 16 12:45:15 AM MDT 2026 WRF_MPI=cray-mpich PNETCDF_QUILT=1
+BIN old 08fc4a2a1bc68d1e
+BIN new 53327d2530352a46
+wrf_quilt_setup: 1 I/O server(s), one per node; 5 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,4
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 1,; nio_groups = 1,;
+ARM old_q1     bin=08fc4a2a1bc68d1e mode=q1 rc=0 wall=14 success=1 steps=3 files=wrfout_d01_2020-07-15_00_00_00 
+  wrfout_d01_2020-07-15_00_00_00 bytes=73728 Time=Time = UNLIMITED ; // (0 currently) md5=ffcb3fc0b203
+wrf_quilt_setup: 1 I/O server(s), one per node; 5 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,4
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 1,; nio_groups = 1,;
+ARM new_q1     bin=53327d2530352a46 mode=q1 rc=0 wall=20 success=1 steps=3 files=wrfout_d01_2020-07-15_00_00_00 
+  wrfout_d01_2020-07-15_00_00_00 bytes=1224753876 Time=Time = UNLIMITED ; // (4 currently) md5=80b3e0a7c78a
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,; nio_groups = 1,;
+ARM new_u      bin=53327d2530352a46 mode=u rc=0 wall=21 success=1 steps=3 files=wrfout_d01_2020-07-15_00_00_00 
+  wrfout_d01_2020-07-15_00_00_00 bytes=1224753876 Time=Time = UNLIMITED ; // (4 currently) md5=80b3e0a7c78a
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 0,; nio_groups = 1,;
+ARM old_u      bin=08fc4a2a1bc68d1e mode=u rc=0 wall=21 success=1 steps=3 files=wrfout_d01_2020-07-15_00_00_00 
+  wrfout_d01_2020-07-15_00_00_00 bytes=1224753876 Time=Time = UNLIMITED ; // (4 currently) md5=80b3e0a7c78a
+wrf_quilt_setup: 1 I/O server(s), one per node; 5 ranks, 5 per node; MPICH_RANK_ORDER=0,1,2,3,4
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 2,; nio_tasks_per_group = 1,; nio_groups = 1,;
+ARM new_q1rep  bin=53327d2530352a46 mode=q1 rc=0 wall=21 success=1 steps=3 files=wrfout_d01_2020-07-15_00_00_00 
+  wrfout_d01_2020-07-15_00_00_00 bytes=1224753876 Time=Time = UNLIMITED ; // (4 currently) md5=80b3e0a7c78a
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 2,; nproc_y = 1,; nio_tasks_per_group = 2,; nio_groups = 1,;
+ARM new_q2srv  bin=53327d2530352a46 mode=q2srv rc=255 wall=2 success=0 steps=0 files=
+END Fri Oct 16 12:47:21 AM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase42_quilt_ioform2_20261015/install/ioform2/7836826
