@@ -39,8 +39,11 @@ unset NVCOMPILER_ACC_SYNCHRONOUS
 ulimit -s unlimited
 
 # wrf_mpiexec NRANKS RANKS_PER_NODE BINDER EXE [args...]
-#   HPC-X Open MPI under Slurm: mpirun --bind-to core --map-by slot (one node) | ppr:P:node (several) -x <run-time variables>.
+#   HPC-X Open MPI under Slurm: mpirun --bind-to $WRF_BIND --map-by slot (one node) | ppr:P:node (several) -x <run-time variables>.
 #   WRF_PPN tells the binder the ranks per node.
+#   WRF_BIND defaults to none: on a shared mb-h100 node --bind-to core binds rank 0 to CPU 0, which need not be in the
+#   job's cpuset, and every rank dies with "hwloc_set_cpubind returned Error for bitmap 0" (jobs 24611246, 24616121).
+#   Slurm already confines the job to its cores, and each rank drives one GPU.  WRF_BIND=core restores pinning.
 wrf_mpiexec () {
     local nr=$1 ppn=$2 binder=$3 exe=$4; shift 4
     export WRF_PPN=$ppn
@@ -50,7 +53,7 @@ wrf_mpiexec () {
         [[ -n ${!v+x} ]] && x+=(-x "$v")
     done
     [[ $nr -gt $ppn ]] && map="ppr:${ppn}:node"
-    mpirun "${x[@]}" --bind-to core --map-by "$map" -n "$nr" "$binder" "$exe" "$@"
+    mpirun "${x[@]}" --bind-to "${WRF_BIND:-none}" --map-by "$map" -n "$nr" "$binder" "$exe" "$@"
 }
 
 # wrf_quilt_setup NCOMPUTE PPN_COMPUTE NAMELIST   (run in the run directory, before wrf_mpiexec)
