@@ -2298,6 +2298,14 @@ okay_to_w = .false.
                 
                   io_form(DataHandle) = io_form_arg
 
+                  ! Only PnetCDF writes one file from several I/O servers; for any other
+                  ! format each server would write its own patches into the same file.
+                  IF ( use_package(io_form_arg) .NE. IO_PNETCDF .AND. ntasks_local_group .GT. 1 ) THEN
+                    WRITE(mess,*)'quilt_pnc: ',TRIM(FileName),': io_form ',io_form_arg, &
+                                 ' needs nio_tasks_per_group = 1 (or io_form 11)'
+                    CALL wrf_error_fatal(mess)
+                  ENDIF
+
                   SELECT CASE (use_package(io_form(DataHandle)))
 #ifdef PNETCDF_QUILT
                     CASE (IO_PNETCDF  )

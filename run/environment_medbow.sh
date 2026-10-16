@@ -1,0 +1,72 @@
+#!/bin/bash
+# MedicineBow (UWyo ARCC) build and run environment.  Source it from the Slurm scripts.
+# Select the GPU before sourcing (default h100):
+#   export WRF_GPU_ARCH=h100 | l40 | a100      (Slurm partitions mb-h100 / mb-l40s; a100 is not on MedicineBow)
+# Each architecture needs its own clean build (arch/configure.defaults picks -gpu=ccXX and -tp from WRF_GPU_ARCH).
+# Launch:  export WRF_NGPU=<GPUs per node>; wrf_mpiexec <total ranks> <ranks per node> run/gpu_bind_${WRF_GPU_ARCH}_casper.sh ./wrf.exe
+#   (the Casper binders work unchanged: HPC-X mpirun is Open MPI and sets OMPI_COMM_WORLD_LOCAL_RANK/SIZE)
+#
+# Library stack: /project/cowy-3exascend/library/env.sh = nvhpc-sdk/25.7 + its HPC-X (Open MPI 4.1.7, CUDA 12.9)
+# and netcdf 4.9.3 / pnetcdf 1.14.1 / hdf5 1.14.6 built with that compiler.
+# MedicineBow hosts (mb, mb-h100, mb-l40s) are AMD EPYC Zen 4, so the host target is znver4.
+module purge
+source /project/cowy-3exascend/library/env.sh
+WRF_MPI=openmpi
+export WRF_MPI
+export WRF_GPU_ARCH=${WRF_GPU_ARCH:-h100}
+case $WRF_GPU_ARCH in
+    h100) export GPU_TP_H100=${GPU_TP_H100:-znver4} ;;
+    l40|a100) ;;
+    *) echo "environment_medbow.sh: WRF_GPU_ARCH must be h100, l40 or a100 (got '$WRF_GPU_ARCH')" >&2; return 1 2>/dev/null || exit 1 ;;
+esac
+# Same build switches as Derecho (see environment_derecho.sh): PnetCDF quilt writer, classic netCDF, large files.
+export PNETCDF_QUILT=1
+export NETCDF_classic=1
+export WRFIO_NCD_LARGE_FILE_SUPPORT=1
+export LD_LIBRARY_PATH="$NETCDF/lib:$PNETCDF/lib:$HDF5/lib:${LD_LIBRARY_PATH:-}"
+export WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_CHEM=0
+export WRF_HYDRO=0 WRF_KPP=0 WRF_PLUS_CORE=0
+export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_MAX_ACTIVE_LEVELS=1
+# NVHPC OpenACC pool threshold (% of device memory).  Value measured on A100 40 GB (README_Build_Run.md 4e);
+# it is a share of device memory, so re-measure on the 80 GB H100.
+export NVCOMPILER_ACC_POOL_THRESHOLD=100
+export NOAHMP_PROFILE=0
+unset NOAHMP_PROFILE_CPP WRF_NOAHMP_PROFILE
+unset ACC_DEVICE_TYPE NVCOMPILER_ACC_DEVICE_TYPE
+unset NVCOMPILER_ACC_TIME NVCOMPILER_ACC_NOTIFY ACC_PROFLIB
+unset PGI_ACC_TIME PGI_ACC_NOTIFY CUDA_LAUNCH_BLOCKING
+unset NVCOMPILER_ACC_SYNCHRONOUS
+ulimit -s unlimited
+
+# wrf_mpiexec NRANKS RANKS_PER_NODE BINDER EXE [args...]
+#   HPC-X Open MPI under Slurm: mpirun --bind-to core --map-by slot (one node) | ppr:P:node (several) -x <run-time variables>.
+#   WRF_PPN tells the binder the ranks per node.
+wrf_mpiexec () {
+    local nr=$1 ppn=$2 binder=$3 exe=$4; shift 4
+    export WRF_PPN=$ppn
+    local v x=() map=slot
+    for v in NVCOMPILER_ACC_POOL_THRESHOLD WRF_NGPU WRF_PPN ACC_DEVICE_TYPE NVCOMPILER_ACC_DEVICE_TYPE \
+             NVCOMPILER_ACC_CUDA_HEAPSIZE TMPDIR TMP TEMP CUDA_CACHE_PATH LD_LIBRARY_PATH; do
+        [[ -n ${!v+x} ]] && x+=(-x "$v")
+    done
+    [[ $nr -gt $ppn ]] && map="ppr:${ppn}:node"
+    mpirun "${x[@]}" --bind-to core --map-by "$map" -n "$nr" "$binder" "$exe" "$@"
+}
+
+# wrf_quilt_setup NCOMPUTE PPN_COMPUTE NAMELIST   (run in the run directory, before wrf_mpiexec)
+#   Same interface and layout as environment_casper.sh: one node -> one quilt I/O server as the last rank;
+#   several nodes -> quilting off.  Exports WRF_NRANKS / WRF_RANKS_PER_NODE for the launch.
+wrf_quilt_setup () {
+    local nc=$1 ppn=$2 nml=$3 nodes
+    nodes=$(( nc / ppn ))
+    if [[ $nodes -eq 1 ]]; then
+        sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 1,/" "$nml"
+        grep -qE "^ nio_tasks_per_group = 1," "$nml" || { echo "wrf_quilt_setup: no nio_tasks_per_group line in $nml" >&2; return 1; }
+        export WRF_NRANKS=$(( nc + 1 )) WRF_RANKS_PER_NODE=$(( ppn + 1 ))
+        echo "wrf_quilt_setup: 1 I/O server; $WRF_NRANKS ranks on one node"
+    else
+        sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" "$nml"
+        export WRF_NRANKS=$nc WRF_RANKS_PER_NODE=$ppn
+        echo "wrf_quilt_setup: $nodes nodes, quilting off ($nc ranks, $ppn per node)"
+    fi
+}
