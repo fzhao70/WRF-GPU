@@ -15,7 +15,11 @@ WRF_MPI=openmpi
 export WRF_MPI
 export WRF_GPU_ARCH=${WRF_GPU_ARCH:-h100}
 case $WRF_GPU_ARCH in
-    h100) export GPU_TP_H100=${GPU_TP_H100:-znver4} ;;
+    # RRTMG LW batch caps (read by rrtmg_lwinit; defaults 4096/1024 are the 40 GB A100 values).
+    # 16384/16384 on the 80 GB H100: incremental radiation -9.1%, wrfout byte identical, +23 GB
+    # peak GPU memory at 250,000 columns per GPU (job 24652103). Not for smaller GPUs.
+    h100) export GPU_TP_H100=${GPU_TP_H100:-znver4}
+          export RRTMG_LW_COLMAX=${RRTMG_LW_COLMAX:-16384} RRTMG_LW_CHUNK_MAX=${RRTMG_LW_CHUNK_MAX:-16384} ;;
     l40|a100) ;;
     *) echo "environment_medbow.sh: WRF_GPU_ARCH must be h100, l40 or a100 (got '$WRF_GPU_ARCH')" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
@@ -49,7 +53,7 @@ wrf_mpiexec () {
     export WRF_PPN=$ppn
     local v x=() map=slot
     for v in NVCOMPILER_ACC_POOL_THRESHOLD NVCOMPILER_ACC_POOL_SIZE NVCOMPILER_ACC_POOL_ALLOC_MAXSIZE \
-             NVCOMPILER_ACC_POOL_ALLOC_MINSIZE NVCOMPILER_ACC_DEBUG_POOLMEM \
+             NVCOMPILER_ACC_POOL_ALLOC_MINSIZE NVCOMPILER_ACC_DEBUG_POOLMEM RRTMG_LW_COLMAX RRTMG_LW_CHUNK_MAX \
              WRF_NGPU WRF_PPN ACC_DEVICE_TYPE NVCOMPILER_ACC_DEVICE_TYPE \
              NVCOMPILER_ACC_CUDA_HEAPSIZE TMPDIR TMP TEMP CUDA_CACHE_PATH LD_LIBRARY_PATH; do
         [[ -n ${!v+x} ]] && x+=(-x "$v")
