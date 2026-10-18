@@ -40,6 +40,7 @@ single-stream code unchanged (wrfout byte identical, same step time). Regions (b
 | --- | --- | --- | --- |
 | R1 `rk_tendency` (`dyn_em/module_em.F`) | `rhs_ph` (4 kernels, 500 blocks, ~1.1 ms/stage) | `horizontal_pressure_gradient`, `pg_buoy_w`, `w_damp`, coriolis, curvature | `wait(1) async(q)` before; host `wait(q)` at the end of `rk_tendency` (before `advect_ph_implicit` with IEVA) |
 | R2 small-step prep (`dyn_em/solve_em.F`) | `calc_coef_w` (1 kernel, 500 blocks, ~1.2 ms/stage) | HALO_EM_B, bc, `advance_uv`, HALO_EM_C, `advance_mu_t` | `wait(1) async(q)` after `calc_p_rho`; host `wait(q)` before `advance_w` of acoustic step 1 |
+| R3 `rk_step_prep` (`dyn_em/module_em.F`, 2026-10-17 IDLE) | `calc_cq` (3 kernels, 500 blocks, ~1.4 ms/stage), issued first | `calculate_full`, `calc_mu_uv`, `couple_momentum`, `calc_ww_cp`, `calc_alt`, `calc_php` | `wait(1) async(q)` at the top of `rk_step_prep`; host `wait(q)` at its end |
 
 The join is host side because queue 1 is the per-thread default stream (`acc_get_cuda_stream(acc_async_sync)` = 2,
 `CU_STREAM_PER_THREAD`; phase 18b SER puts queue 1 on it) and NVHPC 25.7 aborts the device-side join
@@ -57,6 +58,44 @@ take 0.65x the time of the same two on queue 1.
 | ACCQ, unset or `=1` | 0.2008 0.2009 0.2010 0.2012 0.2013 0.2011 0.2004 0.2012 (0.2010) | 1.897 | 32857 | `ec18cd37fba6` |
 | R1 only, `=2` | 0.1990 0.1993 0.1993 0.1994 (0.1993, -0.7%) | 1.897 | 32979 | `ec18cd37fba6` |
 | R1 + R2, `=2` | 0.1981 0.1982 0.1976 0.1981 0.1978 (0.1980, -1.4%) | 1.896 | 32979 | `ec18cd37fba6` |
+
+### IDLE: host-sync and idle-time reduction on 1 H100 (2026-10-17)
+
+Attribution (`nsys --trace=cuda,openacc`, plus `--cudabacktrace=sync:0` with CPU sampling for call chains; scripts
+`/gscratch/fzhao/wrf_runs/idle_h100/{analyze_syncs.py,timeline.py}`): at `8e50c8d3` an ordinary LES step made 454
+`cuStreamSynchronize` (+465 `cuEventSynchronize`, 424 of them inside the single `!$acc wait(1)` that ends WSM6, ~1.5 us
+each). The ~280 dynamics syncs were the gated routine-exit drains, which ran because `t2_batch` excluded periodic
+boundaries and `pert_coriolis`; ~104 more were the RSL `acc_wait(1)` before MPI in exchanges that have no MPI on 1 task.
+Four byte-identical changes:
+
+| change | where | effect |
+| --- | --- | --- |
+| WWP: no `WW_SPLIT` without IEVA; explicit advection and `rhs_ph` read `ww` through a pointer | `dyn_em/module_em.F` | -19.2 kernels (3.3 ms GPU) and -19.2 syncs per step |
+| T2 batch also for periodic (not polar) boundaries and `pert_coriolis` (audit in `solve_em.F`) | `dyn_em/solve_em.F` | dynamics exit drains skipped inside the RK-stage and end-of-step batches |
+| RSL: wait before MPI only when `np_x`/`np_y` > 1 in that direction | `external/RSL_LITE/c_code.c`, `period.c` | -104 syncs per step on 1 GPU (rebuild RSL_LITE by hand: the incremental compile skips it) |
+| ACCQ R3: `calc_cq` on lane 2 (table above) | `dyn_em/module_em.F`, `module_big_step_utilities_em.F` | `WRF_ACC_QUEUES=2` only |
+| no host edge zeroing of `vflux` in `advect_v`/`advect_w` on the order-3 path (as S1 did for `advect_u`/`advect_scalar`) | `dyn_em/module_advect_em.F` | removes 5.7 CPU managed-memory faults per step |
+
+1 H100, ocean em_les 500x500x60, dt 8 s, radt 5 min, 30 min, RRTMG LW caps 16384/16384 from the env file, palindrome
+(job 24667547), ordinary step in s (radiation step ~1.78 s in all arms, unchanged):
+
+| binary / `WRF_ACC_QUEUES` | ordinary step (runs) | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- |
+| `8e50c8d3`, unset | 0.2035 0.2033 (0.2034) | 56155 | `ec18cd37fba6` |
+| IDLE, unset | 0.1971 0.1975 (0.1973, -3.0%) | 56155 | `ec18cd37fba6` |
+| `8e50c8d3`, `=2` | 0.2005 0.2006 (0.2006) | 56277 | `ec18cd37fba6` |
+| IDLE, `=2` | 0.1914 0.1932 (0.1923, -4.1%; -5.5% vs `8e50c8d3` unset) | 56279 | `ec18cd37fba6` |
+
+2 H100 + quilt server (job 24667548): `8e50c8d3` unset 0.1280, IDLE unset 0.1205 (-5.9%), IDLE `=2` 0.1157 (-9.6%);
+radiation step 0.973 / 0.971 / 0.970 s; wrfout md5 `2c3221686755` in all three.
+
+nsys, ordinary step, `8e50c8d3` (24667147) -> IDLE unset (24668221): `cuStreamSynchronize` 453.8 -> 177.1; GPU idle in gaps
+< 20 us 7.43 -> 5.17 ms, 20 us - 1 ms 5.54 -> 4.54 ms; idle owned by syncs (gaps < 1 ms) 6.32 -> 3.75 ms. Gaps > 1 ms
+(2.8 / 5.8 ms per step, 10-25 ms stalls in ~1 step of 5) are a profiler artifact: unprofiled runs show no such spikes
+(225-step "Timing for main": ordinary steps 0.193-0.212 s, max 6.5 ms above the median, a physical drift as clouds form).
+What remains: WSM6 (0.8 ms idle at its exit wait plus ~1 ms of bubbles inside the sedimentation, not touched here),
+host managed-memory copies after YSU (~0.56 ms), the inter-step host gap before `initialize_moist_old` (~0.7 ms),
+`surface_driver`'s ~20 synchronous small kernels and data regions, and the unbatched `first_rk_step_part2`.
 
 2 H100 + 1 quilt server, same case (jobs 24660610, 24662280): base 0.1287 / 0.1309, ACCQ unset 0.1294 / 0.1306,
 `=2` 0.1271 / 0.1257 s (about -2%); wrfout `2c3221686755` in every arm. nsys (job 24661668): the rhs_ph and
