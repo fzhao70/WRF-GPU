@@ -687,14 +687,22 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
 ! Scalars (2026-10-11, diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md): Thompson (mp_physics=8: qni, qnr)
 ! audited and enabled without have_bcs_scalar or nesting; chem and tracer species stay excluded.
-   t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
+! IDLE (2026-10-17): periodic_x/periodic_y (not polar) and pert_coriolis audited for the ideal LES
+! (em_les: doubly periodic, pert_coriolis, WSM6, diff_opt=2/km_opt=4, damp_opt=3) and enabled.  Periodic
+! boundaries only change loop limits (i_start/i_end, im1/ip1 limits), select the device (async(1))
+! periodicity branches of set_physical_bc2d/3d, and activate the PERIOD_BDY_EM_* exchanges, whose packs
+! and unpacks are device kernels on queue 1 (f_pack.F90) behind the same RSL wait-before-MPI as the halo
+! exchanges; with one task in a direction they do nothing.  No periodic branch in the batched call tree
+! holds a host statement on device data.  perturbation_coriolis keeps its unconditional exit waits (its
+! automatic ru/rv are read on the device), so it never leaves work in flight.
+   t2_batch = .NOT. config_flags%polar                                                              &
         .AND. config_flags%non_hydrostatic                                                          &
         .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
         .AND. ( config_flags%scalar_adv_opt == ORIGINAL .OR. config_flags%scalar_adv_opt == POSITIVEDEF ) &
         .AND. config_flags%momentum_adv_opt /= WENO_MOM .AND. config_flags%zadvect_implicit == 0       &
         .AND. config_flags%diff_opt /= 1 .AND. config_flags%diff_6th_opt == 0                          &
         .AND. config_flags%damp_opt /= 2 .AND. config_flags%rad_nudge /= 1                             &
-        .AND. .NOT. config_flags%pert_coriolis .AND. config_flags%ra_lw_physics /= HELDSUAREZ          &
+        .AND. config_flags%ra_lw_physics /= HELDSUAREZ                                                 &
         .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
         .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
