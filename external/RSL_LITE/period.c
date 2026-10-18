@@ -384,8 +384,11 @@ void RSL_LITE_EXCH_PERIOD_X ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
 #ifdef WRF_OPENACC
   /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
      MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
-     per-kernel implicit syncs a step was paying. */
-  acc_wait(1) ;
+     per-kernel implicit syncs a step was paying.
+     IDLE (2026-10-17): only when this exchange has MPI traffic (np_x > 1).  With one task in
+     x the code below sends and receives nothing and the pack routines pack nothing, so the
+     wait only stalled the host (on 1 GPU, ~100 of the ~450 cuStreamSynchronize per step). */
+  if ( *np_x0 > 1 ) acc_wait(1) ;
 #endif
 
   comm0 = &dummy_comm ;
@@ -439,8 +442,11 @@ void RSL_LITE_EXCH_PERIOD_Y ( int * Fcomm0, int *me0, int * np0 , int * np_x0 , 
 #ifdef WRF_OPENACC
   /* B1: the GPU pack kernels in f_pack.F90 are launched async(1).  They must complete before
      MPI reads the (device-resident) send buffer.  One wait per exchange replaces the ~2624
-     per-kernel implicit syncs a step was paying. */
-  acc_wait(1) ;
+     per-kernel implicit syncs a step was paying.
+     IDLE (2026-10-17): only when this exchange has MPI traffic (np_y > 1).  With one task in
+     y the code below sends and receives nothing and the pack routines pack nothing, so the
+     wait only stalled the host (on 1 GPU, ~100 of the ~450 cuStreamSynchronize per step). */
+  if ( *np_y0 > 1 ) acc_wait(1) ;
 #endif
 
   comm0 = &dummy_comm ;
