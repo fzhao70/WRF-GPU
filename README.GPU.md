@@ -104,6 +104,44 @@ the SMs slows both sides (rhs_ph 3.4 -> 6.9 ms, hpg 5.2 -> 6.5 ms per step), but
 16.3 -> 14.5 ms per step. Net: a real but small H100 gain (-1.4% ordinary steps, radiation unchanged). Most of the
 step is kernels that already fill the GPU (117,000-block 3-D kernels), which a second queue cannot speed up.
 
+### Register caps: per-file `-gpu=maxregcount` on H100 (2026-10-18)
+
+The ordinary-step kernels on 1 H100 are latency/occupancy bound, and register use sets their occupancy
+(128-thread blocks, 65,536 registers per SM: <=64 regs 50%, <=72 43.75%, <=80 37.5%, <=96 31.25%,
+<=128 25%, <=168 18.75%, >168 12.5%). `arch/configure.defaults` now sets per-file caps in the `h100`
+branch of the `WRF_GPU_ARCH` switch only (`REGCAP_* = ,maxregcount:NN`, empty by default);
+`dyn_em/Makefile` and `phys/Makefile` add `module.o: private FCOPTIM := $(patsubst $(GPU_TARGET),
+$(GPU_TARGET)$(REGCAP_*),$(FCOPTIM))` inside `ifneq ($(REGCAP_*),)`, so a100/v100/l40/portable emit no
+override at all (`make -n -W` compile lines identical to the previous Makefiles for all four).
+A cap applies to every kernel of the file. Setting any cap, even above the current count, changes the
+code the backend emits (advance_w: 90 regs uncapped, 110 with cap 168), so only measured caps are used.
+
+| file (object) | cap | hot kernels: regs (spill bytes), ms per 45-step nsys run | effect (1 H100, 2 runs each) |
+| --- | ---: | --- | --- |
+| `module_small_step_em.o` | 64 | advance_w 90 -> 64 (108) 436 -> 378; advance_mu_t 80 -> 64 226 -> 181; advance_uv 80 -> 59 217 -> 183; calc_coef_w 133 -> 64 (268) 160 -> 99 | ordinary -2.1% (80: -0.7%, 72: -0.8%, 56: -1.7%) |
+| `module_advect_em.o` | 64 | advect_scalar 76 -> 64 282 -> 235; advect_w 86 -> 64 69 -> 54 | ordinary -0.8% (80: -0.5%, 72: -0.7%, 56: -1.0%, within spread of 64, more spill) |
+| `module_big_step_utilities_em.o` | 128 | horizontal_pressure_gradient 145 -> 128 (0) 140 -> 92 | ordinary -0.7% (96/80/64: -0.5 to -0.7%, with spill) |
+| `physics_mmm/bl_ysu.o` (YSU) | 80 | bl_ysu_gpu_staged 144 -> 80 (24) 322 -> 251; second kernel 96 -> 80 181 -> 157 | ordinary -0.9% (128: -0.2%, 96: -0.8%, 64: -0.7%) |
+| `module_ra_rrtmg_lw.o` | 128 | main LW kernel 255 (180) -> 128 (2172) 651 -> 544 | radiation -2.5% (168: -1.7%, 96: +0.2%) |
+| `module_ra_rrtmg_sw.o` | 64 | main SW kernel 88 -> 64 (72) 1055 -> 728; four 96-229-reg kernels slower | radiation -4.8% (168: -0.1%, 128: -0.6%, 96: -0.6%, 80: -0.9%) |
+
+Combined, 1 H100, ocean em_les 500x500x60, dt 8 s, radt 5 min, 30 min, RRTMG LW 16384/16384, palindrome
+(job 24685332):
+
+| binary / `WRF_ACC_QUEUES` | ordinary step (runs) | radiation step | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- | --- |
+| `e10236ed`, unset | 0.1967 0.1972 0.1969 0.1969 (0.1969) | 1.763 | 56155 | `ec18cd37fba6` |
+| caps, unset | 0.1879 0.1882 0.1875 0.1878 (0.1879, -4.6%) | 1.636 (-7.2%) | 56157 | `ec18cd37fba6` |
+| `e10236ed`, `=2` | 0.1922 0.1922 (0.1922) | 1.750 | 56279 | `ec18cd37fba6` |
+| caps, `=2` | 0.1842 0.1841 (0.1842, -4.2%; -6.5% vs `e10236ed` unset) | 1.623 (-7.3%) | 56281 | `ec18cd37fba6` |
+
+2 H100 + quilt server (job 24685333): `e10236ed` unset 0.1202 / 0.1207, caps unset 0.1163 / 0.1157 (-3.7%),
+caps `=2` 0.1102; radiation 0.972 -> 0.912 s; wrfout md5 `2c3221686755` in all five.
+Every one of the 24 single-file variants, the first combination and the 14 baseline runs gave wrfout md5 `ec18cd37fba6`: the caps
+change register allocation only. Register/spill survey: compile each file with `-gpu=...,ptxinfo,maxregcount:N`
+into a scratch directory (`/gscratch/fzhao/wrf_runs/regcap_h100/survey.slurm`). Thompson keeps its own cap 96
+(all targets, unchanged).
+
 ### Phase 34: Noah-MP output map after a host column replay (2026-10-10)
 
 The EC-Earth3 2030 6 km 30-day run (8 A100) aborted at day 28.86: a glacier column melted (status code 101), the GPU
