@@ -844,7 +844,8 @@ END SUBROUTINE calc_ww_cp
 SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
                      ids, ide, jds, jde, kds, kde,  &
                      ims, ime, jms, jme, kms, kme,  &
-                     its, ite, jts, jte, kts, kte  )
+                     its, ite, jts, jte, kts, kte,  &
+                     accq                           )
 
    IMPLICIT NONE
    
@@ -861,6 +862,11 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
                                               
    REAL, DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(  OUT) :: cqu, cqv, cqw
 
+   ! ACCQ: OpenACC queue for all of calc_cq's kernels (default 1).  On a queue other than 1 the
+   ! caller (rk_step_prep) forks before the call and joins after it, and the exit drain is skipped.
+   INTEGER, OPTIONAL, INTENT(IN) :: accq
+   INTEGER :: aq
+
    ! Local stuff
 
    ! Changes from Larry Meadows, Intel Corp.  Improve vectorization of this routine
@@ -874,13 +880,16 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 !
 !</DESCRIPTION>
 
+      aq = 1
+      IF ( PRESENT(accq) ) aq = accq
+
       ktf=MIN(kte,kde-1)
 
       IF(  n_moist >= PARAM_FIRST_SCALAR ) THEN
 
         itf=ite
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
@@ -899,7 +908,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
@@ -918,7 +927,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts+1,ktf
             qtot = 0.
@@ -939,7 +948,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=ite
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -950,7 +959,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -961,7 +970,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts+1,ktf
         DO i=its,itf
@@ -972,8 +981,10 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
       END IF
 
+IF ( aq == 1 ) THEN   ! ACCQ: on an extra queue the caller (rk_step_prep) joins instead
 IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END IF
 END SUBROUTINE calc_cq
 

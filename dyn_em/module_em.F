@@ -118,6 +118,7 @@ SUBROUTINE rk_step_prep  ( config_flags, rk_step,           &
    REAL , DIMENSION( kms:kme ) ,    INTENT(IN   ) :: c1h, c2h, c1f, c2f
 
    integer :: k
+   integer :: qcq   ! ACCQ: OpenACC queue of calc_cq
 
 
 !<DESCRIPTION>
@@ -143,6 +144,27 @@ SUBROUTINE rk_step_prep  ( config_flags, rk_step,           &
 !  (7) geopotential at pressure points (php, call to calc_php)
 !
 !</DESCRIPTION>
+
+! ACCQ region R3 (2026-10-17): calc_cq (3 kernels on 500 blocks, ~0.47 ms each per RK stage on 1 H100
+! at 250,000 columns) reads only moist and writes only cqu, cqv and cqw.  The other routines here
+! (calculate_full, calc_mu_uv, couple_momentum, calc_ww_cp, calc_alt, calc_php) read mu, mub, u, v, w,
+! al, alb, ph, phb and 1-D/2-D metrics and write mut, muu, muv, ru, rv, rw, ww, alt and php: none of
+! them reads or writes moist, cqu, cqv or cqw.  With WRF_ACC_QUEUES > 1, calc_cq is issued first, on
+! lane 2, and runs concurrently with all of them on queue 1:
+!   fork  !$acc wait(1) async(qcq)  -- device side: queue qcq starts after everything queued on
+!                                      queue 1 (and the synchronous queue) so far
+!   join  !$acc wait(qcq)           -- host side, at the end of rk_step_prep: every later use of
+!                                      cqu/cqv/cqw and every later write of moist is issued after it
+! With WRF_ACC_QUEUES = 1, qcq = 1: calc_cq is called at its original place and runs as before.
+   qcq = accq_lane(2)
+   IF ( qcq /= 1 ) THEN
+   !$acc wait(1) async(qcq)   ! ACCQ fork
+   CALL calc_cq ( moist, cqu, cqv, cqw, n_moist, &
+                  ids, ide, jds, jde, kds, kde,  &
+                  ims, ime, jms, jme, kms, kme,  &
+                  its, ite, jts, jte, kts, kte,  &
+                  accq=qcq                       )
+   END IF
 
    CALL calculate_full( mut, mub, mu,             &
                         ids, ide, jds, jde, 1, 2, &
@@ -172,10 +194,12 @@ SUBROUTINE rk_step_prep  ( config_flags, rk_step,           &
                      ims, ime, jms, jme, kms, kme,    &
                      its, ite, jts, jte, kts, kte    )
 
+   IF ( qcq == 1 ) THEN   ! ACCQ: on an extra queue calc_cq was issued at the top
    CALL calc_cq ( moist, cqu, cqv, cqw, n_moist, &
                   ids, ide, jds, jde, kds, kde,  &
                   ims, ime, jms, jme, kms, kme,  &
                   its, ite, jts, jte, kts, kte  )
+   END IF
 
    CALL calc_alt ( alt, al, alb,                 &
                    ids, ide, jds, jde, kds, kde, &
@@ -186,6 +210,10 @@ SUBROUTINE rk_step_prep  ( config_flags, rk_step,           &
                    ids, ide, jds, jde, kds, kde, &
                    ims, ime, jms, jme, kms, kme, &
                    its, ite, jts, jte, kts, kte )
+
+   IF ( qcq /= 1 ) THEN
+   !$acc wait(qcq)   ! ACCQ join (region R3: cqu, cqv, cqw from calc_cq)
+   END IF
 
 END SUBROUTINE rk_step_prep
 
