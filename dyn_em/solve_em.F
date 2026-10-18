@@ -227,6 +227,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
    LOGICAL                                    :: adapt_step_flag
    LOGICAL                                    :: fill_w_flag
    LOGICAL                                    :: t2_batch   ! T2: one SER batch per RK stage (audited configuration)
+   INTEGER                                    :: qcw        ! ACCQ region R2: OpenACC queue of calc_coef_w
 
 ! variables for flux-averaging code 20091223
    CHARACTER*256                              :: message, message2, message3
@@ -1262,6 +1263,18 @@ BENCH_START(small_step_prep_tim)
                         k_start    , k_end                          )
 
        IF (config_flags%non_hydrostatic) THEN
+! ACCQ region R2 (2026-10-17): calc_coef_w (one kernel on 500 blocks, ~1.1 ms per RK stage on 1 H100
+! at 250,000 columns) writes only a, alpha, gamma, read only by advance_w, and reads mut, cqw, c2a
+! and 1-D metrics, which nothing between here and the first advance_w writes (HALO_EM_B,
+! PERIOD_BDY_EM_B, set_physical_bc*, advance_uv, HALO_EM_C, advance_mu_t: checked 2026-10-17).
+! With WRF_ACC_QUEUES > 1 it runs on lane 2 concurrently with that queue-1 work:
+!   fork  !$acc wait(1) async(qcw)  (device side, after calc_p_rho has produced c2a)
+!   join  !$acc wait(qcw)           (host side, before advance_w of the first acoustic step)
+! With WRF_ACC_QUEUES = 1, qcw = 1: no fork, no join, calc_coef_w runs exactly as before.
+         qcw = accq_lane(2)
+         IF ( qcw /= 1 ) THEN
+         !$acc wait(1) async(qcw)   ! ACCQ fork
+         END IF
          CALL calc_coef_w( a,alpha,gamma,                    &
                            grid%mut,                         &
                            grid%c1h, grid%c2h, grid%c1f, grid%c2f, &
@@ -1273,7 +1286,8 @@ BENCH_START(small_step_prep_tim)
                            ims, ime, jms, jme, kms, kme,     &
                            grid%i_start(ij), grid%i_end(ij), &
                            grid%j_start(ij), grid%j_end(ij), &
-                           k_start    , k_end               )
+                           k_start    , k_end,                         &
+                           accq=qcw               )
        ENDIF
 
      ENDDO
@@ -1639,6 +1653,9 @@ BENCH_END(spec_bdy_t_tim)
 
 BENCH_START(advance_w_tim)
          IF ( config_flags%non_hydrostatic ) THEN
+           IF ( qcw /= 1 .AND. iteration == 1 ) THEN
+           !$acc wait(qcw)   ! ACCQ join (region R2: a, alpha, gamma from calc_coef_w)
+           END IF
            CALL advance_w( grid%w_2, rw_tend, grid%ww, w_save,         &
                            grid%u_2, grid%v_2,                         &
                            grid%mu_2, grid%mut, muave, grid%muts,      &

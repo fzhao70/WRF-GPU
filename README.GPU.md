@@ -29,6 +29,42 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
+### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
+
+`WRF_ACC_QUEUES` (read once in `accq_init`, `share/module_bc.F`, called from `wrf_init`; logged to rsl; default 1)
+lets the regions marked `ACCQ` put independent kernels on a second OpenACC queue. `accq_lane(L)` maps lane L to a
+queue id: lane 1 is always queue 1; with `WRF_ACC_QUEUES=1` every lane is queue 1, so the default runs the
+single-stream code unchanged (wrfout byte identical, same step time). Regions (both lane 2):
+
+| region | kernel(s) on lane 2 | runs concurrently with (queue 1) | fork / join |
+| --- | --- | --- | --- |
+| R1 `rk_tendency` (`dyn_em/module_em.F`) | `rhs_ph` (4 kernels, 500 blocks, ~1.1 ms/stage) | `horizontal_pressure_gradient`, `pg_buoy_w`, `w_damp`, coriolis, curvature | `wait(1) async(q)` before; host `wait(q)` at the end of `rk_tendency` (before `advect_ph_implicit` with IEVA) |
+| R2 small-step prep (`dyn_em/solve_em.F`) | `calc_coef_w` (1 kernel, 500 blocks, ~1.2 ms/stage) | HALO_EM_B, bc, `advance_uv`, HALO_EM_C, `advance_mu_t` | `wait(1) async(q)` after `calc_p_rho`; host `wait(q)` before `advance_w` of acoustic step 1 |
+
+The join is host side because queue 1 is the per-thread default stream (`acc_get_cuda_stream(acc_async_sync)` = 2,
+`CU_STREAM_PER_THREAD`; phase 18b SER puts queue 1 on it) and NVHPC 25.7 aborts the device-side join
+`!$acc wait(q) async(1)` with `cuEventRecord ... CUDA_ERROR_INVALID_HANDLE`; the device-side fork
+`!$acc wait(1) async(q)` works. Unit test `diagnostics/accq_20261017/accq_stream_unit.F90` (job 24659700): fork +
+host join 0 of 640,000 reads stale (20 x 32,000); without the fork 640,000 of 640,000; two 500-block kernels on queues 1 and 2
+take 0.65x the time of the same two on queue 1.
+
+1 H100, ocean em_les 500x500x60 (250,000 columns), dt 8 s, radt 5 min, 30 min, RRTMG LW caps unset (jobs
+24660557, 24661667, 24662281; palindromes), ordinary / radiation step in s:
+
+| binary / setting | ordinary step (runs) | radiation step | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- | --- |
+| base `04c6929e` | 0.2008 0.2013 0.2009 0.1999 (mean 0.2007) | 1.898 | 32857 | `ec18cd37fba6` |
+| ACCQ, unset or `=1` | 0.2008 0.2009 0.2010 0.2012 0.2013 0.2011 0.2004 0.2012 (0.2010) | 1.897 | 32857 | `ec18cd37fba6` |
+| R1 only, `=2` | 0.1990 0.1993 0.1993 0.1994 (0.1993, -0.7%) | 1.897 | 32979 | `ec18cd37fba6` |
+| R1 + R2, `=2` | 0.1981 0.1982 0.1976 0.1981 0.1978 (0.1980, -1.4%) | 1.896 | 32979 | `ec18cd37fba6` |
+
+2 H100 + 1 quilt server, same case (jobs 24660610, 24662280): base 0.1287 / 0.1309, ACCQ unset 0.1294 / 0.1306,
+`=2` 0.1271 / 0.1257 s (about -2%); wrfout `2c3221686755` in every arm. nsys (job 24661668): the rhs_ph and
+calc_coef_w kernels run on a second stream, 77% of their 10.6 ms per step overlapped with queue-1 kernels; sharing
+the SMs slows both sides (rhs_ph 3.4 -> 6.9 ms, hpg 5.2 -> 6.5 ms per step), but the rhs_ph..curvature span drops
+16.3 -> 14.5 ms per step. Net: a real but small H100 gain (-1.4% ordinary steps, radiation unchanged). Most of the
+step is kernels that already fill the GPU (117,000-block 3-D kernels), which a second queue cannot speed up.
+
 ### Phase 34: Noah-MP output map after a host column replay (2026-10-10)
 
 The EC-Earth3 2030 6 km 30-day run (8 A100) aborted at day 28.86: a glacier column melted (status code 101), the GPU

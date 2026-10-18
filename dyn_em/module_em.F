@@ -29,7 +29,7 @@ MODULE module_em
    USE module_domain, ONLY : domain, get_ijk_from_grid
 
    USE module_configure, ONLY: grid_config_rec_type, model_config_rec, model_to_grid_config_rec
-   USE module_bc, ONLY : ser_skip_exit_drain
+   USE module_bc, ONLY : ser_skip_exit_drain, accq_lane
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rus_tendency
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rusp_tendency
@@ -346,6 +346,7 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 
 ! IEVA declarations
    REAL , DIMENSION( ims:ime, kms:kme, jms:jme ) :: wwE, wwI  
+   INTEGER                                      :: qph   ! ACCQ: OpenACC queue of rhs_ph
    REAL , DIMENSION( ims:ime , jms:jme )         :: mut_old, mut_new                                                              
    REAL , DIMENSION( ims:ime , jms:jme )         :: muu_old, muu_new                                                              
    REAL , DIMENSION( ims:ime , jms:jme )         :: muv_old, muv_new                                                              
@@ -644,6 +645,25 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
 
    END IF
 
+! ACCQ region R1 (2026-10-17): rhs_ph (4 kernels on 500 blocks, ~1.1 ms per call on 1 H100 at
+! 250,000 columns) writes only ph_tend, which nothing else in rk_tendency touches outside IEVA, and
+! reads only u, v, w, ph, phb, wwE, mut, muu, muv and 1-D/2-D metrics, which nothing after it in
+! rk_tendency writes.  With WRF_ACC_QUEUES > 1 it runs on lane 2, concurrently with
+! horizontal_pressure_gradient, pg_buoy_w, w_damp, coriolis and curvature on queue 1:
+!   fork  !$acc wait(1) async(qph)  -- device side: queue qph starts after everything queued on
+!                                      queue 1 (and the synchronous queue) so far
+!   join  !$acc wait(qph)           -- host side, at the end of rk_tendency (before
+!                                      advect_ph_implicit with IEVA): every later queue-1,
+!                                      synchronous, host or MPI use of ph_tend is issued after
+!                                      rhs_ph has finished.  The device-side join "wait(qph)
+!                                      async(1)" is not usable: queue 1 is the per-thread default
+!                                      stream (SER), and NVHPC 25.7 fails it with cuEventRecord
+!                                      CUDA_ERROR_INVALID_HANDLE (unit test, job 24659699).
+! With WRF_ACC_QUEUES = 1, qph = 1: no fork, no join, and rhs_ph runs exactly as before.
+   qph = accq_lane(2)
+   IF ( qph /= 1 ) THEN
+   !$acc wait(1) async(qph)   ! ACCQ fork
+   END IF
    CALL rhs_ph( ph_tend, u, v, wwE, ph, ph, phb, w, &
                 mut, muu, muv,                     &
                 c1f, c2f,                          &
@@ -656,7 +676,11 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                 config_flags,                      &
                 ids, ide, jds, jde, kds, kde,      &
                 ims, ime, jms, jme, kms, kme,      &
-                its, ite, jts, jte, kts, kte      )
+                its, ite, jts, jte, kts, kte,      &
+                accq=qph                           )
+   IF ( qph /= 1 .AND. ieva ) THEN
+   !$acc wait(qph)   ! ACCQ join (IEVA: advect_ph_implicit updates ph_tend next)
+   END IF
 
     IF( ieva ) THEN
       
@@ -931,6 +955,10 @@ SUBROUTINE rk_tendency ( config_flags, rk_step,                           &
                               its, ite, jts, jte, kts, kte   )
 
   END IF forward_step
+
+   IF ( qph /= 1 .AND. .NOT. ieva ) THEN
+   !$acc wait(qph)   ! ACCQ join (region R1: ph_tend from rhs_ph)
+   END IF
 
    IF ( ieva ) THEN   ! T2: deferred IEVA kernels read the local mut_old/muu_*/muv_* arrays
    !$acc wait(1)
