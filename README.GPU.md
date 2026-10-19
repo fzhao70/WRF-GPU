@@ -29,6 +29,119 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
+### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
+
+`WRF_ACC_QUEUES` (read once in `accq_init`, `share/module_bc.F`, called from `wrf_init`; logged to rsl; default 1)
+lets the regions marked `ACCQ` put independent kernels on a second OpenACC queue. `accq_lane(L)` maps lane L to a
+queue id: lane 1 is always queue 1; with `WRF_ACC_QUEUES=1` every lane is queue 1, so the default runs the
+single-stream code unchanged (wrfout byte identical, same step time). Regions (both lane 2):
+
+| region | kernel(s) on lane 2 | runs concurrently with (queue 1) | fork / join |
+| --- | --- | --- | --- |
+| R1 `rk_tendency` (`dyn_em/module_em.F`) | `rhs_ph` (4 kernels, 500 blocks, ~1.1 ms/stage) | `horizontal_pressure_gradient`, `pg_buoy_w`, `w_damp`, coriolis, curvature | `wait(1) async(q)` before; host `wait(q)` at the end of `rk_tendency` (before `advect_ph_implicit` with IEVA) |
+| R2 small-step prep (`dyn_em/solve_em.F`) | `calc_coef_w` (1 kernel, 500 blocks, ~1.2 ms/stage) | HALO_EM_B, bc, `advance_uv`, HALO_EM_C, `advance_mu_t` | `wait(1) async(q)` after `calc_p_rho`; host `wait(q)` before `advance_w` of acoustic step 1 |
+| R3 `rk_step_prep` (`dyn_em/module_em.F`, 2026-10-17 IDLE) | `calc_cq` (3 kernels, 500 blocks, ~1.4 ms/stage), issued first | `calculate_full`, `calc_mu_uv`, `couple_momentum`, `calc_ww_cp`, `calc_alt`, `calc_php` | `wait(1) async(q)` at the top of `rk_step_prep`; host `wait(q)` at its end |
+
+The join is host side because queue 1 is the per-thread default stream (`acc_get_cuda_stream(acc_async_sync)` = 2,
+`CU_STREAM_PER_THREAD`; phase 18b SER puts queue 1 on it) and NVHPC 25.7 aborts the device-side join
+`!$acc wait(q) async(1)` with `cuEventRecord ... CUDA_ERROR_INVALID_HANDLE`; the device-side fork
+`!$acc wait(1) async(q)` works. Unit test `diagnostics/accq_20261017/accq_stream_unit.F90` (job 24659700): fork +
+host join 0 of 640,000 reads stale (20 x 32,000); without the fork 640,000 of 640,000; two 500-block kernels on queues 1 and 2
+take 0.65x the time of the same two on queue 1.
+
+1 H100, ocean em_les 500x500x60 (250,000 columns), dt 8 s, radt 5 min, 30 min, RRTMG LW caps unset (jobs
+24660557, 24661667, 24662281; palindromes), ordinary / radiation step in s:
+
+| binary / setting | ordinary step (runs) | radiation step | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- | --- |
+| base `04c6929e` | 0.2008 0.2013 0.2009 0.1999 (mean 0.2007) | 1.898 | 32857 | `ec18cd37fba6` |
+| ACCQ, unset or `=1` | 0.2008 0.2009 0.2010 0.2012 0.2013 0.2011 0.2004 0.2012 (0.2010) | 1.897 | 32857 | `ec18cd37fba6` |
+| R1 only, `=2` | 0.1990 0.1993 0.1993 0.1994 (0.1993, -0.7%) | 1.897 | 32979 | `ec18cd37fba6` |
+| R1 + R2, `=2` | 0.1981 0.1982 0.1976 0.1981 0.1978 (0.1980, -1.4%) | 1.896 | 32979 | `ec18cd37fba6` |
+
+### IDLE: host-sync and idle-time reduction on 1 H100 (2026-10-17)
+
+Attribution (`nsys --trace=cuda,openacc`, plus `--cudabacktrace=sync:0` with CPU sampling for call chains; scripts
+`/gscratch/fzhao/wrf_runs/idle_h100/{analyze_syncs.py,timeline.py}`): at `8e50c8d3` an ordinary LES step made 454
+`cuStreamSynchronize` (+465 `cuEventSynchronize`, 424 of them inside the single `!$acc wait(1)` that ends WSM6, ~1.5 us
+each). The ~280 dynamics syncs were the gated routine-exit drains, which ran because `t2_batch` excluded periodic
+boundaries and `pert_coriolis`; ~104 more were the RSL `acc_wait(1)` before MPI in exchanges that have no MPI on 1 task.
+Four byte-identical changes:
+
+| change | where | effect |
+| --- | --- | --- |
+| WWP: no `WW_SPLIT` without IEVA; explicit advection and `rhs_ph` read `ww` through a pointer | `dyn_em/module_em.F` | -19.2 kernels (3.3 ms GPU) and -19.2 syncs per step |
+| T2 batch also for periodic (not polar) boundaries and `pert_coriolis` (audit in `solve_em.F`) | `dyn_em/solve_em.F` | dynamics exit drains skipped inside the RK-stage and end-of-step batches |
+| RSL: wait before MPI only when `np_x`/`np_y` > 1 in that direction | `external/RSL_LITE/c_code.c`, `period.c` | -104 syncs per step on 1 GPU (rebuild RSL_LITE by hand: the incremental compile skips it) |
+| ACCQ R3: `calc_cq` on lane 2 (table above) | `dyn_em/module_em.F`, `module_big_step_utilities_em.F` | `WRF_ACC_QUEUES=2` only |
+| no host edge zeroing of `vflux` in `advect_v`/`advect_w` on the order-3 path (as S1 did for `advect_u`/`advect_scalar`) | `dyn_em/module_advect_em.F` | removes 5.7 CPU managed-memory faults per step |
+
+1 H100, ocean em_les 500x500x60, dt 8 s, radt 5 min, 30 min, RRTMG LW caps 16384/16384 from the env file, palindrome
+(job 24667547), ordinary step in s (radiation step ~1.78 s in all arms, unchanged):
+
+| binary / `WRF_ACC_QUEUES` | ordinary step (runs) | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- |
+| `8e50c8d3`, unset | 0.2035 0.2033 (0.2034) | 56155 | `ec18cd37fba6` |
+| IDLE, unset | 0.1971 0.1975 (0.1973, -3.0%) | 56155 | `ec18cd37fba6` |
+| `8e50c8d3`, `=2` | 0.2005 0.2006 (0.2006) | 56277 | `ec18cd37fba6` |
+| IDLE, `=2` | 0.1914 0.1932 (0.1923, -4.1%; -5.5% vs `8e50c8d3` unset) | 56279 | `ec18cd37fba6` |
+
+2 H100 + quilt server (job 24667548): `8e50c8d3` unset 0.1280, IDLE unset 0.1205 (-5.9%), IDLE `=2` 0.1157 (-9.6%);
+radiation step 0.973 / 0.971 / 0.970 s; wrfout md5 `2c3221686755` in all three.
+
+nsys, ordinary step, `8e50c8d3` (24667147) -> IDLE unset (24668221): `cuStreamSynchronize` 453.8 -> 177.1; GPU idle in gaps
+< 20 us 7.43 -> 5.17 ms, 20 us - 1 ms 5.54 -> 4.54 ms; idle owned by syncs (gaps < 1 ms) 6.32 -> 3.75 ms. Gaps > 1 ms
+(2.8 / 5.8 ms per step, 10-25 ms stalls in ~1 step of 5) are a profiler artifact: unprofiled runs show no such spikes
+(225-step "Timing for main": ordinary steps 0.193-0.212 s, max 6.5 ms above the median, a physical drift as clouds form).
+What remains: WSM6 (0.8 ms idle at its exit wait plus ~1 ms of bubbles inside the sedimentation, not touched here),
+host managed-memory copies after YSU (~0.56 ms), the inter-step host gap before `initialize_moist_old` (~0.7 ms),
+`surface_driver`'s ~20 synchronous small kernels and data regions, and the unbatched `first_rk_step_part2`.
+
+2 H100 + 1 quilt server, same case (jobs 24660610, 24662280): base 0.1287 / 0.1309, ACCQ unset 0.1294 / 0.1306,
+`=2` 0.1271 / 0.1257 s (about -2%); wrfout `2c3221686755` in every arm. nsys (job 24661668): the rhs_ph and
+calc_coef_w kernels run on a second stream, 77% of their 10.6 ms per step overlapped with queue-1 kernels; sharing
+the SMs slows both sides (rhs_ph 3.4 -> 6.9 ms, hpg 5.2 -> 6.5 ms per step), but the rhs_ph..curvature span drops
+16.3 -> 14.5 ms per step. Net: a real but small H100 gain (-1.4% ordinary steps, radiation unchanged). Most of the
+step is kernels that already fill the GPU (117,000-block 3-D kernels), which a second queue cannot speed up.
+
+### Register caps: per-file `-gpu=maxregcount` on H100 (2026-10-18)
+
+The ordinary-step kernels on 1 H100 are latency/occupancy bound, and register use sets their occupancy
+(128-thread blocks, 65,536 registers per SM: <=64 regs 50%, <=72 43.75%, <=80 37.5%, <=96 31.25%,
+<=128 25%, <=168 18.75%, >168 12.5%). `arch/configure.defaults` now sets per-file caps in the `h100`
+branch of the `WRF_GPU_ARCH` switch only (`REGCAP_* = ,maxregcount:NN`, empty by default);
+`dyn_em/Makefile` and `phys/Makefile` add `module.o: private FCOPTIM := $(patsubst $(GPU_TARGET),
+$(GPU_TARGET)$(REGCAP_*),$(FCOPTIM))` inside `ifneq ($(REGCAP_*),)`, so a100/v100/l40/portable emit no
+override at all (`make -n -W` compile lines identical to the previous Makefiles for all four).
+A cap applies to every kernel of the file. Setting any cap, even above the current count, changes the
+code the backend emits (advance_w: 90 regs uncapped, 110 with cap 168), so only measured caps are used.
+
+| file (object) | cap | hot kernels: regs (spill bytes), ms per 45-step nsys run | effect (1 H100, 2 runs each) |
+| --- | ---: | --- | --- |
+| `module_small_step_em.o` | 64 | advance_w 90 -> 64 (108) 436 -> 378; advance_mu_t 80 -> 64 226 -> 181; advance_uv 80 -> 59 217 -> 183; calc_coef_w 133 -> 64 (268) 160 -> 99 | ordinary -2.1% (80: -0.7%, 72: -0.8%, 56: -1.7%) |
+| `module_advect_em.o` | 64 | advect_scalar 76 -> 64 282 -> 235; advect_w 86 -> 64 69 -> 54 | ordinary -0.8% (80: -0.5%, 72: -0.7%, 56: -1.0%, within spread of 64, more spill) |
+| `module_big_step_utilities_em.o` | 128 | horizontal_pressure_gradient 145 -> 128 (0) 140 -> 92 | ordinary -0.7% (96/80/64: -0.5 to -0.7%, with spill) |
+| `physics_mmm/bl_ysu.o` (YSU) | 80 | bl_ysu_gpu_staged 144 -> 80 (24) 322 -> 251; second kernel 96 -> 80 181 -> 157 | ordinary -0.9% (128: -0.2%, 96: -0.8%, 64: -0.7%) |
+| `module_ra_rrtmg_lw.o` | 128 | main LW kernel 255 (180) -> 128 (2172) 651 -> 544 | radiation -2.5% (168: -1.7%, 96: +0.2%) |
+| `module_ra_rrtmg_sw.o` | 64 | main SW kernel 88 -> 64 (72) 1055 -> 728; four 96-229-reg kernels slower | radiation -4.8% (168: -0.1%, 128: -0.6%, 96: -0.6%, 80: -0.9%) |
+
+Combined, 1 H100, ocean em_les 500x500x60, dt 8 s, radt 5 min, 30 min, RRTMG LW 16384/16384, palindrome
+(job 24685332):
+
+| binary / `WRF_ACC_QUEUES` | ordinary step (runs) | radiation step | peak GPU MiB | wrfout md5 |
+| --- | --- | --- | --- | --- |
+| `e10236ed`, unset | 0.1967 0.1972 0.1969 0.1969 (0.1969) | 1.763 | 56155 | `ec18cd37fba6` |
+| caps, unset | 0.1879 0.1882 0.1875 0.1878 (0.1879, -4.6%) | 1.636 (-7.2%) | 56157 | `ec18cd37fba6` |
+| `e10236ed`, `=2` | 0.1922 0.1922 (0.1922) | 1.750 | 56279 | `ec18cd37fba6` |
+| caps, `=2` | 0.1842 0.1841 (0.1842, -4.2%; -6.5% vs `e10236ed` unset) | 1.623 (-7.3%) | 56281 | `ec18cd37fba6` |
+
+2 H100 + quilt server (job 24685333): `e10236ed` unset 0.1202 / 0.1207, caps unset 0.1163 / 0.1157 (-3.7%),
+caps `=2` 0.1102; radiation 0.972 -> 0.912 s; wrfout md5 `2c3221686755` in all five.
+Every one of the 24 single-file variants, the first combination and the 14 baseline runs gave wrfout md5 `ec18cd37fba6`: the caps
+change register allocation only. Register/spill survey: compile each file with `-gpu=...,ptxinfo,maxregcount:N`
+into a scratch directory (`/gscratch/fzhao/wrf_runs/regcap_h100/survey.slurm`). Thompson keeps its own cap 96
+(all targets, unchanged).
+
 ### Phase 34: Noah-MP output map after a host column replay (2026-10-10)
 
 The EC-Earth3 2030 6 km 30-day run (8 A100) aborted at day 28.86: a glacier column melted (status code 101), the GPU

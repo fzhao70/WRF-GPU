@@ -2385,6 +2385,15 @@ ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $
 # hand-patched into configure.wrf after every configure and silently lost each rerun.
 #---------------------------------------------------------------------------------------
 WRF_GPU_ARCH ?= v100
+# Per-file register caps (-gpu=maxregcount) for hot OpenACC kernels, set in the h100 branch only.
+# Value form ',maxregcount:NN' (appended to $(GPU_TARGET)); empty = no cap, and dyn_em/Makefile and
+# phys/Makefile then emit no override at all, so the other targets compile exactly as before.
+REGCAP_SMALL_STEP =
+REGCAP_ADVECT     =
+REGCAP_BIG_STEP   =
+REGCAP_YSU        =
+REGCAP_RRTMG_LW   =
+REGCAP_RRTMG_SW   =
 
 ifeq ($(WRF_GPU_ARCH),a100)
   GPU_TP        =       -tp=zen3
@@ -2402,6 +2411,13 @@ ifeq ($(WRF_GPU_ARCH),h100)
   GPU_TP_H100   ?=      x86-64-v3
   GPU_TP        =       -tp=$(GPU_TP_H100)
   GPU_TARGET    =       -gpu=cuda12.9,cc90,lineinfo,mem:managed
+  # Per-file register caps, measured on 1 H100 (em_les 500x500x60, see README.GPU.md "Register caps").
+  REGCAP_SMALL_STEP = ,maxregcount:64
+  REGCAP_ADVECT     = ,maxregcount:64
+  REGCAP_BIG_STEP   = ,maxregcount:128
+  REGCAP_YSU        = ,maxregcount:80
+  REGCAP_RRTMG_LW   = ,maxregcount:128
+  REGCAP_RRTMG_SW   = ,maxregcount:64
 else
 ifeq ($(WRF_GPU_ARCH),portable)
   GPU_TP        =       -tp=px

@@ -13927,6 +13927,15 @@ use mcica_subcol_gen_lw, only: mcica_subcol_lw
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cswpmcl
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_taucmcl
 
+! H100 TUNING (2026-10-17): the two LW batch caps used in RRTMG_LWRAD are run-time settings, read
+! once in rrtmg_lwinit from the environment variables of the same names. The defaults are the
+! values tuned on 40 GB A100s. On an 80 GB H100 (1 H100, 500x500x60, 250,000 columns, job 24652103)
+! RRTMG_LW_COLMAX = RRTMG_LW_CHUNK_MAX = 16384 cut the incremental radiation cost 1.6955 -> 1.5419 s
+! (-9.1%), wrfout byte identical, for +23 GB of peak GPU memory; COLMAX 16384 with the launch left
+! at 1024 was 1.7% WORSE, so the gain is the launch width. Do not set them on a 40 GB or smaller GPU.
+    INTEGER, SAVE, PRIVATE :: RRTMG_LW_COLMAX    = 4096
+    INTEGER, SAVE, PRIVATE :: RRTMG_LW_CHUNK_MAX = 1024
+
 CONTAINS
 
 !------------------------------------------------------------------
@@ -14153,7 +14162,7 @@ CONTAINS
 ! Chunk size is a pure performance knob -- VERIFIED, jobs 5497940 vs 5498122: all six gates give
 ! bit-identical worst-rel at chunk 8 and chunk 99. Columns are independent, so this cannot change
 ! the arithmetic.
-    integer, parameter :: RRTMG_LW_CHUNK_MAX = 1024
+! RRTMG_LW_CHUNK_MAX is now a module variable (default 1024), set from the environment in rrtmg_lwinit.
     integer :: rrtmg_lw_chunk
 ! PHASE RRTMG PERF (2026-08-04): stage RRTMG_LW_JCHUNK j-rows before launching, so the column
 ! batch is niw*nrow instead of one i-row. With vector_length(1) the thread count IS the column
@@ -14171,7 +14180,7 @@ CONTAINS
 ! a wide domain. Bound the COLUMN count instead: stage as many whole j-rows as fit in COLMAX
 ! columns. 100-wide -> 10 rows (990 cols); 400-wide -> 2 rows (798 cols); footprint is capped
 ! either way. The max() keeps a single row legal when niw alone exceeds COLMAX.
-    integer, parameter :: RRTMG_LW_COLMAX = 4096
+! RRTMG_LW_COLMAX is now a module variable (default 4096), set from the environment in rrtmg_lwinit.
     integer :: jc0, jc1, nrow, nrowmax, niw, joff
 ! mcica_subcol_lw takes lat(ncol); with the batch spanning several j-rows it can no longer be
 ! the xlat(its:ite,j) slice, so the staging loop flattens it alongside everything else.
@@ -15890,7 +15899,28 @@ CONTAINS
    INTEGER , INTENT(IN)           :: ids, ide, jds, jde, kds, kde,  &
                                      ims, ime, jms, jme, kms, kme,  &
                                      its, ite, jts, jte, kts, kte
-   REAL, INTENT(IN)               :: p_top 
+   REAL, INTENT(IN)               :: p_top
+   CHARACTER(LEN=32)              :: envval
+   INTEGER                        :: envlen, envstat, ival, ios
+
+! H100 TUNING: the LW batch caps (see the module variables) from the environment, else the defaults.
+   CALL get_environment_variable('RRTMG_LW_COLMAX', envval, envlen, envstat)
+   IF ( envstat == 0 .AND. envlen > 0 ) THEN
+      READ(envval, *, IOSTAT=ios) ival
+      IF ( ios /= 0 .OR. ival < 1 ) CALL wrf_error_fatal( &
+         'rrtmg_lwinit: RRTMG_LW_COLMAX must be a positive integer, got "'//TRIM(envval)//'"')
+      RRTMG_LW_COLMAX = ival
+   ENDIF
+   CALL get_environment_variable('RRTMG_LW_CHUNK_MAX', envval, envlen, envstat)
+   IF ( envstat == 0 .AND. envlen > 0 ) THEN
+      READ(envval, *, IOSTAT=ios) ival
+      IF ( ios /= 0 .OR. ival < 1 ) CALL wrf_error_fatal( &
+         'rrtmg_lwinit: RRTMG_LW_CHUNK_MAX must be a positive integer, got "'//TRIM(envval)//'"')
+      RRTMG_LW_CHUNK_MAX = ival
+   ENDIF
+   WRITE(wrf_err_message, '(A,I0,A,I0)') 'rrtmg_lwinit: RRTMG_LW_COLMAX = ', RRTMG_LW_COLMAX, &
+                                         ', RRTMG_LW_CHUNK_MAX = ', RRTMG_LW_CHUNK_MAX
+   CALL wrf_message(TRIM(wrf_err_message))
 
 ! Steven Cavallo.  Added for buffer layer adjustment.   December 2010.
    NLAYERS = kme + nint(p_top*0.01/deltap)- 1 ! Model levels plus new levels.

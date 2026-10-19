@@ -148,6 +148,7 @@ CONTAINS
      use openacc, only : acc_set_cuda_stream, acc_get_cuda_stream, acc_async_sync, &
                          acc_init, acc_device_nvidia
 #endif
+     USE module_bc, ONLY : accq_init
      LOGICAL, OPTIONAL, INTENT(IN) :: no_init1
      INTEGER i, myproc, nproc, hostid, loccomm, ierr, buddcounter, mydevice, save_comm
      INTEGER, ALLOCATABLE :: hostids(:), budds(:)
@@ -242,6 +243,8 @@ CONTAINS
 !$acc wait
    CALL acc_set_cuda_stream( 1, acc_get_cuda_stream( acc_async_sync ) )
 #endif
+   ! ACCQ: number of OpenACC queues for the ACCQ regions (WRF_ACC_QUEUES, default 1), logged to rsl.
+   CALL accq_init
 
 #ifdef _ACCEL
    buddcounter = 1

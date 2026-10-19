@@ -844,7 +844,8 @@ END SUBROUTINE calc_ww_cp
 SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
                      ids, ide, jds, jde, kds, kde,  &
                      ims, ime, jms, jme, kms, kme,  &
-                     its, ite, jts, jte, kts, kte  )
+                     its, ite, jts, jte, kts, kte,  &
+                     accq                           )
 
    IMPLICIT NONE
    
@@ -861,6 +862,11 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
                                               
    REAL, DIMENSION( ims:ime , kms:kme , jms:jme ) , INTENT(  OUT) :: cqu, cqv, cqw
 
+   ! ACCQ: OpenACC queue for all of calc_cq's kernels (default 1).  On a queue other than 1 the
+   ! caller (rk_step_prep) forks before the call and joins after it, and the exit drain is skipped.
+   INTEGER, OPTIONAL, INTENT(IN) :: accq
+   INTEGER :: aq
+
    ! Local stuff
 
    ! Changes from Larry Meadows, Intel Corp.  Improve vectorization of this routine
@@ -874,13 +880,16 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 !
 !</DESCRIPTION>
 
+      aq = 1
+      IF ( PRESENT(accq) ) aq = accq
+
       ktf=MIN(kte,kde-1)
 
       IF(  n_moist >= PARAM_FIRST_SCALAR ) THEN
 
         itf=ite
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
@@ -899,7 +908,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts,ktf
             qtot = 0.
@@ -918,7 +927,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop gang private(qtot) async(1)
+        !$acc parallel loop gang private(qtot) async(aq)
         DO j=jts,jtf
           DO k=kts+1,ktf
             qtot = 0.
@@ -939,7 +948,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=ite
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -950,7 +959,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=jte
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts,ktf
         DO i=its,itf
@@ -961,7 +970,7 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
         itf=MIN(ite,ide-1)
         jtf=MIN(jte,jde-1)
-        !$acc parallel loop collapse(3) async(1)
+        !$acc parallel loop collapse(3) async(aq)
         DO j=jts,jtf
         DO k=kts+1,ktf
         DO i=its,itf
@@ -972,8 +981,10 @@ SUBROUTINE calc_cq ( moist, cqu, cqv, cqw, n_moist, &
 
       END IF
 
+IF ( aq == 1 ) THEN   ! ACCQ: on an extra queue the caller (rk_step_prep) joins instead
 IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END IF
 END SUBROUTINE calc_cq
 
@@ -1475,7 +1486,8 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
                    config_flags,                    &
                    ids, ide, jds, jde, kds, kde,    &
                    ims, ime, jms, jme, kms, kme,    &
-                   its, ite, jts, jte, kts, kte    )
+                   its, ite, jts, jte, kts, kte,   &
+                   accq                            )
    IMPLICIT NONE
 
    TYPE(grid_config_rec_type), INTENT(IN   ) :: config_flags
@@ -1510,6 +1522,11 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    LOGICAL,  INTENT(IN   )  ::  non_hydrostatic
 
+   ! ACCQ: OpenACC queue for all of rhs_ph's kernels (default 1).  On a queue other than 1 the
+   ! caller forks before the call and joins after it, and the exit drain below is skipped.
+   INTEGER, OPTIONAL, INTENT(IN) :: accq
+   INTEGER :: aq
+
    ! Local stuff
 
    INTEGER :: i, j, k, itf, jtf, ktf, kz, i_start, j_start
@@ -1528,6 +1545,9 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 ! algorithms here.
 !
 !</DESCRIPTION>
+
+   aq = 1
+   IF ( PRESENT(accq) ) aq = accq
 
    specified = .false.
    if(config_flags%specified .or. config_flags%nested) specified = .true.
@@ -1556,7 +1576,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    !  RHS term 3 is: - omega partial d/dnu(phi)
 
-   !$acc parallel loop gang private(wdwn) async(1)
+   !$acc parallel loop gang private(wdwn) async(aq)
    DO j = jts, jtf
       IF (config_flags%phi_adv_z == 2) THEN
          !  First get staggered partial d/dnu(phi) and then multiply with omega
@@ -1599,7 +1619,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    ENDDO
 
    IF (non_hydrostatic) THEN  ! add in "gw" term.
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = jts, jtf            ! in hydrostatic mode, "gw" will be diagnosed
                               ! after the timestep to give us "w"
      !$acc loop vector
@@ -1635,7 +1655,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts == jds ) j_start = jts+1
    IF ( (config_flags%open_ye .or. specified) .and. jte == jde ) jtf = jte-2
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -1671,7 +1691,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xs .or. specified) .and. its == ids ) i_start = its+1
    IF ( (config_flags%open_xe .or. specified) .and. ite == ide ) itf = ite-2
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -1709,7 +1729,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts == jds ) j_start = jts+2
    IF ( (config_flags%open_ye .or. specified) .and. jte == jde ) jtf = jte-3
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -1747,7 +1767,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+1 )  THEN
 
      j = jds+1
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1759,7 +1779,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -1773,7 +1793,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ye .or. specified) .and. jte >= jde-2 )  THEN
 
      j = jde-2
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -1785,7 +1805,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -1806,7 +1826,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xs) .and. its == ids ) i_start = its+2
    IF ( (config_flags%open_xe) .and. ite == ide ) itf = ite-3
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -1842,7 +1862,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ids + 1
 
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -1854,7 +1874,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -1868,7 +1888,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xe .or. specified) .and. ite >= ide-2 ) THEN
 
      i = ide-2
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -1880,7 +1900,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -1908,7 +1928,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF (config_flags%open_ys .or. specified ) j_start = max(jts,jds+3)
    IF (config_flags%open_ye .or. specified ) jtf     = min(jtf,jde-4)
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -1950,7 +1970,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+2 .and. jds+2 <= jte )  THEN
 
      j = jds+2
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))* (                     &
@@ -1966,7 +1986,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))* (                              &
                  ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)              &
@@ -1982,7 +2002,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    IF ( (config_flags%open_ye .or. specified) .and. jts <= jde-3 .and. jde-3 <= jte )  THEN
      j = jde-3
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))* (                  &
@@ -1998,7 +2018,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))* (                              &
                  ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)              &
@@ -2017,7 +2037,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ys .or. specified) .and. jts <= jds+1 .and. jds+1 <= jte )  THEN
 
      j = jds+1
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -2029,7 +2049,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -2043,7 +2063,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_ye .or. specified) .and. jts <= jde-2 .and. jde-2 <= jte )  THEN
 
      j = jde-2
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO k = 2, kte-1
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdy/msfty(i,j))*          &
@@ -2055,7 +2075,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO i = i_start, itf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdy/msfty(i,j))*                        &
                   ( (c1f(k)*muvf(i,j+1)+c2f(k))*(cfn*v(i,k-1,j+1)+cfn1*v(i,k-2,j+1))*msfvy(i,j+1)*    &
@@ -2076,7 +2096,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF (config_flags%open_xs .or. specified ) i_start = max(its,ids+3)
    IF (config_flags%open_xe .or. specified ) itf     = min(itf,ide-4)
 
-   !$acc parallel loop gang async(1)
+   !$acc parallel loop gang async(aq)
    DO j = j_start, jtf
 
      !$acc loop vector collapse(2)
@@ -2121,7 +2141,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 !  ph_tend(i,top,j) -- a write race that corrupted 1-4 elements by ~884.5 and did NOT shrink
 !  under -Mnofma.  The compiler accepted it silently.  Leaving the j loop as gang vector with the
 !  k loop sequential per thread is correct.  Found by the G1 device arm, oracle job 5941859.
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
        DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*(                   &
@@ -2146,7 +2166,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    IF ( (config_flags%open_xe) .and. its <= ide-3 .and. ide-3 <= ite ) THEN
      i = ide-3
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
        DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*(                   &
@@ -2175,7 +2195,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ids + 1
 
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -2187,7 +2207,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -2201,7 +2221,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
    IF ( (config_flags%open_xe .or. specified) .and. its <= ide-2 .and. ide-2 <= ite ) THEN
 
      i = ide-2
-     !$acc parallel loop gang vector collapse(2) async(1)
+     !$acc parallel loop gang vector collapse(2) async(aq)
      DO j = j_start, jtf
      DO k = 2, kte-1
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.25*rdx/msfty(i,j))*         &
@@ -2213,7 +2233,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
      ENDDO
 
      k = kte
-     !$acc parallel loop gang vector async(1)
+     !$acc parallel loop gang vector async(aq)
      DO j = j_start, jtf
         ph_tend(i,k,j)=ph_tend(i,k,j) - (0.5*rdx/msfty(i,j))*                        &
                   ( (c1f(k)*muuf(i+1,j)+c2f(k))*(cfn*u(i+1,k-1,j)+cfn1*u(i+1,k-2,j))*msfux(i+1,j)*    &
@@ -2238,7 +2258,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      j=jts
 
-     !$acc parallel loop gang vector private(kz,vb,vl) async(1)
+     !$acc parallel loop gang vector private(kz,vb,vl) async(aq)
      DO k=2,kde
        kz = min(k,kde-1)
        DO i = its,itf
@@ -2258,7 +2278,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      j=jte-1
 
-     !$acc parallel loop gang vector private(kz,vb,vr) async(1)
+     !$acc parallel loop gang vector private(kz,vb,vr) async(aq)
      DO k=2,kde
        kz = min(k,kde-1)
        DO i = its,itf
@@ -2283,7 +2303,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i=its
 
-     !$acc parallel loop gang vector private(kz,ub,ul) async(1)
+     !$acc parallel loop gang vector private(kz,ub,ul) async(aq)
      DO j = jts,jtf
        DO k=2,kde-1
          kz = k
@@ -2311,7 +2331,7 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
      i = ite-1
 
-     !$acc parallel loop gang vector private(kz,ub,ur) async(1)
+     !$acc parallel loop gang vector private(kz,ub,ur) async(aq)
      DO j = jts,jtf
        DO k=2,kde-1
         kz = k
@@ -2334,8 +2354,10 @@ SUBROUTINE rhs_ph( ph_tend, u, v, ww,               &
 
    END IF
 
+  IF ( aq == 1 ) THEN   ! ACCQ: on an extra queue the caller (rk_tendency) joins instead
   IF ( .NOT. ser_skip_exit_drain ) THEN   ! T2/SER: skipped only inside an explicit batch
   !$acc wait(1)
+  END IF
   END IF
   END SUBROUTINE rhs_ph
 
