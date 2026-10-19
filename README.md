@@ -36,8 +36,8 @@ two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is a
 
 #### Performance: GPU vs CPU  ####
 
-Mean time per model step, radiation on, 20-minute window. GPU nodes
-have 4 A100 40 GB each; the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
+Mean time per model step, radiation on, 20-minute window. A100 rows: GPU nodes
+have 4 A100 40 GB each (Derecho); the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
 Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
 
 | grid | GPUs | compared with | ocean case: GPU step, speed-up | coastal case: GPU step, speed-up |
@@ -46,9 +46,27 @@ Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana 
 | 2.5 km, 500 × 500 × 60 | 4 A100 (1 node) | 2 CPU nodes | 0.1250 s, **3.46x** | 0.1293 s, **3.39x** |
 | 1 km, 1000 × 1000 × 60 | 4 A100 (1 node) | 8 CPU nodes | 0.3563 s, 1.11x | 0.3694 s, 1.11x |
 | 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.1941 s, **2.04x** | 0.2016 s, **2.04x** |
+| 2.5 km, 500 × 500 × 60 | 1 H100 80 GB (MedicineBow) | not measured | 0.2513 s | not run |
+| 1 km, 1000 × 1000 × 60 | 4 H100 80 GB (1 node, MedicineBow) | not measured | 0.2671 s | 0.2761 s |
+| 1 km, 1000 × 1000 × 60 | 16 A30 24 GB (2 nodes, MedicineBow) | not measured | 0.2462 s | 0.2576 s |
 
-Job IDs, the CPU timings and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
-Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
+The H100 and A30 rows were measured on MedicineBow (UWyo ARCC) with a setup that differs from the A100 rows, so do not
+read the A100/H100/A30 differences as pure hardware differences, and there is no CPU reference for these rows. The
+MedicineBow runs start from `ideal.exe` (em_les, same grid and physics: WSM6, RRTMG with `radt = 5`, YSU, revised MM5
+surface layer, Noah-MP, no cumulus; ocean `ideal_xland = 2`, coastal `= 3`). They use a fixed `dt = 8 s`, run for 30 min
+(225 steps, 6 radiation calls), report the mean of steps 11 onward, and are unquilted. The A100 rows use real-data input,
+adaptive dt, a 20-min window and `steps[3:]`. Other MedicineBow settings: NVHPC 25.7, HPC-X Open MPI 4.1.7, `mpirun --bind-to none`.
+* 4 H100: job 24659573 (`mbh100-006`), branch `medbow_h100_quilt_fix` at `04c6929e` (RRTMG LW caps
+  16384/16384 from `run/environment_medbow.sh`). Ocean is the mean of two passes (0.2686 / 0.2656 s), coastal is one
+  pass. Ordinary step 0.221–0.224 s, radiation step 1.82–1.84 s, peak 64–66 GB per GPU.
+* 16 A30: job 24640076 (`mba30-[007-008]`, 8 per node, 62,500 columns per GPU), built at `11922f33`. One pass per case.
+  Ordinary step 0.217 s (ocean) / 0.228 s (coastal), radiation step 1.28 / 1.30 s.
+* 1 H100, 2.5 km: job 24640077 (`mbh100-002`, ocean, one pass), built at `6cbce9c0` (before the RRTMG cap change).
+  Ordinary step 0.2035 s, radiation step 1.92 s. With the same binary on 4 H100 at 1 km (job 24623394), at the same
+  250,000 columns per GPU, the ordinary step is 0.2233 s, so MPI halos cost about 9%.
+
+A100 rows: job IDs, the CPU timings and the per-phase history: [README.GPU.md](README.GPU.md#performance-of-the-production-binary).
+A100 rows measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
 record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging
 (`grid_fdda = 1`) on the GPU to `80e3ce08` (phase 38); output and speed without it are unchanged.
 
