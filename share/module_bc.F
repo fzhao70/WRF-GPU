@@ -41,6 +41,20 @@ MODULE module_bc
 !  share the synchronous queue's CUDA stream (module_wrf_top.F, wrf_init).
    LOGICAL, SAVE                 :: ser_skip_exit_drain = .FALSE.
 
+! ACCQ (2026-10-17): OpenACC queue concurrency experiment.  accq_nqueues is the number of OpenACC
+! async queues that the regions marked ACCQ may use, read once from the environment variable
+! WRF_ACC_QUEUES by accq_init (called from wrf_init after the SER stream merge); default 1.
+! accq_lane(L) is the queue id of lane L of such a region.  Lane 1 is always queue 1 (the SER queue,
+! which shares the CUDA stream of the synchronous queue).  With accq_nqueues = 1 every lane is
+! queue 1, so the default runs exactly the single-stream code; with N > 1 lanes 2,3,... cycle
+! over queues 2..N, never queue 1.  A region that puts work on lane L > 1 must fork with
+! "!$acc wait(1) async(q)" (device side) before it and join with the host-side "!$acc wait(q)"
+! before queue 1, the synchronous queue, the host or MPI can touch what that work writes (or
+! overwrite what it reads).  Queue 1 is the per-thread default stream (acc_get_cuda_stream of
+! acc_async_sync is 2, CU_STREAM_PER_THREAD), and NVHPC 25.7 cannot make it wait on another queue:
+! "!$acc wait(q) async(1)" aborts with cuEventRecord CUDA_ERROR_INVALID_HANDLE (job 24659699).
+   INTEGER, SAVE                 :: accq_nqueues = 1
+
    INTERFACE stuff_bdy
      MODULE PROCEDURE stuff_bdy_new , stuff_bdy_old
    END INTERFACE
@@ -50,6 +64,53 @@ MODULE module_bc
    END INTERFACE
 
 CONTAINS
+
+! ACCQ: queue id of lane L (see accq_nqueues).
+  INTEGER FUNCTION accq_lane( lane )
+   IMPLICIT NONE
+   INTEGER, INTENT(IN) :: lane
+   IF ( accq_nqueues <= 1 .OR. lane <= 1 ) THEN
+      accq_lane = 1
+   ELSE
+      accq_lane = 2 + MOD( lane-2, accq_nqueues-1 )
+   END IF
+  END FUNCTION accq_lane
+
+! ACCQ: read WRF_ACC_QUEUES once (fatal on a value that is not an integer in 1..16) and log it.
+! For N > 1 it also checks that queues 2..N are not on the CUDA stream of queue 1.
+  SUBROUTINE accq_init
+#ifdef WRF_OPENACC
+   USE openacc, ONLY : acc_get_cuda_stream
+#endif
+   IMPLICIT NONE
+   CHARACTER(LEN=32) :: envval
+   INTEGER           :: envlen, envstat, ival, ios, q
+#ifdef WRF_OPENACC
+   INTEGER(KIND=8)   :: s1, sq
+#endif
+   CALL get_environment_variable('WRF_ACC_QUEUES', envval, envlen, envstat)
+   IF ( envstat == 0 .AND. envlen > 0 ) THEN
+      READ(envval, *, IOSTAT=ios) ival
+      IF ( ios /= 0 .OR. ival < 1 .OR. ival > 16 ) CALL wrf_error_fatal( &
+         'accq_init: WRF_ACC_QUEUES must be an integer in 1..16, got "'//TRIM(envval)//'"')
+      accq_nqueues = ival
+   ENDIF
+   WRITE(wrf_err_message, '(A,I0,A)') 'accq_init: WRF_ACC_QUEUES = ', accq_nqueues, &
+      '  (OpenACC queues for the ACCQ regions; 1 = single stream)'
+   CALL wrf_message(TRIM(wrf_err_message))
+#ifdef WRF_OPENACC
+   IF ( accq_nqueues > 1 ) THEN
+      s1 = acc_get_cuda_stream(1)
+      DO q = 2, accq_nqueues
+         sq = acc_get_cuda_stream(q)
+         WRITE(wrf_err_message, '(A,I0,A,I0,A,I0)') 'accq_init: queue ', q, ' CUDA stream ', sq, &
+            ', queue 1 stream ', s1
+         CALL wrf_message(TRIM(wrf_err_message))
+         IF ( sq == s1 ) CALL wrf_error_fatal('accq_init: an extra queue shares the CUDA stream of queue 1')
+      END DO
+   END IF
+#endif
+  END SUBROUTINE accq_init
 
   SUBROUTINE boundary_condition_check ( config_flags, bzone, error, gn )
 

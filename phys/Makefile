@@ -615,6 +615,23 @@ module_bl_ysu.o: module_ysu_gpu_workspace.o
 module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
 # phase38 track: register cap for the Thompson kernel (254 regs = 8 warps/SM on A100).
 module_mp_thompson.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:96 -Minfo=accel
+# H100 register caps (REGCAP_* from the WRF_GPU_ARCH switch in configure.wrf; empty on every other
+# target, so no override exists there).  YSU's column kernels live in the physics_mmm submodule but are
+# compiled here as physics_mmm/bl_ysu.o.  'private' keeps the cap off prerequisites.
+# Measured on 1 H100 (em_les 500x500x60; regs before->after, kernel ms per 45-step nsys run):
+#   YSU 80:       bl_ysu_gpu_staged 144->80 regs (24 B spill) 322->251 ms, 96->80 181->157.  Step -0.9%.
+#   RRTMG_LW 128: rrtmg_lw main kernel 255->128 regs 651->544 ms (spills grow; still faster).  Radiation step -2.5%.
+#                 96 and 168 were slower than 128.
+#   RRTMG_SW 64:  rrtmg_sw main kernel 88->64 regs 1055->728 ms; others slower, net -4.8% radiation step.
+ifneq ($(REGCAP_YSU),)
+physics_mmm/bl_ysu.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_YSU),$(FCOPTIM))
+endif
+ifneq ($(REGCAP_RRTMG_LW),)
+module_ra_rrtmg_lw.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_RRTMG_LW),$(FCOPTIM))
+endif
+ifneq ($(REGCAP_RRTMG_SW),)
+module_ra_rrtmg_sw.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_RRTMG_SW),$(FCOPTIM))
+endif
 
 non_nmm : $(MODULES) $(FIRE_MODULES) $(OBJS) $(DIAGNOSTIC_MODULES_EM) $(NOAHMP_MODULES)
 

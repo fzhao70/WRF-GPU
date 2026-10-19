@@ -621,7 +621,8 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
                         dts, g, epssm, top_lid,     &
                         ids,ide, jds,jde, kds,kde,  & ! domain dims
                         ims,ime, jms,jme, kms,kme,  & ! memory dims
-                        its,ite, jts,jte, kts,kte  )  ! tile   dims
+                        its,ite, jts,jte, kts,kte,  & ! tile   dims
+                        accq                        )
                                                    
       IMPLICIT NONE  ! religion first
 !  passed in through the call
@@ -648,6 +649,10 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
   REAL  :: muthmutf_kk, muthmutf_km1k, muthmutf_kkp1
   INTEGER :: i, j, k, kk, i_start, i_end, j_start, j_end, k_start, k_end
   INTEGER :: ij, ijp, ijm, lid_flag
+  ! ACCQ: OpenACC queue of the kernel (default 1).  On a queue other than 1 the caller (solve_em)
+  ! forks before the call and joins before advance_w, and the exit drain below is skipped.
+  INTEGER, OPTIONAL, INTENT(IN) :: accq
+  INTEGER :: aq
 !<DESCRIPTION>
 !
 !  calc_coef_w calculates the coefficients needed for the
@@ -661,9 +666,11 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
       j_end   = min(jte,jde-1)
       k_start = kts
       k_end   = kte-1
+      aq = 1
+      IF ( PRESENT(accq) ) aq = accq
       lid_flag=1
       IF(top_lid)lid_flag=0
-     !$acc parallel loop gang private(cof) async(1)
+     !$acc parallel loop gang private(cof) async(aq)
      outer_j_loop:  DO j = j_start, j_end
         k = kde-1
         !$acc loop vector
@@ -699,8 +706,10 @@ SUBROUTINE calc_coef_w( a,alpha,gamma,              &
           gamma(i,kde,j) = c*alpha(i,kde,j)
         ENDDO
       ENDDO outer_j_loop
+IF ( aq == 1 ) THEN   ! ACCQ: on an extra queue the caller (solve_em) joins instead
 IF ( .NOT. ser_skip_exit_drain ) THEN   ! SER: skipped only inside an explicit batch
 !$acc wait(1)
+END IF
 END IF
 END SUBROUTINE calc_coef_w
 !----------------------------------------------------------------------

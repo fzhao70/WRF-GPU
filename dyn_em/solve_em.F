@@ -227,6 +227,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
    LOGICAL                                    :: adapt_step_flag
    LOGICAL                                    :: fill_w_flag
    LOGICAL                                    :: t2_batch   ! T2: one SER batch per RK stage (audited configuration)
+   INTEGER                                    :: qcw        ! ACCQ region R2: OpenACC queue of calc_coef_w
 
 ! variables for flux-averaging code 20091223
    CHARACTER*256                              :: message, message2, message3
@@ -686,14 +687,22 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
 ! Scalars (2026-10-11, diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md): Thompson (mp_physics=8: qni, qnr)
 ! audited and enabled without have_bcs_scalar or nesting; chem and tracer species stay excluded.
-   t2_batch = .NOT. ( config_flags%polar .OR. config_flags%periodic_x .OR. config_flags%periodic_y ) &
+! IDLE (2026-10-17): periodic_x/periodic_y (not polar) and pert_coriolis audited for the ideal LES
+! (em_les: doubly periodic, pert_coriolis, WSM6, diff_opt=2/km_opt=4, damp_opt=3) and enabled.  Periodic
+! boundaries only change loop limits (i_start/i_end, im1/ip1 limits), select the device (async(1))
+! periodicity branches of set_physical_bc2d/3d, and activate the PERIOD_BDY_EM_* exchanges, whose packs
+! and unpacks are device kernels on queue 1 (f_pack.F90) behind the same RSL wait-before-MPI as the halo
+! exchanges; with one task in a direction they do nothing.  No periodic branch in the batched call tree
+! holds a host statement on device data.  perturbation_coriolis keeps its unconditional exit waits (its
+! automatic ru/rv are read on the device), so it never leaves work in flight.
+   t2_batch = .NOT. config_flags%polar                                                              &
         .AND. config_flags%non_hydrostatic                                                          &
         .AND. ( config_flags%moist_adv_opt  == ORIGINAL .OR. config_flags%moist_adv_opt  == POSITIVEDEF ) &
         .AND. ( config_flags%scalar_adv_opt == ORIGINAL .OR. config_flags%scalar_adv_opt == POSITIVEDEF ) &
         .AND. config_flags%momentum_adv_opt /= WENO_MOM .AND. config_flags%zadvect_implicit == 0       &
         .AND. config_flags%diff_opt /= 1 .AND. config_flags%diff_6th_opt == 0                          &
         .AND. config_flags%damp_opt /= 2 .AND. config_flags%rad_nudge /= 1                             &
-        .AND. .NOT. config_flags%pert_coriolis .AND. config_flags%ra_lw_physics /= HELDSUAREZ          &
+        .AND. config_flags%ra_lw_physics /= HELDSUAREZ                                                 &
         .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
         .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
@@ -1262,6 +1271,18 @@ BENCH_START(small_step_prep_tim)
                         k_start    , k_end                          )
 
        IF (config_flags%non_hydrostatic) THEN
+! ACCQ region R2 (2026-10-17): calc_coef_w (one kernel on 500 blocks, ~1.1 ms per RK stage on 1 H100
+! at 250,000 columns) writes only a, alpha, gamma, read only by advance_w, and reads mut, cqw, c2a
+! and 1-D metrics, which nothing between here and the first advance_w writes (HALO_EM_B,
+! PERIOD_BDY_EM_B, set_physical_bc*, advance_uv, HALO_EM_C, advance_mu_t: checked 2026-10-17).
+! With WRF_ACC_QUEUES > 1 it runs on lane 2 concurrently with that queue-1 work:
+!   fork  !$acc wait(1) async(qcw)  (device side, after calc_p_rho has produced c2a)
+!   join  !$acc wait(qcw)           (host side, before advance_w of the first acoustic step)
+! With WRF_ACC_QUEUES = 1, qcw = 1: no fork, no join, calc_coef_w runs exactly as before.
+         qcw = accq_lane(2)
+         IF ( qcw /= 1 ) THEN
+         !$acc wait(1) async(qcw)   ! ACCQ fork
+         END IF
          CALL calc_coef_w( a,alpha,gamma,                    &
                            grid%mut,                         &
                            grid%c1h, grid%c2h, grid%c1f, grid%c2f, &
@@ -1273,7 +1294,8 @@ BENCH_START(small_step_prep_tim)
                            ims, ime, jms, jme, kms, kme,     &
                            grid%i_start(ij), grid%i_end(ij), &
                            grid%j_start(ij), grid%j_end(ij), &
-                           k_start    , k_end               )
+                           k_start    , k_end,                         &
+                           accq=qcw               )
        ENDIF
 
      ENDDO
@@ -1639,6 +1661,9 @@ BENCH_END(spec_bdy_t_tim)
 
 BENCH_START(advance_w_tim)
          IF ( config_flags%non_hydrostatic ) THEN
+           IF ( qcw /= 1 .AND. iteration == 1 ) THEN
+           !$acc wait(qcw)   ! ACCQ join (region R2: a, alpha, gamma from calc_coef_w)
+           END IF
            CALL advance_w( grid%w_2, rw_tend, grid%ww, w_save,         &
                            grid%u_2, grid%v_2,                         &
                            grid%mu_2, grid%mut, muave, grid%muts,      &

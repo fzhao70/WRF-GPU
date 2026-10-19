@@ -106,6 +106,24 @@ ifeq ($(WRF_STACK_ARRAYS),1)
 module_diffusion_em.o module_big_step_utilities_em.o: FCOPTIM += -Mstack_arrays
 endif
 
+# H100 register caps (REGCAP_* from the WRF_GPU_ARCH switch in configure.wrf; empty on every other
+# target, so no override exists there).  'private' keeps the cap off prerequisites built on the way.
+# Measured on 1 H100 (em_les 500x500x60, 45-step nsys; regs before->after, kernel ms before->after):
+#   small_step 64:  advance_w 90->64 regs (108 B spill) 436->378 ms, advance_mu_t 80->64 226->181,
+#                   advance_uv 80->59 217->183, calc_coef_w 133->64 (268 B spill) 160->99.  Step -2.1%.
+#   advect 64:      advect_scalar 76->64 282->235 ms, advect_w 86->64 69->54.  Step -0.8%.
+#                   56 was within run-to-run spread of 64 and spills more; not taken.
+#   big_step 128:   horizontal_pressure_gradient 145->128 regs, 0 spill, 140->92 ms.  Step -0.7%.
+ifneq ($(REGCAP_SMALL_STEP),)
+module_small_step_em.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_SMALL_STEP),$(FCOPTIM))
+endif
+ifneq ($(REGCAP_ADVECT),)
+module_advect_em.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_ADVECT),$(FCOPTIM))
+endif
+ifneq ($(REGCAP_BIG_STEP),)
+module_big_step_utilities_em.o: private FCOPTIM := $(patsubst $(GPU_TARGET),$(GPU_TARGET)$(REGCAP_BIG_STEP),$(FCOPTIM))
+endif
+
 cio.o :
 	$(CC) -c $(CFLAGS) cio.c
 

@@ -3053,10 +3053,14 @@ END IF
     j_start = jts
     j_end   = jte
 
+    ! IDLE: as in advect_u/advect_scalar (S1): vflux is not used by the vert_order == 3 path (in-kernel
+    ! fz_hi/fz_lo); skip the host edge zeroing of this managed automatic array (advect_v: 5.7 CPU UM faults/step).
+    IF ( vert_order /= 3 ) THEN
     DO i = i_start, i_end
        vflux(i,kts)=0.
        vflux(i,kte)=0.
     ENDDO
+    END IF
 
     ! Polar boundary conditions are like open or specified
     ! We don't want to calculate vertical v tendencies at the N or S pole
@@ -6427,10 +6431,14 @@ END IF
     j_start = jts
     j_end   = MIN(jte,jde-1)
 
+    ! IDLE: as in advect_u/advect_scalar (S1): vflux is not used by the vert_order == 3 path (in-kernel
+    ! fz_hi/fz_lo); skip the host edge zeroing of this managed automatic array (advect_v: 5.7 CPU UM faults/step).
+    IF ( vert_order /= 3 ) THEN
     DO i = i_start, i_end
        vflux(i,kts)=0.
        vflux(i,kte)=0.
     ENDDO
+    END IF
 
 IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
    !$acc wait(1)
