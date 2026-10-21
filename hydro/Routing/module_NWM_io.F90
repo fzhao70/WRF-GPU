@@ -561,8 +561,12 @@ subroutine output_chrt_NWM(domainId)
       if(nlst(domainId)%channel_option .ne. 3) then
          ! Read in index values from Routelink that will be used to sort output
          ! variables by ascending feature_id.
-         iret = orchestrator%IO_Manager%netcdf_layer%open_file(trim(nlst(1)%route_link_f),NF90_NOWRITE,ncid=ftnRt)
-         !iret = nf90_open(trim(nlst(1)%route_link_f),NF90_NOWRITE,ncid=ftnRt)
+         ! phase 49 (H5CHAN) upstream fix: orchestrator%init (which allocates IO_Manager%netcdf_layer) is never
+         ! called in WRF-coupled runs, so the polymorphic open_file call dereferenced an unallocated object and
+         ! every reach-routing run (channel_option 1/2) segfaulted at the first CHRTOUT. open_file => nf90_open
+         ! (io_manager.F90), so the direct call is the same operation.
+         !iret = orchestrator%IO_Manager%netcdf_layer%open_file(trim(nlst(1)%route_link_f),NF90_NOWRITE,ncid=ftnRt)
+         iret = nf90_open(trim(nlst(1)%route_link_f),NF90_NOWRITE,ncid=ftnRt)
          call nwmCheck(diagFlag,iret,'ERROR: Unable to open RouteLink file for index extraction')
          iret = nf90_inq_varid(ftnRt,'ascendingIndex',indVarId)
          if(iret .ne. 0) then

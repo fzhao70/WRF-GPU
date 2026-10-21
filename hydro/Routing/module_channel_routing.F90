@@ -33,6 +33,7 @@ integer, allocatable, dimension(:),     private, save :: chd_la_ptr, chd_la_idx,
 ! lakes (H6LAKE interface): device-path copies of the drive_CHANNEL automatics QLAKEIP, QLLAKE (QLLAKE8,
 ! QLAKEI8 above) as persistent managed allocatables; chd_err = error flag of the serial reservoir kernel.
 real,    allocatable, dimension(:),     private, save :: chd_qlakeip, chd_qllake
+real,    allocatable, dimension(:),     private, save :: chd_qlph   ! qloss placeholder (rt_domain%qloss exists only for channel_option 2)
 integer, allocatable, dimension(:),     private, save :: chd_err
 integer, private, save :: chd_resdev_state = 0   ! reach reservoirs: 1 device (level pool), -1 host loop
 #endif
@@ -3542,9 +3543,10 @@ end subroutine drive_CHANNEL_RSL
       if (allocated(chd_gq)) deallocate(chd_gq)
       allocate(chd_gq(max(1,nToNodeInd),2))
       chd_gq = 0.
-      if (allocated(chd_tmpq)) deallocate(chd_tmpq)
-      allocate(chd_tmpq(max(1,NLINKSL)))
+      if (allocated(chd_tmpq)) deallocate(chd_tmpq, chd_qlph)
+      allocate(chd_tmpq(max(1,NLINKSL)), chd_qlph(max(1,NLINKSL)))
       chd_tmpq = 0.
+      chd_qlph = 0.
 
       if (rsl) then
          chd_rsl_state = 1
@@ -3795,7 +3797,8 @@ end subroutine drive_CHANNEL_RSL
       logical, intent(in) :: rsl
       integer, intent(in) :: did, channel_option, NLINKSL, nq, nToNodeInd, NLAKES
       real :: QLINK(nq,2)
-      real :: QLateral(NLINKSL), HLINK(NLINKSL), velocity(NLINKSL), qloss(NLINKSL)
+      real :: QLateral(NLINKSL), HLINK(NLINKSL), velocity(NLINKSL)
+      real, dimension(:) :: qloss   ! not allocated unless channel_option 2 (module_RT): never touched then
       integer, intent(in) :: TYPEL(NLINKSL)
       integer(kind=int64), intent(in) :: LINKID(NLINKSL)
       real, intent(in) :: MUSK(NLINKSL), MUSX(NLINKSL), So(NLINKSL), CHANLEN(NLINKSL), MannN(NLINKSL)
@@ -3809,9 +3812,15 @@ end subroutine drive_CHANNEL_RSL
       logical :: all_lp
 
       ntq = max(1,nToNodeInd)
+      if (channel_option .eq. 2) then
       call chk_links(rsl, channel_option, NLINKSL, nq, size(gtoNode,1), size(gtoNode,2), ntq, gtoNode, chd_gq, &
                      TYPEL, MUSK, MUSX, QLINK, QLateral, So, CHANLEN, MannN, ChSSlp, Bw, Tw, Tw_CC, n_CC, ChannK, &
                      HLINK, velocity, qloss, chd_tmpq, DTRT_CH, firstbad, nconv, firstconv, nloss, firstloss)
+      else   ! channel_option 1: qloss is not allocated and not used (MUSKING) -> placeholder
+      call chk_links(rsl, channel_option, NLINKSL, nq, size(gtoNode,1), size(gtoNode,2), ntq, gtoNode, chd_gq, &
+                     TYPEL, MUSK, MUSX, QLINK, QLateral, So, CHANLEN, MannN, ChSSlp, Bw, Tw, Tw_CC, n_CC, ChannK, &
+                     HLINK, velocity, chd_qlph, chd_tmpq, DTRT_CH, firstbad, nconv, firstconv, nloss, firstloss)
+      end if
 !$acc wait(1)
       if (firstbad .ne. huge(firstbad)) then
          k = firstbad / 4
