@@ -22,7 +22,11 @@
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
 This is WRF v4.8.0 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
-with specified lateral boundaries at 5, 2.5 and 1 km. It is built and developed on the NCAR supercomputing systems
+with specified lateral boundaries at 5, 2.5 and 1 km. The WRF application systems are on the GPU as well:
+**WRF-Solar** (FARMS, solar diagnostics, the aerosol options, Deng shallow cumulus, Thompson aerosol-aware),
+**WRF-Hydro** (coupled terrain, channel and lake routing in a `WRF_HYDRO` build), **WRF-Fire** (SFIRE level set,
+fuel moisture, firebrand spotting) and **WRF-LES** (periodic ideal LES with NBA subfilter stresses and 3-D
+Smagorinsky); see [What is ported](#what-is-ported). It is built and developed on the NCAR supercomputing systems
 (Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
 only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km; at 1 km, two GPU
 nodes are 2.04x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
@@ -158,21 +162,34 @@ on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_p
 
 | section | component | namelist option | where the code lives |
 | --- | --- | --- | --- |
-| **Dynamics** | EM dycore, periodic and specified lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y` or `specified = .true.`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
+| **Dynamics** | EM dycore, periodic, specified and (phase 47) open lateral boundaries, 2-D Smagorinsky, `advect_scalar_pd` | `periodic_x`/`periodic_y`, `specified = .true.` or `open_xs`/`open_xe`/`open_ys`/`open_ye`; `km_opt = 4` (`diff_opt = 1` or `2`; `diff_opt = 1` horizontal diffusion on the GPU since phase 46); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
 |  | Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
+| **WRF-LES** | 1.5-order TKE and **3-D Smagorinsky** (phase 48), **NBA subfilter stresses** (phase 48) | `diff_opt = 2`, `km_opt = 2` or `3`; `sfs_opt = 1`, `2` | `dyn_em/module_diffusion_em.F`, `dyn_em/module_sfs_nba.F` |
 | **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; the WSM6 files in `phys/physics_mmm` as patches: `patches/physics_mmm_wsm6_effectRad_openacc.patch`, `patches/phase23_sync_reduction/*_physics_mmm.patch` |
-|  | **Thompson** | `mp_physics = 8` (`do_radar_ref = 1` history steps and `mp_physics = 28`, `38` stay on the CPU path); since phase 38 radiation keeps its inputs on the GPU with Thompson as with WSM6 | `phys/module_mp_thompson.F`, `phys/module_radiation_driver.F` |
+|  | **Thompson** | `mp_physics = 8` and (phase 46) aerosol-aware `28` (`do_radar_ref = 1` history steps and hail-aware `38` stay on the CPU path); since phase 38 radiation keeps its inputs on the GPU with Thompson as with WSM6 | `phys/module_mp_thompson.F`, `phys/module_radiation_driver.F` |
+|  | **HAILCAST** (phase 44) | `hailcast_opt = 1` | `phys/module_diag_hailcast.F`, `share/{input,output}_wrf.F`, `share/mediation_wrfmain.F` |
 | **Radiation** | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
+| **WRF-Solar** (phase 46) | FARMS, SW interpolation, solar diagnostics, Tegen / Ruiz-Arias / Thompson aerosol, Thompson cloud fraction | `swint_opt = 1`, `2` (+ `couple_farms`); `solar_diagnostics = 1`; `aer_opt = 1`, `2`, `3`; `icloud = 3`; the RAL reference configuration (MYNN `bl_mynn_edmf = 0`, `bl_mynn_tkeadvect`, Deng, Noah, `diff_opt = 1`) runs fully on the GPU (CONUS 6 km, 8 A100: 0.39 s per step vs 11.9 s with these options on the CPU path) | `phys/module_radiation_driver.F`, `phys/module_ra_farms.F`, `phys/module_diag_solar.F`, `phys/module_ra_aerosol.F` |
 | **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` (since phase 27 KF-Eta also runs the RQVFTEN decoupling on the GPU and the RK-stage batch `t2_batch`: 5 km -8.0%) | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
 |  | **Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+|  | **Deng shallow cumulus** (phase 46) | `shcu_physics = 5` (with MYJ or MYNN) | `phys/module_shcu_deng.F`, `phys/module_shallowcu_driver.F`, `dyn_em/module_big_step_utilities_em.F` |
 |  | **New Tiedtke** | `cu_physics = 16` | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; the scheme file `phys/physics_mmm/cu_ntiedtke.F90` as a patch: `patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch` |
 | **Boundary layer** | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; the column routine in submodule `phys/physics_mmm`, carried as `patches/ysu_gpu_workspace/`, `patches/ysu_pool_slot_first/`, `patches/ysu_staged_phase19/` |
-| **Surface layer** | Revised MM5 surface layer, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
-| **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` | `phys/` |
-|  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–14); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+|  | **MYJ PBL** (phase 44) | `bl_pbl_physics = 2` | `phys/module_bl_myjpbl.F`, `phys/module_pbl_driver.F` |
+|  | **MYNN PBL** (phase 44; WRF 4.8 default options, and `bl_mynn_edmf = 0` / `bl_mynn_tkeadvect` since phase 46) | `bl_pbl_physics = 5` | `phys/module_bl_mynnedmf_gpu.F` (generated from the untouched `phys/MYNN-EDMF` submodule), `phys/module_pbl_driver.F` |
+| **Surface layer** | Revised MM5 surface layer, **MYJ surface layer** (phase 44), `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`, `2`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
+| **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` (phase 46: land-ice / irrigation columns fall back to the CPU per column, not per tile) | `phys/` |
+|  | **Noah-MP LSM** | `sf_surface_physics = 4` (urban, glacier and, since phase 31, tiles with sea-ice columns on the GPU) | submodule `phys/noahmp`, carried as `patches/noahmp_gpu_port/` (stages 01–15); `sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass |
+| **WRF-Hydro** (phase 49) | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing (`rt_option = 1`, `2`), gridded and reach channel routing (`channel_option = 3`, `1`, `2`) with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange; quilted I/O works with hydro | separate `WRF_HYDRO=1` build (`hydro/arc/macros.mpp.linux.nvhpc_openacc` as `hydro/macros`, `-DWRF_HYDRO`); `HYDRO_GPU_FORCE_HOST=1` selects the original host code; persistence/RFC reservoirs, `GWBASESWCRT = 3` (2-D groundwater) and hydro file I/O stay on the CPU | `hydro/`, `phys/module_sf_noahdrv.F`, Noah-MP carrier stage 15 |
+| **WRF-Fire** (phase 47) | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1` (CFBM) needs a CMake build and is not ported | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` (needs `wrfinput` made by real.exe with `sf_lake_physics = 1` when `use_lakedepth = 1`) | `phys/module_sf_lake.F` |
 | **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` (needs more GPU memory and time: [Choosing GPUs](#choosing-gpus-for-a-grid)); the x/y FFT filter is a direct projection onto the kept wave numbers on the GPU, equal to the FFT up to round-off (2e-6 relative); GPU vs CPU checked over 6 h | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
 |  | **Analysis (grid) nudging** | `grid_fdda = 1` (phase 36, in production since phase 39; surface nudging `grid_sfdda >= 1` stays on the host); output byte identical to the host `fddagd`; GPU vs CPU checked over 6 h; CONUS 6 km, 8 A100, 6 h mean step 0.246 s vs 0.547 s with the host code | `phys/module_fdda_psufddagd.F`, `phys/module_fddagd_driver.F` |
+
+Rows marked phase 44 and phases 46-49 are on branch `phase50_integration` (each phase one commit; records in
+`diagnostics/phase4*_*/tracks/*/RESULT.md`) and are not yet in the production binary. Options whose GPU results
+differ from their CPU code beyond 1 ULP (device `exp`/`log`/`pow`, FMA) are gated GPU-vs-GPU: repeat identity, the
+output of every other option byte identical, and a shared-libm oracle or a CPU comparison (user decision 2026-10-21).
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes, and observation nudging `obs_nudge_opt = 1`); they run their CPU code
@@ -208,13 +225,13 @@ for p in ysu_gpu_port/01_bl_ysu_percolumn_and_acc ysu_gpu_workspace/01_bl_ysu_co
   patch --batch --fuzz=0 phys/physics_mmm/bl_ysu.F90 < patches/$p.patch   # target named explicitly: headers differ
 done
 
-# phys/noahmp: the carrier script (CRLF fix, profiler patch, the 161-file GPU port), then stages 01-14
+# phys/noahmp: the carrier script (CRLF fix, profiler patch, the 161-file GPU port), then stages 01-15 (15 = WRF-Hydro exchange, used only by a WRF_HYDRO build)
 NOAHMP_UPSTREAM=$PWD/phys/noahmp NOAHMP_SCRATCH_ROOT=/path/to/scratch \
   bash patches/noahmp_gpu_port/prepare_noahmp_gpu_sources.sh
-for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do
+for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
   patch --batch --fuzz=0 -p0 < patches/noahmp_gpu_port/${i}_*.patch
 done
-sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 69 OK: the 14 stage patches and the 55 live sources
+sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # 70 OK: the 15 stage patches and the 55 live sources
 ```
 
 | folder / file | what it is |
