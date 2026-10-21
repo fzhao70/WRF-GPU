@@ -1578,7 +1578,8 @@ END FUNCTION order_val
                                             fs_mpi_recvfrompatch_real, &
                                             fs_mpi_sendbuff_real,      &
                                             fs_mpi_checkreceive,       &
-                                            fs_mpi_recv
+                                            fs_mpi_recv,               &
+                                            fs_tag_lkhd
         USE module_firebrand_spotting_mpi,  ONLY: neighbors, my_id, task_id, mpiprocs,  &
                                             left_id, right_id, up_id, down_id, &
                                             upleft_id, upright_id, downleft_id, downright_id
@@ -2883,9 +2884,10 @@ END FUNCTION order_val
 #if ( defined(DM_PARALLEL)  &&   ! defined(STUBMPI) )
                     IF (.NOT. (IamMaster)) THEN
 
-                        CALL fs_mpi_sendbuffsize(sendto=MasterId, nbr=ndep) ! Comm send >0: BuffSz
-                        CALL fs_mpi_sendbuff_int(sendto=MasterId, bsz=ndep, buff=landing_cnt(1:ndep))
-                        CALL fs_mpi_sendbuff_real(sendto=MasterId, bsz=ndep, buff=landed_risk(1:ndep))
+                        ! tagoff=fs_tag_lkhd: phase 47 F2SPOT upstream fix (tags were shared with the particle exchange)
+                        CALL fs_mpi_sendbuffsize(sendto=MasterId, nbr=ndep, tagoff=fs_tag_lkhd) ! Comm send >0: BuffSz
+                        CALL fs_mpi_sendbuff_int(sendto=MasterId, bsz=ndep, buff=landing_cnt(1:ndep), tagoff=fs_tag_lkhd)
+                        CALL fs_mpi_sendbuff_real(sendto=MasterId, bsz=ndep, buff=landed_risk(1:ndep), tagoff=fs_tag_lkhd)
                             
                     ENDIF
 #endif
@@ -2896,7 +2898,7 @@ END FUNCTION order_val
 
 #if ( defined(DM_PARALLEL)  &&   ! defined(STUBMPI) )
             IF ((ndep == 0) .AND. .NOT.(IamMaster)) &
-                CALL fs_mpi_nothing2send(sendto=MasterId) ! Comm send 0: BuffSz
+                CALL fs_mpi_nothing2send(sendto=MasterId, tagoff=fs_tag_lkhd) ! Comm send 0: BuffSz
 #endif
             !-------------------------------------------------------------------------------
             ! Master: Calculate Likelihood Field
@@ -2913,7 +2915,7 @@ END FUNCTION order_val
 
 #if ( defined(DM_PARALLEL)  &&   ! defined(STUBMPI) )
                 DO kk=2, mpiprocs ! kk=1 is Master, MPI-IDs begin at 0
-                    np_nlanded(kk) = fs_mpi_recvbuffsize(fromid=kk-1)  ! Comm receive: BuffSz
+                    np_nlanded(kk) = fs_mpi_recvbuffsize(fromid=kk-1, tagoff=fs_tag_lkhd)  ! Comm receive: BuffSz
                     ! WRITE(msg, '(2(i8,1x))') kk,np_nlanded(kk)
                     ! CALL wrf_debug (wrfdbg, 'SPFire_lkhd proc deposit: '//msg)
                 ENDDO
@@ -2947,8 +2949,8 @@ END FUNCTION order_val
 
                             ! WRITE(msg, '(4(i8,1x))') kk, np_nlanded(kk), kk1, kk2
                             ! CALL wrf_debug (wrfdbg, 'SPFire_lkhd master kk, np_dep, k1:k2: '//msg)
-                            np_landed_cnt(kk1:kk2) = fs_mpi_recvfrompatch_int(bsz=np_nlanded(kk), fromid=kk-1) 
-                            np_landed_risk(kk1:kk2)= fs_mpi_recvfrompatch_real(bsz=np_nlanded(kk), fromid=kk-1)
+                            np_landed_cnt(kk1:kk2) = fs_mpi_recvfrompatch_int(bsz=np_nlanded(kk), fromid=kk-1, tagoff=fs_tag_lkhd) 
+                            np_landed_risk(kk1:kk2)= fs_mpi_recvfrompatch_real(bsz=np_nlanded(kk), fromid=kk-1, tagoff=fs_tag_lkhd)
                             kk1 = kk1 + np_nlanded(kk)
                         ENDIF
                     ENDDO
@@ -2982,8 +2984,8 @@ END FUNCTION order_val
 
                             kk2 = kk1 + np_nlanded(kk) -1                
 
-                            CALL fs_mpi_sendbuff_real(sendto=kk-1, bsz=np_nlanded(kk), buff=np_frac_landed(kk1:kk2))
-                            CALL fs_mpi_sendbuff_real(sendto=kk-1, bsz=np_nlanded(kk), buff=np_lkhd(kk1:kk2))
+                            CALL fs_mpi_sendbuff_real(sendto=kk-1, bsz=np_nlanded(kk), buff=np_frac_landed(kk1:kk2), tagoff=fs_tag_lkhd)
+                            CALL fs_mpi_sendbuff_real(sendto=kk-1, bsz=np_nlanded(kk), buff=np_lkhd(kk1:kk2), tagoff=fs_tag_lkhd)
 
                             kk1 = kk1 + np_nlanded(kk)
                         ENDIF
@@ -2999,10 +3001,10 @@ END FUNCTION order_val
 #if ( defined(DM_PARALLEL)  &&   ! defined(STUBMPI) )
             IF (.NOT.(IamMaster) .AND. (ndep > 0)) THEN
 
-                recv_frac_landed = fs_mpi_recvfrompatch_real(bsz=ndep, fromid=MasterId) 
+                recv_frac_landed = fs_mpi_recvfrompatch_real(bsz=ndep, fromid=MasterId, tagoff=fs_tag_lkhd) 
                 fs_frac_landed(is:ie,js:je) = UNPACK(recv_frac_landed, MASK=landing_mask(is:ie,js:je), FIELD=ZERO_dp)
 
-                recv_spot_lkhd = fs_mpi_recvfrompatch_real(bsz=ndep, fromid=MasterId) 
+                recv_spot_lkhd = fs_mpi_recvfrompatch_real(bsz=ndep, fromid=MasterId, tagoff=fs_tag_lkhd) 
                 fs_spotting_lkhd(is:ie,js:je) = UNPACK(recv_spot_lkhd, MASK=landing_mask(is:ie,js:je), FIELD=ZERO_dp)
 
             ENDIF
