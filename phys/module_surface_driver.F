@@ -2626,6 +2626,8 @@ CONTAINS
               i_start(ij),i_end(ij), j_start(ij),j_end(ij), kts,kte    )
         ENDIF
 !       ustm is needed for LES tke calculation (ustm is ust used in friction)
+! phase 44: on the device (MYJSFC runs there)
+         !$acc parallel loop gang vector collapse(2)
          DO j = j_start(ij),j_end(ij)
             DO i = i_start(ij),i_end(ij)
                ustm(i,j) = ust(i,j)
@@ -5306,15 +5308,26 @@ CONTAINS
      REAL, DIMENSION( ims:ime, jms:jme ) :: TSK_LOCAL
      REAL :: PSFC
 
+     ! Phase 44 GPU port: MYJSFC runs on the device, so every loop of this wrapper runs there too
+     ! (same statements, array-section copies written as loops).  The wrapper's local arrays live
+     ! on the device for the duration of the call (data create); nothing reads them on the host.
+     !$acc data create(ct_sea,u10_sea,v10_sea,u10e_sea,v10e_sea,t02_sea,th02_sea,tshltr_sea,    &
+     !$acc&             pshltr_sea,qshltr_sea,th10_sea,q02_sea,q10_sea,thz0_sea,uz0_sea,vz0_sea, &
+     !$acc&             ustar_sea,pblh_sea,rmol_sea,akhs_sea,akms_sea,xland_sea,mavail_sea,      &
+     !$acc&             znt_sea,z0base_sea,br_sea,QSFC_HOLD,QZ0_HOLD,THZ0_HOLD,UZ0_HOLD,         &
+     !$acc&             VZ0_HOLD,USTAR_HOLD,ZNT_HOLD,PBLH_HOLD,RMOL_HOLD,AKHS_HOLD,AKMS_HOLD,    &
+     !$acc&             TSK_LOCAL)
+
      ! Set things up for the frozen-surface call to myjsfc
      ! Is SST local here, or are the changes to be fed back to the calling routines?
 
      ! We want a TSK valid for the ice-covered regions of the grid cell.
 
-     CALL get_local_ice_tsk( ims, ime, jms, jme, its, ite, jts, jte,  &
+     CALL get_local_ice_tsk_acc( ims, ime, jms, jme, its, ite, jts, jte,  &
                              itimestep, .true., tice2tsk_if2cold,     &
                              XICE, XICE_THRESHOLD,                    &
                              SST, TSK, TSK_SEA, TSK_LOCAL )
+     !$acc parallel loop gang vector collapse(2) private(PSFC)
      DO j = JTS , JTE
         DO i = ITS , ITE
            TSK(i,j) = TSK_LOCAL(i,j)
@@ -5325,7 +5338,6 @@ CONTAINS
               PSFC = PINT(I,LOWLYR(I,J),J)
               QSFC_SEA(i,j) = PQ0SEA/PSFC*EXP(A2S*(TSK(i,j)-A3S)/(TSK(i,j)-A4S))
               QSFC(i,j) = (QSFC(i,j) - (1.0-XICE(i,j)) * QSFC_SEA(i,j)) / XICE(i,j)
-!
               HFX_SEA(i,j)  = HFX(i,j)
               QFX_SEA(i,j)  = QFX(i,j)
               FLX_LH_SEA(i,j)   = FLX_LH(i,j)
@@ -5333,9 +5345,7 @@ CONTAINS
         ENDDO
      ENDDO
 
-!
 ! frozen ocean call for sea ice points
-!
 
 ! Strictly INTENT(IN) to MYJSFC, should be unchanged by call.
 
@@ -5360,17 +5370,22 @@ CONTAINS
 ! the second call to MYJSFC does not double-count the effect.
 
      ! Save INTENT(INOUT) variables before the frozen-water/true-land call to MYJSFC:
-     QSFC_HOLD(its:ite,jts:jte)  = QSFC(its:ite,jts:jte)
-     QZ0_HOLD(its:ite,jts:jte)   = QZ0(its:ite,jts:jte)
-     THZ0_HOLD(its:ite,jts:jte)  = THZ0(its:ite,jts:jte)
-     UZ0_HOLD(its:ite,jts:jte)   = UZ0(its:ite,jts:jte)
-     VZ0_HOLD(its:ite,jts:jte)   = VZ0(its:ite,jts:jte)
-     USTAR_HOLD(its:ite,jts:jte) = USTAR(its:ite,jts:jte)
-     ZNT_HOLD(its:ite,jts:jte)   = ZNT(its:ite,jts:jte)
-     PBLH_HOLD(its:ite,jts:jte)  = PBLH(its:ite,jts:jte)
-     RMOL_HOLD(its:ite,jts:jte)  = RMOL(its:ite,jts:jte)
-     AKHS_HOLD(its:ite,jts:jte)  = AKHS(its:ite,jts:jte)
-     AKMS_HOLD(its:ite,jts:jte)  = AKMS(its:ite,jts:jte)
+     !$acc parallel loop gang vector collapse(2)
+     DO j = JTS , JTE
+        DO i = ITS , ITE
+           QSFC_HOLD(i,j)  = QSFC(i,j)
+           QZ0_HOLD(i,j)   = QZ0(i,j)
+           THZ0_HOLD(i,j)  = THZ0(i,j)
+           UZ0_HOLD(i,j)   = UZ0(i,j)
+           VZ0_HOLD(i,j)   = VZ0(i,j)
+           USTAR_HOLD(i,j) = USTAR(i,j)
+           ZNT_HOLD(i,j)   = ZNT(i,j)
+           PBLH_HOLD(i,j)  = PBLH(i,j)
+           RMOL_HOLD(i,j)  = RMOL(i,j)
+           AKHS_HOLD(i,j)  = AKHS(i,j)
+           AKMS_HOLD(i,j)  = AKMS(i,j)
+        ENDDO
+     ENDDO
 
 ! Strictly INTENT(OUT):  Set by MYJSFC
 
@@ -5414,6 +5429,7 @@ CONTAINS
           &        its,ite, jts,jte, kts,kte    )
 
      ! Set up things for the open ocean call.
+     !$acc parallel loop gang vector collapse(2) private(PSFC)
      DO j = JTS, JTE
         DO i = ITS, ITE
            IF ( ( XICE(I,J) .GE. XICE_THRESHOLD ) .AND. ( XICE(i,j) .LE. 1.0 ) ) THEN
@@ -5439,18 +5455,21 @@ CONTAINS
         ENDDO
      ENDDO
 
-     QZ0_SEA(its:ite,jts:jte)  = QZ0_HOLD(its:ite,jts:jte)
-     THZ0_SEA(its:ite,jts:jte) = THZ0_HOLD(its:ite,jts:jte)
-     UZ0_SEA(its:ite,jts:jte)  = UZ0_HOLD(its:ite,jts:jte)
-     VZ0_SEA(its:ite,jts:jte)  = VZ0_HOLD(its:ite,jts:jte)
-     USTAR_SEA(its:ite,jts:jte) = USTAR_HOLD(its:ite,jts:jte)
-     PBLH_SEA(its:ite,jts:jte) = PBLH_HOLD(its:ite,jts:jte)
-     RMOL_SEA(its:ite,jts:jte) = RMOL_HOLD(its:ite,jts:jte)
-     AKHS_SEA(its:ite,jts:jte) = AKHS_HOLD(its:ite,jts:jte)
-     AKMS_SEA(its:ite,jts:jte) = AKMS_HOLD(its:ite,jts:jte)
-!
+     !$acc parallel loop gang vector collapse(2)
+     DO j = JTS , JTE
+        DO i = ITS , ITE
+           QZ0_SEA(i,j)  = QZ0_HOLD(i,j)
+           THZ0_SEA(i,j) = THZ0_HOLD(i,j)
+           UZ0_SEA(i,j)  = UZ0_HOLD(i,j)
+           VZ0_SEA(i,j)  = VZ0_HOLD(i,j)
+           USTAR_SEA(i,j) = USTAR_HOLD(i,j)
+           PBLH_SEA(i,j) = PBLH_HOLD(i,j)
+           RMOL_SEA(i,j) = RMOL_HOLD(i,j)
+           AKHS_SEA(i,j) = AKHS_HOLD(i,j)
+           AKMS_SEA(i,j) = AKMS_HOLD(i,j)
+        ENDDO
+     ENDDO
 ! open water call
-!
      CALL MYJSFC ( ITIMESTEP, HT, DZ,                                                          & ! I,I,I,
           &        PMID, PINT, TH, T, QV, QC, U, V, Q2,                                        & ! I,I,I,I,I,I,I,I,I,
           &        TSK_SEA, QSFC_SEA, THZ0_SEA, QZ0_SEA, UZ0_SEA, VZ0_SEA,                     & ! I,IO,IO,IO,IO,IO,
@@ -5466,10 +5485,9 @@ CONTAINS
           &        ims,ime, jms,jme, kms,kme,                                                  &
           &        its,ite, jts,jte, kts,kte    )
 
-!
 ! Scale the appropriate terms between open-water values and ice-covered values
-!
 
+     !$acc parallel loop gang vector collapse(2)
      DO j = JTS, JTE
         DO i = ITS, ITE
            IF ( ( XICE(I,J) .GE. XICE_THRESHOLD ) .and. ( XICE(i,j) .LE. 1.0 ) ) THEN
@@ -5519,6 +5537,7 @@ CONTAINS
            ENDIF
         ENDDO
      ENDDO
+     !$acc end data
 
    END SUBROUTINE myjsfc_seaice_wrapper
 
@@ -7880,6 +7899,101 @@ HFX_SEA, LH_SEA, QFX_SEA, QGH_SEA, QSFC_SEA, TSK_SEA,  &
       ENDDO
 
    END SUBROUTINE get_local_ice_tsk
+
+   SUBROUTINE get_local_ice_tsk_acc ( ims, ime, jms, jme,     &
+                                  its, ite, jts, jte,     &
+                                  itimestep,              &
+                                  sfc_layer_values,       &
+                                  tice2tsk_if2cold,       &
+                                  XICE, XICE_THRESHOLD,   &
+                                  SST, TSK, TSK_SEA, TSK_ICE )
+!<DESCRIPTION>
+!
+! For grid cells with a fractional ice area, derive the ice surface 
+! temperature from the area-averaged surface temperature (the blended
+! result of the open-water values (SST) and the ice-covered value).
+!
+!</DESCRIPTION>
+
+      IMPLICIT NONE
+
+      INTEGER, INTENT(IN) :: ims, ime, jms, jme    !-- start/end index for i/j in memory
+      INTEGER, INTENT(IN) :: its, ite, jts, jte    !-- start/end index for i/j in tile
+      INTEGER, INTENT(IN) :: itimestep             !-- timestep
+      LOGICAL, INTENT(IN) :: sfc_layer_values      !-- True if there are surface layer routine values
+                                                   !-- available from the ice portion of the grid point
+                                                   !-- (i.e. called from a seaice_wrapper subroutine)
+      LOGICAL, INTENT(IN) :: tice2tsk_if2cold      !-- True to set TSK_ICE to TSK.  This may be
+                                                   !-- necessary to avoid unphysically low ice
+                                                   !-- temperatures is there is a mis-match between
+                                                   !-- ice fraction and surface temperature.
+
+      REAL, DIMENSION( ims:ime , jms:jme ), INTENT(IN)    :: XICE        ! Ice fraction
+      REAL                                , INTENT(IN)    :: XICE_THRESHOLD 
+      REAL, DIMENSION( ims:ime , jms:jme ), INTENT(IN)    :: TSK         ! Surface temperature (K)
+      REAL, DIMENSION( ims:ime , jms:jme ), INTENT(INOUT) :: SST         ! Sea surface temperature (K)
+      REAL, DIMENSION( ims:ime , jms:jme ), INTENT(OUT)   :: TSK_SEA     ! Sfc temp of open water portion of grid cell 
+      REAL, DIMENSION( ims:ime , jms:jme ), INTENT(OUT)   :: TSK_ICE     ! Sfc temp of ice oprtion of grid cell
+
+! Local
+      INTEGER :: i,j
+      REAL    :: TICE_MIN
+
+      TICE_MIN = 221.4
+
+      ! phase 44: device copy of get_local_ice_tsk for myjsfc_seaice_wrapper (same statements)
+      !$acc parallel loop gang vector collapse(2)
+      DO j = JTS , JTE
+         DO i = ITS , ITE
+            IF ( ( XICE(i,j) >= XICE_THRESHOLD ) .AND. ( XICE(I,J) <= 1.0 ) ) THEN
+ 
+               IF ( SST(i,j) < 271.4 ) THEN
+                  SST(i,j) = 271.4
+               ENDIF
+ 
+               IF (sfc_layer_values) THEN
+                  IF ( SST(i,j) > 273. .AND. itimestep <= 3) then
+                     ! Why the dependence on the time step count, here?
+                     IF ( XICE(i,j) >= 0.6 ) THEN
+                        SST(i,j) = 271.4
+                     ELSEIF ( XICE(i,j) >= 0.4 ) THEN
+                        SST(i,j) = 273.
+                     ELSEIF (XICE(i,j) >= 0.2 .AND. SST(i,j) > 275.) THEN
+                        SST(i,j) = 275.
+                     ELSEIF (SST(i,j) > 278.) THEN
+                        SST(i,j) = 278.
+                     ENDIF
+                  ENDIF
+               ENDIF
+               TSK_SEA(i,j) = SST(i,j)
+ 
+               IF ( tice2tsk_if2cold ) THEN
+!------------------------------------------------------------------------------------
+! This avoids unphysically low ice temperatures for grid cells with low ice fractions
+! and low area-averaged temperatures.  This can happen when the initial ice fraction 
+! and surface temperature come from different data sets.
+!------------------------------------------------------------------------------------
+                  TSK_ICE(i,j) = MIN( TSK(i,j), 273.15 )
+               ELSE
+                  TSK_ICE(i,j) = ( TSK(i,j) - (1.0-XICE(i,j)) * SST(i,j) ) / XICE(i,j)
+                  IF ( TSK_ICE(i,j) < TICE_MIN ) TSK_ICE(i,j) = TICE_MIN
+               ENDIF
+ 
+               IF ( ( XICE(i,j) < 0.2 ) .AND. ( TSK(i,j) < 253.15 ) ) THEN
+                  TSK_ICE(i,j) = 253.15
+               ENDIF
+               IF ( ( XICE(i,j) < 0.1 ) .AND. ( TSK(i,j) < 263.15 ) ) THEN
+                  TSK_ICE(i,j) = 263.15
+               ENDIF
+            ELSE
+               ! land/open-water point
+               TSK_SEA(i,j) = TSK(i,j)
+               TSK_ICE(i,j) = TSK(i,j)
+            ENDIF
+         ENDDO
+      ENDDO
+
+   END SUBROUTINE get_local_ice_tsk_acc
 
 !=======================================================================
 !=======================================================================

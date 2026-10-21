@@ -20,7 +20,7 @@
 !
 !----------------------------------------------------------------------
 !
-      INTEGER :: ITRMX=5 ! Iteration count for sfc layer computations
+      INTEGER,PARAMETER :: ITRMX=5 ! Iteration count for sfc layer computations (phase 44: PARAMETER for the GPU)
 !
       REAL,PARAMETER :: VKARMAN=0.4
       REAL,PARAMETER :: CAPA=R_D/CP,ELOCP=2.72E6/CP,RCAP=1./CAPA
@@ -57,6 +57,9 @@
       REAL :: DZETA1,DZETA2,FH01,FH02,ZTMAX1,ZTMAX2,ZTMIN1,ZTMIN2
 !
       REAL,DIMENSION(KZTM) :: PSIH1,PSIH2,PSIM1,PSIM2
+!  Phase 44 GPU port: SFCDIF runs on the device; the tables and their scalars are filled on the host
+!  in MYJSFCINIT and pushed once with !$acc update device at its end.
+!$acc declare create(DZETA1,DZETA2,FH01,FH02,ZTMAX1,ZTMAX2,ZTMIN1,ZTMIN2,PSIH1,PSIH2,PSIM1,PSIM2)
 !
 !----------------------------------------------------------------------
 !
@@ -127,142 +130,79 @@ CONTAINS
 !***
       INTEGER :: I,J,K,KFLIP,LMH,LPBL,NTSD
 !
-      REAL :: A,APESFC,B,BTGX,CWMLOW                                   &
-     &       ,DQDT,DTDIF,DTDT,DUDT,DVDT                                &
-     &       ,FIS                                                      &
-     &       ,P02P,P10P,PLOW,PSFC,PTOP,QLOW,QS02,QS10                  &
-     &       ,RAPA,RAPA02,RAPA10,RATIOMX,RDZ,SEAMASK,SM                &
-     &       ,T02P,T10P,TEM,TH02P,TH10P,THLOW,THELOW,THM               &
+      REAL :: APESFC,CWMLOW                                            &
+     &       ,P02P,P10P,PLOW,PSFC,QLOW,QS02,QS10                       &
+     &       ,RAPA,RAPA02,RAPA10,RATIOMX,SEAMASK                       &
+     &       ,T02P,T10P,TH02P,TH10P,THLOW,THELOW                       &
      &       ,TLOW,TZ0,ULOW,VLOW,ZSL
 !
-      REAL,DIMENSION(KTS:KTE) :: CWMK,PK,Q2K,QK,THEK,THK,TK,UK,VK
-!
-      REAL,DIMENSION(KTS:KTE-1) :: EL,ELM
-!
-      REAL,DIMENSION(KTS:KTE+1) :: ZHK
-!
-      REAL,DIMENSION(ITS:ITE,JTS:JTE) :: THSK
-!
-      REAL,DIMENSION(ITS:ITE,KTS:KTE+1,JTS:JTE) :: ZINT
-!
-!----------------------------------------------------------------------
-!**********************************************************************
+      REAL :: CWMK_L,PK_L,QK_L,THEK_L,THK_L,THSK_L,TK_L,UK_L,VK_L      &
+     &       ,ZHK_LMH,ZHK_LMH1,ZHK_LPBL,ZK
 !----------------------------------------------------------------------
 !
-!***  MAKE PREPARATIONS
+!***  Phase 44 GPU port (2026-10-19): one device kernel over the tile
+!***  columns.  The tile work arrays THSK(ITS:ITE,JTS:JTE) and
+!***  ZINT(ITS:ITE,KTS:KTE+1,JTS:JTE) and the column vectors CWMK..ZHK of the
+!***  host version are replaced by per-column scalars: of the column vectors
+!***  only level LMH, the Q2K profile (PBL top search) and the interface
+!***  heights ZHK(LPBL), ZHK(LMH), ZHK(LMH+1) were ever read.  ZINT is
+!***  rebuilt by the same recurrence (same additions, same order).  Dead
+!***  statements (FIS, SM, PTOP) are dropped.  Arithmetic is unchanged.
 !
 !----------------------------------------------------------------------
-      DO J=JTS,JTE
-      DO K=KTS,KTE+1
-      DO I=ITS,ITE
-        ZINT(I,K,J)=0.
-      ENDDO
-      ENDDO
-      ENDDO
-!
-      DO J=JTS,JTE
-      DO I=ITS,ITE
-        ZINT(I,KTE+1,J)=HT(I,J)     ! Z at bottom of lowest sigma layer
-        PBLH(I,J)=-1.
-!
-!!!!!!!!!
-!!!!!! UNCOMMENT THESE LINES IF USING ETA COORDINATES
-!!!!!!!!!
-!!!!!!  ZINT(I,KTE+1,J)=1.E-4       ! Z of bottom of lowest eta layer
-!!!!!!  ZHK(KTE+1)=1.E-4            ! Z of bottom of lowest eta layer
-!
-      ENDDO
-      ENDDO
-!
-      DO J=JTS,JTE
-      DO K=KTE,KTS,-1
-        KFLIP=KTE+1-K
-        DO I=ITS,ITE
-          ZINT(I,K,J)=ZINT(I,K+1,J)+DZ(I,KFLIP,J)
-        ENDDO
-      ENDDO
-      ENDDO
-!
       NTSD=ITIMESTEP
+!
+!$acc parallel loop gang vector collapse(2) &
+!$acc& private(K,KFLIP,LMH,LPBL,PSFC,THSK_L,SEAMASK,THK_L,TK_L,RATIOMX,QK_L &
+!$acc&        ,PK_L,CWMK_L,THEK_L,UK_L,VK_L,ZK,ZHK_LPBL,ZHK_LMH,ZHK_LMH1 &
+!$acc&        ,PLOW,TLOW,THLOW,THELOW,QLOW,CWMLOW,ULOW,VLOW,ZSL,APESFC,TZ0 &
+!$acc&        ,RAPA,TH02P,TH10P,RAPA02,RAPA10,T02P,T10P,P02P,P10P,QS02,QS10)
+      DO J=JTS,JTE
+      DO I=ITS,ITE
+!
+        PBLH(I,J)=-1.
 !
 #if ( NMM_CORE == 1 )
      if(NTSD+1.eq.1) then
 #else
      IF(NTSD==1)THEN
 #endif
-!tgs       IF(NTSD==1)THEN
-        DO J=JTS,JTE
-        DO I=ITS,ITE
           USTAR(I,J)=0.1
-          FIS=HT(I,J)*G
-          SM=XLAND(I,J)-1.
-!!!       Z0(I,J)=SM*Z0SEA+(1.-SM)*(Z0(I,J)*Z0MAX+FIS*FCM+Z0LAND)
-!!!       ZNT(I,J)=SM*Z0SEA+(1.-SM)*(ZNT(I,J)*Z0MAX+FIS*FCM+Z0LAND)
-        ENDDO
-        ENDDO
-      ENDIF
+        ENDIF
 !
-!!!!  IF(NTSD==1)THEN
-        DO J=JTS,JTE
-        DO I=ITS,ITE
-          CT(I,J)=0.
-        ENDDO
-        ENDDO
-!!!!  ENDIF
-!
-!----------------------------------------------------------------------
-        setup_integration:  DO J=JTS,JTE
-!----------------------------------------------------------------------
-!
-        DO I=ITS,ITE
+        CT(I,J)=0.
 !
 !***  LOWEST LAYER ABOVE GROUND MUST BE FLIPPED
 !
           LMH=KTE-LOWLYR(I,J)+1
 !
-          PTOP=PINT(I,KTE+1,J)      ! KTE+1=KME
           PSFC=PINT(I,LOWLYR(I,J),J)
 ! Define THSK here (for first timestep mostly)
 !          THSK(I,J)=TSK(I,J)/(PSFC*1.E-5)**CAPA
-          THSK(I,J)=TSK(I,J)/(PSFC/P1000mb)**CAPA
+          THSK_L=TSK(I,J)/(PSFC/P1000mb)**CAPA
 !
 !***  CONVERT LAND MASK (1 FOR SEA; 0 FOR LAND)
 !
           SEAMASK=XLAND(I,J)-1.
 !
-!***  FILL 1-D VERTICAL ARRAYS
-!***  AND FLIP DIRECTION SINCE MYJ SCHEME
-!***  COUNTS DOWNWARD FROM THE DOMAIN'S TOP
+!***  LEVEL LMH OF THE FLIPPED 1-D VERTICAL ARRAYS
 !
-          DO K=KTE,KTS,-1
-            KFLIP=KTE+1-K
-            THK(K)=TH(I,KFLIP,J)
-            TK(K)=T(I,KFLIP,J)
-            RATIOMX=QV(I,KFLIP,J)
-            QK(K)=RATIOMX/(1.+RATIOMX)
-            PK(K)=PMID(I,KFLIP,J)
-            CWMK(K)=QC(I,KFLIP,J)
-            THEK(K)=(CWMK(K)*(-ELOCP/TK(K))+1.)*THK(K)
-            Q2K(K)=2.*Q2(I,KFLIP,J)
+          KFLIP=KTE+1-LMH
+          THK_L=TH(I,KFLIP,J)
+          TK_L=T(I,KFLIP,J)
+          RATIOMX=QV(I,KFLIP,J)
+          QK_L=RATIOMX/(1.+RATIOMX)
+          PK_L=PMID(I,KFLIP,J)
+          CWMK_L=QC(I,KFLIP,J)
+          THEK_L=(CWMK_L*(-ELOCP/TK_L)+1.)*THK_L
+          UK_L=U(I,KFLIP,J)
+          VK_L=V(I,KFLIP,J)
 !
-!***  COMPUTE THE HEIGHTS OF THE LAYER INTERFACES
-!
-            ZHK(K)=ZINT(I,K,J)
-!
-          ENDDO
-          ZHK(KTE+1)=HT(I,J)          ! Z at bottom of lowest sigma layer
-!
-          DO K=KTE,KTS,-1
-            KFLIP=KTE+1-K
-            UK(K)=U(I,KFLIP,J)
-            VK(K)=V(I,KFLIP,J)
-          ENDDO
-!
-!***  FIND THE HEIGHT OF THE PBL
+!***  FIND THE HEIGHT OF THE PBL  (Q2K(K)=2.*Q2(I,KTE+1-K,J))
 !
           LPBL=LMH
           DO K=LMH-1,1,-1
-            IF(Q2K(K)<=EPSQ2*FH) THEN
+            IF(2.*Q2(I,KTE+1-K,J)<=EPSQ2*FH) THEN
               LPBL=K
               GO TO 110
             ENDIF
@@ -270,26 +210,39 @@ CONTAINS
 !
           LPBL=1
 !
+!***  HEIGHTS OF THE LAYER INTERFACES: ZHK(K)=ZINT(I,K,J),
+!***  ZINT(I,KTE+1,J)=HT(I,J), ZINT(I,K,J)=ZINT(I,K+1,J)+DZ(I,KTE+1-K,J)
+!
+ 110      ZK=HT(I,J)
+          ZHK_LMH1=HT(I,J)
+          DO K=KTE,KTS,-1
+            KFLIP=KTE+1-K
+            ZK=ZK+DZ(I,KFLIP,J)
+            IF(K==LMH+1)ZHK_LMH1=ZK
+            IF(K==LMH)ZHK_LMH=ZK
+            IF(K==LPBL)ZHK_LPBL=ZK
+          ENDDO
+!
 !-----------------------------------------------------------------------
 !--------------THE HEIGHT OF THE PBL------------------------------------
 !-----------------------------------------------------------------------
 !
- 110      PBLH(I,J)=ZHK(LPBL)-ZHK(LMH+1)
+          PBLH(I,J)=ZHK_LPBL-ZHK_LMH1
 !
 !----------------------------------------------------------------------
 !***
 !***  FIND THE SURFACE EXCHANGE COEFFICIENTS
 !***
 !----------------------------------------------------------------------
-          PLOW=PK(LMH)
-          TLOW=TK(LMH)
-          THLOW=THK(LMH)
-          THELOW=THEK(LMH)
-          QLOW=QK(LMH)
-          CWMLOW=CWMK(LMH)
-          ULOW=UK(LMH)
-          VLOW=VK(LMH)
-          ZSL=(ZHK(LMH)-ZHK(LMH+1))*0.5
+          PLOW=PK_L
+          TLOW=TK_L
+          THLOW=THK_L
+          THELOW=THEK_L
+          QLOW=QK_L
+          CWMLOW=CWMK_L
+          ULOW=UK_L
+          VLOW=VK_L
+          ZSL=(ZHK_LMH-ZHK_LMH1)*0.5
 !          APESFC=(PSFC*1.E-5)**CAPA
           APESFC=(PSFC/P1000mb)**CAPA
 !tgs - in ARW THZ0 is not initialized when MYJSFC is called first time
@@ -304,7 +257,7 @@ CONTAINS
           TZ0=THZ0(I,J)*APESFC
        endif
 !
-          CALL SFCDIF(NTSD,SEAMASK,THSK(I,J),QSFC(I,J),PSFC            &
+          CALL SFCDIF(NTSD,SEAMASK,THSK_L,QSFC(I,J),PSFC               &
      &               ,UZ0(I,J),VZ0(I,J),TZ0,TSK(I,J),THZ0(I,J),QZ0(I,J)         &
      &               ,USTAR(I,J),ZNT(I,J),Z0BASE(I,J),CT(I,J),RMOL(I,J) &
      &               ,AKMS(I,J),AKHS(I,J),RIB(I,J),PBLH(I,J),MAVAIL(I,J) &
@@ -319,7 +272,7 @@ CONTAINS
      &               ,U10E(I,J),V10E(I,J)                              &
      &               ,IDS,IDE,JDS,JDE,KDS,KDE                          &
      &               ,IMS,IME,JMS,JME,KMS,KME                          &
-     &               ,ITS,ITE,JTS,JTE,KTS,KTE,i,j,ZHK(LMH+1))
+     &               ,ITS,ITE,JTS,JTE,KTS,KTE,i,j,ZHK_LMH1)
 !
 !***  REMOVE SUPERATURATION AT 2M AND 10M
 !
@@ -349,10 +302,8 @@ CONTAINS
           Q02(I,J)=QSHLTR(I,J)/(1.-QSHLTR(I,J))
 !----------------------------------------------------------------------
 !
-        ENDDO
-!
-!----------------------------------------------------------------------
-      ENDDO setup_integration
+      ENDDO
+      ENDDO
 !----------------------------------------------------------------------
 
       END SUBROUTINE MYJSFC
@@ -370,6 +321,7 @@ CONTAINS
      &                 ,IDS,IDE,JDS,JDE,KDS,KDE                        &
      &                 ,IMS,IME,JMS,JME,KMS,KME                        &
      &                 ,ITS,ITE,JTS,JTE,KTS,KTE,i,j,ZSFC)
+!$acc routine seq
 !     ****************************************************************
 !     *                                                              *
 !     *                       SURFACE LAYER                          *
@@ -1297,6 +1249,8 @@ CONTAINS
 !----------------------------------------------------------------------
       ZTMAX1=ZTMAX1-EPS
       ZTMAX2=ZTMAX2-EPS
+!  Phase 44 GPU port: SFCDIF reads these on the device.
+!$acc update device(DZETA1,DZETA2,FH01,FH02,ZTMAX1,ZTMAX2,ZTMIN1,ZTMIN2,PSIH1,PSIH2,PSIM1,PSIM2)
 !----------------------------------------------------------------------
 !
       END SUBROUTINE MYJSFCINIT

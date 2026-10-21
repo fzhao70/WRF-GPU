@@ -8,6 +8,28 @@ END MODULE module_diag_hailcast
 
 MODULE module_diag_hailcast
 
+  ! Phase 44 HAIL GPU port (OpenACC): the driver loops run as device kernels and hailstone_driver runs one
+  ! active column (hailcast_wdur > 900 s) per GPU thread with all helpers as routine seq. Persistent
+  ! device scratch below replaces the driver's automatic arrays (host stack) and hailstone_driver's
+  ! nz-sized automatic arrays (per-thread device malloc). Arithmetic is unchanged.
+  INTEGER, PARAMETER, PRIVATE :: HC_NV = 18          ! column arrays per active column in hc_pool
+  REAL,    ALLOCATABLE, PRIVATE, SAVE :: hc_wdur_prev(:,:), hc_wup_prev(:,:)
+  REAL,    ALLOCATABLE, PRIVATE, SAVE :: hc_pool(:,:,:)   ! (nz, HC_NV, active-column slot)
+  INTEGER, ALLOCATABLE, PRIVATE, SAVE :: hc_rowoff(:), hc_list(:)
+  ! v4: device counter for the active-column compaction; per-domain flag 'mean/max/std may be stale'
+  INTEGER, ALLOCATABLE, PRIVATE, SAVE :: hc_cnt(:)
+  LOGICAL, PRIVATE, SAVE :: hc_stale(64) = .TRUE.
+  ! v5: the hailstone kernels (prep, embryo, results) and mean/max/std run on their own async queue HC_Q and the
+  ! driver returns without waiting for them; hc_pending = work queued on HC_Q that nobody has waited for yet.
+  ! Every consumer of hailcast_dhail1..5 / hailcast_diam_* and of the hc_* scratch calls hailcast_wait first
+  ! (the next driver call, share/output_wrf.F, share/input_wrf.F, med_shutdown_io; see HAZARDS.md).
+  INTEGER, PARAMETER, PRIVATE :: HC_Q = 44
+  LOGICAL, PRIVATE, SAVE :: hc_pending = .FALSE.
+  ! v3 (embryo-parallel): per slot KBAS, flags of the 5 embryos; ZBAS, ht, wdur, 5 embryo diameters
+  INTEGER, ALLOCATABLE, PRIVATE, SAVE :: hc_kbas(:), hc_flag(:,:)
+  REAL,    ALLOCATABLE, PRIVATE, SAVE :: hc_aux(:,:), hc_dh(:,:)
+!$acc declare create(hc_wdur_prev, hc_wup_prev, hc_pool, hc_rowoff, hc_list, hc_kbas, hc_flag, hc_aux, hc_dh, hc_cnt)
+
 CONTAINS
 
   SUBROUTINE hailcast_diagnostic_driver (   grid , config_flags     &
@@ -62,16 +84,11 @@ CONTAINS
     CHARACTER*256 :: timestr 
     INTEGER :: i,j,k,nz
     INTEGER :: i_start, i_end, j_start, j_end
-    REAL, DIMENSION( ims:ime, kms:kme, jms:jme ) ::      qr  &
-                                              ,          qs  &
-                                              ,          qg  &
-                                              ,          qv  &
-                                              ,          qc  &
-                                              ,          qi  &
-                                              ,        ptot 
-    REAL, DIMENSION( ims:ime, jms:jme ) ::       wup_mask_prev  &
-                                              ,      wdur_prev  
+    ! Phase 44 HAIL: the 3-D copies qr, qs, qg, qv, qc, qi, ptot are gone (the column gather reads moist and
+    ! pb+p directly); wup_mask_prev/wdur_prev are the persistent module arrays hc_wup_prev/hc_wdur_prev.
     REAL :: dhail1,dhail2,dhail3,dhail4,dhail5
+    INTEGER :: ni, nj, nact, nslot, s, l, kk, cnt, c
+    REAL :: dtl, csec, hdt, mx, htl, wdurl
     
     ! Timing
     ! ------
@@ -81,6 +98,10 @@ CONTAINS
     LOGICAL :: doing_adapt_dt, run_param, decided
     INTEGER :: stephail, itimestep_basezero
 
+
+    ! v5: the previous call's hailstone kernels (queue HC_Q) read hc_pool/hc_list and write dhail1..5 and
+    ! diam_*; finish them before anything below reallocates the scratch or touches those fields.
+    CALL hailcast_wait()
 
     ! Chirp the routine name for debugging purposes
     ! ---------------------------------------------
@@ -120,20 +141,10 @@ CONTAINS
     is_first_timestep = ( Currtime .eq. StartTime + dtint )
         
 
-    ! After each history dump, reset max/min value arrays
-    ! ----------------------------------------------------------------------
-    IF ( is_after_history_dump ) THEN
-      DO j = jts, jte
-        DO i = its, ite
-           grid%hailcast_dhail1(i,j) = 0.
-           grid%hailcast_dhail2(i,j) = 0.
-           grid%hailcast_dhail3(i,j) = 0.
-           grid%hailcast_dhail4(i,j) = 0.
-           grid%hailcast_dhail5(i,j) = 0.
-        ENDDO
-      ENDDO
-    ENDIF  ! is_after_history_dump
-
+    ! Phase 44 HAIL v4: the kernels run in the hc_dev_* routines below on explicit-shape dummies. A compute
+    ! construct that names grid% makes NVHPC copy the 667 KB domain structure to and from the device for every
+    ! kernel (v3: 6-12 kernels x 2 x 667 KB per step, about 1.5 ms). Queue 1; the host waits for the active-column
+    ! count and at the end.
 
     ! We need to do some neighboring gridpoint comparisons for the updraft
     ! duration calculations; set i,j start and end values so we don't go off 
@@ -156,48 +167,20 @@ CONTAINS
     IF ( config_flags%periodic_x ) i_end = ite
     
 
-    ! Make a copy of the updraft duration, mask variables
-    ! ---------------------------------------------------
-    !wdur_prev(:,:) = grid%hailcast_wdur(:,:)
-    !wup_mask_prev(:,:) = grid%hailcast_wup_mask(:,:)
-    DO j = MAX( jts-1 , jds ), MIN( jte+1 , jde-1 )
-        DO i = MAX( its-1 , ids ), MIN( ite+1 , ide-1)
-            wdur_prev(i,j) = grid%hailcast_wdur(i,j)
-            wup_mask_prev(i,j) = grid%hailcast_wup_mask(i,j)
-        ENDDO
-    ENDDO
-
-
-    ! Determine updraft mask (where updraft greater than some threshold)
-    ! ---------------------------------------------------
-    DO j = jts, jte
-      DO i = its, ite
-        grid%hailcast_wup_mask(i,j) = 0
-        grid%hailcast_wdur(i,j) = 0
-
-        DO k = k_start, k_end
-          IF ( grid%w_2(i,k,j) .ge. 10. ) THEN
-              grid%hailcast_wup_mask(i,j) = 1
-          ENDIF
-        ENDDO
-      ENDDO
-    ENDDO
-
-    ! Determine updraft duration; make sure not to call point outside the domain
-    ! ---------------------------------------------------
-    DO j = j_start, j_end
-      DO i = i_start, i_end
-
-        ! Determine updraft duration using updraft masks
-        ! ---------------------------------------------------
-        IF ( (grid%hailcast_wup_mask(i,j).eq.1) .OR.                 &
-           (MAXVAL(wup_mask_prev(i-1:i+1,j-1:j+1)).eq.1) ) THEN
-             grid%hailcast_wdur(i,j) =                                 &
-                  MAXVAL(wdur_prev(i-1:i+1,j-1:j+1)) + grid%dt
-        ENDIF
-      ENDDO
-    ENDDO
-
+    ! Phase 44 HAIL: persistent memory-sized copies (were automatic arrays on the host stack)
+    IF ( ALLOCATED(hc_wdur_prev) ) THEN
+       IF ( LBOUND(hc_wdur_prev,1) /= ims .OR. UBOUND(hc_wdur_prev,1) /= ime .OR. &
+            LBOUND(hc_wdur_prev,2) /= jms .OR. UBOUND(hc_wdur_prev,2) /= jme ) &
+          DEALLOCATE(hc_wdur_prev, hc_wup_prev)
+    ENDIF
+    IF ( .NOT. ALLOCATED(hc_wdur_prev) ) ALLOCATE(hc_wdur_prev(ims:ime,jms:jme), hc_wup_prev(ims:ime,jms:jme))
+    ni = ite - its + 1
+    nj = jte - jts + 1
+    IF ( ALLOCATED(hc_list) ) THEN
+       IF ( SIZE(hc_list) < ni*nj ) DEALLOCATE(hc_list)
+    ENDIF
+    IF ( .NOT. ALLOCATED(hc_list) ) ALLOCATE(hc_list(ni*nj))
+    IF ( .NOT. ALLOCATED(hc_cnt) ) ALLOCATE(hc_cnt(1))
 
     ! Only run the scheme every "haildt" seconds as set in the namelist.
     ! Code borrowed from module_pbl_driver, although here haildt is
@@ -205,23 +188,29 @@ CONTAINS
     ! ---------------------------------------------------
 
     ! Are we using adaptive timestepping?
+    csec = 0.
+    hdt = 0.
     doing_adapt_dt = .FALSE.
     IF ( (config_flags%use_adaptive_time_step) .and. &
         ( (.not. grid%nested) .or. &
         ( (grid%nested) .and. (abs(grid%dtbc) < 0.0001) ) ) )THEN
        doing_adapt_dt = .TRUE.
-       
        !170519 - bug fix RAS 
        !Change haildtacttime to an array so can be set individually
        ! by gridpoint to account for quilted processes 
-       DO j = j_start, j_end
-          DO i = i_start, i_end
-            IF ( haildtacttime(i,j) .eq. 0. ) THEN
-                haildtacttime(i,j) = CURR_SECS + haildt
-            END IF
-          ENDDO
-        ENDDO
+       ! (v4: done in hc_dev_mask)
+       csec = CURR_SECS
+       hdt = haildt
      END IF
+       
+    dtl = grid%dt
+    nact = 0
+    CALL hc_dev_mask( grid%w_2, grid%hailcast_wup_mask, grid%hailcast_wdur, haildtacttime,         &
+                      grid%hailcast_dhail1, grid%hailcast_dhail2, grid%hailcast_dhail3,             &
+                      grid%hailcast_dhail4, grid%hailcast_dhail5,                                   &
+                      is_after_history_dump, doing_adapt_dt, csec, hdt, dtl,                        &
+                      ids, ide, jds, jde, ims, ime, kms, kme, jms, jme, its, ite, jts, jte,         &
+                      i_start, i_end, j_start, j_end, k_start, k_end, nact )
 
     !  Calculate STEPHAIL 
     stephail = NINT(haildt / dt)      
@@ -282,121 +271,373 @@ CONTAINS
     !170519 - bug fix RAS 
     !Changed haildtacttime to an array so can be set individually
     ! by gridpoint to account for quilted processes 
+    ! Phase 44 HAIL: nested so that the host reads haildtacttime (a managed array, device resident) only
+    ! when tests 1-3 did not decide and dt is adaptive (haildt > 0 with adaptive dt); same decision.
+    ! (v4: hc_dev_mask has waited for queue 1, so the host read sees the init above)
      IF ( ( .NOT. decided ) .AND. &
-        ( doing_adapt_dt ) .AND. &
-        ( curr_secs .GE. haildtacttime(i_start, j_start) ) ) THEN
+        ( doing_adapt_dt ) ) THEN
+     IF ( curr_secs .GE. haildtacttime(i_start, j_start) ) THEN
       run_param   = .TRUE.
       decided     = .TRUE.
-      DO j = j_start, j_end
-         DO i = i_start, i_end
-            haildtacttime(i,j) = curr_secs + haildt
-         ENDDO
-      ENDDO
+      csec = curr_secs
+      hdt = haildt
+      CALL hc_dev_settime( haildtacttime, csec, hdt, ims, ime, jms, jme, i_start, i_end, j_start, j_end )
+     END IF
     END IF
 
     write ( message, * ) 'timestep to run HAILCAST? ', run_param
     CALL wrf_debug( 100 , message )
 
     IF (run_param) THEN
-    
-        ! 3-D arrays for moisture variables
-        ! ---------------------------------
-        DO i=its, ite !ims, ime
-          DO k=kms, kme
-            DO j=jts, jte !jms, jme
-              qv(i,k,j) = moist(i,k,j,P_QV)
-              qr(i,k,j) = moist(i,k,j,P_QR)
-              qs(i,k,j) = moist(i,k,j,P_QS)
-              qg(i,k,j) = moist(i,k,j,P_QG)
-              qc(i,k,j) = moist(i,k,j,P_QC)
-              qi(i,k,j) = moist(i,k,j,P_QI)
-            ENDDO
-          ENDDO
-        ENDDO
-
-        ! Total pressure
-        ! -------------- 
-        DO i=its, ite! ims, ime
-          DO k=kms, kme
-            DO j=jts, jte !jms, jme
-              ptot(i,k,j)=grid%pb(i,k,j)+grid%p(i,k,j)
-            ENDDO
-          ENDDO
-        ENDDO
-
-        ! Hail diameter in millimeters (HAILCAST)
-        ! ---------------------------------------------------
         nz = k_end - k_start
-        DO j = jts, jte
-          DO i = its, ite
+        IF ( nact > 0 ) THEN
+          IF ( ALLOCATED(hc_pool) ) THEN
+             IF ( SIZE(hc_pool,3) < nact .OR. SIZE(hc_pool,1) /= nz ) &
+                DEALLOCATE(hc_pool, hc_kbas, hc_flag, hc_aux, hc_dh)
+          ENDIF
+          IF ( .NOT. ALLOCATED(hc_pool) ) THEN
+             nslot = MAX( nact + nact/4, 256 )
+             ALLOCATE(hc_pool(nz, HC_NV, nslot))
+             ALLOCATE(hc_kbas(nslot), hc_flag(5,nslot), hc_aux(3,nslot), hc_dh(5,nslot))
+          ENDIF
+          ! v5: the gather snapshots every model input of the hailstone kernels (t_phy, z, pb+p, rho, moist, w_2,
+          ! ht, wdur) into hc_pool/hc_aux on queue 1 (= the synchronous stream), so later model work on that
+          ! stream is ordered after it; the kernels on HC_Q read only the snapshot.
+          CALL hc_dev_gather( grid%t_phy, grid%z, grid%pb, grid%p, rho, moist, grid%w_2, grid%ht,        &
+                              grid%hailcast_wdur, ims, ime, kms, kme, jms, jme, its, jts, ni, nz, nact )
+        ENDIF
+        ! mean/max/std: recomputed only when dhail1..5 may have changed since the last computation for this
+        ! domain (reset, active columns, first call); otherwise the stored values equal the recomputation.
+        IF ( nact > 0 .OR. is_after_history_dump .OR. hc_stale(grid%id) ) THEN
+          ! v5: HC_Q starts after everything queued on queue 1 so far (mask/reset, gather); device-side wait
+!$acc wait(1) async(HC_Q)
+          IF ( nact > 0 ) &
+          CALL hc_dev_hail( grid%hailcast_dhail1, grid%hailcast_dhail2,                                  &
+                            grid%hailcast_dhail3, grid%hailcast_dhail4, grid%hailcast_dhail5,              &
+                            ims, ime, jms, jme, its, jts, ni, nz, nact )
+          CALL hc_dev_stats( grid%hailcast_dhail1, grid%hailcast_dhail2, grid%hailcast_dhail3,           &
+                             grid%hailcast_dhail4, grid%hailcast_dhail5, grid%hailcast_diam_mean,        &
+                             grid%hailcast_diam_max, grid%hailcast_diam_std,                             &
+                             ims, ime, jms, jme, its, ite, jts, jte )
+          hc_pending = .TRUE.
+          hc_stale(grid%id) = .FALSE.
+        ENDIF
+    ELSE
+        IF ( is_after_history_dump ) hc_stale(grid%id) = .TRUE.
+    END IF
+    ! v5: wait for queue 1 only (mask, settime, gather): host code after the return may write the gathered inputs.
+    ! The HC_Q kernels keep running; hailcast_wait() is the consumer-side wait.
+!$acc wait(1)
 
-            ! Only call hailstone driver if updraft has been
-            ! around longer than 15 min
-            ! ----------------------------------------------
-            IF (grid%hailcast_wdur(i,j) .gt. 900) THEN
-              CALL hailstone_driver ( grid%t_phy(i,kms:kme,j), &
-                                      grid%z(i,kms:kme,j),     &
-                                      grid%ht(i,       j),     &
-                                      ptot(i,kms:kme,j),     &
-                                      rho(i,kms:kme,j),   &
-                                      qv(i,kms:kme,j),    &
-                                      qi(i,kms:kme,j),    &
-                                      qc(i,kms:kme,j),    &
-                                      qr(i,kms:kme,j),    &
-                                      qs(i,kms:kme,j),    &
-                                      qg(i,kms:kme,j),    &
-                                      grid%w_2(i,kms:kme,j),   &
-                                      grid%hailcast_wdur(i,j),          &
+END SUBROUTINE hailcast_diagnostic_driver
+
+  ! ---------------------------------------------------------------------------------------------------------------
+  ! Phase 44 HAIL v4 device routines (queue 1). Bodies are the v3 kernels with grid%x -> dummy x.
+  SUBROUTINE hc_dev_mask( w_2, wup_mask, wdur, acttime, dh1, dh2, dh3, dh4, dh5,                     &
+                          reset, adapt, csec, hdt, dtl,                                               &
+                          ids, ide, jds, jde, ims, ime, kms, kme, jms, jme, its, ite, jts, jte,       &
+                          i_start, i_end, j_start, j_end, k_start, k_end, nact )
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: ids, ide, jds, jde, ims, ime, kms, kme, jms, jme, its, ite, jts, jte
+    INTEGER, INTENT(IN) :: i_start, i_end, j_start, j_end, k_start, k_end
+    REAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(IN) :: w_2
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: wup_mask, wdur, acttime, dh1, dh2, dh3, dh4, dh5
+    LOGICAL, INTENT(IN) :: reset, adapt
+    REAL, INTENT(IN) :: csec, hdt, dtl
+    INTEGER, INTENT(OUT) :: nact
+    INTEGER :: i, j, k, l, c, s, ni, i0, j0
+    REAL :: mx
+    ni = ite - its + 1
+    i0 = MAX( its-1 , ids )
+    j0 = MAX( jts-1 , jds )
+!$acc parallel loop gang vector collapse(2) async(1)
+    DO j = MAX( jts-1 , jds ), MIN( jte+1 , jde-1 )
+        DO i = MAX( its-1 , ids ), MIN( ite+1 , ide-1)
+            hc_wdur_prev(i,j) = wdur(i,j)
+            hc_wup_prev(i,j) = wup_mask(i,j)
+            IF ( i == i0 .AND. j == j0 ) hc_cnt(1) = 0
+        ENDDO
+    ENDDO
+    nact = 0
+!$acc parallel loop gang vector collapse(2) private(k, l, c, s, mx) reduction(+:nact) async(1)
+    DO j = jts, jte
+      DO i = its, ite
+        ! After each history dump, reset max/min value arrays
+        IF ( reset ) THEN
+           dh1(i,j) = 0.
+           dh2(i,j) = 0.
+           dh3(i,j) = 0.
+           dh4(i,j) = 0.
+           dh5(i,j) = 0.
+        ENDIF
+        ! Determine updraft mask (where updraft greater than some threshold)
+        wup_mask(i,j) = 0
+        wdur(i,j) = 0
+!$acc loop seq
+        DO k = k_start, k_end
+          IF ( w_2(i,k,j) .ge. 10. ) THEN
+              wup_mask(i,j) = 1
+          ENDIF
+        ENDDO
+        ! Determine updraft duration (interior points i_start..i_end, j_start..j_end)
+        IF ( i .GE. i_start .AND. i .LE. i_end .AND. j .GE. j_start .AND. j .LE. j_end ) THEN
+        mx = hc_wup_prev(i-1,j-1)
+!$acc loop seq
+        DO c = j-1, j+1
+!$acc loop seq
+          DO l = i-1, i+1
+            mx = MAX( mx, hc_wup_prev(l,c) )
+          ENDDO
+        ENDDO
+        IF ( (wup_mask(i,j).eq.1) .OR.                 &
+           (mx.eq.1) ) THEN
+             mx = hc_wdur_prev(i-1,j-1)
+!$acc loop seq
+             DO c = j-1, j+1
+!$acc loop seq
+               DO l = i-1, i+1
+                 mx = MAX( mx, hc_wdur_prev(l,c) )
+               ENDDO
+             ENDDO
+             wdur(i,j) =                                 &
+                  mx + dtl
+        ENDIF
+          ! adaptive dt: haildtacttime init
+          IF ( adapt ) THEN
+            IF ( acttime(i,j) .eq. 0. ) THEN
+                acttime(i,j) = csec + hdt
+            END IF
+          ENDIF
+        ENDIF
+        ! active column list (slot order is irrelevant: each slot writes only its own (i,j))
+        IF ( wdur(i,j) .gt. 900 ) THEN
+          nact = nact + 1
+!$acc atomic capture
+          hc_cnt(1) = hc_cnt(1) + 1
+          s = hc_cnt(1)
+!$acc end atomic
+          hc_list(s) = (j-jts)*ni + (i-its)
+        ENDIF
+      ENDDO
+    ENDDO
+!$acc wait(1)
+  END SUBROUTINE hc_dev_mask
+
+  SUBROUTINE hc_dev_settime( acttime, csec, hdt, ims, ime, jms, jme, i_start, i_end, j_start, j_end )
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: ims, ime, jms, jme, i_start, i_end, j_start, j_end
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: acttime
+    REAL, INTENT(IN) :: csec, hdt
+    INTEGER :: i, j
+!$acc parallel loop gang vector collapse(2) async(1)
+      DO j = j_start, j_end
+         DO i = i_start, i_end
+            acttime(i,j) = csec + hdt
+         ENDDO
+      ENDDO
+  END SUBROUTINE hc_dev_settime
+
+  ! v5: gather of the model inputs into the pool (queue 1, in stream order with the model); was the first half
+  ! of hc_dev_hail's first kernel in v4 (same statements).
+  SUBROUTINE hc_dev_gather( t_phy, z, pb, p, rho, moist, w_2, ht, wdur,                              &
+                            ims, ime, kms, kme, jms, jme, its, jts, ni, nz, nact )
+    USE module_state_description, ONLY : num_moist, P_QV, P_QI, P_QC, P_QR, P_QS, P_QG
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: ims, ime, kms, kme, jms, jme, its, jts, ni, nz, nact
+    REAL, DIMENSION( ims:ime, kms:kme, jms:jme ), INTENT(IN) :: t_phy, z, pb, p, rho, w_2
+    REAL, DIMENSION( ims:ime, kms:kme, jms:jme, num_moist ), INTENT(IN) :: moist
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: ht, wdur
+    INTEGER :: i, j, k, kk, l, s
+    REAL :: htl, wdurl
+!$acc parallel loop gang vector vector_length(32) private(i, j, k, kk, l, htl, wdurl) async(1)
+          DO s = 1, nact
+            l = hc_list(s)
+            j = jts + l/ni
+            i = its + MOD(l, ni)
+!$acc loop seq
+            DO k = 1, nz
+              kk = kms + k - 1
+              hc_pool(k, 1,s) = t_phy(i,kk,j)
+              hc_pool(k, 2,s) = z(i,kk,j)
+              hc_pool(k, 3,s) = pb(i,kk,j)+p(i,kk,j)
+              hc_pool(k, 4,s) = rho(i,kk,j)
+              hc_pool(k, 5,s) = moist(i,kk,j,P_QV)
+              hc_pool(k, 6,s) = moist(i,kk,j,P_QI)
+              hc_pool(k, 7,s) = moist(i,kk,j,P_QC)
+              hc_pool(k, 8,s) = moist(i,kk,j,P_QR)
+              hc_pool(k, 9,s) = moist(i,kk,j,P_QS)
+              hc_pool(k,10,s) = moist(i,kk,j,P_QG)
+              hc_pool(k,11,s) = w_2(i,kk,j)
+            ENDDO
+            htl = ht(i,j)
+            wdurl = wdur(i,j)
+            hc_aux(2,s) = htl
+            hc_aux(3,s) = wdurl
+          ENDDO
+  END SUBROUTINE hc_dev_gather
+
+  ! v5: prep, embryo and result kernels on queue HC_Q; they read only hc_pool, hc_aux, hc_kbas, hc_list,
+  ! hc_flag, hc_dh and dhail1..5 (no model input).
+  SUBROUTINE hc_dev_hail( dh1, dh2, dh3, dh4, dh5,                                                    &
+                          ims, ime, jms, jme, its, jts, ni, nz, nact )
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: ims, ime, jms, jme, its, jts, ni, nz, nact
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: dh1, dh2, dh3, dh4, dh5
+    INTEGER :: i, j, l, s, c
+    REAL :: htl, wdurl, dhail1, dhail2, dhail3, dhail4, dhail5
+!$acc parallel loop gang vector vector_length(32) &
+!$acc& private(htl, wdurl, dhail1, dhail2, dhail3, dhail4, dhail5, c) async(HC_Q)
+          DO s = 1, nact
+            htl = hc_aux(2,s)
+            wdurl = hc_aux(3,s)
+
+            ! v3: column part of hailstone_driver (profiles into the scratch slots, KBAS, ZBAS)
+              CALL hailstone_prep ( hc_pool(1, 1,s), &
+                                      hc_pool(1, 2,s),     &
+                                      htl,     &
+                                      hc_pool(1, 3,s),     &
+                                      hc_pool(1, 4,s),   &
+                                      hc_pool(1, 5,s),    &
+                                      hc_pool(1, 6,s),    &
+                                      hc_pool(1, 7,s),    &
+                                      hc_pool(1, 8,s),    &
+                                      hc_pool(1, 9,s),    &
+                                      hc_pool(1,10,s),    &
+                                      hc_pool(1,11,s),   &
+                                      wdurl,          &
                                       nz,                 &
                                       dhail1, dhail2,     &
                                       dhail3, dhail4,     &
-                                      dhail5              )
-              IF (dhail1 .gt. grid%hailcast_dhail1(i,j)) THEN
-                  grid%hailcast_dhail1(i,j) = dhail1
-              ENDIF
-              IF (dhail2 .gt. grid%hailcast_dhail2(i,j)) THEN
-                  grid%hailcast_dhail2(i,j) = dhail2
-              ENDIF
-              IF (dhail3 .gt. grid%hailcast_dhail3(i,j)) THEN
-                  grid%hailcast_dhail3(i,j) = dhail3
-              ENDIF
-              IF (dhail4 .gt. grid%hailcast_dhail4(i,j)) THEN
-                  grid%hailcast_dhail4(i,j) = dhail4
-              ENDIF
-              IF (dhail5 .gt. grid%hailcast_dhail5(i,j)) THEN
-                  grid%hailcast_dhail5(i,j) = dhail5
-              ENDIF
-            ENDIF
+                                      dhail5,             &
+                                      hc_pool(1,12,s), hc_pool(1,13,s), hc_pool(1,14,s), &
+                                      hc_pool(1,15,s), hc_pool(1,16,s), hc_pool(1,17,s), &
+                                      hc_pool(1,18,s), c, hc_aux(1,s) )
+            hc_kbas(s) = c
           ENDDO
-        ENDDO
 
-        ! Calculate the mean and standard deviation of the hail diameter
-        ! distribution over different embryo sizes
-        ! ----------------------------------------
+          ! v3: one thread per (column, embryo); adjacent threads share a column
+!$acc parallel loop gang vector vector_length(64) private(s, l, htl, wdurl, dhail1, c) async(HC_Q)
+          DO l = 1, 5*nact
+            s = (l-1)/5 + 1
+            htl = hc_aux(2,s)
+            wdurl = hc_aux(3,s)
+              CALL hailstone_embryo ( hc_pool(1, 1,s), &
+                                      hc_pool(1, 2,s),     &
+                                      htl,     &
+                                      hc_pool(1, 3,s),     &
+                                      hc_pool(1, 4,s),   &
+                                      hc_pool(1, 5,s),    &
+                                      hc_pool(1, 6,s),    &
+                                      hc_pool(1, 7,s),    &
+                                      hc_pool(1, 8,s),    &
+                                      hc_pool(1, 9,s),    &
+                                      hc_pool(1,10,s),    &
+                                      hc_pool(1,11,s),   &
+                                      wdurl,          &
+                                      nz,                 &
+                                      dhail2, dhail3,     &
+                                      dhail4, dhail5,     &
+                                      dhail5,             &
+                                      hc_pool(1,12,s), hc_pool(1,13,s), hc_pool(1,14,s), &
+                                      hc_pool(1,15,s), hc_pool(1,16,s), hc_pool(1,17,s), &
+                                      hc_pool(1,18,s), hc_kbas(s), hc_aux(1,s), &
+                                      l-5*(s-1), dhail1, c )
+            hc_dh(l-5*(s-1),s) = dhail1
+            hc_flag(l-5*(s-1),s) = c
+          ENDDO
+
+          ! v3: results; a column with any flagged embryo re-runs the sequential hailstone_driver
+!$acc parallel loop gang vector vector_length(32) private(i, j, l, htl, wdurl, dhail1, dhail2, dhail3, dhail4, dhail5) async(HC_Q)
+          DO s = 1, nact
+            l = hc_list(s)
+            j = jts + l/ni
+            i = its + MOD(l, ni)
+            IF ( hc_flag(1,s)+hc_flag(2,s)+hc_flag(3,s)+hc_flag(4,s)+hc_flag(5,s) > 0 ) THEN
+              htl = hc_aux(2,s)
+              wdurl = hc_aux(3,s)
+              CALL hailstone_driver ( hc_pool(1, 1,s), &
+                                      hc_pool(1, 2,s),     &
+                                      htl,     &
+                                      hc_pool(1, 3,s),     &
+                                      hc_pool(1, 4,s),   &
+                                      hc_pool(1, 5,s),    &
+                                      hc_pool(1, 6,s),    &
+                                      hc_pool(1, 7,s),    &
+                                      hc_pool(1, 8,s),    &
+                                      hc_pool(1, 9,s),    &
+                                      hc_pool(1,10,s),    &
+                                      hc_pool(1,11,s),   &
+                                      wdurl,          &
+                                      nz,                 &
+                                      dhail1, dhail2,     &
+                                      dhail3, dhail4,     &
+                                      dhail5,             &
+                                      hc_pool(1,12,s), hc_pool(1,13,s), hc_pool(1,14,s), &
+                                      hc_pool(1,15,s), hc_pool(1,16,s), hc_pool(1,17,s), &
+                                      hc_pool(1,18,s)     )
+            ELSE
+              dhail1 = hc_dh(1,s)
+              dhail2 = hc_dh(2,s)
+              dhail3 = hc_dh(3,s)
+              dhail4 = hc_dh(4,s)
+              dhail5 = hc_dh(5,s)
+            ENDIF
+              IF (dhail1 .gt. dh1(i,j)) THEN
+                  dh1(i,j) = dhail1
+              ENDIF
+              IF (dhail2 .gt. dh2(i,j)) THEN
+                  dh2(i,j) = dhail2
+              ENDIF
+              IF (dhail3 .gt. dh3(i,j)) THEN
+                  dh3(i,j) = dhail3
+              ENDIF
+              IF (dhail4 .gt. dh4(i,j)) THEN
+                  dh4(i,j) = dhail4
+              ENDIF
+              IF (dhail5 .gt. dh5(i,j)) THEN
+                  dh5(i,j) = dhail5
+              ENDIF
+          ENDDO
+  END SUBROUTINE hc_dev_hail
+
+  SUBROUTINE hc_dev_stats( dh1, dh2, dh3, dh4, dh5, dmean, dmax, dstd, ims, ime, jms, jme, its, ite, jts, jte )
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: ims, ime, jms, jme, its, ite, jts, jte
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: dh1, dh2, dh3, dh4, dh5
+    REAL, DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: dmean, dmax, dstd
+    INTEGER :: i, j
+!$acc parallel loop gang vector collapse(2) async(HC_Q)
         DO j = jts, jte !jms, jme
           DO i = its, ite !ims, ime
             !mean
-            grid%hailcast_diam_mean(i,j)=(grid%hailcast_dhail1(i,j)+&
-                 grid%hailcast_dhail2(i,j) +grid%hailcast_dhail3(i,j)+&
-                 grid%hailcast_dhail4(i,j) +grid%hailcast_dhail5(i,j))/5.
+            dmean(i,j)=(dh1(i,j)+&
+                 dh2(i,j) +dh3(i,j)+&
+                 dh4(i,j) +dh5(i,j))/5.
             !max
-            grid%hailcast_diam_max(i,j)=MAX(grid%hailcast_dhail1(i,j),&
-                 grid%hailcast_dhail2(i,j), grid%hailcast_dhail3(i,j),&
-                 grid%hailcast_dhail4(i,j), grid%hailcast_dhail5(i,j))
+            dmax(i,j)=MAX(dh1(i,j),&
+                 dh2(i,j), dh3(i,j),&
+                 dh4(i,j), dh5(i,j))
             !sample standard deviation
-            grid%hailcast_diam_std(i,j) = SQRT( ( &
-              (grid%hailcast_dhail1(i,j)-grid%hailcast_diam_mean(i,j))**2.+&
-              (grid%hailcast_dhail2(i,j)-grid%hailcast_diam_mean(i,j))**2.+&
-              (grid%hailcast_dhail3(i,j)-grid%hailcast_diam_mean(i,j))**2.+&
-              (grid%hailcast_dhail4(i,j)-grid%hailcast_diam_mean(i,j))**2.+&
-              (grid%hailcast_dhail5(i,j)-grid%hailcast_diam_mean(i,j))**2.)&
+            dstd(i,j) = SQRT( ( &
+              (dh1(i,j)-dmean(i,j))**2.+&
+              (dh2(i,j)-dmean(i,j))**2.+&
+              (dh3(i,j)-dmean(i,j))**2.+&
+              (dh4(i,j)-dmean(i,j))**2.+&
+              (dh5(i,j)-dmean(i,j))**2.)&
               / 4.0)
           ENDDO
         ENDDO
 
-      END IF
+  END SUBROUTINE hc_dev_stats
 
-END SUBROUTINE hailcast_diagnostic_driver
+  ! v5: consumer-side wait for the queue-HC_Q kernels (no-op when nothing is pending).
+  SUBROUTINE hailcast_wait()
+    IMPLICIT NONE
+    IF ( hc_pending ) THEN
+!$acc wait(HC_Q)
+       hc_pending = .FALSE.
+    ENDIF
+  END SUBROUTINE hailcast_wait
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!!!
@@ -473,7 +714,12 @@ END SUBROUTINE hailcast_diagnostic_driver
                                 RA, qi1d,qc1d,qr1d,qs1d,qg1d,   &
                                 VUU, wdur,                          &
                                 nz,dhail1,dhail2,dhail3,dhail4,     &
-                                dhail5                             )
+                                dhail5,                             &
+                                RIA, RWA, VUU_pert,                 &
+                                RWA_adiabat, RWA_new, ESVA, RSA     )
+!$acc routine seq
+    ! Phase 44 HAIL: RIA, RWA, VUU_pert, RWA_adiabat, RWA_new, ESVA, RSA were nz-sized automatic arrays
+    ! (per-thread device malloc); they are now caller-provided scratch (hc_pool). Body unchanged.
     IMPLICIT NONE
     INTEGER, INTENT(IN ) :: nz
 
@@ -520,18 +766,23 @@ END SUBROUTINE hailcast_diagnostic_driver
     REAL TS                    ! hailstone temperature (K)
     !HAILSTONE temperature differencing
     REAL TSm1, TSm2            ! hailstone temperature at previous 3 timesteps
+    ! Phase 44 HAIL: VOLATILE works around an NVHPC 25.9 device-code defect: at -O1/-O2 the GPU build of the time
+    ! loop below lets HEATBUD see stale TSm1/TSm2 (the values set at embryo start instead of the end-of-iteration
+    ! update), e.g. 2.583 K = 0.4 x 6.4575 K in TS at iteration 2 of embryo 3; -O0 and the host are correct.
+    ! VOLATILE changes no arithmetic (host results unchanged; see RESULT.md).
+    VOLATILE :: TSm1, TSm2
     REAL FW                    ! fraction of stone that is liquid
     REAL WATER                 ! mass of stone that is liquid
     REAL CRIT                  ! critical water mass allowed on stone surface
     REAL DENSE                 ! hailstone density (kg/m3)
     INTEGER ITYPE              ! wet (2) or dry (1) growth regime
     !1-d column arrays of updraft parameters
-    REAL, DIMENSION( nz ) ::  &
+    REAL, DIMENSION( nz ), INTENT(INOUT) ::  &
       RIA, &                   ! frozen content mix ratio (kg/kg)
       RWA, &                   ! liquid content mix ratio (kg/kg)
       VUU_pert                 ! perturbed updraft profile (m/s)
     !1-d column arrays of updraft characteristics for adiabatic water profile
-    REAL, DIMENSION( nz ) :: &
+    REAL, DIMENSION( nz ), INTENT(INOUT) :: &
       RWA_adiabat, &           ! adiabatic liquid content mixing ratio (kg/kg)
       RWA_new, &
       ESVA, &                  ! saturation vapor pressure
@@ -560,13 +811,36 @@ END SUBROUTINE hailcast_diagnostic_driver
       
     REAL sec, secdel           ! time step, increment in seconds
     INTEGER i, j, k, IFOUT, ind(1)
-    CHARACTER*256 :: message
+    LOGICAL mono
+    INTEGER kmono
 
 
     !secdel = 0.05
+    ! Phase 44 HAIL v4: PA strictly decreasing -> INTERPX uses bisection (same I as the linear search)
+    mono = .TRUE.
+    DO kmono = 1, nz-1
+       IF (.NOT. (PA(kmono+1) .LT. PA(kmono))) mono = .FALSE.
+    ENDDO
     secdel = 5.0
     g=9.81
     r_d = 287.
+    ! Phase 44 HAIL v5: the original reads these locals before any assignment on some embryo-1 paths
+    ! (GOTO 400: sec, D; INTERPP/INTERP with IFOUT = 1: WFZLP, ZFZL, RFZL, VUFZL, DENSAFZL, RI, RW; GOTO 100
+    ! before the first TERMINL/MASSAGR: VT, GM; NaN RE in MASSAGR: AE). On the host they are stack garbage,
+    ! on the GPU whatever the register held, which with the v5 concurrent queue varied run to run
+    ! (24 h repeat test). Defined as 0; no path that assigns them first is affected.
+    sec = 0.
+    D = 0.
+    WFZLP = 0.
+    ZFZL = 0.
+    RFZL = 0.
+    VUFZL = 0.
+    DENSAFZL = 0.
+    RI = 0.
+    RW = 0.
+    VT = 0.
+    GM = 0.
+    AE = 0.
             
     !!!!!!!!!!!!!!!! 1. UPDRAFT PROPERTIES !!!!!!!!!!!!!!!!!!!!!!!
     !!!              DEFINE UPDRAFT PROPERTIES                 !!!
@@ -706,10 +980,10 @@ END SUBROUTINE hailcast_diagnostic_driver
 
       TFZL = tk_embryo
       CALL INTERPP(PA, WFZLP, TCA, tk_embryo, IFOUT, nz)
-      CALL INTERP(h1d, ZFZL, WFZLP, IFOUT, PA, nz)
-      CALL INTERP(RA,  RFZL, WFZLP, IFOUT, PA, nz)
-      CALL INTERP(VUU_pert, VUFZL, WFZLP, IFOUT, PA, nz)
-      CALL INTERP(rho1d, DENSAFZL, WFZLP, IFOUT, PA, nz)
+      CALL INTERPX(h1d, ZFZL, WFZLP, IFOUT, PA, nz, mono)
+      CALL INTERPX(RA,  RFZL, WFZLP, IFOUT, PA, nz, mono)
+      CALL INTERPX(VUU_pert, VUFZL, WFZLP, IFOUT, PA, nz, mono)
+      CALL INTERPX(rho1d, DENSAFZL, WFZLP, IFOUT, PA, nz, mono)
 
       !Check if height of cloud base is above embryo insertion point
       !RAS-20190423-!
@@ -751,7 +1025,7 @@ END SUBROUTINE hailcast_diagnostic_driver
          !!!              CALCULATE UPDRAFT PROPERTIES              !!!
          !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
          !Intepolate vertical velocity to our new pressure level
-         CALL INTERP(VUU_pert,VUMAX,P,IFOUT,PA,nz)
+         CALL INTERPX(VUU_pert,VUMAX,P,IFOUT,PA,nz, mono)
          !print *, 'INTERP VU: ', VU, P
          
          !Outside pressure levels?  If so, exit loop
@@ -778,15 +1052,15 @@ END SUBROUTINE hailcast_diagnostic_driver
          Z = Z + V*secdel
 
          !Interpolate cloud temp, qvapor at new p-level
-         CALL INTERP(TCA,TC,P,IFOUT,PA,nz)
-         CALL INTERP(RA,RS,P,IFOUT,PA,nz)
+         CALL INTERPX(TCA,TC,P,IFOUT,PA,nz, mono)
+         CALL INTERPX(RA,RS,P,IFOUT,PA,nz, mono)
          
          !New density of in-cloud air
          DENSA=P/(r_d*(1.+0.609*RS/(1.+RS))*TC)
          
          !Interpolate liquid, frozen water mix ratio at new level
-         CALL INTERP(RIA,RI,P,IFOUT,PA,nz)
-         CALL INTERP(RWA_new,RW,P,IFOUT,PA,nz)
+         CALL INTERPX(RIA,RI,P,IFOUT,PA,nz, mono)
+         CALL INTERPX(RWA_new,RW,P,IFOUT,PA,nz, mono)
          XI = RI * DENSA * CLOUDON
          XW = RW * DENSA * CLOUDON
          IF( (XW+XI).GT.0) THEN
@@ -898,7 +1172,578 @@ END SUBROUTINE hailcast_diagnostic_driver
   END SUBROUTINE hailstone_driver
 
 
+  SUBROUTINE hailstone_prep ( TCA, h1d, ht, PA, rho1d,&
+                                RA, qi1d,qc1d,qr1d,qs1d,qg1d,   &
+                                VUU, wdur,                          &
+                                nz,dhail1,dhail2,dhail3,dhail4,     &
+                                dhail5,                             &
+                                RIA, RWA, VUU_pert,                 &
+                                RWA_adiabat, RWA_new, ESVA, RSA, KBASo, ZBASo )
+!$acc routine seq
+    ! Phase 44 HAIL v3: hailstone_driver up to the embryo loop (generated by gen_v3.py; statements unchanged)
+    IMPLICIT NONE
+    INTEGER, INTENT(IN ) :: nz
+
+    REAL, DIMENSION( nz ),             &
+         INTENT(IN   ) ::                                  TCA  & ! temperature (K)
+                                              ,          rho1d  &
+                                              ,            h1d  &
+                                              ,             PA  & ! pressure (Pa)
+                                              ,             RA  & ! vapor mixing ratio (kg/kg)
+                                              ,            VUU  & ! updraft speed (m/s)
+                                              , qi1d,qc1d,qr1d  &
+                                              , qs1d,qg1d
+
+    REAL, INTENT(IN   ) ::                                  ht  &
+                                              ,           wdur
+    
+    !Output: 1st-5th rank-ordered hail diameters returned
+    REAL, INTENT(INOUT) ::                              dhail1 & ! hail diameter (mm);
+                                              ,         dhail2 &
+                                              ,         dhail3 &
+                                              ,         dhail4 &
+                                              ,         dhail5
+    !Local variables
+    REAL ZBAS, TBAS, WBASP     ! height, temp, pressure of cloud base
+    REAL RBAS                  ! mix ratio of cloud base
+    REAL cwitot                ! total cloud water, ice mix ratio
+    INTEGER KBAS               ! k of cloud base
+    REAL tk_embryo             ! temperature at which initial embryo is inserted
+    REAL ZFZL, TFZL, WFZLP     ! height, temp, pressure of embryo start point
+    REAL RFZL                  ! mix ratio of embryo start point
+    REAL VUFZL, DENSAFZL       ! updraft speed, density of embryo start point
+    INTEGER KFZL               ! k of embryo start point
+    INTEGER nofroze            ! keeps track if hailstone has ever been frozen
+    INTEGER CLOUDON            ! use to zero out cloud water, ice once past updraft duration
+    REAL RTIME                 ! real updraft duration (sec)
+    REAL TAU, TAU_1, TAU_2     ! upper time limit of simulation (sec)
+    REAL delTAU                ! difference between TAU_2 and TAU_1 (sec)
+    REAL g                     ! gravity (m/s)
+    REAL r_d                   ! constant
+    !hailstone parameters
+    REAL*8 DD, D, D_ICE        ! hail diameter (m)
+    REAL VT                    ! terminal velocity (m/s)
+    REAL V                     ! actual stone velocity (m/s)
+    REAL TS                    ! hailstone temperature (K)
+    !HAILSTONE temperature differencing
+    REAL TSm1, TSm2            ! hailstone temperature at previous 3 timesteps
+    ! Phase 44 HAIL: VOLATILE works around an NVHPC 25.9 device-code defect: at -O1/-O2 the GPU build of the time
+    ! loop below lets HEATBUD see stale TSm1/TSm2 (the values set at embryo start instead of the end-of-iteration
+    ! update), e.g. 2.583 K = 0.4 x 6.4575 K in TS at iteration 2 of embryo 3; -O0 and the host are correct.
+    ! VOLATILE changes no arithmetic (host results unchanged; see RESULT.md).
+    VOLATILE :: TSm1, TSm2
+    REAL FW                    ! fraction of stone that is liquid
+    REAL WATER                 ! mass of stone that is liquid
+    REAL CRIT                  ! critical water mass allowed on stone surface
+    REAL DENSE                 ! hailstone density (kg/m3)
+    INTEGER ITYPE              ! wet (2) or dry (1) growth regime
+    !1-d column arrays of updraft parameters
+    REAL, DIMENSION( nz ), INTENT(INOUT) ::  &
+      RIA, &                   ! frozen content mix ratio (kg/kg)
+      RWA, &                   ! liquid content mix ratio (kg/kg)
+      VUU_pert                 ! perturbed updraft profile (m/s)
+    !1-d column arrays of updraft characteristics for adiabatic water profile
+    REAL, DIMENSION( nz ), INTENT(INOUT) :: &
+      RWA_adiabat, &           ! adiabatic liquid content mixing ratio (kg/kg)
+      RWA_new, &
+      ESVA, &                  ! saturation vapor pressure
+      RSA                      ! saturation mixing ratio
+    !in-cloud updraft parameters at location of hailstone
+    REAL P                     ! in-cloud pressure (Pa)
+    REAL RS                    ! in-cloud saturation mixing ratio 
+    REAL RI, RW                ! ice, liquid water mix. ratio (kg/kg)
+    REAL XI, XW                ! ice, liquid water content (kg/m3 air)
+    REAL PC                    ! in-cloud fraction of frozen water
+    REAL TC                    ! in-cloud temperature (K)
+    REAL VU                    ! in-cloud updraft speed (m/s)
+    REAL VUMAX                 ! in-cloud updraft speed read from WRF (max allowed)
+    REAL VUCORE                ! perturbed in-cloud updraft speed
+    REAL DENSA                 ! in-cloud updraft density (kg/m3)
+    REAL Z                     ! height of hailstone (m)
+    REAL DELRW                 ! diff in sat vap. dens. between hail and air (kg/m3)
+    REAL, DIMENSION(5) :: dhails     !hail diameters from 5 different embryo size
+    !mean sub-cloud layer variables
+    REAL TLAYER,RLAYER,PLAYER  ! mean sub-cloud temp, mix ratio, pres
+    REAL TSUM,RSUM,PSUM        ! sub-cloud layer T, R, P sums
+    REAL LDEPTH                ! layer depth
+    !internal function variables
+    REAL GM,GM1,GMW,GMI,DGM,DGMW,DGMI,DGMV,DI,ANU,RE,AE
+    REAL dum, icefactor, adiabatic_factor
+      
+    REAL sec, secdel           ! time step, increment in seconds
+    INTEGER i, j, k, IFOUT, ind(1)
+
+
+    INTEGER, INTENT(OUT) :: KBASo
+    REAL, INTENT(OUT) :: ZBASo
+
+    !secdel = 0.05
+    secdel = 5.0
+    g=9.81
+    r_d = 287.
+            
+    !!!!!!!!!!!!!!!! 1. UPDRAFT PROPERTIES !!!!!!!!!!!!!!!!!!!!!!!
+    !!!              DEFINE UPDRAFT PROPERTIES                 !!!
+    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!   Upper limit of simulation in seconds
+    TAU = 7200.    !simulation ends
+
+    !Set initial updraft strength - you could reduce to simulate the embryo
+    ! hovering around the edges of the updraft, as in Heymsfield and Musil (1982)
+    DO i=1,nz
+       VUU_pert(i) = VUU(i) * 1.
+    ENDDO
+
+      
+!   Initialize diameters to 0.
+    DO i=1,5
+       dhails(i) = 0.
+    ENDDO
+
+!   Cap updraft lifetime at 2000 sec.
+    IF (wdur .GT. 2000) THEN
+        RTIME  = 2000.
+    ELSE
+        RTIME = wdur
+    ENDIF
+
+ 
+    !!!!!!!!!!!!!!!! 2. INITIAL EMBRYO !!!!!!!!!!!!!!!!!!!!!!!!!!!
+    !!!       FIND PROPERTIES OF INITIAL EMBRYO LOCATION       !!!
+    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    !Find the cloud base for end-of-algorithm purposes.
+    KBAS=nz
+    !KFZL=nz
+    DO k=1,nz
+         cwitot = qi1d(k) + qc1d(k)
+         !No longer include graupel in in-cloud ice amounts
+         !RIA(k) = qi1d(k) + qs1d(k) + qg1d(k)
+         RIA(k) = qi1d(k) + qs1d(k)
+         !RWA(k) = qc1d(k) + qr1d(k)
+         RWA(k) = qc1d(k)
+         !IF ((RIA(k) .ge. 0.0001) .and. (TCA(k).lt.260.155) .and. &
+         !    (k .lt. KFZL)) THEN
+         !   KFZL = k
+         !ENDIF
+         IF ((cwitot .ge. 1.E-12) .and. (k .lt. KBAS)) THEN
+            KBAS = k
+         ENDIF
+    ENDDO
+    !QC - our embryo can't start below the cloud base.
+    !IF (KFZL .lt. KBAS) THEN
+    !   KFZL = KBAS
+    !ENDIF
+
+    !Pull heights, etc. of these levels out of 1-d arrays.
+    ZBAS = h1d(KBAS)
+    TBAS = TCA(KBAS)
+    WBASP = PA(KBAS)
+    RBAS = RA(KBAS)
+
+
+    !At coarser resolutions WRF underestimates liquid water aloft.
+    !A fairer estimate is of the adiabatic liquid water profile, or 
+    !the difference between the saturation mixing ratio at each level
+    !and the cloud base water vapor mixing ratio
+    DO k=1,nz
+        RWA_new(k) = RWA(k)
+        IF (k.LT.KBAS) THEN
+           RWA_adiabat(k) = 0.
+           CYCLE
+       ENDIF
+       !saturation vapor pressure
+       !ESVA(k) = 6.112*exp((2.453E6/461)*(1./273. - 1./TCA(k))) !hPa
+       ESVA(k) = 611.2*exp(17.67*(TCA(k)-273.155)/(TCA(k)-29.655)) !Pa
+       !saturation vapor mixing ratio
+       RSA(k) = 0.62197 * ESVA(k) / (PA(k) - ESVA(k))
+       !Up above -31, start converting to ice, entirely by -38
+       !(Rosenfeld and Woodley 2000)
+       IF (TCA(k).gt.242.155) THEN
+           icefactor = 1.
+       ELSE IF ((TCA(k).LE.242.155).AND.(TCA(k).GT.235.155)) THEN
+           icefactor = (1-(242.155-TCA(k))/5.)
+       ELSE
+           icefactor = 0.
+       ENDIF
+       !Don't want any negative liquid water values
+       IF (RBAS.GT.RSA(k)) THEN
+          RWA_adiabat(k) = (RBAS - RSA(k))*icefactor
+       ELSE
+          RWA_adiabat(k) = RWA(k)
+       ENDIF
+       !Remove cloud liquid water outputted at previous lower levels
+       ! -- bug fix 170506 -- !
+       IF (k.eq.KBAS) THEN
+          RWA_new(k) = RWA_adiabat(k)
+       ELSE IF ((k.ge.KBAS+1).AND.(RWA_adiabat(k).ge.1.E-12)) THEN
+          RWA_new(k) = RWA_adiabat(k)*(h1d(k)-h1d(k-1)) - RWA_new(k-1)
+          IF (RWA_new(k).LT.0) RWA_new(k) = 0.
+       ENDIF
+    ENDDO
+    !remove the height factor from RWA_new
+    DO k=KBAS+1,nz  !bug fix, ensure index start 1 higher
+       RWA_new(k) = RWA_new(k) / (h1d(k)-h1d(k-1))
+    ENDDO
+
+
+
+    KBASo = KBAS
+    ZBASo = ZBAS
+  END SUBROUTINE hailstone_prep
+
+
+  SUBROUTINE hailstone_embryo ( TCA, h1d, ht, PA, rho1d,&
+                                RA, qi1d,qc1d,qr1d,qs1d,qg1d,   &
+                                VUU, wdur,                          &
+                                nz,dhail1,dhail2,dhail3,dhail4,     &
+                                dhail5,                             &
+                                RIA, RWA, VUU_pert,                 &
+                                RWA_adiabat, RWA_new, ESVA, RSA, KBASi, ZBASi, ie, dhe, flg )
+!$acc routine seq
+    ! Phase 44 HAIL v3: embryo ie of hailstone_driver's embryo loop (generated by gen_v3.py; statements unchanged, flag lines added)
+    IMPLICIT NONE
+    INTEGER, INTENT(IN ) :: nz
+
+    REAL, DIMENSION( nz ),             &
+         INTENT(IN   ) ::                                  TCA  & ! temperature (K)
+                                              ,          rho1d  &
+                                              ,            h1d  &
+                                              ,             PA  & ! pressure (Pa)
+                                              ,             RA  & ! vapor mixing ratio (kg/kg)
+                                              ,            VUU  & ! updraft speed (m/s)
+                                              , qi1d,qc1d,qr1d  &
+                                              , qs1d,qg1d
+
+    REAL, INTENT(IN   ) ::                                  ht  &
+                                              ,           wdur
+    
+    !Output: 1st-5th rank-ordered hail diameters returned
+    REAL, INTENT(INOUT) ::                              dhail1 & ! hail diameter (mm);
+                                              ,         dhail2 &
+                                              ,         dhail3 &
+                                              ,         dhail4 &
+                                              ,         dhail5
+    !Local variables
+    REAL ZBAS, TBAS, WBASP     ! height, temp, pressure of cloud base
+    REAL RBAS                  ! mix ratio of cloud base
+    REAL cwitot                ! total cloud water, ice mix ratio
+    INTEGER KBAS               ! k of cloud base
+    REAL tk_embryo             ! temperature at which initial embryo is inserted
+    REAL ZFZL, TFZL, WFZLP     ! height, temp, pressure of embryo start point
+    REAL RFZL                  ! mix ratio of embryo start point
+    REAL VUFZL, DENSAFZL       ! updraft speed, density of embryo start point
+    INTEGER KFZL               ! k of embryo start point
+    INTEGER nofroze            ! keeps track if hailstone has ever been frozen
+    INTEGER CLOUDON            ! use to zero out cloud water, ice once past updraft duration
+    REAL RTIME                 ! real updraft duration (sec)
+    REAL TAU, TAU_1, TAU_2     ! upper time limit of simulation (sec)
+    REAL delTAU                ! difference between TAU_2 and TAU_1 (sec)
+    REAL g                     ! gravity (m/s)
+    REAL r_d                   ! constant
+    !hailstone parameters
+    REAL*8 DD, D, D_ICE        ! hail diameter (m)
+    REAL VT                    ! terminal velocity (m/s)
+    REAL V                     ! actual stone velocity (m/s)
+    REAL TS                    ! hailstone temperature (K)
+    !HAILSTONE temperature differencing
+    REAL TSm1, TSm2            ! hailstone temperature at previous 3 timesteps
+    ! Phase 44 HAIL: VOLATILE works around an NVHPC 25.9 device-code defect: at -O1/-O2 the GPU build of the time
+    ! loop below lets HEATBUD see stale TSm1/TSm2 (the values set at embryo start instead of the end-of-iteration
+    ! update), e.g. 2.583 K = 0.4 x 6.4575 K in TS at iteration 2 of embryo 3; -O0 and the host are correct.
+    ! VOLATILE changes no arithmetic (host results unchanged; see RESULT.md).
+    VOLATILE :: TSm1, TSm2
+    REAL FW                    ! fraction of stone that is liquid
+    REAL WATER                 ! mass of stone that is liquid
+    REAL CRIT                  ! critical water mass allowed on stone surface
+    REAL DENSE                 ! hailstone density (kg/m3)
+    INTEGER ITYPE              ! wet (2) or dry (1) growth regime
+    !1-d column arrays of updraft parameters
+    REAL, DIMENSION( nz ), INTENT(INOUT) ::  &
+      RIA, &                   ! frozen content mix ratio (kg/kg)
+      RWA, &                   ! liquid content mix ratio (kg/kg)
+      VUU_pert                 ! perturbed updraft profile (m/s)
+    !1-d column arrays of updraft characteristics for adiabatic water profile
+    REAL, DIMENSION( nz ), INTENT(INOUT) :: &
+      RWA_adiabat, &           ! adiabatic liquid content mixing ratio (kg/kg)
+      RWA_new, &
+      ESVA, &                  ! saturation vapor pressure
+      RSA                      ! saturation mixing ratio
+    !in-cloud updraft parameters at location of hailstone
+    REAL P                     ! in-cloud pressure (Pa)
+    REAL RS                    ! in-cloud saturation mixing ratio 
+    REAL RI, RW                ! ice, liquid water mix. ratio (kg/kg)
+    REAL XI, XW                ! ice, liquid water content (kg/m3 air)
+    REAL PC                    ! in-cloud fraction of frozen water
+    REAL TC                    ! in-cloud temperature (K)
+    REAL VU                    ! in-cloud updraft speed (m/s)
+    REAL VUMAX                 ! in-cloud updraft speed read from WRF (max allowed)
+    REAL VUCORE                ! perturbed in-cloud updraft speed
+    REAL DENSA                 ! in-cloud updraft density (kg/m3)
+    REAL Z                     ! height of hailstone (m)
+    REAL DELRW                 ! diff in sat vap. dens. between hail and air (kg/m3)
+    REAL, DIMENSION(5) :: dhails     !hail diameters from 5 different embryo size
+    !mean sub-cloud layer variables
+    REAL TLAYER,RLAYER,PLAYER  ! mean sub-cloud temp, mix ratio, pres
+    REAL TSUM,RSUM,PSUM        ! sub-cloud layer T, R, P sums
+    REAL LDEPTH                ! layer depth
+    !internal function variables
+    REAL GM,GM1,GMW,GMI,DGM,DGMW,DGMI,DGMV,DI,ANU,RE,AE
+    REAL dum, icefactor, adiabatic_factor
+      
+    REAL sec, secdel           ! time step, increment in seconds
+    INTEGER i, j, k, IFOUT, ind(1)
+    LOGICAL mono
+    INTEGER kmono
+
+
+    INTEGER, INTENT(IN) :: KBASi, ie
+    REAL, INTENT(IN) :: ZBASi
+    REAL, INTENT(OUT) :: dhe
+    INTEGER, INTENT(OUT) :: flg
+    INTEGER flag_l
+    LOGICAL riset, rwset, vtset
+
+    ! Phase 44 HAIL v4: PA strictly decreasing -> INTERPX uses bisection (same I as the linear search)
+    mono = .TRUE.
+    DO kmono = 1, nz-1
+       IF (.NOT. (PA(kmono+1) .LT. PA(kmono))) mono = .FALSE.
+    ENDDO
+    secdel = 5.0
+    g=9.81
+    r_d = 287.
+    TAU = 7200.    !simulation ends
+    KBAS = KBASi
+    ZBAS = ZBASi
+    flag_l = 0
+    riset = .FALSE.
+    rwset = .FALSE.
+    vtset = .FALSE.
+    i = ie
+      SELECT CASE (i)   
+        CASE (1)
+        !Initial hail embryo diameter in m, at cloud base
+          DD = 5.E-3
+          tk_embryo = 265.155  !-8C
+        CASE (2)
+          DD = 7.5E-3
+          tk_embryo = 265.155  !-8C
+        CASE (3)  
+          DD = 5.E-3
+          tk_embryo = 260.155  !-13C
+        CASE (4)
+          DD = 7.5E-3
+          tk_embryo = 260.155  !-13C
+        CASE (5)
+          tk_embryo = 260.155  !-13C
+          DD = 1.E-2
+      END SELECT
+
+
+      RTIME = 2000.
+      IF (wdur .LT. RTIME) RTIME = wdur
+
+      TFZL = tk_embryo
+      CALL INTERPP(PA, WFZLP, TCA, tk_embryo, IFOUT, nz)
+      IF (IFOUT.EQ.1) flag_l = 1
+      CALL INTERPX(h1d, ZFZL, WFZLP, IFOUT, PA, nz, mono)
+      IF (IFOUT.EQ.1) flag_l = 1
+      CALL INTERPX(RA,  RFZL, WFZLP, IFOUT, PA, nz, mono)
+      IF (IFOUT.EQ.1) flag_l = 1
+      CALL INTERPX(VUU_pert, VUFZL, WFZLP, IFOUT, PA, nz, mono)
+      IF (IFOUT.EQ.1) flag_l = 1
+      CALL INTERPX(rho1d, DENSAFZL, WFZLP, IFOUT, PA, nz, mono)
+      IF (IFOUT.EQ.1) flag_l = 1
+
+      !Check if height of cloud base is above embryo insertion point
+      !RAS-20190423-!
+      IF (ZFZL < ZBAS-1000) flag_l = 1
+      IF (ZFZL < ZBAS-1000) GOTO 400
+     
+
+      !Begin hail simulation time (seconds)
+      sec = 0.
+ 
+
+      !!!!!!!!!!!!!!!!!!  4. INITIAL PARAMETERS    !!!!!!!!!!!!!!!!!
+      !!!          PUT INITIAL PARAMETERS IN VARIABLES           !!!
+      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+      !Set initial values for parameters at freezing level
+      P = WFZLP
+      RS = RFZL
+      TC = TFZL
+      VU = VUFZL  
+      Z = ZFZL - ht
+      LDEPTH = Z
+      DENSA = DENSAFZL
+
+      !Set initial hailstone parameters
+      nofroze=1 !Set test for embryo: 0 for never been frozen; 1 frozen
+      TS = TC
+      TSm1 = TS
+      TSm2 = TS      
+      D = DD   !hailstone diameter in m
+      FW = 0.0
+      DENSE = 500.  !kg/m3  
+      ITYPE=1.  !Assume starts in dry growth.
+      CLOUDON=1  !we'll eventually turn cloud "off" once updraft past time limit
+
+      !Start time loop.
+      DO WHILE (sec .lt. TAU)
+         sec = sec + secdel
+         
+         !!!!!!!!!!!!!!!!!!  5. CALCULATE PARAMETERS  !!!!!!!!!!!!!!!!!
+         !!!              CALCULATE UPDRAFT PROPERTIES              !!!
+         !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+         !Intepolate vertical velocity to our new pressure level
+         CALL INTERPX(VUU_pert,VUMAX,P,IFOUT,PA,nz, mono)
+         !print *, 'INTERP VU: ', VU, P
+         
+         !Outside pressure levels?  If so, exit loop
+         IF ((IFOUT.EQ.1) .AND. (.NOT. vtset)) flag_l = 1
+         IF (IFOUT.EQ.1) GOTO 100
+                  
+         !Sine wave multiplier on updraft strength
+         IF (SEC .GT. 0.0 .AND. SEC .LT. RTIME) THEN
+            VUCORE = VUMAX * (0.5*SIN((3.14159*SEC)/(RTIME))+0.5)*1.2
+            VU = VUCORE      
+         ELSEIF (SEC .GE. RTIME) THEN
+            VU = 0.0
+            CLOUDON = 0
+         ENDIF
+         
+         !Calculate terminal velocity of the hailstone 
+         ! (use previous values)
+         CALL TERMINL(DENSA,DENSE,D,VT,TC)
+         vtset = .TRUE.
+         
+         !Actual velocity of hailstone (upwards positive)
+         V = VU - VT
+         
+         !Use hydrostatic eq'n to calc height of next level
+         P = P - DENSA*g*V*secdel
+         Z = Z + V*secdel
+
+         !Interpolate cloud temp, qvapor at new p-level
+         CALL INTERPX(TCA,TC,P,IFOUT,PA,nz, mono)
+         CALL INTERPX(RA,RS,P,IFOUT,PA,nz, mono)
+         
+         !New density of in-cloud air
+         DENSA=P/(r_d*(1.+0.609*RS/(1.+RS))*TC)
+         
+         !Interpolate liquid, frozen water mix ratio at new level
+         CALL INTERPX(RIA,RI,P,IFOUT,PA,nz, mono)
+         IF ((IFOUT.EQ.1) .AND. (.NOT. riset)) flag_l = 1
+         IF (IFOUT.EQ.0) riset = .TRUE.
+         CALL INTERPX(RWA_new,RW,P,IFOUT,PA,nz, mono)
+         IF ((IFOUT.EQ.1) .AND. (.NOT. rwset)) flag_l = 1
+         IF (IFOUT.EQ.0) rwset = .TRUE.
+         XI = RI * DENSA * CLOUDON
+         XW = RW * DENSA * CLOUDON
+         IF( (XW+XI).GT.0) THEN
+           PC = XI / (XW+XI)
+         ELSE
+           PC = 1.
+         ENDIF
+         
+          
+        ! SATURATION VAPOUR DENSITY DIFFERENCE BETWTEEN STONE AND CLOUD
+        CALL VAPORCLOSE(DELRW,PC,TS,TC,ITYPE)
+      
+        
+        !!!!!!!!!!!!!!!!!!  6. STONE'S MASS GROWTH !!!!!!!!!!!!!!!!!!!!
+        CALL MASSAGR(D,GM,GM1,GMW,GMI,DGM,DGMW,DGMI,DGMV,DI,ANU,RE,AE,&
+                 TC,TS,P,DENSE,DENSA,FW,VT,XW,XI,secdel,ITYPE,DELRW) 
+        IF (.NOT. (RE .EQ. RE)) flag_l = 1
+
+
+        !!!!!!!!!!!!!!!!!!  7. HEAT BUDGET OF HAILSTONE !!!!!!!!!!!!!!!
+        CALL HEATBUD(TS,TSm1,TSm2,FW,TC,VT,DELRW,D,DENSA,GM1,GM,DGM,DGMW,  & 
+                     DGMV,DGMI,GMW,GMI,DI,ANU,RE,AE,secdel,ITYPE,P)
+
+ 
+        !!!!! 8. TEST DIAMETER OF STONE AND HEIGHT ABOVE GROUND !!!!!!!
+        !!!  TEST IF DIAMETER OF STONE IS GREATER THAN CRITICAL LIMIT, IF SO  
+        !!!  BREAK UP 
+        WATER=FW*GM  !KG
+        ! CRTICAL MASS CAPABLE OF BEING "SUPPORTED" ON THE STONE'S SURFACE 
+        CRIT = 2.0E-4
+        IF (WATER.GT.CRIT)THEN
+           CALL BREAKUP(DENSE,D,GM,FW,CRIT)
+        ENDIF
+        
+        !!! Has stone reached below cloud base?
+        !IF (Z .LE. 0) GOTO 200
+        IF (Z .LE. ZBAS) GOTO 200
+
+        !calculate ice-only diameter size
+        D_ICE = ( (6*GM*(1.-FW)) / (3.141592654*DENSE) )**0.33333333 
+
+        !Has the stone entirely melted and it's below the freezing level?  
+        IF ((D_ICE .LT. 1.E-8) .AND. (TC.GT.273.155)) GOTO 300
+
+        !move values to previous timestep value
+        TSm1 = TS
+        TSm2 = TSm1
+        
+      ENDDO  !end cloud lifetime loop
+
+100   CONTINUE !outside pressure levels in model
+200   CONTINUE !stone reached surface
+300   CONTINUE !stone has entirely melted and is below freezing level
+
+      !!!!!!!!!!!!!!!!!! 9. MELT STONE BELOW CLOUD !!!!!!!!!!!!!!!!!!!!
+      !Did the stone shoot out the top of the storm? 
+      !Then let's assume it's lost in the murky "outside storm" world.
+      IF (P.lt.PA(nz)) THEN
+         D=0.0
+      !Is the stone entirely water? Then set D=0 and exit.
+      ELSE IF(ABS(FW - 1.0).LT.0.001) THEN
+         D=0.0
+      ELSE IF (Z.GT.0) THEN
+         !If still frozen, then use melt routine to melt below cloud
+         ! based on mean below-cloud conditions.
+        
+         !Calculate mean sub-cloud layer conditions
+         TSUM = 0.
+         RSUM = 0.
+         PSUM = 0.
+         DO k=1,KBAS
+            TSUM = TSUM + TCA(k)
+            PSUM = PSUM + PA(k)
+            RSUM = RSUM + RA(k)
+         ENDDO
+         TLAYER = TSUM / KBAS
+         PLAYER = PSUM / KBAS
+         RLAYER = RSUM / KBAS
+         
+         !MELT is expecting a hailstone of only ice.  At the surface
+         !we're only interested in the actual ice diameter of the hailstone,
+         !so let's shed any excess water now.
+         D_ICE = ( (6*GM*(1.-FW)) / (3.141592654*DENSE) )**0.33333333 
+         D = D_ICE  
+         CALL MELT(D,TLAYER,PLAYER,RLAYER,LDEPTH,VT,TS,DENSE)
+
+      ENDIF !end check for melting call
+      
+      !RAS - 20190423 - !
+      400   CONTINUE !Check for if embryo insertion point is below cloud base
+
+      !Require embryo to have stayed aloft for at least some time
+      IF (sec.LT.60) D = 0.
+
+      !Check to make sure something hasn't gone horribly wrong
+      IF (D.GT.0.254) D = 0.  !just consider missing for now if > 10 in
+      
+      !assign hail size in mm for output
+      dhails(i) = D * 1000
+
+    dhe = dhails(i)
+    flg = flag_l
+  END SUBROUTINE hailstone_embryo
+
+
   SUBROUTINE INTERPP(PA,PVAL,TA,TVAL,IFOUT,ITEL)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!!
   !!!! INTERP: to linearly interpolate value of pval at temperature tval
@@ -942,6 +1787,7 @@ END SUBROUTINE hailcast_diagnostic_driver
 
 
   SUBROUTINE INTERP(AA,A,P,IFOUT,PA,ITEL)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!!
   !!!! INTERP: to linearly interpolate values of A at level P
@@ -986,9 +1832,70 @@ END SUBROUTINE hailcast_diagnostic_driver
       ENDDO
       
   END SUBROUTINE INTERP
+
+
+  SUBROUTINE INTERPX(AA,A,P,IFOUT,PA,ITEL,MONO)
+!$acc routine seq
+  ! Phase 44 HAIL v4: INTERPB (bisection) when PA is strictly decreasing (MONO), else the original INTERP.
+      IMPLICIT NONE
+      REAL A, P
+      REAL, DIMENSION( ITEL) :: AA, PA
+      INTEGER ITEL, IFOUT
+      LOGICAL MONO
+      IF (MONO) THEN
+         CALL INTERPB(AA,A,P,IFOUT,PA,ITEL)
+      ELSE
+         CALL INTERP(AA,A,P,IFOUT,PA,ITEL)
+      ENDIF
+  END SUBROUTINE INTERPX
+
+
+  SUBROUTINE INTERPB(AA,A,P,IFOUT,PA,ITEL)
+!$acc routine seq
+  ! Phase 44 HAIL v4: INTERP for strictly decreasing PA. Bisection keeps P.LE.PA(LO) and P.GT.PA(HI) and ends with
+  ! HI = LO+1, the only I with P.LE.PA(I) .AND. P.GT.PA(I+1); no such I (P outside (PA(ITEL), PA(1)] or NaN) ->
+  ! IFOUT=1 and A unchanged, as INTERP. A is computed by INTERP's statements.
+      IMPLICIT NONE
+      REAL A, P
+      REAL, DIMENSION( ITEL) :: AA, PA
+      INTEGER ITEL, IFOUT
+      !local variables
+      INTEGER I, LO, HI, MID
+      REAL PDIFF, VDIFF, RDIFF, VERH, ADIFF
+
+      IFOUT=1
+      IF (.NOT. (P.LE.PA(1) .AND. P.GT.PA(ITEL))) RETURN
+      LO = 1
+      HI = ITEL
+      DO WHILE (HI - LO .GT. 1)
+         MID = (LO + HI) / 2
+         IF (P.LE.PA(MID)) THEN
+            LO = MID
+         ELSE
+            HI = MID
+         ENDIF
+      ENDDO
+      I = LO
+
+          !Calculate ratio between vdiff and pdiff
+          PDIFF = PA(I)-PA(I+1)
+          VDIFF = PA(I)-P
+          VERH = VDIFF/PDIFF     
+          
+          !Calculate the difference between the 2 A values
+          RDIFF = AA(I+1) - AA(I)
+          
+          !Calculate new value
+          A = AA(I) + RDIFF*VERH
+          
+          !End loop
+          IFOUT=0
+
+  END SUBROUTINE INTERPB
       
 
   SUBROUTINE TERMINL(DENSA,DENSE,D,VT,TC)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!!
   !!!! INTERP: Calculate terminal velocity of the hailstone
@@ -1043,6 +1950,7 @@ END SUBROUTINE hailcast_diagnostic_driver
    
    
   SUBROUTINE VAPORCLOSE(DELRW,PC,TS,TC,ITYPE)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!  VAPORCLOSE: CALC THE DIFFERENCE IN SATURATION VAPOUR DENSITY 
   !!!  BETWEEN THAT OVER THE HAILSTONE'S SURFACE AND THE IN-CLOUD 
@@ -1063,8 +1971,11 @@ END SUBROUTINE hailcast_diagnostic_driver
       INTEGER ITYPE
       !local variables
       REAL RV, ALV, ALS, RATIO
-      DATA RV/461.48/,ALV/2500000./,ALS/2836050./ 
       REAL ESAT, RHOKOR, ESATW, RHOOMGW, ESATI, RHOOMGI, RHOOMG
+      ! Phase 44 HAIL: was DATA RV/461.48/,ALV/2500000./,ALS/2836050./ (implicit SAVE; same values)
+      RV = 461.48
+      ALV = 2500000.
+      ALS = 2836050.
 
       !!!  FOR HAILSTONE:  FIRST TEST IF STONE IS IN WET OR DRY GROWTH
       RATIO = 1./273.155
@@ -1093,6 +2004,7 @@ END SUBROUTINE hailcast_diagnostic_driver
 
   SUBROUTINE MASSAGR(D,GM,GM1,GMW,GMI,DGM,DGMW,DGMI,DGMV,DI,ANU,RE,AE,& 
                  TC,TS,P,DENSE,DENSA,FW,VT,XW,XI,SEKDEL,ITYPE,DELRW) 
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!! CALC THE STONE'S INCREASE IN MASS 
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -1320,6 +2232,7 @@ END SUBROUTINE hailcast_diagnostic_driver
 
   SUBROUTINE HEATBUD(TS,TSm1,TSm2,FW,TC,VT,DELRW,D,DENSA,GM1,GM,DGM,DGMW,     &
                      DGMV,DGMI,GMW,GMI,DI,ANU,RE,AE,SEKDEL,ITYPE,P)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!! CALCULATE HAILSTONE'S HEAT BUDGET 
   !!! See Rasmussen and Heymsfield 1987; JAS
@@ -1347,9 +2260,16 @@ END SUBROUTINE hailcast_diagnostic_driver
       REAL DCM, GMC, DGMWC, DGMIC, GM1C, DGMC
       REAL DMLT
       REAL TSCm1, TSCm2
-      DATA RV/461.48/,RD/287.04/,G/9.78956/
-      DATA PI/3.141592654/,ALF/79.7/,ALV/597.3/
-      DATA ALS/677.0/,CI/0.5/,CW/1./
+      ! Phase 44 HAIL: were DATA statements (implicit SAVE; same values)
+      RV = 461.48
+      RD = 287.04
+      G = 9.78956
+      PI = 3.141592654
+      ALF = 79.7
+      ALV = 597.3
+      ALS = 677.0
+      CI = 0.5
+      CW = 1.
       
       !Convert values to non-SI units here to match all the constants
       TSC = TS - 273.155
@@ -1451,6 +2371,7 @@ END SUBROUTINE hailcast_diagnostic_driver
 
   
   SUBROUTINE BREAKUP(DENSE,D,GM,FW,CRIT)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!  TEST IF AMOUNT OF WATER ON SURFACE EXCEEDS CRTICAL LIMIT- 
   !!!  IF SO INVOKE SHEDDING SCHEME 
@@ -1461,7 +2382,8 @@ END SUBROUTINE hailcast_diagnostic_driver
       REAL DENSE, GM, FW, CRIT
       !local variables
       REAL WATER, GMI, WAT, PI
-      DATA PI/3.141592654/
+      ! Phase 44 HAIL: was DATA PI/3.141592654/ (implicit SAVE; same value)
+      PI = 3.141592654
 
       WATER=FW*GM  !KG
       !GMI=(GM-WATER) !KG
@@ -1488,6 +2410,7 @@ END SUBROUTINE hailcast_diagnostic_driver
   
   
   SUBROUTINE MELT(D,TLAYER,PLAYER,RLAYER,LDEPTH,VT,TS,DENSE)
+!$acc routine seq
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   !!!  This is a spherical hail melting estimate based on the Goyer 
   !!!  et al. (1969) eqn (3).  The depth of the warm layer, estimated 
@@ -1604,3 +2527,13 @@ END SUBROUTINE hailcast_diagnostic_driver
 END MODULE module_diag_hailcast
 
 #endif
+
+! Phase 44 HAIL v5: external entry for the framework (share/output_wrf.F, share/input_wrf.F,
+! share/mediation_wrfmain.F med_shutdown_io), which cannot USE a phys module: waits for HAILCAST work
+! still queued on its async queue (dhail1..5, diam_*). No-op when HAILCAST is off or nothing is pending.
+SUBROUTINE wrf_hailcast_wait
+#if (NMM_CORE != 1)
+  USE module_diag_hailcast, ONLY : hailcast_wait
+  CALL hailcast_wait()
+#endif
+END SUBROUTINE wrf_hailcast_wait

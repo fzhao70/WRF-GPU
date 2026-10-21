@@ -676,6 +676,10 @@ module_bl_mynnedmf_driver.o: \
 	module_bl_mynnedmf_common.o
 
 
+module_bl_mynnedmf_gpu.o: \
+	module_bl_mynnedmf_common.o
+
+
 module_bl_gwdo.o: \
 	physics_mmm/bl_gwdo.o
 
@@ -2639,6 +2643,7 @@ module_pbl_driver.o: \
 	module_bl_gfsedmf.o \
 	module_bl_mynnedmf.o \
 	module_bl_mynnedmf_driver.o \
+	module_bl_mynnedmf_gpu.o \
 	module_bl_fogdes.o \
 	module_bl_gwdo.o \
 	module_bl_gwdo_gsl.o \

@@ -29,6 +29,30 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
+### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; tracks, not in production)
+
+`diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production
+`53327d25`. CONUS 6 km 7 h, 8 A100, mean s/step: YSU 0.237; MYJ (`bl_pbl_physics=2` + `sf_sfclay_physics=2`) host
+1.812 -> GPU 0.238; MYNN (`bl_pbl_physics=5`, WRF 4.8 default options; other options stay on the host) host 8.62 ->
+GPU 0.275; HAILCAST (`hailcast_opt=1`) cost +228 ms -> +5.6 ms. Old MM5 surface layer (`sf_sfclay_physics=91`) is not
+ported.
+
+**Accuracy: MYJ and MYNN are gated GPU-vs-GPU (user 2026-10-20), not by the 1-ULP rule below.** Against the host
+scheme on identical inputs (per-call oracle) both exceed 1 ULP at first order: MYJ on CONUS TKE_MYJ 4716, AKHS 7016,
+USTAR 4971 ULP; MYNN on CONUS 1.4% of 4.04e10 values differ (0.7% by >1 ULP), PBLH <=4 ULP, QKE/TSQ/EL_PBL up to
+~5e7 ULP, tendencies, COV and subgrid cloud fields up to ~2e9 ULP (near-zero values, (new-old)/dt cancellation,
+zero/non-zero cloud flips); KPBL never differs; 2 h CONUS T2 rms 0.05 K. The cause is proven, not assumed: with one
+shared math implementation for exp/log/`**` (and the other transcendentals) on both sides, FMA off and host
+vectorisation off, GPU = host bitwise (MYJ 96 calls, MYNN 0 of 4.04e10 values). The amplifiers are MYJ's 5-pass
+SFCDIF fixed point and stability-table index (`K=INT(RZ)`), and MYNN's mixing-length/TKE iterations and EDMF/cloud
+thresholds. The difference cannot be removed against the CPU reference: that is ifort -O3 with Intel libm, and the
+original MYJ on the host differs from itself by up to 32093 ULP (TKE) with only FMA toggled. Gate = output of other
+schemes byte identical to the previous build, repeat identity, the oracle attribution above, and the 7-day comparison
+against the CPU reference. HAILCAST passes the stricter rule: prognostic output byte identical to the host scheme;
+only the diagnostic HAILCAST_* sizes differ (device libm; 24 h: 1 of 486 values by 3.7%, the rest <=1e-4 relative).
+HAILCAST needs `VOLATILE :: TSm1, TSm2` in `hailstone_driver` to work around an NVHPC 25.9 -O1/-O2 device
+miscompile (stale loop-carried locals passed to a `routine seq` callee).
+
 ### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
 
 `WRF_ACC_QUEUES` (read once in `accq_init`, `share/module_bc.F`, called from `wrf_init`; logged to rsl; default 1)
@@ -442,6 +466,47 @@ not fit.
 
 Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with `environment_derecho.sh` and plain `./configure` (+ GTL line), wrf.exe `d181dfdd` (job 7692360), run through `gpu_bind_a100_derecho.sh` next to production `b526870f`: 5 km on 4 A100 (1 node, 20 min) and 1 km on 8 A100 (2 nodes, 2 I/O servers, 5 min), wrfout byte identical in both (job 7692361). L40, H100 and multi-node Casper runs have not been run.
 
+## Building for AMD GPUs (NOT TESTED)
+
+**Status: this has never been built, run or validated.** Every measurement in this repository is on NVIDIA GPUs
+(V100, A100, L40, H100, A30). The OpenACC directives are standard, so an AMD build should need build-system and
+small source changes, not a new port, but nothing below has been tried. Treat it as a starting point.
+
+Compiler: HPE Cray CCE (`ftn -hacc`) is the most mature Fortran OpenACC compiler for AMD GPUs (MI250X `gfx90a`,
+MI300A `gfx942`). GCC (`-fopenacc -foffload=amdgcn-amdhsa`) also supports OpenACC on AMD but has seen less use on
+codes of this size. MI300A is the most promising target, because its CPU and GPU share one physical memory and this
+port depends on managed (unified) memory.
+
+Example build on a Cray EX system with MI250X (module names as on OLCF Frontier; adjust to your site):
+
+```bash
+module load PrgEnv-cray craype-accel-amd-gfx90a rocm cray-mpich cray-netcdf cray-parallel-netcdf
+export HSA_XNACK=1                      # unified memory with page migration (needed for managed-memory code)
+export MPICH_GPU_SUPPORT_ENABLED=1      # GPU-aware Cray MPICH
+./configure                             # pick a Cray CCE (ftn/cc) dmpar option, then edit configure.wrf:
+#   ARCH_LOCAL    += -DWRF_OPENACC
+#   FCOPTIM        = -O2 -hacc                       (replaces the NVHPC -acc=gpu -gpu=... -Minfo=accel -tp=...)
+#   CFLAGS_LOCAL  += -DWRF_OPENACC
+#   LDFLAGS_LOCAL  = -L${CRAY_MPICH_ROOTDIR}/gtl/lib -lmpi_gtl_hsa     (GPU transport layer for HIP/HSA)
+./compile -j 1 em_real > compile.log 2>&1
+```
+
+The NVHPC-only pieces and what to change (CUDA -> AMD):
+
+| where | NVIDIA version | AMD change |
+| --- | --- | --- |
+| `arch/configure.defaults`, NVHPC OpenACC block | `-acc=gpu -gpu=cuda12.9,ccXX,mem:managed`, `-Minfo=accel`, `-tp=...`, `-Mfree/-Mfixed`, `-byteswapio` | Cray CCE: `-hacc`, `-f free`/`-f fixed`, `-h byteswapio`; GCC: `-fopenacc -foffload=amdgcn-amdhsa -foffload-options=-march=gfx90a` (or `gfx942`), `-ffree-form`/`-ffixed-form`, `-fconvert=big-endian`. There is no `mem:managed` flag: unified memory comes from `HSA_XNACK=1` (MI250X) or the shared memory of MI300A. |
+| `main/module_wrf_top.F` lines 187, 275, 285, 295 | `acc_init`, `acc_get_num_devices`, `acc_set_device_num` with `acc_device_nvidia` | use `acc_device_radeon` (or `acc_device_default`). |
+| `main/module_wrf_top.F` line 244 | `acc_set_cuda_stream(1, acc_get_cuda_stream(acc_async_sync))` puts async queue 1 and the synchronous queue on one CUDA stream, which the asynchronous dynamics relies on for ordering | CUDA-only call: remove it for AMD, then test whether the compiler orders the synchronous queue after queue 1 (the phase 18 SER stream-merge unit test reproduces the race). If it does not, the asynchronous code is not safe on AMD as written. |
+| `share/module_bc.F` `accq_init` | `acc_get_cuda_stream` | used only when `WRF_ACC_QUEUES` > 1: remove the check and leave `WRF_ACC_QUEUES` unset. |
+| `phys/Makefile` line 617 (Thompson) | per-file `-acc=gpu $(GPU_TARGET),maxregcount:96 -Minfo=accel` | replace with the AMD `FCOPTIM`. `dyn_em/Makefile` `-Mstack_arrays` is off unless `WRF_STACK_ARRAYS=1`; the `REGCAP_*` caps are empty outside `WRF_GPU_ARCH=h100`. |
+| `run/environment_*.sh` | `NVCOMPILER_ACC_POOL_THRESHOLD` and other `NVCOMPILER_*` variables | NVHPC-only; they do nothing under CCE or GCC. Device allocation cost must be re-measured. |
+| `run/gpu_bind_*.sh` | `nvidia-smi`, `CUDA_VISIBLE_DEVICES` | write an AMD binder with `rocm-smi` and `ROCR_VISIBLE_DEVICES` (one GPU per rank). |
+
+Verification: the byte-identity references in this repository come from NVHPC builds, so an AMD build cannot be
+expected to reproduce them (different FMA contraction and math library). Gate it with the per-call oracle against
+the CPU code and with the 7-day comparison against pristine WRF on CPUs (see the acceptance rule below).
+
 ## Acceptance rule (from 2026-09-27)
 
 A change may differ from the build before it by **at most
@@ -449,6 +514,10 @@ A change may differ from the build before it by **at most
 WRF — plus same-binary repeat identity and a 7-day PASS against the CPU reference. "Identical with
 FMA contraction off" plus a 7-day PASS is not enough: two such candidates (below) failed the
 per-call test by thousands of ULP.
+
+Exceptions gated GPU-vs-GPU by user decision (the first-order difference against the host is proven to be device
+vs host libm + FMA only): Noah-MP (2026-09-29), Thompson, the cumulus schemes (phases 24, 27, 28), and MYJ and MYNN
+(phase 44, 2026-10-20; see "Phase 44" above).
 
 **Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** The per-call
 1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns

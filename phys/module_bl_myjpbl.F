@@ -22,7 +22,7 @@
 !
 !-----------------------------------------------------------------------
 !
-      INTEGER :: ITRMX=5 ! Iteration count for mixing length computation
+      INTEGER,PARAMETER :: ITRMX=5 ! Iteration count for mixing length computation (phase 44: PARAMETER)
 !
 !     REAL,PARAMETER :: G=9.81,PI=3.1415926,R_D=287.04,R_V=461.6        &
 !    &                 ,VKARMAN=0.4
@@ -125,7 +125,109 @@
 !
 !-----------------------------------------------------------------------
 !
+!
+!-----------------------------------------------------------------------
+!***  Phase 44 GPU port (2026-10-19): MYJPBL runs one device kernel over
+!***  the tile columns (batches of whole rows, at most MYJ_NSLOT_MAX
+!***  columns), MIXLEN/PRODQ2/DIFCOF/VDIFQ/VDIFH/VDIFV are routine seq.
+!***  All per-column work vectors of the host version (automatic arrays,
+!***  tile arrays APE/THE/CWM/AKH/AKM/ZINT/RHOK and the routine locals)
+!***  live in this persistent slot-first pool: first index = column slot
+!***  (adjacent threads -> adjacent addresses), allocated on the host,
+!***  mirrored on the device by declare create, grown on demand.
+!***  No device malloc; arithmetic unchanged (pool renaming only).
+!-----------------------------------------------------------------------
+      INTEGER,PARAMETER :: MYJ_NSPECS=1,MYJ_NSPECE=7
+      INTEGER,PARAMETER :: MYJ_NSLOT_MAX=131072
+      INTEGER,SAVE :: MYJ_WS_NSLOT=0,MYJ_WS_KTS=0,MYJ_WS_KTE=-1
+!
+!***  MYJPBL (column vectors and former tile arrays)
+      REAL,ALLOCATABLE,DIMENSION(:,:) :: MYJP_TK,MYJP_THEK,MYJP_QK      &
+     &       ,MYJP_CWMK,MYJP_UK,MYJP_VK,MYJP_Q2K,MYJP_QCWK,MYJP_QCIK     &
+     &       ,MYJP_ZHK,MYJP_GM,MYJP_GH,MYJP_EL,MYJP_AKMK,MYJP_AKHK       &
+     &       ,MYJP_APE,MYJP_THE,MYJP_CWM,MYJP_AKH,MYJP_AKM,MYJP_ZINT     &
+     &       ,MYJP_RHOK,MYJP_CLOW,MYJP_CTS,MYJP_SZ0
+      REAL,ALLOCATABLE,DIMENSION(:,:,:) :: MYJP_SPECIES
+!***  MIXLEN locals
+      REAL,ALLOCATABLE,DIMENSION(:,:) :: MYJL_Q1,MYJL_DTH,MYJL_ELM,MYJL_REL
+!***  VDIFQ locals
+      REAL,ALLOCATABLE,DIMENSION(:,:) :: MYJQ_AKQ,MYJQ_CM,MYJQ_CR       &
+     &       ,MYJQ_DTOZ,MYJQ_RSQ2
+!***  VDIFH locals
+      REAL,ALLOCATABLE,DIMENSION(:,:) :: MYJH_CM,MYJH_CR,MYJH_DTOZ
+      REAL,ALLOCATABLE,DIMENSION(:,:,:) :: MYJH_RKCT,MYJH_RSS
+!***  VDIFV locals
+      REAL,ALLOCATABLE,DIMENSION(:,:) :: MYJV_CM,MYJV_CR,MYJV_DTOZ      &
+     &       ,MYJV_RSU,MYJV_RSV
+!
+!$acc declare create(MYJP_TK,MYJP_THEK,MYJP_QK,MYJP_CWMK,MYJP_UK      &
+!$acc&      ,MYJP_VK,MYJP_Q2K,MYJP_QCWK,MYJP_QCIK,MYJP_ZHK,MYJP_GM       &
+!$acc&      ,MYJP_GH,MYJP_EL,MYJP_AKMK,MYJP_AKHK,MYJP_APE,MYJP_THE       &
+!$acc&      ,MYJP_CWM,MYJP_AKH,MYJP_AKM,MYJP_ZINT,MYJP_RHOK,MYJP_CLOW    &
+!$acc&      ,MYJP_CTS,MYJP_SZ0,MYJP_SPECIES                              &
+!$acc&      ,MYJL_Q1,MYJL_DTH,MYJL_ELM,MYJL_REL                          &
+!$acc&      ,MYJQ_AKQ,MYJQ_CM,MYJQ_CR,MYJQ_DTOZ,MYJQ_RSQ2                &
+!$acc&      ,MYJH_CM,MYJH_CR,MYJH_DTOZ,MYJH_RKCT,MYJH_RSS                &
+!$acc&      ,MYJV_CM,MYJV_CR,MYJV_DTOZ,MYJV_RSU,MYJV_RSV)
+!
       CONTAINS
+!
+!----------------------------------------------------------------------
+!***  Phase 44: grow-on-demand allocation of the MYJPBL column pool
+!***  (host; declare create mirrors every ALLOCATE/DEALLOCATE on the device).
+!----------------------------------------------------------------------
+      SUBROUTINE MYJ_WS_ALLOC(KTS,KTE,NSLOT)
+      IMPLICIT NONE
+      INTEGER,INTENT(IN) :: KTS,KTE,NSLOT
+      IF(MYJ_WS_NSLOT>0.AND.KTS==MYJ_WS_KTS.AND.KTE==MYJ_WS_KTE        &
+     &   .AND.NSLOT<=MYJ_WS_NSLOT)RETURN
+      IF(ALLOCATED(MYJP_TK))THEN
+        DEALLOCATE(MYJP_TK,MYJP_THEK,MYJP_QK,MYJP_CWMK,MYJP_UK,MYJP_VK  &
+     &            ,MYJP_Q2K,MYJP_QCWK,MYJP_QCIK,MYJP_ZHK,MYJP_GM         &
+     &            ,MYJP_GH,MYJP_EL,MYJP_AKMK,MYJP_AKHK,MYJP_APE          &
+     &            ,MYJP_THE,MYJP_CWM,MYJP_AKH,MYJP_AKM,MYJP_ZINT         &
+     &            ,MYJP_RHOK,MYJP_CLOW,MYJP_CTS,MYJP_SZ0,MYJP_SPECIES    &
+     &            ,MYJL_Q1,MYJL_DTH,MYJL_ELM,MYJL_REL                    &
+     &            ,MYJQ_AKQ,MYJQ_CM,MYJQ_CR,MYJQ_DTOZ,MYJQ_RSQ2          &
+     &            ,MYJH_CM,MYJH_CR,MYJH_DTOZ,MYJH_RKCT,MYJH_RSS          &
+     &            ,MYJV_CM,MYJV_CR,MYJV_DTOZ,MYJV_RSU,MYJV_RSV)
+      ENDIF
+!***  (NSLOT,KTS:KTE)
+      ALLOCATE(MYJP_TK(NSLOT,KTS:KTE),MYJP_THEK(NSLOT,KTS:KTE)         &
+     &        ,MYJP_QK(NSLOT,KTS:KTE),MYJP_CWMK(NSLOT,KTS:KTE)         &
+     &        ,MYJP_UK(NSLOT,KTS:KTE),MYJP_VK(NSLOT,KTS:KTE)           &
+     &        ,MYJP_Q2K(NSLOT,KTS:KTE),MYJP_QCWK(NSLOT,KTS:KTE)        &
+     &        ,MYJP_QCIK(NSLOT,KTS:KTE),MYJP_APE(NSLOT,KTS:KTE)        &
+     &        ,MYJP_THE(NSLOT,KTS:KTE),MYJP_CWM(NSLOT,KTS:KTE)         &
+     &        ,MYJP_RHOK(NSLOT,KTS:KTE),MYJL_Q1(NSLOT,KTS:KTE))
+!***  (NSLOT,KTS:KTE+1)
+      ALLOCATE(MYJP_ZHK(NSLOT,KTS:KTE+1),MYJP_ZINT(NSLOT,KTS:KTE+1))
+!***  (NSLOT,KTS:KTE-1)
+      ALLOCATE(MYJP_GM(NSLOT,KTS:KTE-1),MYJP_GH(NSLOT,KTS:KTE-1)       &
+     &        ,MYJP_EL(NSLOT,KTS:KTE-1),MYJP_AKMK(NSLOT,KTS:KTE-1)     &
+     &        ,MYJP_AKHK(NSLOT,KTS:KTE-1),MYJP_AKH(NSLOT,KTS:KTE-1)    &
+     &        ,MYJP_AKM(NSLOT,KTS:KTE-1),MYJL_DTH(NSLOT,KTS:KTE-1)     &
+     &        ,MYJL_ELM(NSLOT,KTS:KTE-1),MYJL_REL(NSLOT,KTS:KTE-1)     &
+     &        ,MYJH_CM(NSLOT,KTS:KTE-1),MYJH_CR(NSLOT,KTS:KTE-1)       &
+     &        ,MYJH_DTOZ(NSLOT,KTS:KTE-1),MYJV_CM(NSLOT,KTS:KTE-1)     &
+     &        ,MYJV_CR(NSLOT,KTS:KTE-1),MYJV_DTOZ(NSLOT,KTS:KTE-1)     &
+     &        ,MYJV_RSU(NSLOT,KTS:KTE-1),MYJV_RSV(NSLOT,KTS:KTE-1))
+!***  (NSLOT,KTS:KTE-2)
+      ALLOCATE(MYJQ_AKQ(NSLOT,KTS:KTE-2),MYJQ_CM(NSLOT,KTS:KTE-2)      &
+     &        ,MYJQ_CR(NSLOT,KTS:KTE-2),MYJQ_DTOZ(NSLOT,KTS:KTE-2)     &
+     &        ,MYJQ_RSQ2(NSLOT,KTS:KTE-2))
+!***  species
+      ALLOCATE(MYJP_CLOW(NSLOT,MYJ_NSPECS:MYJ_NSPECE)                  &
+     &        ,MYJP_CTS(NSLOT,MYJ_NSPECS:MYJ_NSPECE)                   &
+     &        ,MYJP_SZ0(NSLOT,MYJ_NSPECS:MYJ_NSPECE)                   &
+     &        ,MYJP_SPECIES(NSLOT,MYJ_NSPECS:MYJ_NSPECE,KTS:KTE)       &
+     &        ,MYJH_RKCT(NSLOT,MYJ_NSPECS:MYJ_NSPECE,KTS:KTE-1)        &
+     &        ,MYJH_RSS(NSLOT,MYJ_NSPECS:MYJ_NSPECE,KTS:KTE-1))
+      MYJ_WS_NSLOT=NSLOT
+      MYJ_WS_KTS=KTS
+      MYJ_WS_KTE=KTE
+      END SUBROUTINE MYJ_WS_ALLOC
+!
 !
 !----------------------------------------------------------------------
       SUBROUTINE MYJPBL(DT,STEPBL,HT,DZ                                &
@@ -203,7 +305,7 @@
 !   droplets with very low fall speeds (QCW) to fast falling
 !   graupel (QCG)
 !
-      INTEGER, PARAMETER :: NSPECS=1, NSPECE=7  !BSF
+      INTEGER, PARAMETER :: NSPECS=MYJ_NSPECS, NSPECE=MYJ_NSPECE  !BSF
 !
 !-- flQI,flQS,flQR,flQG controls what hydrometeors are present
 !   that contribute to total condensate, CWM.  These flags may also be
@@ -211,51 +313,20 @@
 !   could be vertically mixed (to be determined).  It is assumed
 !   that cloud water is always being passed into the scheme.
 !
-      LOGICAL :: flQI,flQS,flQR,flQG  !BSF
+!-- Phase 44 GPU port: PRESENT(QCI) is evaluated here on the host and
+!   passed to the column kernel MYJPBL_COLS as the logical flQI.  When
+!   QCI is absent, QCW and RQCBLTEN stand in for the (then never
+!   referenced) QCI and RQIBLTEN dummies of MYJPBL_COLS.
 !
-      INTEGER :: I,J,K,KFLIP,LLOW,LMH,LMXL, NUMS,NSPEC,NSP   !BSF
+      LOGICAL :: flQI  !BSF
 !
-      INTEGER,DIMENSION(ITS:ITE,JTS:JTE) :: LPBL
+      INTEGER :: NSPEC   !BSF
 !
-      REAL :: AKHS_DENS,AKMS_DENS,APEX,DELTAZ,DQDT,DTDIF,DTDT          &   !BSF
-     &       ,DTTURBL,DUDT,DVDT,EXNSFC,PSFC,PTOP,QFC1,QLOW,QOLD        &
-     &       ,RATIOMX,RDTTURBL,RG,RWMSK,SEAMASK,THNEW,THOLD,TX         &
-     &       ,ULOW,VLOW,WMSK
-!
-      REAL, DIMENSION(NSPECS:NSPECE) :: CLOW,CTS,SZ0  !BSF
-!
-      REAL,DIMENSION(KTS:KTE) :: CWMK,PK,Q2K,QK,THEK,TK,UK,VK          & !BSF
-     &                          ,QCWK,QCIK,QCSK,QCRK,QCGK  !BSF
-!
-      REAL, DIMENSION(NSPECS:NSPECE,KTS:KTE) :: SPECIES
-!
-      REAL,DIMENSION(KTS:KTE-1) :: AKHK,AKMK,EL,GH,GM
-!
-      REAL,DIMENSION(KTS:KTE+1) :: ZHK
-!
-      REAL,DIMENSION(ITS:ITE,JTS:JTE) :: THSK
-!
-      REAL,DIMENSION(KTS:KTE,ITS:ITE) :: RHOK
-!
-      REAL,DIMENSION(ITS:ITE,KTS:KTE,JTS:JTE) :: APE,THE, CWM  !BSF
-!
-      REAL,DIMENSION(ITS:ITE,KTS:KTE-1,JTS:JTE) :: AKH,AKM
-!
-      REAL,DIMENSION(ITS:ITE,KTS:KTE+1,JTS:JTE) :: ZINT
-!
-!***  Begin debugging
-      REAL :: ZSL_DIAG
-      INTEGER :: IMD,JMD,PRINT_DIAG
-!***  End debugging
+      REAL :: DTDIF,DTTURBL,RDTTURBL,RG
 !
 !----------------------------------------------------------------------
 !**********************************************************************
 !----------------------------------------------------------------------
-!
-!***  Begin debugging
-      IMD=(IMS+IME)/2
-      JMD=(JMS+JME)/2
-!***  End debugging
 !
 !***  MAKE PREPARATIONS
 !
@@ -263,27 +334,11 @@
 !BSF  Begin:
       NSPEC=3   !-- T, Q, Cloud water
       flQI=.FALSE.
-      flQS=.FALSE.
-      flQR=.FALSE.
-      flQG=.FALSE.
 !
       IF (PRESENT(QCI)) THEN
         flQI=.TRUE.
         NSPEC=NSPEC+1
       ENDIF
-!BSF      IF (PRESENT(QCS)) THEN
-!BSF        flQS=.TRUE.
-!BSF        NSPEC=NSPEC+1
-!BSF      ENDIF
-!BSF      IF (PRESENT(QCR)) THEN
-!BSF        flQR=.TRUE.
-!BSF        NSPEC=NSPEC+1
-!BSF      ENDIF
-!BSF      IF (PRESENT(QCG)) THEN
-!BSF        flQG=.TRUE.
-!BSF        NSPEC=NSPEC+1
-!BSF      ENDIF
-!
 !BSF  End:
 
       DTTURBL=DT*STEPBL
@@ -291,60 +346,167 @@
       DTDIF=DTTURBL
       RG=1./G
 !
-      DO J=JTS,JTE
-      DO K=KTS,KTE-1
+      IF (flQI) THEN
+        CALL MYJPBL_COLS(DTTURBL,RDTTURBL,DTDIF,NSPEC,flQI,HT,DZ        &
+     &                 ,PMID,PINT,TH,T,EXNER,QV,QCW,QCI                &
+     &                 ,U,V,TSK,QSFC,CHKLOWQ,THZ0,QZ0,UZ0,VZ0          &
+     &                 ,LOWLYR,XLAND,SICE,SNOW                         &
+     &                 ,TKE_MYJ,EXCH_H,USTAR,EL_MYJ,PBLH,KPBL,CT       &
+     &                 ,AKHS,AKMS,ELFLX,MIXHT                          &
+     &                 ,RUBLTEN,RVBLTEN,RTHBLTEN,RQVBLTEN,RQCBLTEN     &
+     &                 ,RQIBLTEN                                       &
+     &                 ,IDS,IDE,JDS,JDE,KDS,KDE                        &
+     &                 ,IMS,IME,JMS,JME,KMS,KME                        &
+     &                 ,ITS,ITE,JTS,JTE,KTS,KTE)
+      ELSE
+        CALL MYJPBL_COLS(DTTURBL,RDTTURBL,DTDIF,NSPEC,flQI,HT,DZ        &
+     &                 ,PMID,PINT,TH,T,EXNER,QV,QCW,QCW                &
+     &                 ,U,V,TSK,QSFC,CHKLOWQ,THZ0,QZ0,UZ0,VZ0          &
+     &                 ,LOWLYR,XLAND,SICE,SNOW                         &
+     &                 ,TKE_MYJ,EXCH_H,USTAR,EL_MYJ,PBLH,KPBL,CT       &
+     &                 ,AKHS,AKMS,ELFLX,MIXHT                          &
+     &                 ,RUBLTEN,RVBLTEN,RTHBLTEN,RQVBLTEN,RQCBLTEN     &
+     &                 ,RQCBLTEN                                       &
+     &                 ,IDS,IDE,JDS,JDE,KDS,KDE                        &
+     &                 ,IMS,IME,JMS,JME,KMS,KME                        &
+     &                 ,ITS,ITE,JTS,JTE,KTS,KTE)
+      ENDIF
+!
+      END SUBROUTINE MYJPBL
+!
+!----------------------------------------------------------------------
+!***  Phase 44: the column part of MYJPBL (host version: the loops
+!***  setup_integration, THSK and main_integration over the tile).  Every
+!***  column only reads and writes its own (I,J) data, so the three tile
+!***  loops are fused into one kernel per batch of rows with the original
+!***  statement order inside each column.  Tile arrays become pool vectors
+!***  of the column slot ISLOT; LPBL(I,J) and THSK(I,J) become scalars.
+!***  The second I loop of main_integration used the LMH left over from the
+!***  last column of the first loop; LMH depends on LOWLYR only, which
+!***  MYJSFCINIT sets to 1 everywhere, so the column's own LMH is the same.
+!----------------------------------------------------------------------
+      SUBROUTINE MYJPBL_COLS(DTTURBL,RDTTURBL,DTDIF,NSPEC,flQI,HT,DZ     &
+     &                 ,PMID,PINT,TH,T,EXNER,QV,QCW,QCI                &
+     &                 ,U,V,TSK,QSFC,CHKLOWQ,THZ0,QZ0,UZ0,VZ0          &
+     &                 ,LOWLYR,XLAND,SICE,SNOW                         &
+     &                 ,TKE_MYJ,EXCH_H,USTAR,EL_MYJ,PBLH,KPBL,CT       &
+     &                 ,AKHS,AKMS,ELFLX,MIXHT                          &
+     &                 ,RUBLTEN,RVBLTEN,RTHBLTEN,RQVBLTEN,RQCBLTEN     &
+     &                 ,RQIBLTEN                                       &
+     &                 ,IDS,IDE,JDS,JDE,KDS,KDE                        &
+     &                 ,IMS,IME,JMS,JME,KMS,KME                        &
+     &                 ,ITS,ITE,JTS,JTE,KTS,KTE)
+!----------------------------------------------------------------------
+!
+      IMPLICIT NONE
+!
+!----------------------------------------------------------------------
+      INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
+     &                     ,IMS,IME,JMS,JME,KMS,KME                    &
+     &                     ,ITS,ITE,JTS,JTE,KTS,KTE
+!
+      INTEGER,INTENT(IN) :: NSPEC
+      LOGICAL,INTENT(IN) :: flQI
+      REAL,INTENT(IN) :: DTTURBL,RDTTURBL,DTDIF
+!
+      INTEGER,DIMENSION(IMS:IME,JMS:JME),INTENT(IN) :: LOWLYR
+!
+      INTEGER,DIMENSION(IMS:IME,JMS:JME),INTENT(OUT) :: KPBL
+!
+      REAL,DIMENSION(IMS:IME,JMS:JME),INTENT(IN) :: HT,SICE,SNOW       &
+     &                                             ,TSK,XLAND
+!
+      REAL,DIMENSION(IMS:IME,KMS:KME,JMS:JME),INTENT(IN) :: DZ,EXNER   &
+     &                                                     ,PMID,PINT  &
+     &                                                     ,T,TH,U,V
+!
+      REAL,INTENT(IN),DIMENSION(IMS:IME,KMS:KME,JMS:JME) :: QV,QCW,QCI
+!
+      REAL,DIMENSION(IMS:IME,JMS:JME),INTENT(OUT) :: PBLH,MIXHT
+!
+      REAL,DIMENSION(IMS:IME,JMS:JME),INTENT(INOUT) :: AKHS,AKMS
+!
+      REAL, INTENT(OUT), DIMENSION(IMS:IME,KMS:KME,JMS:JME) ::         &
+     &                                         EL_MYJ,RTHBLTEN         &
+     &                                        ,RUBLTEN,RVBLTEN
+!
+      REAL,INTENT(INOUT),DIMENSION(IMS:IME,KMS:KME,JMS:JME)::          &
+     &                                             RQCBLTEN,RQVBLTEN   &
+     &                                            ,RQIBLTEN
+!
+      REAL,DIMENSION(IMS:IME,JMS:JME),INTENT(INOUT) :: CT,QSFC,QZ0     &
+     &                                                ,THZ0,USTAR      &
+     &                                                ,UZ0,VZ0
+!
+      REAL,DIMENSION(IMS:IME,KMS:KME,JMS:JME)                          &
+     &    ,INTENT(INOUT) ::                    EXCH_H,TKE_MYJ
+!
+      REAL,DIMENSION(IMS:IME,JMS:JME),INTENT(IN) :: CHKLOWQ,ELFLX
+!
+!----------------------------------------------------------------------
+!***
+!***  LOCAL VARIABLES
+!***
+      INTEGER, PARAMETER :: NSPECS=MYJ_NSPECS, NSPECE=MYJ_NSPECE
+!
+      INTEGER :: I,J,K,KFLIP,LLOW,LMH,LMXL,NUMS,NSP,LPBL_L             &
+     &          ,IM,NRB,JB0,JB1,ISLOT,NSLOT_A,PRINT_DIAG
+!
+      REAL :: AKHS_DENS,AKMS_DENS,APEX,DELTAZ,DQDT,DTDT                &
+     &       ,DUDT,DVDT,EXNSFC,PSFC,PTOP,QFC1,QLOW,QOLD                &
+     &       ,RATIOMX,SEAMASK,THNEW,THOLD,TX,THSK_L
+!
+!----------------------------------------------------------------------
+!**********************************************************************
+!----------------------------------------------------------------------
+!
+      PRINT_DIAG=0
+      IM=ITE-ITS+1
+      NRB=MAX(1,MYJ_NSLOT_MAX/IM)
+      NRB=MIN(NRB,JTE-JTS+1)
+      CALL MYJ_WS_ALLOC(KTS,KTE,NRB*IM)
+      NSLOT_A=MYJ_WS_NSLOT
+!
+      DO JB0=JTS,JTE,NRB
+        JB1=MIN(JTE,JB0+NRB-1)
+!
+!$acc parallel loop gang vector collapse(2)                            &
+!$acc& private(ISLOT,K,KFLIP,LLOW,LMH,LMXL,NUMS,NSP,LPBL_L             &
+!$acc&        ,AKHS_DENS,AKMS_DENS,APEX,DELTAZ,DQDT,DTDT               &
+!$acc&        ,DUDT,DVDT,EXNSFC,PSFC,PTOP,QFC1,QLOW,QOLD               &
+!$acc&        ,RATIOMX,SEAMASK,THNEW,THOLD,TX,THSK_L)
+      DO J=JB0,JB1
       DO I=ITS,ITE
-        AKM(I,K,J)=0.
-      ENDDO
-      ENDDO
-      ENDDO
+        ISLOT=(J-JB0)*IM+(I-ITS)+1
 !
-      DO J=JTS,JTE
-      DO K=KTS,KTE+1
-      DO I=ITS,ITE
-        ZINT(I,K,J)=0.
-      ENDDO
-      ENDDO
-      ENDDO
-!
-      DO J=JTS,JTE
-      DO I=ITS,ITE
-        ZINT(I,KTE+1,J)=HT(I,J)     ! Z at bottom of lowest sigma layer
-!
-!!!!!!!!!
-!!!!!! UNCOMMENT THESE LINES IF USING ETA COORDINATES
-!!!!!!!!!
-!!!!!!  ZINT(I,KTE+1,J)=1.E-4       ! Z of bottom of lowest eta layer
-!!!!!!  ZHK(KTE+1)=1.E-4            ! Z of bottom of lowest eta layer
-!
-      ENDDO
-      ENDDO
-!
-      DO J=JTS,JTE
-      DO K=KTE,KTS,-1
-        KFLIP=KTE+1-K
-        DO I=ITS,ITE
-          ZINT(I,K,J)=ZINT(I,K+1,J)+DZ(I,KFLIP,J)
-          APEX=1./EXNER(I,K,J)
-          APE(I,K,J)=APEX
-          TX=T(I,K,J)
-          CWM(I,K,J)=QCW(I,K,J)                          !BSF
-          IF (flQI) CWM(I,K,J)=CWM(I,K,J)+QCI(I,K,J)     !BSF
-!BSF          IF (flQS) CWM(I,K,J)=CWM(I,K,J)+QCS(I,K,J)
-!BSF          IF (flQR) CWM(I,K,J)=CWM(I,K,J)+QCR(I,K,J)
-!BSF          IF (flQG) CWM(I,K,J)=CWM(I,K,J)+QCG(I,K,J)
-          THE(I,K,J)=(CWM(I,K,J)*(-ELOCP/TX)+1.)*TH(I,K,J)
+        DO K=KTS,KTE-1
+          MYJP_AKM(ISLOT,K)=0.
         ENDDO
-      ENDDO
-      ENDDO
 !
-      EL_MYJ(its:ite,:,jts:jte) = 0.
+        DO K=KTS,KTE+1
+          MYJP_ZINT(ISLOT,K)=0.
+        ENDDO
+!
+        MYJP_ZINT(ISLOT,KTE+1)=HT(I,J)     ! Z at bottom of lowest sigma layer
+!
+        DO K=KTE,KTS,-1
+          KFLIP=KTE+1-K
+          MYJP_ZINT(ISLOT,K)=MYJP_ZINT(ISLOT,K+1)+DZ(I,KFLIP,J)
+          APEX=1./EXNER(I,K,J)
+          MYJP_APE(ISLOT,K)=APEX
+          TX=T(I,K,J)
+          MYJP_CWM(ISLOT,K)=QCW(I,K,J)                          !BSF
+          IF (flQI) MYJP_CWM(ISLOT,K)=MYJP_CWM(ISLOT,K)+QCI(I,K,J)     !BSF
+          MYJP_THE(ISLOT,K)=(MYJP_CWM(ISLOT,K)*(-ELOCP/TX)+1.)*TH(I,K,J)
+        ENDDO
+!
+        DO K=KMS,KME
+          EL_MYJ(I,K,J)=0.
+        ENDDO
 !
 !----------------------------------------------------------------------
-      setup_integration:  DO J=JTS,JTE
+!***  setup_integration (column I,J)
 !----------------------------------------------------------------------
-!
-        DO I=ITS,ITE
 !
 !***  LOWEST LAYER ABOVE GROUND MUST BE FLIPPED
 !
@@ -363,45 +525,35 @@
 !
           DO K=KTE,KTS,-1
             KFLIP=KTE+1-K
-            TK(K)=T(I,KFLIP,J)
-            THEK(K)=THE(I,KFLIP,J)
+            MYJP_TK(ISLOT,K)=T(I,KFLIP,J)
+            MYJP_THEK(ISLOT,K)=MYJP_THE(ISLOT,KFLIP)
             RATIOMX=QV(I,KFLIP,J)
-            QK(K)=RATIOMX/(1.+RATIOMX)
-            CWMK(K)=CWM(I,KFLIP,J)
-            PK(K)=PMID(I,KFLIP,J)
-            UK(K)=U(I,KFLIP,J)
-            VK(K)=V(I,KFLIP,J)
+            MYJP_QK(ISLOT,K)=RATIOMX/(1.+RATIOMX)
+            MYJP_CWMK(ISLOT,K)=MYJP_CWM(ISLOT,KFLIP)
+            MYJP_UK(ISLOT,K)=U(I,KFLIP,J)
+            MYJP_VK(ISLOT,K)=V(I,KFLIP,J)
 !
 !***  TKE=0.5*(q**2) ==> q**2=2.*TKE
 !
-            Q2K(K)=2.*TKE_MYJ(I,KFLIP,J)
+            MYJP_Q2K(ISLOT,K)=2.*TKE_MYJ(I,KFLIP,J)
 !
 !***  COMPUTE THE HEIGHTS OF THE LAYER INTERFACES
 !
-            ZHK(K)=ZINT(I,K,J)
+            MYJP_ZHK(ISLOT,K)=MYJP_ZINT(ISLOT,K)
 !
           ENDDO
-          ZHK(KTE+1)=HT(I,J)          ! Z at bottom of lowest sigma layer
-!
-!***  Begin debugging
-!         IF(I==IMD.AND.J==JMD)THEN
-!           PRINT_DIAG=1
-!         ELSE
-!           PRINT_DIAG=0
-!         ENDIF
-!         IF(I==227.AND.J==363)PRINT_DIAG=2
-!***  End debugging
+          MYJP_ZHK(ISLOT,KTE+1)=HT(I,J)          ! Z at bottom of lowest sigma layer
 !
 !----------------------------------------------------------------------
 !***
 !***  FIND THE MIXING LENGTH
 !***
-          CALL MIXLEN(LMH,UK,VK,TK,THEK,QK,CWMK                        &
-     &               ,Q2K,ZHK,GM,GH,EL                                 &
-     &               ,PBLH(I,J),LPBL(I,J),LMXL,CT(I,J),MIXHT(I,J)      &    !PLee (3/07)
+          CALL MIXLEN(LMH,MYJP_UK,MYJP_VK,MYJP_TK,MYJP_THEK,MYJP_QK,MYJP_CWMK &
+     &               ,MYJP_Q2K,MYJP_ZHK,MYJP_GM,MYJP_GH,MYJP_EL         &
+     &               ,PBLH(I,J),LPBL_L,LMXL,CT(I,J),MIXHT(I,J)         &    !PLee (3/07)
      &               ,IDS,IDE,JDS,JDE,KDS,KDE                          &
      &               ,IMS,IME,JMS,JME,KMS,KME                          &
-     &               ,ITS,ITE,JTS,JTE,KTS,KTE)
+     &               ,ITS,ITE,JTS,JTE,KTS,KTE,NSLOT_A,ISLOT)
 !
 !----------------------------------------------------------------------
 !***
@@ -409,38 +561,39 @@
 !***  THE TURBULENT KINETIC ENERGY
 !***
 !
-          CALL PRODQ2(LMH,DTTURBL,USTAR(I,J),GM,GH,EL,Q2K              &
+          CALL PRODQ2(LMH,DTTURBL,USTAR(I,J),MYJP_GM,MYJP_GH,MYJP_EL,MYJP_Q2K &
      &               ,IDS,IDE,JDS,JDE,KDS,KDE                          &
      &               ,IMS,IME,JMS,JME,KMS,KME                          &
-     &               ,ITS,ITE,JTS,JTE,KTS,KTE)
+     &               ,ITS,ITE,JTS,JTE,KTS,KTE,NSLOT_A,ISLOT)
 !
 !----------------------------------------------------------------------
 !*** THE MODEL LAYER (COUNTING UPWARD) CONTAINING THE TOP OF THE PBL
 !----------------------------------------------------------------------
 !
-          KPBL(I,J)=KTE-LPBL(I,J)+1
+          KPBL(I,J)=KTE-LPBL_L+1
 !
 !----------------------------------------------------------------------
 !***
 !***  FIND THE EXCHANGE COEFFICIENTS IN THE FREE ATMOSPHERE
 !***
-          CALL DIFCOF(LMH,LMXL,GM,GH,EL,TK,Q2K,ZHK,AKMK,AKHK      &
+          CALL DIFCOF(LMH,LMXL,MYJP_GM,MYJP_GH,MYJP_EL,MYJP_TK,MYJP_Q2K,MYJP_ZHK &
+     &               ,MYJP_AKMK,MYJP_AKHK                              &
      &               ,IDS,IDE,JDS,JDE,KDS,KDE                          &
      &               ,IMS,IME,JMS,JME,KMS,KME                          &
-     &               ,ITS,ITE,JTS,JTE,KTS,KTE,PRINT_DIAG)   ! debug
+     &               ,ITS,ITE,JTS,JTE,KTS,KTE,PRINT_DIAG,NSLOT_A,ISLOT)   ! debug
 !
-!***  COUNTING DOWNWARD FROM THE TOP, THE EXCHANGE COEFFICIENTS AKH 
-!***  ARE DEFINED ON THE BOTTOMS OF THE LAYERS KTS TO KTE-1.  
+!***  COUNTING DOWNWARD FROM THE TOP, THE EXCHANGE COEFFICIENTS AKH
+!***  ARE DEFINED ON THE BOTTOMS OF THE LAYERS KTS TO KTE-1.
 !***  COUNTING UPWARD FROM THE BOTTOM, THOSE SAME COEFFICIENTS AS
 !***  EXCH_H ARE DEFINED ON THE BOTTOMS OF THE LAYERS KTS TO KTE-1
 !***  THUS EXCH_H INDICES INCREASE UPWARD WITH K=KTS AT THE GROUND.
 !
           DO K=KTS,KTE-1
             KFLIP=KTE-K
-            AKH(I,K,J)=AKHK(K)
-            AKM(I,K,J)=AKMK(K)
-            DELTAZ=0.5*(ZHK(KFLIP)-ZHK(KFLIP+2))
-            EXCH_H(I,K,J)=AKHK(KFLIP)*DELTAZ
+            MYJP_AKH(ISLOT,K)=MYJP_AKHK(ISLOT,K)
+            MYJP_AKM(ISLOT,K)=MYJP_AKMK(ISLOT,K)
+            DELTAZ=0.5*(MYJP_ZHK(ISLOT,KFLIP)-MYJP_ZHK(ISLOT,KFLIP+2))
+            EXCH_H(I,K,J)=MYJP_AKHK(ISLOT,KFLIP)*DELTAZ
           ENDDO
 !
 !----------------------------------------------------------------------
@@ -449,42 +602,30 @@
 !***  TURBULENT KINETIC ENERGY
 !***
 !
-          CALL VDIFQ(LMH,DTDIF,Q2K,EL,ZHK                              &
+          CALL VDIFQ(LMH,DTDIF,MYJP_Q2K,MYJP_EL,MYJP_ZHK                &
      &              ,IDS,IDE,JDS,JDE,KDS,KDE                           &
      &              ,IMS,IME,JMS,JME,KMS,KME                           &
-     &              ,ITS,ITE,JTS,JTE,KTS,KTE)
+     &              ,ITS,ITE,JTS,JTE,KTS,KTE,NSLOT_A,ISLOT)
 !
 !***  SAVE THE NEW TKE AND MIXING LENGTH.
 !
           DO K=KTS,KTE
             KFLIP=KTE+1-K
-            Q2K(KFLIP)=AMAX1(Q2K(KFLIP),EPSQ2)
-            TKE_MYJ(I,K,J)=0.5*Q2K(KFLIP)
-            IF(KFLIP<KTE)EL_MYJ(I,K,J)=EL(KFLIP)   ! EL IS NOT DEFINED AT KTE (ground surface)
+            MYJP_Q2K(ISLOT,KFLIP)=AMAX1(MYJP_Q2K(ISLOT,KFLIP),EPSQ2)
+            TKE_MYJ(I,K,J)=0.5*MYJP_Q2K(ISLOT,KFLIP)
+            IF(KFLIP<KTE)EL_MYJ(I,K,J)=MYJP_EL(ISLOT,KFLIP)   ! EL IS NOT DEFINED AT KTE (ground surface)
           ENDDO
 !
-        ENDDO
-!
 !----------------------------------------------------------------------
-      ENDDO setup_integration
-!----------------------------------------------------------------------
-!
 !***  CONVERT SURFACE SENSIBLE TEMPERATURE TO POTENTIAL TEMPERATURE.
+!----------------------------------------------------------------------
 !
-      DO J=JTS,JTE
-      DO I=ITS,ITE
         PSFC=PINT(I,LOWLYR(I,J),J)
-        THSK(I,J)=TSK(I,J)*(1.E5/PSFC)**CAPA
-      ENDDO
-      ENDDO
+        THSK_L=TSK(I,J)*(1.E5/PSFC)**CAPA
 !
 !----------------------------------------------------------------------
-!
+!***  main_integration, first I loop (column I,J)
 !----------------------------------------------------------------------
-      main_integration:  DO J=JTS,JTE
-!----------------------------------------------------------------------
-!
-        DO I=ITS,ITE
 !
 !***  FILL 1-D VERTICAL ARRAYS
 !***  AND FLIP DIRECTION SINCE MYJ SCHEME
@@ -492,40 +633,25 @@
 !
           DO K=KTE,KTS,-1
             KFLIP=KTE+1-K
-            THEK(K)=THE(I,KFLIP,J)
+            MYJP_THEK(ISLOT,K)=MYJP_THE(ISLOT,KFLIP)
             RATIOMX=QV(I,KFLIP,J)
-            QK(K)=RATIOMX/(1.+RATIOMX)
-            CWMK(K)=CWM(I,KFLIP,J)
-            QCWK(K)=QCW(I,KFLIP,J)
+            MYJP_QK(ISLOT,K)=RATIOMX/(1.+RATIOMX)
+            MYJP_CWMK(ISLOT,K)=MYJP_CWM(ISLOT,KFLIP)
+            MYJP_QCWK(ISLOT,K)=QCW(I,KFLIP,J)
 !BSF  Begin:
-            SPECIES(1,K)=THEK(K)
-            SPECIES(2,K)=QK(K)
-            SPECIES(3,K)=QCWK(K)
+            MYJP_SPECIES(ISLOT,1,K)=MYJP_THEK(ISLOT,K)
+            MYJP_SPECIES(ISLOT,2,K)=MYJP_QK(ISLOT,K)
+            MYJP_SPECIES(ISLOT,3,K)=MYJP_QCWK(ISLOT,K)
             NSP=3
             IF (flQI) THEN
               NSP=NSP+1
-              QCIK(K)=QCI(I,KFLIP,J)
-              SPECIES(NSP,K)=QCIK(K)
+              MYJP_QCIK(ISLOT,K)=QCI(I,KFLIP,J)
+              MYJP_SPECIES(ISLOT,NSP,K)=MYJP_QCIK(ISLOT,K)
             ENDIF
-!BSF            IF (flQS) THEN
-!BSF              NSP=NSP+1
-!BSF              QCSK(K)=QCS(I,KFLIP,J)
-!BSF              SPECIES(NSP,K)=QCSK(K)
-!BSF            ENDIF
-!BSF            IF (flQR) THEN
-!BSF              NSP=NSP+1
-!BSF              QCRK(K)=QCR(I,KFLIP,J)
-!BSF              SPECIES(NSP,K)=QCRK(K)
-!BSF            ENDIF
-!BSF            IF (flQG) THEN
-!BSF              NSP=NSP+1
-!BSF              QCGK(K)=QCG(I,KFLIP,J)
-!BSF              SPECIES(NSP,K)=QCGK(K)
-!BSF            ENDIF
 !BSF  End:
-            ZHK(K)=ZINT(I,K,J)
-            RHOK(K,I)=PMID(I,KFLIP,J)/(R_D*T(I,KFLIP,J)*               &
-     &                                (1.+P608*QK(K)-CWMK(K)))
+            MYJP_ZHK(ISLOT,K)=MYJP_ZINT(ISLOT,K)
+            MYJP_RHOK(ISLOT,K)=PMID(I,KFLIP,J)/(R_D*T(I,KFLIP,J)*      &
+     &                                (1.+P608*MYJP_QK(ISLOT,K)-MYJP_CWMK(ISLOT,K)))
           ENDDO
 !
 !***  COUNTING DOWNWARD FROM THE TOP, THE EXCHANGE COEFFICIENTS AKH
@@ -533,16 +659,16 @@
 !***  ARE ALSO MULTIPLIED BY THE DENSITY AT THE BOTTOM INTERFACE LEVEL.
 !
           DO K=KTS,KTE-1
-            AKHK(K)=AKH(I,K,J)*0.5*(RHOK(K,I)+RHOK(K+1,I))
+            MYJP_AKHK(ISLOT,K)=MYJP_AKH(ISLOT,K)*0.5*(MYJP_RHOK(ISLOT,K)+MYJP_RHOK(ISLOT,K+1))
           ENDDO
 !
-          ZHK(KTE+1)=ZINT(I,KTE+1,J)
+          MYJP_ZHK(ISLOT,KTE+1)=MYJP_ZINT(ISLOT,KTE+1)
 !
           SEAMASK=XLAND(I,J)-1.
-          THZ0(I,J)=(1.-SEAMASK)*THSK(I,J)+SEAMASK*THZ0(I,J)
+          THZ0(I,J)=(1.-SEAMASK)*THSK_L+SEAMASK*THZ0(I,J)
 !
           LLOW=LOWLYR(I,J)
-          AKHS_DENS=AKHS(I,J)*RHOK(KTE+1-LLOW,I)
+          AKHS_DENS=AKHS(I,J)*MYJP_RHOK(ISLOT,KTE+1-LLOW)
 !
           IF(SEAMASK<0.5)THEN
             QFC1=XLV*CHKLOWQ(I,J)*AKHS_DENS
@@ -552,7 +678,7 @@
             ENDIF
 !
             IF(QFC1>0.)THEN
-              QLOW=QK(KTE+1-LLOW)
+              QLOW=MYJP_QK(ISLOT,KTE+1-LLOW)
               QSFC(I,J)=QLOW+ELFLX(I,J)/QFC1
             ENDIF
 !
@@ -560,27 +686,27 @@
             PSFC=PINT(I,LOWLYR(I,J),J)
             EXNSFC=(1.E5/PSFC)**CAPA
             QSFC(I,J)=PQ0SEA/PSFC                                      &
-     &         *EXP(A2*(THSK(I,J)-A3*EXNSFC)/(THSK(I,J)-A4*EXNSFC))
+     &         *EXP(A2*(THSK_L-A3*EXNSFC)/(THSK_L-A4*EXNSFC))
           ENDIF
 !
           QZ0 (I,J)=(1.-SEAMASK)*QSFC(I,J)+SEAMASK*QZ0 (I,J)
 !
 ! BSF: Begin
-          SZ0(1)=THZ0(I,J)
-          SZ0(2)=QZ0 (I,J)
+          MYJP_SZ0(ISLOT,1)=THZ0(I,J)
+          MYJP_SZ0(ISLOT,2)=QZ0 (I,J)
           DO NUMS=3,NSPECE
-            SZ0(NUMS)=0.
+            MYJP_SZ0(ISLOT,NUMS)=0.
           ENDDO
 !
-          CLOW(1)=1.
-          CLOW(2)=CHKLOWQ(I,J)
+          MYJP_CLOW(ISLOT,1)=1.
+          MYJP_CLOW(ISLOT,2)=CHKLOWQ(I,J)
           DO NUMS=3,NSPECE
-            CLOW(NUMS)=0.
+            MYJP_CLOW(ISLOT,NUMS)=0.
           ENDDO
 !
-          CTS(1)=CT(I,J)
+          MYJP_CTS(ISLOT,1)=CT(I,J)
           DO NUMS=2,NSPECE
-            CTS(NUMS)=0.
+            MYJP_CTS(ISLOT,NUMS)=0.
           ENDDO
 ! BSF: End
 !
@@ -593,145 +719,69 @@
 !***  TEMPERATURE AND WATER VAPOR
 !----------------------------------------------------------------------
 !
-          CALL VDIFH(DTDIF,LMH,NSPECS,NSPECE,LPBL(I,J),SZ0             &  !BSF
-     &              ,AKHS_DENS,CLOW,CTS                                &  !BSF
-     &              ,SPECIES,NSPEC,AKHK,ZHK,RHOK(KTS,I)                &  !BSF
+          CALL VDIFH(DTDIF,LMH,NSPECS,NSPECE,LPBL_L,MYJP_SZ0            &  !BSF
+     &              ,AKHS_DENS,MYJP_CLOW,MYJP_CTS                      &  !BSF
+     &              ,MYJP_SPECIES,NSPEC,MYJP_AKHK,MYJP_ZHK,MYJP_RHOK   &  !BSF
      &              ,IDS,IDE,JDS,JDE,KDS,KDE                           &
      &              ,IMS,IME,JMS,JME,KMS,KME                           &
-     &              ,ITS,ITE,JTS,JTE,KTS,KTE,I,J)
+     &              ,ITS,ITE,JTS,JTE,KTS,KTE,I,J,NSLOT_A,ISLOT)
 !----------------------------------------------------------------------
 !***
 !***  COMPUTE PRIMARY VARIABLE TENDENCIES
 !***
 !BSF Begin:
           DO K=KTS,KTE
-            THEK(K)=SPECIES(1,K)
-            QK  (K)=SPECIES(2,K)
-            QCWK(K)=SPECIES(3,K)
-            CWMK(K)=QCWK(K)
+            MYJP_THEK(ISLOT,K)=MYJP_SPECIES(ISLOT,1,K)
+            MYJP_QK  (ISLOT,K)=MYJP_SPECIES(ISLOT,2,K)
+            MYJP_QCWK(ISLOT,K)=MYJP_SPECIES(ISLOT,3,K)
+            MYJP_CWMK(ISLOT,K)=MYJP_QCWK(ISLOT,K)
             NSP=3
             IF (flQI) THEN
               NSP=NSP+1
-              QCIK(K)=SPECIES(NSP,K)
-              CWMK(K)=CWMK(K)+QCIK(K)
+              MYJP_QCIK(ISLOT,K)=MYJP_SPECIES(ISLOT,NSP,K)
+              MYJP_CWMK(ISLOT,K)=MYJP_CWMK(ISLOT,K)+MYJP_QCIK(ISLOT,K)
             ENDIF
-!BSF            IF (flQS) THEN
-!BSF              NSP=NSP+1
-!BSF              QCSK(K)=SPECIES(NSP,K)
-!BSF              CWMK(K)=CWMK(K)+QCSK(K)
-!BSF            ENDIF
-!BSF            IF (flQR) THEN
-!BSF              NSP=NSP+1
-!BSF              QCRK(K)=SPECIES(NSP,K)
-!BSF              CWMK(K)=CWMK(K)+QCRK(K)
-!BSF            ENDIF
-!BSF            IF (flQG) THEN
-!BSF              NSP=NSP+1
-!BSF              QCGK(K)=SPECIES(NSP,K)
-!BSF              CWMK(K)=CWMK(K)+QCGK(K)
-!BSF            ENDIF
           ENDDO
 !BSF End:
 !
           DO K=KTS,KTE
             KFLIP=KTE+1-K
             THOLD=TH(I,K,J)
-            THNEW=THEK(KFLIP)+CWMK(KFLIP)*ELOCP*APE(I,K,J)
+            THNEW=MYJP_THEK(ISLOT,KFLIP)+MYJP_CWMK(ISLOT,KFLIP)*ELOCP*MYJP_APE(ISLOT,K)
             DTDT=(THNEW-THOLD)*RDTTURBL
             QOLD=QV(I,K,J)/(1.+QV(I,K,J))
-            DQDT=(QK(KFLIP)-QOLD)*RDTTURBL
+            DQDT=(MYJP_QK(ISLOT,KFLIP)-QOLD)*RDTTURBL
             RTHBLTEN(I,K,J)=DTDT
-            RQVBLTEN(I,K,J)=DQDT/(1.-QK(KFLIP))**2
+            RQVBLTEN(I,K,J)=DQDT/(1.-MYJP_QK(ISLOT,KFLIP))**2
 !BSF Begin:
-            RQCBLTEN(I,K,J)=(QCWK(KFLIP)-QCW(I,K,J))*RDTTURBL
-            IF (flQI) RQIBLTEN(I,K,J)=(QCIK(KFLIP)-QCI(I,K,J))*RDTTURBL
-!BSF            IF (flQS) RQSBLTEN(I,K,J)=(QCSK(KFLIP)-QCS(I,K,J))*RDTTURBL
-!BSF            IF (flQR) RQRBLTEN(I,K,J)=(QCRK(KFLIP)-QCR(I,K,J))*RDTTURBL
-!BSF            IF (flQG) RQGBLTEN(I,K,J)=(QCGK(KFLIP)-QCG(I,K,J))*RDTTURBL
+            RQCBLTEN(I,K,J)=(MYJP_QCWK(ISLOT,KFLIP)-QCW(I,K,J))*RDTTURBL
+            IF (flQI) RQIBLTEN(I,K,J)=(MYJP_QCIK(ISLOT,KFLIP)-QCI(I,K,J))*RDTTURBL
 !BSF End:
           ENDDO
 !
-!*** Begin debugging
-!         IF(I==IMD.AND.J==JMD)THEN
-!           PRINT_DIAG=0
-!         ELSE
-!           PRINT_DIAG=0
-!         ENDIF
-!         IF(I==227.AND.J==363)PRINT_DIAG=0
-!*** End debugging
-!
-        PSFC=.01*PINT(I,LOWLYR(I,J),J)
-        ZSL_DIAG=0.5*DZ(I,1,J)
-!
-!*** Begin debugging
-!         IF(PRINT_DIAG==1)THEN
-!
-!           write(6,"(a, 2i5, 2i3, 2f8.2, f6.2, 2f8.2)") &
-!           '{turb4 i,j, Kpbl, Kmxl, Psfc, Zsfc, Zsl, Zpbl, Zmxl = ' &
-!           , i, j, KPBL(i,j), KTE-LMXL+1, PSFC, ZHK(LMH+1), ZSL_diag  &
-!           , PBLH(i,j), ZHK(LMXL)-ZHK(LMH+1)
-!           write(6,"(a, 2f7.2, f7.3, 3e11.4)") &
-!           '{turb4 tsk, thsk, qz0, q**2_0, akhs, exch_0 = ' &
-!           , tsk(i,j)-273.15, thsk(i,j), 1000.*qz0(i,j) &
-!           , 2.*tke_myj(i,1,j), akhs(i,j), akhs(i,j)*ZSL_diag
-!           write(6,"(a)") &
-!           '{turb5 k, Pmid, Pint_1, Tc, TH, DTH, GH, GM, EL, Q**2, Akh, EXCH_h, Dz, Dp'
-!           do k=kts,kte/2
-!             KFLIP=KTE-K   !-- Includes the KFLIP-1 in earlier versions
-!             write(6,"(a,i3, 2f8.2, 2f8.3, 3e12.4, 4e11.4, f7.2, f6.2)") &
-!            '{turb5 ', k, .01*pmid(i,k,j),.01*pint(i,k,j), T(i,k,j)-273.15 &
-!            , th(i,k,j), DTTURBL*rthblten(i,k,j), GH(KFLIP), GM(KFLIP) &
-!            , el_myj(i,KFLIP,j), 2.*tke_myj(i,k+1,j), akh(i,KFLIP,j) &
-!            , exch_h(i,k,j), dz(i,k,j), .01*(pint(i,k,j)-pint(i,k+1,j))
-!           enddo
-!
-!         ELSEIF(PRINT_DIAG==2)THEN
-!
-!           write(6,"(a, 2i5, 2i3, 2f8.2, f6.2, 2f8.2)") &
-!           '}turb4 i,j, Kpbl, Kmxl, Psfc, Zsfc, Zsl, Zpbl, Zmxl = ' &
-!           , i, j, KPBL(i,j), KTE-LMXL+1, PSFC, ZHK(LMH+1), ZSL_diag  &
-!           , PBLH(i,j), ZHK(LMXL)-ZHK(LMH+1)
-!           write(6,"(a, 2f7.2, f7.3, 3e11.4)") &
-!           '}turb4 tsk, thsk, qz0, q**2_0, akhs, exch_0 = ' &
-!           , tsk(i,j)-273.15, thsk(i,j), 1000.*qz0(i,j) &
-!           , 2.*tke_myj(i,1,j), akhs(i,j), akhs(i,j)*ZSL_diag
-!           write(6,"(a)") &
-!           '}turb5 k, Pmid, Pint_1, Tc, TH, DTH, GH, GM, EL, Q**2, Akh, EXCH_h, Dz, Dp'
-!           do k=kts,kte/2
-!             KFLIP=KTE-K   !-- Includes the KFLIP-1 in earlier versions
-!             write(6,"(a,i3, 2f8.2, 2f8.3, 3e12.4, 4e11.4, f7.2, f6.2)") &
-!            '}turb5 ', k, .01*pmid(i,k,j),.01*pint(i,k,j), T(i,k,j)-273.15 &
-!            , th(i,k,j), DTTURBL*rthblten(i,k,j), GH(KFLIP), GM(KFLIP) &
-!            , el_myj(i,KFLIP,j), 2.*tke_myj(i,k+1,j), akh(i,KFLIP,j) &
-!            , exch_h(i,k,j), dz(i,k,j), .01*(pint(i,k,j)-pint(i,k+1,j))
-!           enddo
-!         ENDIF
-!*** End debugging
-!
 !----------------------------------------------------------------------
-        ENDDO
+!***  main_integration, second I loop (column I,J)
 !----------------------------------------------------------------------
-        DO I=ITS,ITE
 !
-!***  FILL 1-D VERTICAL ARRAYS
-!***  AND FLIP DIRECTION SINCE MYJ SCHEME
-!***  COUNTS DOWNWARD FROM THE DOMAIN'S TOP
+!***  COUNTING DOWNWARD FROM THE TOP, THE EXCHANGE COEFFICIENTS AKM
+!***  ARE DEFINED ON THE BOTTOMS OF THE LAYERS KTS TO KTE-1.  THESE COEFFICIENTS
+!***  ARE ALSO MULTIPLIED BY THE DENSITY AT THE BOTTOM INTERFACE LEVEL.
 !
           DO K=KTS,KTE-1
-            AKMK(K)=AKM(I,K,J)
-            AKMK(K)=AKMK(K)*(RHOK(K,I)+RHOK(K+1,I))*0.5
+            MYJP_AKMK(ISLOT,K)=MYJP_AKM(ISLOT,K)
+            MYJP_AKMK(ISLOT,K)=MYJP_AKMK(ISLOT,K)*(MYJP_RHOK(ISLOT,K)+MYJP_RHOK(ISLOT,K+1))*0.5
           ENDDO
 !
           LLOW=LOWLYR(I,J)
-          AKMS_DENS=AKMS(I,J)*RHOK(KTE+1-LLOW,I)
+          AKMS_DENS=AKMS(I,J)*MYJP_RHOK(ISLOT,KTE+1-LLOW)
 !
           DO K=KTE,KTS,-1
             KFLIP=KTE+1-K
-            UK(K)=U(I,KFLIP,J)
-            VK(K)=V(I,KFLIP,J)
-            ZHK(K)=ZINT(I,K,J)
+            MYJP_UK(ISLOT,K)=U(I,KFLIP,J)
+            MYJP_VK(ISLOT,K)=V(I,KFLIP,J)
+            MYJP_ZHK(ISLOT,K)=MYJP_ZINT(ISLOT,K)
           ENDDO
-          ZHK(KTE+1)=ZINT(I,KTE+1,J)
+          MYJP_ZHK(ISLOT,KTE+1)=MYJP_ZINT(ISLOT,KTE+1)
 !
 !----------------------------------------------------------------------
 !***  CARRY OUT THE VERTICAL DIFFUSION OF
@@ -739,10 +789,10 @@
 !----------------------------------------------------------------------
 !
           CALL VDIFV(LMH,DTDIF,UZ0(I,J),VZ0(I,J)                       &
-     &              ,AKMS_DENS,UK,VK,AKMK,ZHK,RHOK(KTS,I)              &
+     &              ,AKMS_DENS,MYJP_UK,MYJP_VK,MYJP_AKMK,MYJP_ZHK,MYJP_RHOK &
      &              ,IDS,IDE,JDS,JDE,KDS,KDE                           &
      &              ,IMS,IME,JMS,JME,KMS,KME                           &
-     &              ,ITS,ITE,JTS,JTE,KTS,KTE,I,J)
+     &              ,ITS,ITE,JTS,JTE,KTS,KTE,I,J,NSLOT_A,ISLOT)
 !
 !----------------------------------------------------------------------
 !***
@@ -750,20 +800,19 @@
 !***
           DO K=KTS,KTE
             KFLIP=KTE+1-K
-            DUDT=(UK(KFLIP)-U(I,K,J))*RDTTURBL
-            DVDT=(VK(KFLIP)-V(I,K,J))*RDTTURBL
+            DUDT=(MYJP_UK(ISLOT,KFLIP)-U(I,K,J))*RDTTURBL
+            DVDT=(MYJP_VK(ISLOT,KFLIP)-V(I,K,J))*RDTTURBL
             RUBLTEN(I,K,J)=DUDT
             RVBLTEN(I,K,J)=DVDT
           ENDDO
 !
-        ENDDO
+      ENDDO
+      ENDDO
+!
+      ENDDO   ! JB0
 !----------------------------------------------------------------------
 !
-      ENDDO main_integration
-!
-!----------------------------------------------------------------------
-!
-      END SUBROUTINE MYJPBL
+      END SUBROUTINE MYJPBL_COLS
 !
 !----------------------------------------------------------------------
 !XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
@@ -779,10 +828,12 @@
      &(LMH,U,V,T,THE,Q,CWM,Q2,Z,GM,GH,EL,PBLH,LPBL,LMXL,CT,MIXHT       &    !PLee(3/07)
      &,IDS,IDE,JDS,JDE,KDS,KDE                                         &
      &,IMS,IME,JMS,JME,KMS,KME                                         &
-     &,ITS,ITE,JTS,JTE,KTS,KTE)
+     &,ITS,ITE,JTS,JTE,KTS,KTE,NSL,ISL)
 !----------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !----------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
@@ -793,13 +844,13 @@
 !
       INTEGER,INTENT(OUT) :: LMXL,LPBL
 !
-      REAL,DIMENSION(KTS:KTE),INTENT(IN) :: CWM,Q,Q2,T,THE,U,V
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(IN) :: CWM,Q,Q2,T,THE,U,V
 !
-      REAL,DIMENSION(KTS:KTE+1),INTENT(IN) :: Z
+      REAL,DIMENSION(NSL,KTS:KTE+1),INTENT(IN) :: Z
 !
       REAL,INTENT(OUT) :: PBLH,MIXHT                                         !PLee (3/07)
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(OUT) :: EL,GH,GM
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(OUT) :: EL,GH,GM
 !
       REAL,INTENT(INOUT) :: CT
 !----------------------------------------------------------------------
@@ -811,9 +862,7 @@
       REAL :: A,ADEN,B,BDEN,AUBR,BUBR,BLMX,EL0,ELOQ2X,GHL,GML           &
      &       ,QOL2ST,QOL2UN,QDZL,RDZ,SQ,SREL,SZQ,TEM,THM,VKRMZ
 !
-      REAL,DIMENSION(KTS:KTE) :: Q1
 !
-      REAL,DIMENSION(KTS:KTE-1) :: DTH,ELM,REL
 !
 !----------------------------------------------------------------------
 !**********************************************************************
@@ -821,7 +870,7 @@
       LPBL=LMH
 !
       DO K=LMH-1,1,-1
-        IF(Q2(K)<=EPSQ2*FH)THEN
+        IF(Q2(ISL,K)<=EPSQ2*FH)THEN
           LPBL=K
           GO TO 110
         ENDIF
@@ -831,20 +880,20 @@
 !
 !--------------THE HEIGHT OF THE PBL------------------------------------
 !
- 110  PBLH=Z(LPBL+1)-Z(LMH+1)
+ 110  PBLH=Z(ISL,LPBL+1)-Z(ISL,LMH+1)
 !
 !-----------------------------------------------------------------------
       DO K=KTS,LMH
-        Q1(K)=0.
+        MYJL_Q1(ISL,K)=0.
       ENDDO
 !
       DO K=1,LMH-1
-        DTH(K)=THE(K)-THE(K+1)
+        MYJL_DTH(ISL,K)=THE(ISL,K)-THE(ISL,K+1)
       ENDDO
 !
       DO K=LMH-2,1,-1
-        IF(DTH(K)>0..AND.DTH(K+1)<=0.)THEN
-          DTH(K)=DTH(K)+CT
+        IF(MYJL_DTH(ISL,K)>0..AND.MYJL_DTH(ISL,K+1)<=0.)THEN
+          MYJL_DTH(ISL,K)=MYJL_DTH(ISL,K)+CT
           EXIT
         ENDIF
       ENDDO
@@ -852,23 +901,23 @@
       CT=0.
 !----------------------------------------------------------------------
       DO K=KTS,LMH-1
-        RDZ=2./(Z(K)-Z(K+2))
-        GML=((U(K)-U(K+1))**2+(V(K)-V(K+1))**2)*RDZ*RDZ
-        GM(K)=MAX(GML,EPSGM)
+        RDZ=2./(Z(ISL,K)-Z(ISL,K+2))
+        GML=((U(ISL,K)-U(ISL,K+1))**2+(V(ISL,K)-V(ISL,K+1))**2)*RDZ*RDZ
+        GM(ISL,K)=MAX(GML,EPSGM)
 !
-        TEM=(T(K)+T(K+1))*0.5
-        THM=(THE(K)+THE(K+1))*0.5
+        TEM=(T(ISL,K)+T(ISL,K+1))*0.5
+        THM=(THE(ISL,K)+THE(ISL,K+1))*0.5
 !
         A=THM*P608
         B=(ELOCP/TEM-1.-P608)*THM
 !
-        GHL=(DTH(K)*((Q(K)+Q(K+1)+CWM(K)+CWM(K+1))*(0.5*P608)+1.)      &
-     &     +(Q(K)-Q(K+1)+CWM(K)-CWM(K+1))*A                            &
-     &     +(CWM(K)-CWM(K+1))*B)*RDZ
+        GHL=(MYJL_DTH(ISL,K)*((Q(ISL,K)+Q(ISL,K+1)+CWM(ISL,K)+CWM(ISL,K+1))*(0.5*P608)+1.)      &
+     &     +(Q(ISL,K)-Q(ISL,K+1)+CWM(ISL,K)-CWM(ISL,K+1))*A                            &
+     &     +(CWM(ISL,K)-CWM(ISL,K+1))*B)*RDZ
 !
         IF(ABS(GHL)<=EPSGH)GHL=EPSGH
 !
-        GH(K)=GHL
+        GH(ISL,K)=GHL
       ENDDO
 !
 !----------------------------------------------------------------------
@@ -878,49 +927,49 @@
       LMXL=LMH
 !
       DO K=KTS,LMH-1
-        GML=GM(K)
-        GHL=GH(K)
+        GML=GM(ISL,K)
+        GHL=GH(ISL,K)
 !
         IF(GHL>=EPSGH)THEN
           IF(GML/GHL<=REQU)THEN
-            ELM(K)=EPSL
+            MYJL_ELM(ISL,K)=EPSL
             LMXL=K
           ELSE
             AUBR=(AUBM*GML+AUBH*GHL)*GHL
             BUBR= BUBM*GML+BUBH*GHL
             QOL2ST=(-0.5*BUBR+SQRT(BUBR*BUBR*0.25-AUBR*CUBR))*RCUBR
             ELOQ2X=1./QOL2ST
-            ELM(K)=MAX(SQRT(ELOQ2X*Q2(K)),EPSL)
+            MYJL_ELM(ISL,K)=MAX(SQRT(ELOQ2X*Q2(ISL,K)),EPSL)
           ENDIF
         ELSE
           ADEN=(ADNM*GML+ADNH*GHL)*GHL
           BDEN= BDNM*GML+BDNH*GHL
           QOL2UN=-0.5*BDEN+SQRT(BDEN*BDEN*0.25-ADEN)
           ELOQ2X=1./(QOL2UN+EPSRU)       ! repsr1/qol2un
-          ELM(K)=MAX(SQRT(ELOQ2X*Q2(K)),EPSL)
+          MYJL_ELM(ISL,K)=MAX(SQRT(ELOQ2X*Q2(ISL,K)),EPSL)
         ENDIF
       ENDDO
 !
-      IF(ELM(LMH-1)==EPSL)LMXL=LMH
+      IF(MYJL_ELM(ISL,LMH-1)==EPSL)LMXL=LMH
 !
 !----------------------------------------------------------------------
 !***  THE HEIGHT OF THE MIXED LAYER
 !----------------------------------------------------------------------
 !
-      BLMX=Z(LMXL)-Z(LMH+1)
+      BLMX=Z(ISL,LMXL)-Z(ISL,LMH+1)
       MIXHT=BLMX              !PLee (3/07)
 !
 !----------------------------------------------------------------------
       DO K=LPBL,LMH
-        Q1(K)=SQRT(Q2(K))
+        MYJL_Q1(ISL,K)=SQRT(Q2(ISL,K))
       ENDDO
 !----------------------------------------------------------------------
       SZQ=0.
       SQ =0.
 !
       DO K=KTS,LMH-1
-        QDZL=(Q1(K)+Q1(K+1))*(Z(K+1)-Z(K+2))
-        SZQ=(Z(K+1)+Z(K+2)-Z(LMH+1)-Z(LMH+1))*QDZL+SZQ
+        QDZL=(MYJL_Q1(ISL,K)+MYJL_Q1(ISL,K+1))*(Z(ISL,K+1)-Z(ISL,K+2))
+        SZQ=(Z(ISL,K+1)+Z(ISL,K+2)-Z(ISL,LMH+1)-Z(ISL,LMH+1))*QDZL+SZQ
         SQ=QDZL+SQ
       ENDDO
 !
@@ -938,8 +987,8 @@
       LPBLM=MAX(LPBL-1,1)
 !
       DO K=KTS,LPBLM
-        EL(K)=MIN((Z(K)-Z(K+2))*ELFC,ELM(K))
-        REL(K)=EL(K)/ELM(K)
+        EL(ISL,K)=MIN((Z(ISL,K)-Z(ISL,K+2))*ELFC,MYJL_ELM(ISL,K))
+        MYJL_REL(ISL,K)=EL(ISL,K)/MYJL_ELM(ISL,K)
       ENDDO
 !
 !----------------------------------------------------------------------
@@ -948,15 +997,15 @@
 !
       IF(LPBL<LMH)THEN
         DO K=LPBL,LMH-1
-          VKRMZ=(Z(K+1)-Z(LMH+1))*VKARMAN
-          EL(K)=MIN(VKRMZ/(VKRMZ/EL0+1.),ELM(K))
-          REL(K)=EL(K)/ELM(K)
+          VKRMZ=(Z(ISL,K+1)-Z(ISL,LMH+1))*VKARMAN
+          EL(ISL,K)=MIN(VKRMZ/(VKRMZ/EL0+1.),MYJL_ELM(ISL,K))
+          MYJL_REL(ISL,K)=EL(ISL,K)/MYJL_ELM(ISL,K)
         ENDDO
       ENDIF
 !
       DO K=LPBL+1,LMH-2
-        SREL=MIN(((REL(K-1)+REL(K+1))*0.5+REL(K))*0.5,REL(K))
-        EL(K)=MAX(SREL*ELM(K),EPSL)
+        SREL=MIN(((MYJL_REL(ISL,K-1)+MYJL_REL(ISL,K+1))*0.5+MYJL_REL(ISL,K))*0.5,MYJL_REL(ISL,K))
+        EL(ISL,K)=MAX(SREL*MYJL_ELM(ISL,K),EPSL)
       ENDDO
 !
 !----------------------------------------------------------------------
@@ -975,10 +1024,12 @@
      &(LMH,DTTURBL,USTAR,GM,GH,EL,Q2                                   &
      &,IDS,IDE,JDS,JDE,KDS,KDE                                         &
      &,IMS,IME,JMS,JME,KMS,KME                                         &
-     &,ITS,ITE,JTS,JTE,KTS,KTE)
+     &,ITS,ITE,JTS,JTE,KTS,KTE,NSL,ISL)
 !----------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !----------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
@@ -989,10 +1040,10 @@
 !
       REAL,INTENT(IN) :: DTTURBL,USTAR
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(IN) :: GH,GM
-      REAL,DIMENSION(KTS:KTE-1),INTENT(INOUT) :: EL
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(IN) :: GH,GM
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(INOUT) :: EL
 !
-      REAL,DIMENSION(KTS:KTE),INTENT(INOUT) :: Q2
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(INOUT) :: Q2
 !----------------------------------------------------------------------
 !***
 !***  LOCAL VARIABLES
@@ -1009,8 +1060,8 @@
 !----------------------------------------------------------------------
 !
       main_integration: DO K=1,LMH-1
-        GML=GM(K)
-        GHL=GH(K)
+        GML=GM(ISL,K)
+        GHL=GH(ISL,K)
 !
 !----------------------------------------------------------------------
 !***  COEFFICIENTS OF THE EQUILIBRIUM EQUATION
@@ -1037,8 +1088,8 @@
 !***  NO TURBULENCE
 !----------------------------------------------------------------------
 !
-          Q2(K)=EPSQ2
-          EL(K)=EPSL
+          Q2(ISL,K)=EPSQ2
+          EL(ISL,K)=EPSL
 !----------------------------------------------------------------------
 !
         ELSE
@@ -1073,7 +1124,7 @@
 !***  INITIAL VALUE OF L/Q
 !----------------------------------------------------------------------
 !
-          DLOQ1=EL(K)/SQRT(Q2(K))
+          DLOQ1=EL(ISL,K)/SQRT(Q2(ISL,K))
 !
 !----------------------------------------------------------------------
 !***  FIRST ITERATION FOR L/Q, RHS=0
@@ -1136,14 +1187,14 @@
           ELOQN=ELOQ13
 !
           IF(ELOQN>EPS1)THEN
-            Q2(K)=EL(K)*EL(K)/(ELOQN*ELOQN)
-            Q2(K)=AMAX1(Q2(K),EPSQ2)
-            IF(Q2(K)==EPSQ2)THEN
-              EL(K)=EPSL
+            Q2(ISL,K)=EL(ISL,K)*EL(ISL,K)/(ELOQN*ELOQN)
+            Q2(ISL,K)=AMAX1(Q2(ISL,K),EPSQ2)
+            IF(Q2(ISL,K)==EPSQ2)THEN
+              EL(ISL,K)=EPSL
             ENDIF
           ELSE
-            Q2(K)=EPSQ2
-            EL(K)=EPSL
+            Q2(ISL,K)=EPSQ2
+            EL(ISL,K)=EPSL
           ENDIF
 !
 !----------------------------------------------------------------------
@@ -1161,7 +1212,7 @@
 !***  LOWER BOUNDARY CONDITION FOR Q2
 !----------------------------------------------------------------------
 !
-      Q2(LMH)=AMAX1(B1**(2./3.)*USTAR*USTAR,EPSQ2)
+      Q2(ISL,LMH)=AMAX1(B1**(2./3.)*USTAR*USTAR,EPSQ2)
 !----------------------------------------------------------------------
 !
       END SUBROUTINE PRODQ2
@@ -1178,10 +1229,12 @@
      &(LMH,LMXL,GM,GH,EL,T,Q2,Z,AKM,AKH                                &
      &,IDS,IDE,JDS,JDE,KDS,KDE                                         &
      &,IMS,IME,JMS,JME,KMS,KME                                         &
-     &,ITS,ITE,JTS,JTE,KTS,KTE,PRINT_DIAG)   ! debug
+     &,ITS,ITE,JTS,JTE,KTS,KTE,PRINT_DIAG,NSL,ISL)   ! debug
 !----------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !----------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
@@ -1190,11 +1243,11 @@
 !
       INTEGER,INTENT(IN) :: LMH,LMXL
 !
-      REAL,DIMENSION(KTS:KTE),INTENT(IN) :: Q2,T
-      REAL,DIMENSION(KTS:KTE-1),INTENT(IN) :: EL,GH,GM
-      REAL,DIMENSION(KTS:KTE+1),INTENT(IN) :: Z
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(IN) :: Q2,T
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(IN) :: EL,GH,GM
+      REAL,DIMENSION(NSL,KTS:KTE+1),INTENT(IN) :: Z
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(OUT) :: AKH,AKM
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(OUT) :: AKH,AKM
 !----------------------------------------------------------------------
 !***
 !***  LOCAL VARIABLES
@@ -1214,13 +1267,13 @@
 !----------------------------------------------------------------------
 !
       DO K=1,LMH-1
-        ELL=EL(K)
+        ELL=EL(ISL,K)
 !
-        ELOQ2=ELL*ELL/Q2(K)
+        ELOQ2=ELL*ELL/Q2(ISL,K)
         ELOQ4=ELOQ2*ELOQ2
 !
-        GML=GM(K)
-        GHL=GH(K)
+        GML=GM(ISL,K)
+        GHL=GH(ISL,K)
 !
 !----------------------------------------------------------------------
 !***  COEFFICIENTS OF THE TERMS IN THE DENOMINATOR
@@ -1259,11 +1312,11 @@
 !***  DIFFUSION COEFFICIENTS
 !----------------------------------------------------------------------
 !
-        RDZ=2./(Z(K)-Z(K+2))
-        Q1L=SQRT(Q2(K))
+        RDZ=2./(Z(ISL,K)-Z(ISL,K+2))
+        Q1L=SQRT(Q2(ISL,K))
         ELQDZ=ELL*Q1L*RDZ
-        AKM(K)=ELQDZ*ESM
-        AKH(K)=ELQDZ*ESH
+        AKM(ISL,K)=ELQDZ*ESM
+        AKH(ISL,K)=ELQDZ*ESH
 !----------------------------------------------------------------------
       ENDDO
 !----------------------------------------------------------------------
@@ -1336,10 +1389,12 @@
      &(LMH,DTDIF,Q2,EL,Z                                               &
      &,IDS,IDE,JDS,JDE,KDS,KDE                                         &
      &,IMS,IME,JMS,JME,KMS,KME                                         &
-     &,ITS,ITE,JTS,JTE,KTS,KTE)
+     &,ITS,ITE,JTS,JTE,KTS,KTE,NSL,ISL)
 !----------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !----------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
@@ -1350,10 +1405,10 @@
 !
       REAL,INTENT(IN) :: DTDIF
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(IN) :: EL
-      REAL,DIMENSION(KTS:KTE+1),INTENT(IN) :: Z
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(IN) :: EL
+      REAL,DIMENSION(NSL,KTS:KTE+1),INTENT(IN) :: Z
 !
-      REAL,DIMENSION(KTS:KTE),INTENT(INOUT) :: Q2
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(INOUT) :: Q2
 !----------------------------------------------------------------------
 !***
 !***  LOCAL VARIABLES
@@ -1363,7 +1418,6 @@
       REAL :: ADEN,AKQS,BDEN,BESH,BESM,CDEN,CF,DTOZS,ELL,ELOQ2,ELOQ4   &
      &       ,ELQDZ,ESH,ESM,ESQHF,GHL,GML,Q1L,RDEN,RDZ
 !
-      REAL,DIMENSION(KTS:KTE-2) :: AKQ,CM,CR,DTOZ,RSQ2
 !----------------------------------------------------------------------
 !**********************************************************************
 !----------------------------------------------------------------------
@@ -1374,32 +1428,32 @@
       ESQHF=0.5*ESQ
 !
       DO K=KTS,LMH-2
-        DTOZ(K)=(DTDIF+DTDIF)/(Z(K)-Z(K+2))
-        AKQ(K)=SQRT((Q2(K)+Q2(K+1))*0.5)*(EL(K)+EL(K+1))*ESQHF         &
-     &        /(Z(K+1)-Z(K+2))
-        CR(K)=-DTOZ(K)*AKQ(K)
+        MYJQ_DTOZ(ISL,K)=(DTDIF+DTDIF)/(Z(ISL,K)-Z(ISL,K+2))
+        MYJQ_AKQ(ISL,K)=SQRT((Q2(ISL,K)+Q2(ISL,K+1))*0.5)*(EL(ISL,K)+EL(ISL,K+1))*ESQHF         &
+     &        /(Z(ISL,K+1)-Z(ISL,K+2))
+        MYJQ_CR(ISL,K)=-MYJQ_DTOZ(ISL,K)*MYJQ_AKQ(ISL,K)
       ENDDO
 !
-      CM(1)=DTOZ(1)*AKQ(1)+1.
-      RSQ2(1)=Q2(1)
+      MYJQ_CM(ISL,1)=MYJQ_DTOZ(ISL,1)*MYJQ_AKQ(ISL,1)+1.
+      MYJQ_RSQ2(ISL,1)=Q2(ISL,1)
 !
       DO K=KTS+1,LMH-2
-        CF=-DTOZ(K)*AKQ(K-1)/CM(K-1)
-        CM(K)=-CR(K-1)*CF+(AKQ(K-1)+AKQ(K))*DTOZ(K)+1.
-        RSQ2(K)=-RSQ2(K-1)*CF+Q2(K)
+        CF=-MYJQ_DTOZ(ISL,K)*MYJQ_AKQ(ISL,K-1)/MYJQ_CM(ISL,K-1)
+        MYJQ_CM(ISL,K)=-MYJQ_CR(ISL,K-1)*CF+(MYJQ_AKQ(ISL,K-1)+MYJQ_AKQ(ISL,K))*MYJQ_DTOZ(ISL,K)+1.
+        MYJQ_RSQ2(ISL,K)=-MYJQ_RSQ2(ISL,K-1)*CF+Q2(ISL,K)
       ENDDO
 !
-      DTOZS=(DTDIF+DTDIF)/(Z(LMH-1)-Z(LMH+1))
-      AKQS=SQRT((Q2(LMH-1)+Q2(LMH))*0.5)*(EL(LMH-1)+ELZ0)*ESQHF        &
-     &    /(Z(LMH)-Z(LMH+1))
+      DTOZS=(DTDIF+DTDIF)/(Z(ISL,LMH-1)-Z(ISL,LMH+1))
+      AKQS=SQRT((Q2(ISL,LMH-1)+Q2(ISL,LMH))*0.5)*(EL(ISL,LMH-1)+ELZ0)*ESQHF        &
+     &    /(Z(ISL,LMH)-Z(ISL,LMH+1))
 !
-      CF=-DTOZS*AKQ(LMH-2)/CM(LMH-2)
+      CF=-DTOZS*MYJQ_AKQ(ISL,LMH-2)/MYJQ_CM(ISL,LMH-2)
 !
-      Q2(LMH-1)=(DTOZS*AKQS*Q2(LMH)-RSQ2(LMH-2)*CF+Q2(LMH-1))          &
-     &        /((AKQ(LMH-2)+AKQS)*DTOZS-CR(LMH-2)*CF+1.)
+      Q2(ISL,LMH-1)=(DTOZS*AKQS*Q2(ISL,LMH)-MYJQ_RSQ2(ISL,LMH-2)*CF+Q2(ISL,LMH-1))          &
+     &        /((MYJQ_AKQ(ISL,LMH-2)+AKQS)*DTOZS-MYJQ_CR(ISL,LMH-2)*CF+1.)
 !
       DO K=LMH-2,KTS,-1
-        Q2(K)=(-CR(K)*Q2(K+1)+RSQ2(K))/CM(K)
+        Q2(ISL,K)=(-MYJQ_CR(ISL,K)*Q2(ISL,K+1)+MYJQ_RSQ2(ISL,K))/MYJQ_CM(ISL,K)
       ENDDO
 !----------------------------------------------------------------------
 !
@@ -1413,7 +1467,7 @@
      &                ,SPECIES,NSPEC,RKH,ZHK,RHO                      &
      &                ,IDS,IDE,JDS,JDE,KDS,KDE                        &
      &                ,IMS,IME,JMS,JME,KMS,KME                        &
-     &                ,ITS,ITE,JTS,JTE,KTS,KTE,I,J)
+     &                ,ITS,ITE,JTS,JTE,KTS,KTE,I,J,NSL,ISL)
 !     ***************************************************************
 !     *                                                             *
 !     *         VERTICAL DIFFUSION OF MASS VARIABLES                *
@@ -1424,7 +1478,9 @@
 !     ***************************************************************
 !---------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !---------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                    &
@@ -1437,15 +1493,15 @@
 !
       REAL,INTENT(IN):: DTDIF,RKHS
 !
-      REAL,DIMENSION(MSS:MSE),INTENT(IN):: CLOW,CTS,SZ0
+      REAL,DIMENSION(NSL,MSS:MSE),INTENT(IN):: CLOW,CTS,SZ0
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(IN):: RKH
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(IN):: RKH
 !
-      REAL,DIMENSION(KTS:KTE  ),INTENT(IN):: RHO
+      REAL,DIMENSION(NSL,KTS:KTE  ),INTENT(IN):: RHO
 !
-      REAL,DIMENSION(KTS:KTE+1),INTENT(IN):: ZHK
+      REAL,DIMENSION(NSL,KTS:KTE+1),INTENT(IN):: ZHK
 !
-      REAL,DIMENSION(MSS:MSE,KTS:KTE),INTENT(INOUT):: SPECIES
+      REAL,DIMENSION(NSL,MSS:MSE,KTS:KTE),INTENT(INOUT):: SPECIES
 
 !----------------------------------------------------------------------
 !***
@@ -1455,63 +1511,61 @@
 !
       REAL:: CF,CMB,CMSB,DTOZL,DTOZS,RCML,RHOK,RKHH,RKHZ,RKSS,RSSB
 !
-      REAL,DIMENSION(KTS:KTE-1):: CM,CR,DTOZ
 !
-      REAL,DIMENSION(MSS:MSE,KTS:KTE-1):: RKCT,RSS
 !
 !----------------------------------------------------------------------
 !**********************************************************************
 !---PREPARATIONS-------------------------------------------------------
       DO K=KTS,LMH-1
-        DTOZ(K)=DTDIF/(ZHK(K)-ZHK(K+1))
-        CR(K)=-DTOZ(K)*RKH(K)
+        MYJH_DTOZ(ISL,K)=DTDIF/(ZHK(ISL,K)-ZHK(ISL,K+1))
+        MYJH_CR(ISL,K)=-MYJH_DTOZ(ISL,K)*RKH(ISL,K)
         IF(K.LT.LPBL) THEN
           DO M=MSS,NSPEC
-            RKCT(M,K)=0.
+            MYJH_RKCT(ISL,M,K)=0.
           ENDDO
         ELSE
-          RKHZ=RKH(K)*(ZHK(K)-ZHK(K+2))
+          RKHZ=RKH(ISL,K)*(ZHK(ISL,K)-ZHK(ISL,K+2))
           DO M=MSS,NSPEC
-            RKCT(M,K)=RKHZ*CTS(M)*0.5
+            MYJH_RKCT(ISL,M,K)=RKHZ*CTS(ISL,M)*0.5
           ENDDO
         ENDIF
       ENDDO
 !---TOP LEVEL----------------------------------------------------------
-      RHOK=RHO(KTS)
-      CM(KTS)=DTOZ(KTS)*RKH(KTS)+RHOK
+      RHOK=RHO(ISL,KTS)
+      MYJH_CM(ISL,KTS)=MYJH_DTOZ(ISL,KTS)*RKH(ISL,KTS)+RHOK
       DO M=MSS,NSPEC
-        RSS(M,KTS)=-RKCT(M,KTS)*DTOZ(KTS)+SPECIES(M,KTS)*RHOK
+        MYJH_RSS(ISL,M,KTS)=-MYJH_RKCT(ISL,M,KTS)*MYJH_DTOZ(ISL,KTS)+SPECIES(ISL,M,KTS)*RHOK
       ENDDO
 !---INTERMEDIATE LEVELS------------------------------------------------
       DO K=KTS+1,LMH-1
-        DTOZL=DTOZ(K)
-        CF=-DTOZL*RKH(K-1)/CM(K-1)
-        RHOK=RHO(K)
-        CM(K)=-CR(K-1)*CF+(RKH(K-1)+RKH(K))*DTOZL+RHOK
+        DTOZL=MYJH_DTOZ(ISL,K)
+        CF=-DTOZL*RKH(ISL,K-1)/MYJH_CM(ISL,K-1)
+        RHOK=RHO(ISL,K)
+        MYJH_CM(ISL,K)=-MYJH_CR(ISL,K-1)*CF+(RKH(ISL,K-1)+RKH(ISL,K))*DTOZL+RHOK
         DO M=MSS,NSPEC
-          RSS(M,K)=-RSS(M,K-1)*CF &
-                   +(RKCT(M,K-1)-RKCT(M,K))*DTOZL+SPECIES(M,K)*RHOK
+          MYJH_RSS(ISL,M,K)=-MYJH_RSS(ISL,M,K-1)*CF &
+                   +(MYJH_RKCT(ISL,M,K-1)-MYJH_RKCT(ISL,M,K))*DTOZL+SPECIES(ISL,M,K)*RHOK
         ENDDO
       ENDDO
 !---BOTTOM LEVEL-------------------------------------------------------
-      DTOZS=DTDIF/(ZHK(LMH)-ZHK(LMH+1))
-      RKHH=RKH(LMH-1)
+      DTOZS=DTDIF/(ZHK(ISL,LMH)-ZHK(ISL,LMH+1))
+      RKHH=RKH(ISL,LMH-1)
 !
-      CF=-DTOZS*RKHH/CM(LMH-1)
-      CMB=CR(LMH-1)*CF
-      RHOK=RHO(LMH)
+      CF=-DTOZS*RKHH/MYJH_CM(ISL,LMH-1)
+      CMB=MYJH_CR(ISL,LMH-1)*CF
+      RHOK=RHO(ISL,LMH)
 !
       DO M=MSS,NSPEC
-        RKSS=RKHS*CLOW(M)
+        RKSS=RKHS*CLOW(ISL,M)
         CMSB=-CMB+(RKHH+RKSS)*DTOZS+RHOK
-        RSSB=-RSS(M,LMH-1)*CF+RKCT(M,LMH-1)*DTOZS+SPECIES(M,LMH)*RHOK
-        SPECIES(M,LMH)=(DTOZS*RKSS*SZ0(M)+RSSB)/CMSB
+        RSSB=-MYJH_RSS(ISL,M,LMH-1)*CF+MYJH_RKCT(ISL,M,LMH-1)*DTOZS+SPECIES(ISL,M,LMH)*RHOK
+        SPECIES(ISL,M,LMH)=(DTOZS*RKSS*SZ0(ISL,M)+RSSB)/CMSB
       ENDDO
 !---BACKSUBSTITUTION---------------------------------------------------
       DO K=LMH-1,KTS,-1
-        RCML=1./CM(K)
+        RCML=1./MYJH_CM(ISL,K)
         DO M=MSS,NSPEC
-          SPECIES(M,K)=(-CR(K)*SPECIES(M,K+1)+RSS(M,K))*RCML
+          SPECIES(ISL,M,K)=(-MYJH_CR(ISL,K)*SPECIES(ISL,M,K+1)+MYJH_RSS(ISL,M,K))*RCML
         ENDDO
       ENDDO
 !----------------------------------------------------------------------
@@ -1613,7 +1667,7 @@
       SUBROUTINE VDIFV(LMH,DTDIF,UZ0,VZ0,RKMS,U,V,RKM,Z,RHO           &
      &                ,IDS,IDE,JDS,JDE,KDS,KDE                        &
      &                ,IMS,IME,JMS,JME,KMS,KME                        &
-                      ,ITS,ITE,JTS,JTE,KTS,KTE,I,J)
+                      ,ITS,ITE,JTS,JTE,KTS,KTE,I,J,NSL,ISL)
 !     ***************************************************************
 !     *                                                             *
 !     *        VERTICAL DIFFUSION OF VELOCITY COMPONENTS            *
@@ -1621,7 +1675,9 @@
 !     ***************************************************************
 !---------------------------------------------------------------------
 !
+!$acc routine seq
       IMPLICIT NONE
+      INTEGER,INTENT(IN) :: NSL,ISL
 !
 !---------------------------------------------------------------------
       INTEGER,INTENT(IN) :: IDS,IDE,JDS,JDE,KDS,KDE                   &
@@ -1632,11 +1688,11 @@
 !
       REAL,INTENT(IN) :: RKMS,DTDIF,UZ0,VZ0
 !
-      REAL,DIMENSION(KTS:KTE-1),INTENT(IN) :: RKM
-      REAL,DIMENSION(KTS:KTE),INTENT(IN) :: RHO
-      REAL,DIMENSION(KTS:KTE+1),INTENT(IN) :: Z
+      REAL,DIMENSION(NSL,KTS:KTE-1),INTENT(IN) :: RKM
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(IN) :: RHO
+      REAL,DIMENSION(NSL,KTS:KTE+1),INTENT(IN) :: Z
 !
-      REAL,DIMENSION(KTS:KTE),INTENT(INOUT) :: U,V
+      REAL,DIMENSION(NSL,KTS:KTE),INTENT(INOUT) :: U,V
 !----------------------------------------------------------------------
 !***
 !***  LOCAL VARIABLES
@@ -1645,44 +1701,43 @@
 !
       REAL :: CF,DTOZAK,DTOZL,DTOZS,RCML,RCMVB,RHOK,RKMH
 !
-      REAL,DIMENSION(KTS:KTE-1) :: CM,CR,DTOZ,RSU,RSV
 !----------------------------------------------------------------------
 !**********************************************************************
 !----------------------------------------------------------------------
       DO K=1,LMH-1
-        DTOZ(K)=DTDIF/(Z(K)-Z(K+1))
-        CR(K)=-DTOZ(K)*RKM(K)
+        MYJV_DTOZ(ISL,K)=DTDIF/(Z(ISL,K)-Z(ISL,K+1))
+        MYJV_CR(ISL,K)=-MYJV_DTOZ(ISL,K)*RKM(ISL,K)
       ENDDO
 !
-      RHOK=RHO(1)
-      CM(1)=DTOZ(1)*RKM(1)+RHOK
-      RSU(1)=U(1)*RHOK
-      RSV(1)=V(1)*RHOK
+      RHOK=RHO(ISL,1)
+      MYJV_CM(ISL,1)=MYJV_DTOZ(ISL,1)*RKM(ISL,1)+RHOK
+      MYJV_RSU(ISL,1)=U(ISL,1)*RHOK
+      MYJV_RSV(ISL,1)=V(ISL,1)*RHOK
 !----------------------------------------------------------------------
       DO K=2,LMH-1
-        DTOZL=DTOZ(K)
-        CF=-DTOZL*RKM(K-1)/CM(K-1)
-        RHOK=RHO(K)
-        CM(K)=-CR(K-1)*CF+(RKM(K-1)+RKM(K))*DTOZL+RHOK
-        RSU(K)=-RSU(K-1)*CF+U(K)*RHOK
-        RSV(K)=-RSV(K-1)*CF+V(K)*RHOK
+        DTOZL=MYJV_DTOZ(ISL,K)
+        CF=-DTOZL*RKM(ISL,K-1)/MYJV_CM(ISL,K-1)
+        RHOK=RHO(ISL,K)
+        MYJV_CM(ISL,K)=-MYJV_CR(ISL,K-1)*CF+(RKM(ISL,K-1)+RKM(ISL,K))*DTOZL+RHOK
+        MYJV_RSU(ISL,K)=-MYJV_RSU(ISL,K-1)*CF+U(ISL,K)*RHOK
+        MYJV_RSV(ISL,K)=-MYJV_RSV(ISL,K-1)*CF+V(ISL,K)*RHOK
       ENDDO
 !----------------------------------------------------------------------
-      DTOZS=DTDIF/(Z(LMH)-Z(LMH+1))
-      RKMH=RKM(LMH-1)
+      DTOZS=DTDIF/(Z(ISL,LMH)-Z(ISL,LMH+1))
+      RKMH=RKM(ISL,LMH-1)
 !
-      CF=-DTOZS*RKMH/CM(LMH-1)
-      RHOK=RHO(LMH)
-      RCMVB=1./((RKMH+RKMS)*DTOZS-CR(LMH-1)*CF+RHOK)
+      CF=-DTOZS*RKMH/MYJV_CM(ISL,LMH-1)
+      RHOK=RHO(ISL,LMH)
+      RCMVB=1./((RKMH+RKMS)*DTOZS-MYJV_CR(ISL,LMH-1)*CF+RHOK)
       DTOZAK=DTOZS*RKMS
 !----------------------------------------------------------------------
-      U(LMH)=(DTOZAK*UZ0-RSU(LMH-1)*CF+U(LMH)*RHOK)*RCMVB
-      V(LMH)=(DTOZAK*VZ0-RSV(LMH-1)*CF+V(LMH)*RHOK)*RCMVB
+      U(ISL,LMH)=(DTOZAK*UZ0-MYJV_RSU(ISL,LMH-1)*CF+U(ISL,LMH)*RHOK)*RCMVB
+      V(ISL,LMH)=(DTOZAK*VZ0-MYJV_RSV(ISL,LMH-1)*CF+V(ISL,LMH)*RHOK)*RCMVB
 !----------------------------------------------------------------------
       DO K=LMH-1,1,-1
-        RCML=1./CM(K)
-        U(K)=(-CR(K)*U(K+1)+RSU(K))*RCML
-        V(K)=(-CR(K)*V(K+1)+RSV(K))*RCML
+        RCML=1./MYJV_CM(ISL,K)
+        U(ISL,K)=(-MYJV_CR(ISL,K)*U(ISL,K+1)+MYJV_RSU(ISL,K))*RCML
+        V(ISL,K)=(-MYJV_CR(ISL,K)*V(ISL,K+1)+MYJV_RSV(ISL,K))*RCML
       ENDDO
 !----------------------------------------------------------------------
 !

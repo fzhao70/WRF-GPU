@@ -47,6 +47,7 @@ MODULES = \
         module_bl_mynnedmf_common.o \
         module_bl_mynnedmf.o \
         module_bl_mynnedmf_driver.o \
+        module_bl_mynnedmf_gpu.o \
 	module_bl_fogdes.o \
 	module_bl_gwdo.o \
 	module_bl_gwdo_gsl.o \
@@ -611,6 +612,8 @@ include ../configure.wrf
 # YSU GPU scratch pool (phase 13 P1a/P1b): the driver USEs this module, so it must
 # compile first.
 module_bl_ysu.o: module_ysu_gpu_workspace.o
+# phase 44 MYNN: register cap for the MYNN column kernel (CONUS 6 km: 255 -> 128 regs, -9.5% ordinary step, output identical)
+module_bl_mynnedmf_gpu.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:128 -Minfo=accel
 
 module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
 # phase38 track: register cap for the Thompson kernel (254 regs = 8 warps/SM on A100).

@@ -195,6 +195,10 @@ SUBROUTINE med_shutdown_io ( grid , config_flags )
    CHARACTER (LEN=80)      :: message
    INTEGER                 :: id, ierr
 
+   ! Phase 44 HAIL v5: finish the HAILCAST kernels still queued on their own async queue (they write
+   ! hailcast_dhail1..5 and hailcast_diam_*, which any stream may carry). No-op when nothing is pending.
+   CALL wrf_hailcast_wait
+
    IF ( grid%lbc_fid > 0 ) CALL close_dataset ( grid%lbc_fid , config_flags , "DATASET=BOUNDARY" )
 
    grid_ptr => grid
