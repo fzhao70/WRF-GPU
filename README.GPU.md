@@ -9,6 +9,9 @@ Besides the dynamical core and the main physics, the WRF application systems are
 **WRF-Fire** (phase 47), **WRF-LES** NBA subfilter stresses and 3-D Smagorinsky (phase 48) and **WRF-Hydro**
 (phase 49, separate `WRF_HYDRO` build), together with MYJ, MYNN and HAILCAST (phase 44). These are on branch
 `phase50_integration` (one commit per phase), not yet in the production binary; their sections follow phase 44 below.
+The combined build of that branch passed every per-phase test with the per-phase checksums, the 5 km production-physics
+gate and the 7-day ocean/coast runs byte identical to the phase 44 build (`diagnostics/phase50_integration_20261021/RESULT.md`).
+The 7-day scripts' built-in references predate the phase 38 device `TH2` loop and differ from every build in `TH2` only.
 
 ## Schematics of the port
 
@@ -117,6 +120,8 @@ before heat release the atmosphere is byte identical to the CPU fire, burned are
 digits. The profile found that open lateral boundaries forced all advection onto the CPU (`adv_gpu`); with the open-BC
 strips on the GPU, hill_big (403x403, fire 1612^2, 4 A100) runs 0.421 -> 0.073 s per step, output byte identical, CONUS
 production byte identical. Rain case (fuel moisture, 60 min): FMC_G within 2 ULP at first order, 0.229 -> 0.085 s/step.
+Spotting on more than one rank hung at a history step in the original code too (the likelihood exchange reused the
+particle-exchange MPI tags); fixed with a tag offset, GPU = host byte identical on 1 and 4 GPU.
 
 ### Phase 48: WRF-LES NBA and 3-D Smagorinsky on the GPU (2026-10-20/21; branch `phase50_integration`)
 
@@ -139,7 +144,14 @@ communicator instead of `MPI_COMM_WORLD`, so quilted I/O servers work. `HYDRO_GP
 code. Synthetic coastal 5 km case (1 km routing grid), 4 A100: hydro routing on the GPU is byte identical to the host
 path; mean step 0.518 s (stock `WRF_HYDRO` build, all on the CPU) -> 0.152 s (PORT) -> 0.108 s (grouped halos) -> 0.092 s
 with quilting (byte identical to unquilted). CPU: hydro file I/O (serial netCDF), persistence/RFC reservoirs, the 2-D
-groundwater model (`GWBASESWCRT = 3`). Channel, lake, groundwater, `rt_option = 2`, init and Noah LSM ports are under test.
+groundwater model (`GWBASESWCRT = 3`). Round 3 (OPT2), same case: gridded channel routing, level-pool lakes, groundwater
+buckets, hydro init and Noah LSM on the GPU, mean step 0.085 s (0.068 s with quilting); host path unchanged; channel and
+lake outputs are gated GPU-vs-GPU (device `powf`: streamflow <= 3 ULP on the gridded network). Reach routing
+(`channel_option = 1`, `2`) needed an upstream fix (`module_NWM_io.F90`: the first CHRTOUT opened `Route_Link` through an
+object WRF-coupled runs never initialise, so every reach-routing run crashed, also on the CPU); Muskingum GPU = host
+bitwise, Muskingum-Cunge gated (its secant solver stops on step size; the CPU code alone moves 20x more depths when FMA is
+toggled). `rt_option = 2` matches the host path bitwise except NaN payloads, but upstream produces NaN surface heads on the
+synthetic case (also all-CPU), so a valid test case is still open.
 
 ### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
 
