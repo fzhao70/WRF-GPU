@@ -1585,13 +1585,15 @@ subroutine OverlandRouting_drv(did)
     integer :: did
     logical :: use_gpu
     ! phase 49 (HYDRT): device path for rt_option = 1 unless HYDRO_GPU_FORCE_HOST=1 / no OpenACC / HYDRO_D;
-    ! H7OVN (phase 49 round 3): rt_option = 2 (ROUTE_OVERLAND2) now also takes the device path.
+    ! H7OVN (phase 49 round 3) ported rt_option = 2 (ROUTE_OVERLAND2_dev), but it is NOT enabled (user decision
+    ! 2026-10-21, install of phase 50): no valid rt_option = 2 test case yet (the synthetic case gives NaN heads in the
+    ! upstream code too). rt_option = 2 keeps the original host path; add ".or. nlst(did)%rt_option .eq. 2" to enable.
     use_gpu = .false.
 #if defined(MPP_LAND) && !defined(HYDRO_D)
     use_gpu = hydro_gpu_enabled()
 #endif
     if(nlst(did)%OVRTSWCRT .eq. 1 .and. use_gpu .and. &
-       (nlst(did)%rt_option .eq. 1 .or. nlst(did)%rt_option .eq. 2)) then   ! H7OVN: widened (was rt_option 1)
+       nlst(did)%rt_option .eq. 1) then
 #ifdef MPP_LAND
         call OverlandRouting_dev( &
             rt_domain(did)%overland, &
