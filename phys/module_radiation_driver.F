@@ -17,6 +17,34 @@ MODULE module_radiation_driver
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_cu_weight
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_cu_weight
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra_cu
+! PHASE 46 RADFARMS: persistent coszen_loc/hrang_loc (were automatic arrays of radiation_driver)
+! and aer_p_int_resident scratch (pressure column, interpolation index per aerosol source).
+  REAL, ALLOCATABLE, DIMENSION(:,:), SAVE, PRIVATE :: rad_coszen_loc, rad_hrang_loc
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_pmid
+  INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_kupper
+! PHASE 46 S2RAD: persistent aer_opt = 2 / 3 optical-property arrays for the residency path (replace
+! the per-call ALLOCATE/DEALLOCATE of tauaer_sw/ssaaer_sw/asyaer_sw; RRTMG SW bands 1:14);
+! gt_aod_resident tables (same literals as gt_aod's rh_arr / lookup_tabl); icloud = 3 device column size.
+  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE, TARGET :: rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw
+  INTEGER, PARAMETER, PRIVATE :: cf3_kmax = 128
+  REAL, DIMENSION(8), PARAMETER, PRIVATE :: gt_rh_arr = (/10., 60., 70., 80., 85., 90., 95., 99.8/)
+  REAL, DIMENSION(8,4,3), PARAMETER, PRIVATE :: gt_lookup_tabl = RESHAPE( (/ &
+       5.73936E-15, 6.93515E-15, 7.24707E-15, 8.95130E-15, 1.06695E-14, 1.37908E-14, &
+       2.26019E-14, 4.41983E-13, 5.73936E-15, 6.93168E-15, 7.23809E-15, 9.01582E-15, &
+       1.06370E-14, 1.37172E-14, 2.24435E-14, 3.93335E-13, 5.73936E-15, 6.92570E-15, &
+       7.23108E-15, 9.13216E-15, 1.05999E-14, 1.36362E-14, 2.23254E-14, 3.45569E-13, &
+       5.73936E-15, 6.91833E-15, 7.21800E-15, 9.16219E-15, 1.05443E-14, 1.35287E-14, &
+       2.20496E-14, 2.96971E-13, 2.63577E-12, 2.72095E-12, 2.77219E-12, 2.87263E-12, &
+       2.96752E-12, 3.15081E-12, 3.66798E-12, 7.50091E-11, 2.63577E-12, 2.72092E-12, &
+       2.77222E-12, 2.87252E-12, 2.96726E-12, 3.15020E-12, 3.66540E-12, 6.79097E-11, &
+       2.63577E-12, 2.72091E-12, 2.77201E-12, 2.87241E-12, 2.96702E-12, 3.14927E-12, &
+       3.66173E-12, 6.07845E-11, 2.63577E-12, 2.72087E-12, 2.77111E-12, 2.87211E-12, &
+       2.96603E-12, 3.14817E-12, 3.65796E-12, 5.36085E-11, 7.83852E-16, 9.96291E-16, &
+       1.11936E-15, 1.36116E-15, 1.58848E-15, 2.02033E-15, 3.14156E-15, 1.95503E-14, &
+       7.83803E-16, 9.94950E-16, 1.11687E-15, 1.35479E-15, 1.57854E-15, 1.99948E-15, &
+       3.08114E-15, 1.74308E-14, 7.83770E-16, 9.93238E-16, 1.11447E-15, 1.34787E-15, &
+       1.56648E-15, 1.97488E-15, 3.01021E-15, 1.53194E-14, 7.83692E-16, 9.91346E-16, &
+       1.11061E-15, 1.33910E-15, 1.55057E-15, 1.94523E-15, 2.92456E-15, 1.32479E-14 /), (/8,4,3/) )
 
 CONTAINS
 !BOP
@@ -324,8 +352,9 @@ CONTAINS
    USE module_ra_flg        , ONLY : RAD_FLG
    
    USE module_ra_aerosol    , ONLY : calc_aerosol_goddard_sw, &
-                                     calc_aerosol_rrtmg_sw
-   USE module_ra_farms      , ONLY : farms_driver
+                                     calc_aerosol_rrtmg_sw,   &
+                                     calc_aerosol_rrtmg_sw_resident
+   USE module_ra_farms      , ONLY : farms_driver, farms_driver_resident
 
 ! amontornes-bcodina 2015/09 solar eclipses
    USE module_ra_eclipse    , ONLY : solar_eclipse
@@ -981,6 +1010,8 @@ CONTAINS
 
    REAL    ::    gridkm, Wice,Wh2o
    REAL, DIMENSION(kms:kme):: t_1d, p_1d, Dz_1d, qv_1d, qc_1d, qi_1d, qs_1d, cf_1d
+   LOGICAL :: cf3_dev                      ! PHASE 46 S2RAD icloud = 3 device path
+   INTEGER :: cf3_dbg, cf3_err, cf3_ierr
 
    REAL    ::    next_rad_time, DTaccum
    LOGICAL ::    run_param , doing_adapt_dt , decided
@@ -999,7 +1030,7 @@ CONTAINS
 
 ! jararias, 2013/08/10
    real :: ioh,kt,airmass,kd
-   real, dimension(ims:ime,jms:jme) :: coszen_loc,hrang_loc
+! PHASE 46 RADFARMS: coszen_loc,hrang_loc -> module arrays rad_coszen_loc, rad_hrang_loc
 ! jararias 2013/11 but modified on 2016/2/10
 !  the following three arrays may be dimensioned by (ims,ime,kms,kme,jms,jme,aerosol_vars)
    real, dimension(:,:,:,:), pointer :: tauaer_sw=>null(), ssaaer_sw=>null(), asyaer_sw=>null()
@@ -1188,6 +1219,31 @@ CONTAINS
      !$acc enter data create(rad_cldfra_cu)
    END IF
 
+! PHASE 46 RADFARMS: persistent coszen_loc/hrang_loc, only for swint_opt = 1 or 2 (their only users)
+   IF (swint_opt == 1 .OR. swint_opt == 2) THEN
+     IF (ALLOCATED(rad_coszen_loc)) THEN
+       IF (ANY(LBOUND(rad_coszen_loc) /= (/ ims, jms /)) .OR. &
+           ANY(UBOUND(rad_coszen_loc) /= (/ ime, jme /))) THEN
+         !$acc exit data delete(rad_coszen_loc)
+         DEALLOCATE(rad_coszen_loc)
+       END IF
+     END IF
+     IF (.NOT. ALLOCATED(rad_coszen_loc)) THEN
+       ALLOCATE(rad_coszen_loc(ims:ime, jms:jme))
+       !$acc enter data create(rad_coszen_loc)
+     END IF
+
+     IF (ALLOCATED(rad_hrang_loc)) THEN
+       IF (ANY(LBOUND(rad_hrang_loc) /= (/ ims, jms /)) .OR. &
+           ANY(UBOUND(rad_hrang_loc) /= (/ ime, jme /))) THEN
+         DEALLOCATE(rad_hrang_loc)
+       END IF
+     END IF
+     IF (.NOT. ALLOCATED(rad_hrang_loc)) THEN
+       ALLOCATE(rad_hrang_loc(ims:ime, jms:jme))
+     END IF
+   END IF
+
 #if ( WRF_CMAQ == 1 )
    if (firstime) then
       firstime = .false.
@@ -1337,7 +1393,7 @@ CONTAINS
                        DEGRAD,DPD                                )
          call calc_coszen(ims,ime,jms,jme,its,ite,jts,jte, &
                           julian,xtime,gmt,declin,degrad,  &
-                          xlong,xlat,coszen_loc,hrang_loc)
+                          xlong,xlat,rad_coszen_loc,rad_hrang_loc)
       end do
    end if
 
@@ -1351,11 +1407,22 @@ CONTAINS
 ! kernel (mp_gt_driver, thom_gpu) and read only by the RRTMG device kernels, as before.
    residency_supported = .false.
 #if (EM_CORE == 1) && (WRF_CHEM == 0) && (WRF_CMAQ == 0)
+! PHASE 46 S2RAD: also mp_physics = 28 (Thompson aerosol-aware; re_* from the Thompson kernel as for 8),
+! icloud = 3, swint_opt = 1, aer_opt = 2 (Ruiz-Arias) and aer_opt = 3 (gt_aod). Configurations that were
+! resident before keep the same value; the new ones need the aerosol 2-D fields (below).
    residency_supported = lw_physics == RRTMG_LWSCHEME .and. &
-                         sw_physics == RRTMG_SWSCHEME .and. (mp_physics == 6 .or. mp_physics == 8) .and. &
-                         icloud == 1 .and. swint_opt == 0 .and. solar_opt_local == 0 .and. &
+                         sw_physics == RRTMG_SWSCHEME .and. &
+                         (mp_physics == 6 .or. mp_physics == 8 .or. mp_physics == 28) .and. &
+                         (icloud == 1 .or. icloud == 3) .and. &
+                         (swint_opt == 0 .or. swint_opt == 1 .or. swint_opt == 2) .and. &
+                         (solar_opt_local == 0 .or. solar_opt_local == 1) .and. &
                          sw_eclipse == 0 .and. icloud_cu == 0 .and. aercu_opt == 0 .and. &
-                         aer_opt == 0 .and. id == 1 .and. num_tiles == 1 .and. kts == 1
+                         (aer_opt == 0 .or. aer_opt == 1 .or. aer_opt == 2 .or. aer_opt == 3) .and. &
+                         id == 1 .and. num_tiles == 1 .and. kts == 1
+   if (aer_opt == 2 .or. aer_opt == 3) then
+      if (.not.(present(aod5502d) .and. present(angexp2d) .and. present(aerssa2d) .and. &
+                present(aerasy2d))) residency_supported = .false.
+   end if
    if (present(slope_rad)) then
       if (slope_rad /= 0) residency_supported = .false.
    end if
@@ -1369,6 +1436,12 @@ CONTAINS
    end if
    if (.not.present(QI_BL)) residency_supported = .false.
 #endif
+! PHASE 46 RADFARMS: residency also covers swint_opt = 2 (FARMS), solar_diagnostics = 1 and aer_opt = 1
+! (Tegen). rad_coszen_loc was computed on the host above (calc_coszen keeps host sin/cos/acos).
+! PHASE 46 S2RAD: swint_opt = 1 reads rad_coszen_loc on the device too (interp_sw_radiation).
+   if (residency_supported .and. (swint_opt == 1 .or. swint_opt == 2)) then
+!$acc update device(rad_coszen_loc)
+   end if
    Solar_step: IF (run_param .or. solar_opt_local == 1 .or. swint_opt == 2) THEN
 
      !---------------
@@ -1679,6 +1752,43 @@ CONTAINS
 
            CALL wrf_debug (150, 'DEBUG: using gthompsn cloud fraction scheme')
 
+! PHASE 46 S2RAD: device column loop (cal_cldfra3_col_dev, one thread per column) on the residency path
+! when the column fits cf3_kmax, the EPS cld3 perturbation is off (host only) and the debug level is
+! below 150 (the per-column wrf_debug(150) messages of the host loop print nothing then). A column
+! whose temperature profile fails find_cloudLayers' check is replayed on the host (same messages, fatal).
+           cf3_dev = .false.
+           IF (residency_supported .and. kte <= cf3_kmax .and. .not.(pert_cld3 .and. multi_perturb == 1)) THEN
+              CALL get_wrf_debug_level(cf3_dbg)
+              cf3_dev = cf3_dbg < 150
+           END IF
+           IF (cf3_dev) THEN
+           cf3_err = HUGE(cf3_err)
+!$acc parallel loop gang vector collapse(2) default(present) private(cf3_ierr) reduction(min:cf3_err)
+           DO j = jts,jte
+           DO i = its,ite
+              CALL cal_cldfra3_col_dev(i, j, cldfra, qv, qc, qi, qs, dz8w, p, t, XLAND(i,j), gridkm, &
+                                       ims,ime, jms,jme, kms,kme, kts,kte, cf3_ierr)
+              IF (cf3_ierr /= 0) cf3_err = MIN(cf3_err, (j-jts)*(ite-its+1) + (i-its) + 1)
+           ENDDO
+           ENDDO
+           IF (cf3_err /= HUGE(cf3_err)) THEN
+              j = jts + (cf3_err-1)/(ite-its+1)
+              i = its + MOD(cf3_err-1, ite-its+1)
+              DO k = kts,kte
+                 p_1d(k) = p(i,k,j)
+                 t_1d(k) = t(i,k,j)
+                 qv_1d(k) = qv(i,k,j)
+                 qc_1d(k) = qc(i,k,j)
+                 qi_1d(k) = qi(i,k,j)
+                 qs_1d(k) = qs(i,k,j)
+                 Dz_1d(k) = dz8w(i,k,j)
+                 cf_1d(k) = cldfra(i,k,j)
+              ENDDO
+              CALL cal_cldfra3(cf_1d, qv_1d, qc_1d, qi_1d, qs_1d, Dz_1d, &
+     &                          p_1d, t_1d, XLAND(i,j), gridkm,         &
+     &                          .false., 1.5, kts, kte, .false.)
+           END IF
+           ELSE
            DO j = jts,jte
            DO i = its,ite
 
@@ -1714,6 +1824,7 @@ CONTAINS
 
            ENDDO
            ENDDO
+           END IF
 
         ELSE
            CALL wrf_error_fatal('Can not use icloud = 3 option, missing QC or QI field.')
@@ -1779,6 +1890,7 @@ CONTAINS
 
 #if (EM_CORE==1)
      IF( shcu_physics == 5 ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported) default(present)
         DO j=jts,jte
         DO k=kts,kte
         DO i=its,ite
@@ -1855,9 +1967,17 @@ CONTAINS
                 ,RRTMK_SWSCHEME &
 #endif
                 )
+! PHASE 46 S2RAD: residency path -> persistent arrays (no per-call ALLOCATE/DEALLOCATE)
+              if (residency_supported) then
+              call rad_aer_sw_persistent(ims,ime,kms,kme,jms,jme)
+              tauaer_sw => rad_tauaer_sw
+              ssaaer_sw => rad_ssaaer_sw
+              asyaer_sw => rad_asyaer_sw
+              else
               allocate(tauaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
               allocate(ssaaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
               allocate(asyaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
+              end if
 
         end select swrad_aerosol_select
      ENDIF
@@ -1876,6 +1996,38 @@ CONTAINS
                   )) THEN
          CALL wrf_debug (150, 'DEBUG-GT:  computing 3D AOD from QNWFA+QNIFA(+QNBCA)')
 
+! PHASE 46 S2RAD: residency path -> persistent arrays and gt_aod_resident + device taod5502d sum
+         if (residency_supported) then
+         call rad_aer_sw_persistent(ims,ime,kms,kme,jms,jme)
+         tauaer_sw => rad_tauaer_sw
+         ssaaer_sw => rad_ssaaer_sw
+         asyaer_sw => rad_asyaer_sw
+
+         its = i_start(1)
+         ite = i_end(1)
+         jts = j_start(1)
+         jte = j_end(1)
+
+!$acc parallel loop gang vector collapse(2) default(present)
+         do j=jts,jte
+            do i=its,ite
+               taod5502d(i,j) = 0.0
+            end do
+         end do
+
+         call gt_aod_resident (p, DZ8W, t, qv, qnwfa, qnifa, qnbca, taod5503d,        &
+                  wif_input_opt, ims,ime, jms,jme, kms,kme,its,ite, jts,jte, kts,kte)
+
+!$acc parallel loop gang vector collapse(2) default(present)
+         do j=jts,jte
+            do i=its,ite
+!$acc loop seq
+               do k=kts,kte
+                  taod5502d(i,j) = taod5502d(i,j) + taod5503d(i,k,j)
+               end do
+            end do
+         end do
+         else
          allocate(tauaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
          allocate(ssaaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
          allocate(asyaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
@@ -1906,6 +2058,7 @@ CONTAINS
            end do
          ENDDO
          !$OMP END PARALLEL DO
+         end if
       ENDIF
    ENDIF
 
@@ -1921,6 +2074,7 @@ CONTAINS
 ! initialize data
 
      if ((itimestep.eq.1).and.(swint_opt.eq.1)) then
+!$acc parallel loop gang vector collapse(2) if(residency_supported) default(present)
         do j=jts,jte
            do i=its,ite
               Bx(i,j)=0.
@@ -2052,12 +2206,19 @@ CONTAINS
         call aer_time_int(julday,julian,aerodm,rad_aerodt,alevsiz,n_ozmixm-1,no_src_types,    &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
-                              its , ite , jts , jte , kts , kte )
+                              its , ite , jts , jte , kts , kte, residency_supported )
 
+        if (residency_supported) then
+        call aer_p_int_resident(p ,pina, alevsiz, rad_aerodt, aerod, no_src_types, p8w, AODTOT, &
+                              ids , ide , jds , jde , kds , kde ,     &
+                              ims , ime , jms , jme , kms , kme ,     &
+                              its , ite , jts , jte , kts , kte )
+        else
         call aer_p_int(p ,pina, alevsiz, rad_aerodt, aerod, no_src_types, p8w, AODTOT, &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
                               its , ite , jts , jte , kts , kte )
+        end if
      ENDIF
      ENDIF
 
@@ -2525,11 +2686,21 @@ CONTAINS
 #endif
             )
            call wrf_debug(100, 'call calc_aerosol_rrtmg_sw')
+! PHASE 46 S2RAD: device copy on the residency path
+           if (residency_supported) then
+           call calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t,qv,aer_type,aer_aod550_opt,aer_angexp_opt, &
+                                      aer_ssa_opt,aer_asy_opt,aer_aod550_val,aer_angexp_val,    &
+                                      aer_ssa_val,aer_asy_val,aod5502d,angexp2d,aerssa2d,       &
+                                      aerasy2d,ims,ime,jms,jme,kms,kme,its,ite,jts,jte,kts,kte, &
+                                      tauaer_sw,ssaaer_sw,asyaer_sw                             )
+           else
            call calc_aerosol_rrtmg_sw(ht,dz8w,p,t,qv,aer_type,aer_aod550_opt,aer_angexp_opt,    &
                                       aer_ssa_opt,aer_asy_opt,aer_aod550_val,aer_angexp_val,    &
                                       aer_ssa_val,aer_asy_val,aod5502d,angexp2d,aerssa2d,       &
                                       aerasy2d,ims,ime,jms,jme,kms,kme,its,ite,jts,jte,kts,kte, &
                                       tauaer_sw,ssaaer_sw,asyaer_sw                             )
+           end if
+!$acc parallel loop gang vector collapse(3) if(residency_supported) default(present)
            do j=jts,jte
               do i=its,ite
                  do k=kts,kte
@@ -2556,12 +2727,22 @@ CONTAINS
 #endif
                              )) THEN
          call wrf_debug(100, 'call calc_aerosol_rrtmg_sw with 3D AOD values')
+! PHASE 46 S2RAD: device copy on the residency path
+         if (residency_supported) then
+         call calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t,qv,taer_type,taer_aod550_opt,taer_angexp_opt, &
+                                    taer_ssa_opt,taer_asy_opt,aer_aod550_val,aer_angexp_val,   &
+                                    aer_ssa_val,aer_asy_val,taod5502d,angexp2d,aerssa2d,       &
+                                    aerasy2d,ims,ime,jms,jme,kms,kme,its,ite,jts,jte,kts,kte,  &
+                                    tauaer_sw,ssaaer_sw,asyaer_sw, taod5503d)
+         else
          call calc_aerosol_rrtmg_sw(ht,dz8w,p,t,qv,taer_type,taer_aod550_opt,taer_angexp_opt,  &
                                     taer_ssa_opt,taer_asy_opt,aer_aod550_val,aer_angexp_val,   &
                                     aer_ssa_val,aer_asy_val,taod5502d,angexp2d,aerssa2d,       &
                                     aerasy2d,ims,ime,jms,jme,kms,kme,its,ite,jts,jte,kts,kte,  &
                                     tauaer_sw,ssaaer_sw,asyaer_sw, taod5503d)
+         end if
 
+!$acc parallel loop gang vector collapse(2) if(residency_supported) default(present)
            do j=jts,jte
               do i=its,ite
                     aod5502d(i,j)= taod5502d(i, j)
@@ -3171,9 +3352,9 @@ CONTAINS
       IF (swint_opt.EQ.1) THEN
          ! interpolation applies on all-sky fluxes (swddir, swdown)
          CALL update_swinterp_parameters(ims,ime,jms,jme,its,ite,jts,jte,   &
-                                         coszen,coszen_loc,swddir,swdown,   &
+                                         coszen,rad_coszen_loc,swddir,swdown,   &
                                          swddir_ref,bb,Bx,swdown_ref,gg,Gx, &
-                                         coszen_ref                         )
+                                         coszen_ref, residency_supported    )
       ENDIF
 
      IF ( PRESENT( obscur ) ) THEN
@@ -3192,9 +3373,14 @@ CONTAINS
    ENDDO
    !$OMP END PARALLEL DO
 
+! PHASE 46 S2RAD: on the residency path the aer_opt = 2 / 3 arrays are the persistent rad_*aer_sw
+   IF ( residency_supported .and. (aer_opt == 2 .or. aer_opt == 3) ) THEN
+   nullify(tauaer_sw, ssaaer_sw, asyaer_sw)
+   ELSE
    IF ( associated(tauaer_sw) ) deallocate(tauaer_sw)
    IF ( associated(ssaaer_sw) ) deallocate(ssaaer_sw)
    IF ( associated(asyaer_sw) ) deallocate(asyaer_sw)
+   END IF
 
    ENDIF Radiation_step
 
@@ -3212,9 +3398,10 @@ CONTAINS
       jts = j_start(ij)
       jte = j_end(ij)
       call interp_sw_radiation(ims,ime,jms,jme,its,ite,jts,jte,  &
-                               coszen_ref,coszen_loc,swddir_ref, &
+                               coszen_ref,rad_coszen_loc,swddir_ref, &
                                bb,Bx,swdown_ref,gg,Gx,albedo,    &
-                               swdown,swddir,swddni,swddif,gsw   )
+                               swdown,swddir,swddni,swddif,gsw,  &
+                               residency_supported               )
     enddo
     !$OMP END PARALLEL DO
  end if
@@ -3238,6 +3425,7 @@ CONTAINS
              ite = i_end(ij)
              jts = j_start(ij)
              jte = j_end(ij)
+!$acc parallel loop gang vector collapse(2) if(residency_supported) default(present)
              DO j=jts,jte
                DO i=its,ite
                  aod5502d(i, j) = 0.0
@@ -3257,6 +3445,7 @@ CONTAINS
              ite = i_end(ij)
              jts = j_start(ij)
              jte = j_end(ij)
+!$acc parallel loop gang vector collapse(2) if(residency_supported) default(present)
              DO j=jts,jte
                DO i=its,ite
                  aod5502d(i, j) = aodtot(i, j)
@@ -3300,11 +3489,21 @@ CONTAINS
                ims, ime, jms, jme, kms, kme, kts, kte)
          end if
 
-         call farms_driver (ims, ime, jms, jme, its, ite, jts, jte, kms, kme, kts, kte, &
+         ! PHASE 46 RADFARMS: device FARMS on the residency path; the EPS perturbation hooks
+         ! (host routines) keep the host FARMS.
+         if (residency_supported .and. .not.(pert_farms .and. multi_perturb == 1)) then
+         call farms_driver_resident (ims, ime, jms, jme, its, ite, jts, jte, kms, kme, kts, kte, &
               p8w, rho, dz8w, albedo, aer_opt, aerssa2d, aerasy2d, aod5502d, angexp2d,  &
-              coszen_loc, qv, qi, qs, qc, re_cloud, re_ice, re_snow,                    &
+              rad_coszen_loc, qv, qi, qs, qc, re_cloud, re_ice, re_snow,                &
               julian, swdown2, swddir2, swddni2, swddif2, swdownc2, swddnic2,           &
               has_reqc, has_reqi, has_reqs, CLDFRA)
+         else
+         call farms_driver (ims, ime, jms, jme, its, ite, jts, jte, kms, kme, kts, kte, &
+              p8w, rho, dz8w, albedo, aer_opt, aerssa2d, aerasy2d, aod5502d, angexp2d,  &
+              rad_coszen_loc, qv, qi, qs, qc, re_cloud, re_ice, re_snow,                &
+              julian, swdown2, swddir2, swddni2, swddif2, swdownc2, swddnic2,           &
+              has_reqc, has_reqi, has_reqs, CLDFRA)
+         end if
 
          if (pert_farms .and. multi_perturb == 1) then
            call Remove_multi_perturb_swrad_perturbations (perts_albedo, perts_aod, perts_angstrom, &
@@ -3328,6 +3527,7 @@ CONTAINS
            ite = i_end(ij)
            jts = j_start(ij)
            jte = j_end(ij)
+!$acc parallel loop gang vector collapse(2) if(residency_supported) default(present)
            do j = jts, jte
              do i = its, ite
                swdown(i, j) = swdown2(i, j)
@@ -3353,6 +3553,7 @@ CONTAINS
       IF ( solar_opt_local == 1 ) THEN
         IF ( PRESENT(qc_tot) .AND. PRESENT(qi_tot) ) THEN
           IF ( F_QC ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported) default(present)
              DO j=jts,jte
              DO k=kts,kte
              DO i=its,ite
@@ -3362,6 +3563,7 @@ CONTAINS
              ENDDO
           ENDIF
           IF ( F_QI ) THEN
+!$acc parallel loop gang vector collapse(3) if(residency_supported) default(present)
              DO j=jts,jte
              DO k=kts,kte
              DO i=its,ite
@@ -3784,11 +3986,31 @@ CONTAINS
        enddo
    END SUBROUTINE calc_coszen
 
+! PHASE 46 S2RAD: persistent aer_opt = 2 / 3 optical-property arrays (RRTMG SW, 14 bands) for the
+! residency path; allocated once (re-allocated if the memory bounds change), device-resident.
+   subroutine rad_aer_sw_persistent(ims,ime,kms,kme,jms,jme)
+      implicit none
+      integer, intent(in) :: ims,ime,kms,kme,jms,jme
+      IF (ALLOCATED(rad_tauaer_sw)) THEN
+        IF (ANY(LBOUND(rad_tauaer_sw) /= (/ ims, kms, jms, 1 /)) .OR. &
+            ANY(UBOUND(rad_tauaer_sw) /= (/ ime, kme, jme, 14 /))) THEN
+          !$acc exit data delete(rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw)
+          DEALLOCATE(rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw)
+        END IF
+      END IF
+      IF (.NOT. ALLOCATED(rad_tauaer_sw)) THEN
+        ALLOCATE(rad_tauaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
+        ALLOCATE(rad_ssaaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
+        ALLOCATE(rad_asyaer_sw(ims:ime, kms:kme, jms:jme, 1:14))
+        !$acc enter data create(rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw)
+      END IF
+   end subroutine rad_aer_sw_persistent
+
    subroutine update_swinterp_parameters(ims,ime,jms,jme,its,ite,jts,jte, &
                                          coszen,coszen_loc,swddir,swdown, &
                                          swddir_ref,bb,Bx,                &
                                          swdown_ref,gg,Gx,                &
-                                         coszen_ref                       )
+                                         coszen_ref, residency_acc        )
       ! Author: jararias 2013/11
       implicit None
       integer, intent(in) :: ims,ime,jms,jme,its,ite,jts,jte
@@ -3796,11 +4018,18 @@ CONTAINS
       real, dimension(ims:ime,jms:jme), intent(inout) :: swddir_ref,bb,Bx, &
                                                          swdown_ref,gg,Gx, &
                                                          coszen_ref
+! PHASE 46 S2RAD: device loop on the radiation residency path (swint_opt = 1); device log and ** there.
+      logical, optional, intent(in) :: residency_acc
 
       integer :: i,j
       real :: swddir_0,swdown_0,coszen_0
       real, parameter :: coszen_min=1e-4
+      logical :: use_device
 
+      use_device=.false.
+      if (present(residency_acc)) use_device=residency_acc
+
+!$acc parallel loop gang vector collapse(2) if(use_device) default(present) private(swddir_0,swdown_0,coszen_0)
       do j=jts,jte
          do i=its,ite
             if ((coszen(i,j).gt.coszen_min) .and. (coszen_loc(i,j).gt.coszen_min)) then
@@ -3870,7 +4099,8 @@ CONTAINS
    subroutine interp_sw_radiation(ims,ime,jms,jme,its,ite,jts,jte,  &
                                   coszen_ref,coszen_loc,swddir_ref, &
                                   bb,Bx,swdown_ref,gg,Gx,albedo,    &
-                                  swdown,swddir,swddni,swddif,gsw   )
+                                  swdown,swddir,swddni,swddif,gsw,  &
+                                  residency_acc                     )
       ! Author: jararias 2013/11
       implicit None
       integer, intent(in) :: ims,ime,jms,jme,its,ite,jts,jte
@@ -3881,10 +4111,17 @@ CONTAINS
 
       real, dimension(ims:ime,jms:jme), intent(inout) :: swddir,swdown, &
                                                          swddif,swddni, gsw
+! PHASE 46 S2RAD: device loop on the radiation residency path (swint_opt = 1); device ** there.
+      logical, optional, intent(in) :: residency_acc
 
       integer :: i,j
       real, parameter :: coszen_min=1e-4
+      logical :: use_device
 
+      use_device=.false.
+      if (present(residency_acc)) use_device=residency_acc
+
+!$acc parallel loop gang vector collapse(2) if(use_device) default(present)
       do j=jts,jte
          do i=its,ite
             ! sza interpolation of surface fluxes
@@ -4722,6 +4959,481 @@ CONTAINS
 
       END SUBROUTINE adjust_cloudFinal
 
+!+---+-----------------------------------------------------------------+
+! PHASE 46 S2RAD: device copies of cal_cldfra3 / find_cloudLayers / adjust_cloud{Ice,H2O,Final} for the
+! radiation residency path (icloud = 3). Bodies are the host statements with: routine seq; scalar
+! inputs VALUE; automatic column arrays -> fixed size cf3_kmax (dispatch requires kts = 1 and
+! kte <= cf3_kmax); the debug_flag/debugfl blocks dropped (always .false. at the only call); the
+! wrf_debug(150) tropopause note dropped (the device path runs only when the debug level is < 150);
+! the wrf_debug(0) + wrf_error_fatal of find_cloudLayers -> ierr = 1 + return (the caller replays that
+! column on the host, which prints the same messages and stops); entrmnt=0.5 initialiser (implicit
+! SAVE) -> assignment; loop-carried DO WHILE locals of find_cloudLayers VOLATILE.
+! cal_cldfra3_col_dev gathers one (i,j) column into fixed-size locals, calls cal_cldfra3_dev and
+! scatters back (only when ierr = 0), as the host column loop does with t_1d ... cf_1d.
+
+      SUBROUTINE cal_cldfra3_col_dev(i, j, cldfra, qv, qc, qi, qs, dz8w, p, t, xland_ij, gridkm, &
+     &                 ims,ime, jms,jme, kms,kme, kts,kte, ierr)
+!$acc routine seq
+      IMPLICIT NONE
+      INTEGER, VALUE, INTENT(IN):: i, j, ims,ime, jms,jme, kms,kme, kts,kte
+      REAL, VALUE, INTENT(IN):: xland_ij, gridkm
+      REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(INOUT):: cldfra, qc, qi, qs
+      REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(IN):: qv, dz8w, p, t
+      INTEGER, INTENT(OUT):: ierr
+      REAL, DIMENSION(cf3_kmax):: t_1d, p_1d, Dz_1d, qv_1d, qc_1d, qi_1d, qs_1d, cf_1d
+      INTEGER:: k
+
+      DO k = kts,kte
+         p_1d(k) = p(i,k,j)
+         t_1d(k) = t(i,k,j)
+         qv_1d(k) = qv(i,k,j)
+         qc_1d(k) = qc(i,k,j)
+         qi_1d(k) = qi(i,k,j)
+         qs_1d(k) = qs(i,k,j)
+         Dz_1d(k) = dz8w(i,k,j)
+         cf_1d(k) = cldfra(i,k,j)
+      ENDDO
+
+      CALL cal_cldfra3_dev(cf_1d, qv_1d, qc_1d, qi_1d, qs_1d, Dz_1d, &
+     &                     p_1d, t_1d, xland_ij, gridkm,             &
+     &                     .false., 1.5, kts, kte, ierr)
+
+      IF (ierr == 0) THEN
+         DO k = kts,kte
+            qc(i,k,j) = qc_1d(k)
+            qi(i,k,j) = qi_1d(k)
+            qs(i,k,j) = qs_1d(k)
+            cldfra(i,k,j) = cf_1d(k)
+         ENDDO
+      ENDIF
+
+      END SUBROUTINE cal_cldfra3_col_dev
+
+      SUBROUTINE cal_cldfra3_dev(CLDFRA, qv, qc, qi, qs, dz,            &
+     &                 p, t, XLAND, gridkm,                             &
+     &                 modify_qvapor, max_relh,                         &
+     &                 kts,kte, ierr)
+!$acc routine seq
+!
+      USE module_mp_thompson   , ONLY : rsif, rslf
+      IMPLICIT NONE
+!
+      INTEGER, VALUE, INTENT(IN):: kts, kte
+      LOGICAL, VALUE, INTENT(IN):: modify_qvapor
+      REAL, DIMENSION(kts:kte), INTENT(INOUT):: qv, qc, qi, cldfra
+      REAL, DIMENSION(kts:kte), INTENT(IN):: p, t, dz, qs
+      REAL, VALUE, INTENT(IN):: gridkm, XLAND, max_relh
+      INTEGER, INTENT(OUT):: ierr
+
+!..Local vars.
+      REAL:: RH_00L, RH_00O, RH_00
+      REAL:: entrmnt
+      INTEGER:: k
+      REAL:: TC, qvsi, qvsw, RHUM, delz
+      REAL, DIMENSION(cf3_kmax):: qvs, rh, rhoa
+
+!+---+
+
+      entrmnt=0.5
+      ierr = 0
+
+!..Initialize cloud fraction, compute RH, and rho-air.
+
+         DO k = kts,kte
+            CLDFRA(K) = 0.0
+
+            qvsw = rslf(P(k), t(k))
+            qvsi = rsif(P(k), t(k))
+
+            tc = t(k) - 273.15
+            if (tc .ge. -12.0) then
+               qvs(k) = qvsw
+            elseif (tc .lt. -35.0) then
+               qvs(k) = qvsi
+            else
+               qvs(k) = qvsw - (qvsw-qvsi)*(-12.0-tc)/(-12.0+35.)
+            endif
+
+            if (modify_qvapor) then
+               if (qc(k).gt.1.E-8) then
+                  qv(k) = MAX(qv(k), qvsw)
+                  qvs(k) = qvsw
+               endif
+               if (qc(k).le.1.E-8 .and. qi(k).ge.1.E-9) then
+                  qv(k) = MAX(qv(k), qvsi*1.005)    !..To ensure a tiny bit ice supersaturation
+                  qvs(k) = qvsi
+               endif
+            endif
+
+            rh(k) = MAX(0.01, qv(k)/qvs(k))
+            rhoa(k) = p(k)/(287.0*t(k))
+         ENDDO
+
+
+!..First cut scale-aware. Higher resolution should require closer to
+!.. saturated grid box for higher cloud fraction.  Simple functions
+!.. chosen based on Mocko and Cotton (1995) starting point and desire
+!.. to get near 100% RH as grid spacing moves toward 1.0km, but higher
+!.. RH over ocean required as compared to over land.
+
+      DO k = kts,kte
+
+         delz = MAX(100., dz(k))
+         RH_00L = 0.77 + MIN(0.22,SQRT(1./(50.0+gridkm*gridkm*delz*0.01)))
+         RH_00O = 0.85 + MIN(0.14,SQRT(1./(50.0+gridkm*gridkm*delz*0.01)))
+         RHUM = rh(k)
+
+         if (qc(k).gt.1.E-6 .or. qi(k).ge.1.E-7                         &
+     &                    .or. (qs(k).gt.1.E-6 .and. t(k).lt.273.)) then
+            CLDFRA(K) = 1.0
+         elseif (((qc(k)+qi(k)).gt.1.E-10) .and.                        &
+     &                                    ((qc(k)+qi(k)).lt.1.E-6)) then
+            CLDFRA(K) = MIN(0.99, 0.1*(11.0 + log10(qc(k)+qi(k))))
+         else
+
+            IF ((XLAND-1.5).GT.0.) THEN                                  !--- Ocean
+               RH_00 = RH_00O
+            ELSE                                                         !--- Land
+               RH_00 = RH_00L
+            ENDIF
+
+            tc = MAX(-80.0, t(k) - 273.15)
+            if (tc .lt. -12.0) RH_00 = RH_00L
+
+            if (tc .ge. 25.0) then
+               CLDFRA(K) = 0.0
+            elseif (tc .ge. -12.0) then
+               RHUM = MIN(rh(k), 1.0)
+               CLDFRA(K) = MAX(0., 1.0-SQRT((1.001-RHUM)/(1.001-RH_00)))
+            else
+               if (max_relh.gt.1.12 .or. (.NOT.(modify_qvapor)) ) then
+!..For HRRR model, the following look OK.
+                  RHUM = MIN(rh(k), 1.45)
+                  RH_00 = RH_00 + (1.45-RH_00)*(-12.0-tc)/(-12.0+85.)
+                  CLDFRA(K) = MAX(0., 1.0-SQRT((1.46-RHUM)/(1.46-RH_00)))
+               else
+!..but for the GFS model, RH is way lower.
+                  RHUM = MIN(rh(k), 1.05)
+                  RH_00 = RH_00 + (1.05-RH_00)*(-12.0-tc)/(-12.0+85.)
+                  CLDFRA(K) = MAX(0., 1.0-SQRT((1.06-RHUM)/(1.06-RH_00)))
+               endif
+            endif
+            if (CLDFRA(K).gt.0.) CLDFRA(K) = MAX(0.01, MIN(CLDFRA(K),0.99))
+
+         endif
+         if (cldfra(k).gt.0.0 .and. p(k).lt.7000.0) CLDFRA(K) = 0.0
+      ENDDO
+
+
+      call find_cloudLayers_dev(qvs, cldfra, T, P, Dz, entrmnt,         &
+     &                      qc, qi, qs, kts,kte, ierr)
+      if (ierr /= 0) return
+
+!..Do a final total column adjustment since we may have added more than 1mm
+!.. LWP/IWP for multiple cloud decks.
+
+      call adjust_cloudFinal_dev(cldfra, qc, qi, rhoa, dz, kts,kte)
+
+
+      if (modify_qvapor) then
+         DO k = kts,kte
+            if (cldfra(k).gt.0.20 .and. cldfra(k).lt.1.0) then
+               qv(k) = MAX(qv(k),qvs(k))
+            endif
+         ENDDO
+      endif
+
+
+      END SUBROUTINE cal_cldfra3_dev
+
+!+---+-----------------------------------------------------------------+
+
+      SUBROUTINE find_cloudLayers_dev(qvs1d, cfr1d, T1d, P1d, Dz1d, entrmnt,&
+     &                            qc1d, qi1d, qs1d, kts,kte, ierr)
+!$acc routine seq
+!
+      IMPLICIT NONE
+!
+      INTEGER, VALUE, INTENT(IN):: kts, kte
+      REAL, VALUE, INTENT(IN):: entrmnt
+      REAL, DIMENSION(kts:kte), INTENT(IN):: qs1d,qvs1d,T1d,P1d,Dz1d
+      REAL, DIMENSION(kts:kte), INTENT(INOUT):: cfr1d, qc1d, qi1d
+      INTEGER, INTENT(OUT):: ierr
+
+!..Local vars.
+      REAL, DIMENSION(cf3_kmax):: theta
+      REAL:: theta1, theta2, delz
+      INTEGER:: k2, k_tropo, k_m12C, kbot, k_p150
+      INTEGER, VOLATILE:: k, k_cldb, k_cldt
+      LOGICAL, VOLATILE:: in_cloud
+
+!+---+
+
+      ierr = 0
+      k_m12C = 0
+      k_p150 = 0
+      DO k = kte, kts, -1
+         theta(k) = T1d(k)*((100000.0/P1d(k))**(287.05/1004.))
+         if (T1d(k)-273.16 .gt. -12.0 .and. P1d(k).gt.10100.0) k_m12C = MAX(k_m12C, k)
+         if (P1d(k).gt.14999.0 .and. k_p150.eq.0) k_p150 = k
+      ENDDO
+      if (k_m12C .le. kts) k_m12C = kts
+
+      if (k_m12C.gt.kte-3) then
+!       host: wrf_debug(0) column print + wrf_error_fatal (replayed on the host by the caller)
+        ierr = 1
+        return
+      endif
+
+!..Find tropopause height, best surrogate, because we would not really
+!.. wish to put fake clouds into the stratosphere.  The 10/1500 ratio
+!.. d(Theta)/d(Z) approximates a vertical line on typical SkewT chart
+!.. near typical (mid-latitude) tropopause height.  Since messy data
+!.. could give us a false signal of such a transition, do the check over 
+!.. three K-level change, not just a level-to-level check.  This method
+!.. has potential failure in arctic-like conditions with extremely low
+!.. tropopause height, as would any other diagnostic, so ensure resulting
+!.. k_tropo level is above 700hPa.
+
+      if ( (kte-k_p150) .lt. 3) k_p150 = kte-3
+      DO k = k_p150-2, kts, -1
+         theta1 = theta(k)
+         theta2 = theta(k+2)
+         delz = 0.5*dz1d(k) + dz1d(k+1) + 0.5*dz1d(k+2)
+         if ( (((theta2-theta1)/delz).lt.10./1500.) .OR. P1d(k).gt.70000.) EXIT
+      ENDDO
+      k_tropo = MAX(kts+2, MIN(k+2, kte-1))
+
+      if (k_tropo .gt. k_p150) then
+         DO k = kte-3, k_p150-2, -1
+            theta1 = theta(k)
+            theta2 = theta(k+2)
+            delz = 0.5*dz1d(k) + dz1d(k+1) + 0.5*dz1d(k+2)
+            if ( (((theta2-theta1)/delz).lt.10./1500.) .AND. P1d(k).gt.9500.) EXIT
+         ENDDO
+         k_tropo = MAX(k_p150-1, MIN(k+2, kte-1))
+      endif
+
+!..Eliminate possible fractional clouds above supposed tropopause.
+      DO k = k_tropo+1, kte
+         if (cfr1d(k).gt.0.0 .and. cfr1d(k).lt.1.0) then
+            cfr1d(k) = 0.
+         endif
+      ENDDO
+
+!..Be a bit more conservative with lower cloud fraction in scenario with
+!.. well-mixed convective boundary layer below LCL.
+
+      kbot = kts+1
+      DO k = kbot, k_m12C
+         if ( (theta(k)-theta(k-1)) .gt. 0.010E-3*Dz1d(k)) EXIT
+      ENDDO
+      kbot = MAX(kts+1, k-2)
+      DO k = kts, kbot
+         if (cfr1d(k).gt.0.0 .and. cfr1d(k).lt.1.0) cfr1d(k) = MAX(0.01,0.5*cfr1d(k))
+      ENDDO
+      DO k = kts,k_tropo
+         if (cfr1d(k).gt.0.0) kbot = MIN(k,kbot)
+      ENDDO
+
+!..Starting below tropo height, if cloud fraction greater than 1 percent,
+!.. compute an approximate total layer depth of cloud, determine a total 
+!.. liquid water/ice path (LWP/IWP), then reduce that amount with tuning 
+!.. parameter to represent entrainment factor, then divide up LWP/IWP
+!.. into delta-Z weighted amounts for individual levels per cloud layer. 
+
+      k_cldb = k_tropo
+      in_cloud = .false.
+      k = k_tropo
+      DO WHILE (.not. in_cloud .AND. k.gt.k_m12C+1)
+         k_cldt = 0
+         if (cfr1d(k).ge.0.01) then
+            in_cloud = .true.
+            k_cldt = MAX(k_cldt, k)
+         endif
+         if (in_cloud) then
+            DO k2 = k_cldt-1, k_m12C, -1
+               if (cfr1d(k2).lt.0.01 .or. k2.eq.k_m12C) then
+                  k_cldb = k2+1
+                  goto 87
+               endif
+            ENDDO
+ 87         continue
+            in_cloud = .false.
+         endif
+         if ((k_cldt - k_cldb + 1) .ge. 2) then
+            call adjust_cloudIce_dev(cfr1d, qi1d, qs1d, qvs1d, T1d, Dz1d, &
+     &                           entrmnt, k_cldb,k_cldt,kts,kte)
+            k = k_cldb
+         elseif ((k_cldt - k_cldb + 1) .eq. 1) then
+            if (cfr1d(k_cldb).gt.0.and.cfr1d(k_cldb).lt.1.)             &
+     &               qi1d(k_cldb)=qi1d(k_cldb)+0.05*qvs1d(k_cldb)*cfr1d(k_cldb)
+            k = k_cldb
+         endif
+         k = k - 1
+      ENDDO
+
+
+      k_cldb = k_m12C + 3
+      in_cloud = .false.
+      k = k_m12C + 2
+      DO WHILE (.not. in_cloud .AND. k.gt.kbot)
+         k_cldt = 0
+         if (cfr1d(k).ge.0.01) then
+            in_cloud = .true.
+            k_cldt = MAX(k_cldt, k)
+         endif
+         if (in_cloud) then
+            DO k2 = k_cldt-1, kbot, -1
+               if (cfr1d(k2).lt.0.01 .or. k2.eq.kbot) then
+                  k_cldb = k2+1
+                  goto 88
+               endif
+            ENDDO
+ 88         continue
+            in_cloud = .false.
+         endif
+         if ((k_cldt - k_cldb + 1) .ge. 2) then
+            call adjust_cloudH2O_dev(cfr1d, qc1d, qvs1d, T1d, Dz1d,     &
+     &                           entrmnt, k_cldb,k_cldt,kts,kte)
+            k = k_cldb
+         elseif ((k_cldt - k_cldb + 1) .eq. 1) then
+            if (cfr1d(k_cldb).gt.0.and.cfr1d(k_cldb).lt.1.)             &
+     &               qc1d(k_cldb)=qc1d(k_cldb)+0.05*qvs1d(k_cldb)*cfr1d(k_cldb)
+            k = k_cldb
+         endif
+         k = k - 1
+      ENDDO
+
+
+      END SUBROUTINE find_cloudLayers_dev
+
+!+---+-----------------------------------------------------------------+
+
+      SUBROUTINE adjust_cloudIce_dev(cfr,qi,qs,qvs,T,dz,entr, k1,k2,kts,kte)
+!$acc routine seq
+!
+      IMPLICIT NONE
+!
+      INTEGER, VALUE, INTENT(IN):: k1,k2, kts,kte
+      REAL, VALUE, INTENT(IN):: entr
+      REAL, DIMENSION(kts:kte), INTENT(IN):: cfr, qs, qvs, T, dz
+      REAL, DIMENSION(kts:kte), INTENT(INOUT):: qi
+      REAL:: iwc, max_iwc, tdz, this_iwc, this_dz
+      INTEGER:: k
+
+      tdz = 0.
+      do k = k1, k2
+         tdz = tdz + dz(k)
+      enddo
+!     max_iwc = ABS(qvs(k2)-qvs(k1))
+      max_iwc = MAX(0.0, qvs(k1)-qvs(k2))
+
+      do k = k1, k2
+         max_iwc = MAX(1.E-6, max_iwc - (qi(k)+qs(k)))
+      enddo
+      max_iwc = MIN(1.E-4, max_iwc)
+
+      this_dz = 0.0
+      do k = k1, k2
+         if (k.eq.k1) then
+            this_dz = this_dz + 0.5*dz(k)
+         else
+            this_dz = this_dz + dz(k)
+         endif
+         this_iwc = max_iwc*this_dz/tdz
+         iwc = MAX(1.E-6, this_iwc*(1.-entr))
+         if (cfr(k).gt.0.0.and.cfr(k).lt.1.0.and.T(k).ge.203.16) then
+            qi(k) = qi(k) + cfr(k)*cfr(k)*iwc
+         endif
+      enddo
+
+      END SUBROUTINE adjust_cloudIce_dev
+
+!+---+-----------------------------------------------------------------+
+
+      SUBROUTINE adjust_cloudH2O_dev(cfr, qc, qvs,T,dz,entr, k1,k2,kts,kte)
+!$acc routine seq
+!
+      IMPLICIT NONE
+!
+      INTEGER, VALUE, INTENT(IN):: k1,k2, kts,kte
+      REAL, VALUE, INTENT(IN):: entr
+      REAL, DIMENSION(kts:kte), INTENT(IN):: cfr, qvs, T, dz
+      REAL, DIMENSION(kts:kte), INTENT(INOUT):: qc
+      REAL:: lwc, max_lwc, tdz, this_lwc, this_dz
+      INTEGER:: k
+
+      tdz = 0.
+      do k = k1, k2
+         tdz = tdz + dz(k)
+      enddo
+!     max_lwc = ABS(qvs(k2)-qvs(k1))
+      max_lwc = MAX(0.0, qvs(k1)-qvs(k2))
+
+      do k = k1, k2
+         max_lwc = MAX(1.E-6, max_lwc - qc(k))
+      enddo
+      max_lwc = MIN(1.E-4, max_lwc)
+
+      this_dz = 0.0
+      do k = k1, k2
+         if (k.eq.k1) then
+            this_dz = this_dz + 0.5*dz(k)
+         else
+            this_dz = this_dz + dz(k)
+         endif
+         this_lwc = max_lwc*this_dz/tdz
+         lwc = MAX(1.E-6, this_lwc*(1.-entr))
+         if (cfr(k).gt.0.0.and.cfr(k).lt.1.0.and.T(k).ge.258.16) then
+            qc(k) = qc(k) + cfr(k)*cfr(k)*lwc
+         endif
+      enddo
+
+      END SUBROUTINE adjust_cloudH2O_dev
+
+!+---+-----------------------------------------------------------------+
+
+      SUBROUTINE adjust_cloudFinal_dev(cfr, qc, qi, Rho,dz, kts,kte)
+!$acc routine seq
+!
+      IMPLICIT NONE
+!
+      INTEGER, VALUE, INTENT(IN):: kts,kte
+      REAL, DIMENSION(kts:kte), INTENT(IN):: cfr, Rho, dz
+      REAL, DIMENSION(kts:kte), INTENT(INOUT):: qc, qi
+      REAL:: lwp, iwp, xfac
+      INTEGER:: k
+
+      lwp = 0.
+      iwp = 0.
+      do k = kts, kte
+         if (cfr(k).gt.0.0 .and. cfr(k).lt.1.0) then
+            lwp = lwp + qc(k)*Rho(k)*dz(k)
+            iwp = iwp + qi(k)*Rho(k)*dz(k)
+         endif
+      enddo
+
+      if (lwp .gt. 1.0) then
+         xfac = 1.0/lwp
+         do k = kts, kte
+            if (cfr(k).gt.0.0 .and. cfr(k).lt.1.0) then
+               qc(k) = qc(k)*xfac
+            endif
+         enddo
+      endif
+
+      if (iwp .gt. 1.0) then
+         xfac = 1.0/iwp
+         do k = kts, kte
+            if (cfr(k).gt.0.0 .and. cfr(k).lt.1.0) then
+               qi(k) = qi(k)*xfac
+            endif
+         enddo
+      endif
+
+      END SUBROUTINE adjust_cloudFinal_dev
+
 
 !+---+-----------------------------------------------------------------+
 
@@ -5520,7 +6232,7 @@ END SUBROUTINE ozn_p_int_resident
 SUBROUTINE aer_time_int(julday,julian,aerodm,aerodt,levsiz,num_months,no_src,  &
                               ids , ide , jds , jde , kds , kde ,     &
                               ims , ime , jms , jme , kms , kme ,     &
-                              its , ite , jts , jte , kts , kte )
+                              its , ite , jts , jte , kts , kte, residency_acc )
 
 ! adapted from oznint from CAM module
 !  input: aerodm - read from physics_init
@@ -5558,6 +6270,11 @@ SUBROUTINE aer_time_int(julday,julian,aerodm,aerodt,levsiz,num_months,no_src,  &
    logical   :: ozncyc
    CHARACTER(LEN=256) :: msgstr
 
+   logical, optional, intent(in) :: residency_acc
+   logical :: use_device
+
+   use_device=.false.
+   if (present(residency_acc)) use_device=residency_acc
    ozncyc = .true.
    ! JULIAN starts from 0.0 at 0Z on 1 Jan.
    intJULIAN = JULIAN + 1.0       ! offset by one day
@@ -5614,6 +6331,9 @@ SUBROUTINE aer_time_int(julday,julian,aerodm,aerodt,levsiz,num_months,no_src,  &
 !
 ! Time interpolation.
 !
+! PHASE 46 RADFARMS: device copy of the loop for the radiation residency path (aer_opt = 1).
+   if (use_device) then
+!$acc parallel loop gang vector collapse(4) default(present)
       do s=1, no_src
       do j=jts,jte
       do k=1,levsiz
@@ -5623,6 +6343,17 @@ SUBROUTINE aer_time_int(julday,julian,aerodm,aerodt,levsiz,num_months,no_src,  &
       end do
       end do
       end do
+   else
+      do s=1, no_src
+      do j=jts,jte
+      do k=1,levsiz
+      do i=its,ite
+            aerodt(i,k,j,s) = aerodm(i,k,j,nm,s)*fact1 + aerodm(i,k,j,np,s)*fact2
+      end do
+      end do
+      end do
+      end do
+   end if
 
 END SUBROUTINE aer_time_int
 
@@ -5788,6 +6519,202 @@ SUBROUTINE aer_p_int(p ,pin, levsiz, aerodt, aerod, no_src, pf, totaod,   &
 
    return
 END SUBROUTINE aer_p_int
+
+! PHASE 46 RADFARMS: residency version of aer_p_int (pattern of ozn_p_int_resident).
+! Kernel 1 fills the reversed pressure column (hPa) into persistent scratch; kernel 2 runs one gang
+! per (source s, row j) and one vector lane per column i: kkstart / kount are the same integers via
+! min / + reductions over the row, `found` replaces `goto 35`; kernel 3 sums totaod per column in
+! the original order (s outer, k inner). Per-column arithmetic unchanged.
+SUBROUTINE aer_p_int_resident(p ,pin, levsiz, aerodt, aerod, no_src, pf, totaod,   &
+                     ids , ide , jds , jde , kds , kde ,     &
+                     ims , ime , jms , jme , kms , kme ,     &
+                     its , ite , jts , jte , kts , kte )
+
+   implicit none
+
+   INTEGER,    INTENT(IN) ::           ids,ide, jds,jde, kds,kde, &
+                                       ims,ime, jms,jme, kms,kme, &
+                                       its,ite, jts,jte, kts,kte
+
+   integer, intent(in) :: levsiz              ! number of aerosol layers
+   integer, intent(in) :: no_src              ! types of aerosol 
+
+   real, intent(in) :: p(ims:ime,kms:kme,jms:jme)
+   real, intent(in) :: pf(ims:ime,kms:kme,jms:jme)
+   real, intent(in) :: pin(levsiz)        ! aerosol data level pressures (mks, top-down)
+   real, intent(in) :: aerodt(ims:ime,levsiz,jms:jme,1:no_src) ! aerosol optical depth
+
+   real, intent(out) :: aerod(ims:ime,kms:kme,jms:jme,1:no_src) ! aerosol optical depth
+   real, intent(out) :: totaod(ims:ime,jms:jme)                 ! total aerosol optical depth
+!
+! local storage
+!
+   integer i,j                 ! longitude index
+   integer k, kk, kkstart, kout! level indices
+   integer kount               ! Counter
+   integer kcnt                ! matches in one kk sweep
+   logical found               ! replaces goto 35
+   integer aer_bad
+   integer ncol, pver, s
+
+   real    dpu                 ! upper level pressure difference
+   real    dpl                 ! lower level pressure difference
+   real    dpm                 ! pressure difference in a model layer surrounding half p
+
+   IF (ALLOCATED(rad_aer_pmid)) THEN
+     IF (ANY(LBOUND(rad_aer_pmid) /= (/ ims, kms, jms /)) .OR. &
+         ANY(UBOUND(rad_aer_pmid) /= (/ ime, kme, jme /))) THEN
+       !$acc exit data delete(rad_aer_pmid)
+       DEALLOCATE(rad_aer_pmid)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(rad_aer_pmid)) THEN
+     ALLOCATE(rad_aer_pmid(ims:ime, kms:kme, jms:jme))
+     !$acc enter data create(rad_aer_pmid)
+   END IF
+
+   IF (ALLOCATED(rad_aer_kupper)) THEN
+     IF (ANY(LBOUND(rad_aer_kupper) /= (/ ims, jms, 1 /)) .OR. &
+         ANY(UBOUND(rad_aer_kupper) /= (/ ime, jme, no_src /))) THEN
+       !$acc exit data delete(rad_aer_kupper)
+       DEALLOCATE(rad_aer_kupper)
+     END IF
+   END IF
+   IF (.NOT. ALLOCATED(rad_aer_kupper)) THEN
+     ALLOCATE(rad_aer_kupper(ims:ime, jms:jme, 1:no_src))
+     !$acc enter data create(rad_aer_kupper)
+   END IF
+
+   ncol = ite - its + 1
+   pver = kte - kts + 1
+
+!
+! The pressure from incoming data is in hPa and top-down, 
+!     while model pressure is in Pa and bottom-up
+!
+!$acc parallel loop gang vector collapse(3) default(present)
+   do j=jts,jte
+      do k = kts,kte
+      do i = its,ite
+         rad_aer_pmid(i,kte - k + kts,j) = p(i,k,j)*0.01
+      enddo
+      enddo
+   end do
+
+   aer_bad=0
+!$acc parallel loop gang collapse(2) default(present) &
+!$acc private(k,kk,kkstart,kout,kount,kcnt,found) reduction(max:aer_bad)
+   do s=1,no_src
+   do j=jts,jte
+!
+! Initialize index array
+!
+!$acc loop vector
+   do i=its, ite
+      rad_aer_kupper(i,j,s) = 1
+   end do
+
+!$acc loop seq
+   do k=1,pver
+
+      kout = pver - k + 1
+!
+! Top level we need to start looking is the top level for the previous k
+! for all longitude points
+!
+      kkstart = levsiz
+!$acc loop vector reduction(min:kkstart)
+      do i=its,ite
+         kkstart = min0(kkstart,rad_aer_kupper(i,j,s))
+      end do
+      kount = 0
+      found = .false.
+!
+! Store level indices for interpolation
+!
+!$acc loop seq
+      do kk=kkstart,levsiz-1
+         if (.not. found) then
+         kcnt = 0
+!$acc loop vector reduction(+:kcnt)
+         do i=its,ite
+            if (pin(kk).lt.rad_aer_pmid(i,k,j) .and. rad_aer_pmid(i,k,j).le.pin(kk+1)) then
+               rad_aer_kupper(i,j,s) = kk
+               kcnt = kcnt + 1
+            end if
+         end do
+         kount = kount + kcnt
+!
+! If all indices for this level have been found, do the interpolation and
+! go to the next level
+!
+         if (kount.eq.ncol) then
+!$acc loop vector private(dpu,dpl,dpm)
+            do i=its,ite
+               dpu = rad_aer_pmid(i,k,j) - pin(rad_aer_kupper(i,j,s))
+               dpl = pin(rad_aer_kupper(i,j,s)+1) - rad_aer_pmid(i,k,j)
+               dpm = pf(i,kout,j) - pf(i,kout+1,j)
+               aerod(i,kout,j,s) = (aerodt(i,rad_aer_kupper(i,j,s),j,s)*dpl + &
+                             aerodt(i,rad_aer_kupper(i,j,s)+1,j,s)*dpu)/(dpl + dpu)
+               aerod(i,kout,j,s) = aerod(i,kout,j,s)*dpm
+            end do
+            found = .true.
+         end if
+         end if
+      end do
+!
+! If we've fallen through the kk=1,levsiz-1 loop, we cannot interpolate and
+! must extrapolate from the bottom or top aerosol data level for at least some
+! of the longitude points.
+!
+      if (.not. found) then
+!$acc loop vector private(dpu,dpl,dpm)
+      do i=its,ite
+         if (rad_aer_pmid(i,k,j) .lt. pin(1)) then
+            dpm = pf(i,kout,j) - pf(i,kout+1,j)
+            aerod(i,kout,j,s) = aerodt(i,1,j,s)*rad_aer_pmid(i,k,j)/pin(1)
+            aerod(i,kout,j,s) = aerod(i,kout,j,s)*dpm
+         else if (rad_aer_pmid(i,k,j) .gt. pin(levsiz)) then
+            dpm = pf(i,kout,j) - pf(i,kout+1,j)
+            aerod(i,kout,j,s) = aerodt(i,levsiz,j,s)
+            aerod(i,kout,j,s) = aerod(i,kout,j,s)*dpm
+         else
+            dpu = rad_aer_pmid(i,k,j) - pin(rad_aer_kupper(i,j,s))
+            dpl = pin(rad_aer_kupper(i,j,s)+1) - rad_aer_pmid(i,k,j)
+            dpm = pf(i,kout,j) - pf(i,kout+1,j)
+            aerod(i,kout,j,s) = (aerodt(i,rad_aer_kupper(i,j,s),j,s)*dpl + &
+                          aerodt(i,rad_aer_kupper(i,j,s)+1,j,s)*dpu)/(dpl + dpu)
+            aerod(i,kout,j,s) = aerod(i,kout,j,s)*dpm
+         end if
+      end do
+
+      if (kount.gt.ncol) then
+         aer_bad = 1
+      end if
+      end if
+
+   end do
+   end do
+   end do
+
+   if (aer_bad /= 0) call wrf_error_fatal ('AER_P_INT: Bad aerosol data: non-monotonicity suspected')
+
+!$acc parallel loop gang vector collapse(2) default(present)
+   do j=jts,jte
+   do i=its,ite
+      totaod(i,j) = 0.
+!$acc loop seq
+      do s=1,no_src
+!$acc loop seq
+      do k=1,pver
+         totaod(i,j) = totaod(i,j) + aerod(i,k,j,s)
+      end do
+      end do
+   end do
+   end do
+
+   return
+END SUBROUTINE aer_p_int_resident
 
 
 !+---+-----------------------------------------------------------------+
@@ -6030,6 +6957,136 @@ END SUBROUTINE aer_p_int
       END DO
 
       END SUBROUTINE gt_aod
+
+!+---+-----------------------------------------------------------------+
+! PHASE 46 S2RAD: device copy of gt_aod for the radiation residency path (aer_opt = 3). One collapse(3)
+! kernel; the three element-wise loops of gt_aod are fused per (i,k,j) with the 3-D automatic
+! AOD_wfa/AOD_ifa/AOD_bca as per-thread scalars (same statements, same order per element); the lookup
+! table is the module PARAMETER gt_lookup_tabl (same literals). rslf is the Thompson routine seq.
+      SUBROUTINE gt_aod_resident(p_phy,DZ8W,t_phy,qvapor, nwfa,nifa,nbca, taod5503d,  &
+     &             wif_input_opt, ims,ime, jms,jme, kms,kme, its,ite, jts,jte, kts,kte)
+
+      USE module_mp_thompson, only: RSLF
+
+      IMPLICIT NONE
+
+      INTEGER,  INTENT(IN):: ims,ime, jms,jme, kms,kme,                 &
+     &                       its,ite, jts,jte, kts,kte
+
+      REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(IN) ::           &
+     &                                            t_phy,p_phy, DZ8W,    &
+     &                                            qvapor, nifa, nwfa, nbca
+      REAL,DIMENSION(ims:ime,kms:kme,jms:jme),INTENT(INOUT):: taod5503d
+      INTEGER, INTENT(IN):: wif_input_opt
+
+      !..Local variables. 
+
+      REAL:: AOD_wfa, AOD_ifa, AOD_bca
+      REAL:: RH, a_RH,b_RH, rh_d,rh_f, rhoa,qvsat, unit_bext1,unit_bext3,unit_bext4
+      REAL:: ntemp
+      INTEGER :: i, k, j, RH_idx, RH_idx1, RH_idx2, t_idx
+      INTEGER :: wif
+      INTEGER, PARAMETER:: rind=8
+
+      wif = wif_input_opt
+
+!$acc parallel loop gang vector collapse(3) default(present)                       &
+!$acc private(AOD_wfa,AOD_ifa,AOD_bca,RH,a_RH,b_RH,rh_d,rh_f,rhoa,qvsat,          &
+!$acc         unit_bext1,unit_bext3,unit_bext4,ntemp,RH_idx,RH_idx1,RH_idx2,t_idx)
+      DO j=jts,jte
+         DO k=kts,kte
+            DO i=its,ite
+               AOD_wfa = 0.
+               AOD_ifa = 0.
+               if ( wif .eq. 2 ) then
+                  AOD_bca = 0.
+               end if
+
+               rhoa = p_phy(i,k,j)/(287.*t_phy(i,k,j))
+               t_idx = MAX(1, MIN(nint(10.999-0.0333*t_phy(i,k,j)),4))
+               qvsat = rslf(p_phy(i,k,j),t_phy(i,k,j))
+               RH = MIN(99.1, MAX(10.1, qvapor(i,k,j)/qvsat*100.))
+
+               !..Get the index for the RH array element
+
+               if (RH .lt. 60) then
+                  RH_idx1 = 1
+                  RH_idx2 = 2
+               elseif (RH .ge. 60 .AND. RH.lt.80) then
+                  a_RH = 0.1
+                  b_RH = -4
+                  RH_idx = nint(a_RH*RH+b_RH)
+                  rh_d = rh-gt_rh_arr(rh_idx)
+                  if (rh_d .lt. 0) then
+                     RH_idx1 = RH_idx-1
+                     RH_idx2 = RH_idx
+                  else
+                     RH_idx1 = RH_idx
+                     RH_idx2 = RH_idx+1
+                     if (RH_idx2.gt.rind) then
+                        RH_idx2 = rind
+                        RH_idx1 = rind-1
+                     endif
+                  endif
+               else
+                  a_RH = 0.2
+                  b_RH = -12.
+                  RH_idx = MIN(rind, nint(a_RH*RH+b_RH))
+                  rh_d = rh-gt_rh_arr(rh_idx)
+                  if (rh_d .lt. 0) then
+                     RH_idx1 = RH_idx-1
+                     RH_idx2 = RH_idx
+                  else
+                     RH_idx1 = RH_idx
+                     RH_idx2 = RH_idx+1
+                     if (RH_idx2.gt.rind) then
+                        RH_idx2 = rind
+                        RH_idx1 = rind-1
+                     endif
+                  endif
+               endif
+
+               !..RH fraction to be used
+
+               rh_f = MAX(0., MIN(1.0, (rh/(100-rh)-gt_rh_arr(rh_idx1)  &
+     &                                  /(100-gt_rh_arr(rh_idx1)))      &
+     &                        /(gt_rh_arr(rh_idx2)/(100-gt_rh_arr(rh_idx2)) &
+     &                        -gt_rh_arr(rh_idx1)/(100-gt_rh_arr(rh_idx1))) ))
+
+      
+               unit_bext1 = gt_lookup_tabl(RH_idx1,t_idx,1)             &
+     &                    + (gt_lookup_tabl(RH_idx2,t_idx,1)            &
+     &                    - gt_lookup_tabl(RH_idx1,t_idx,1))*rh_f
+               unit_bext3 = gt_lookup_tabl(RH_idx1,t_idx,2)             &
+     &                    + (gt_lookup_tabl(RH_idx2,t_idx,2)            &
+     &                    - gt_lookup_tabl(RH_idx1,t_idx,2))*rh_f
+               if ( wif .eq. 2 ) then
+                  unit_bext4 = gt_lookup_tabl(RH_idx1,t_idx,3)          &
+     &                       + (gt_lookup_tabl(RH_idx2,t_idx,3)         &
+     &                       - gt_lookup_tabl(RH_idx1,t_idx,3))*rh_f
+               end if
+
+               ntemp = MAX(1., MIN(99999.E6, nwfa(i,k,j)))
+               AOD_wfa = unit_bext1*ntemp*dz8w(i,k,j)*rhoa
+
+               ntemp = MAX(0.01, MIN(9999.E6, nifa(i,k,j)))
+               AOD_ifa = unit_bext3*ntemp*dz8w(i,k,j)*rhoa
+
+               if ( wif .eq. 2 ) then
+                  ntemp = MAX(1., MIN(9999.E9, nbca(i,k,j)))
+                  AOD_bca = unit_bext4*ntemp*dz8w(i,k,j)*rhoa
+               end if
+
+               if ( wif .eq. 2 ) then
+                  taod5503d(i,k,j) = MAX(1.E-3, aod_wfa + aod_ifa + aod_bca)
+               else
+                  taod5503d(i,k,j) = MAX(1.E-3, aod_wfa + aod_ifa)
+               end if
+            END DO
+         END DO
+      END DO
+
+      END SUBROUTINE gt_aod_resident
 
 !+---+-----------------------------------------------------------------+
 

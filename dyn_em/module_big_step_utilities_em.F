@@ -3101,6 +3101,7 @@ SUBROUTINE horizontal_diffusion ( name, field, tendency, MUT, c1, c2,  &
       IF ( config_flags%periodic_x ) i_end = ite
 
 
+!$acc parallel loop gang vector collapse(3) async(1)
       DO j = j_start, j_end
       DO k=kts,ktf
       DO i = i_start, i_end
@@ -3150,6 +3151,7 @@ SUBROUTINE horizontal_diffusion ( name, field, tendency, MUT, c1, c2,  &
       IF ( config_flags%polar ) j_start = MAX(jds+1,jts)
       IF ( config_flags%polar ) j_end   = MIN(jde-1,jte)
 
+!$acc parallel loop gang vector collapse(3) async(1)
       DO j = j_start, j_end
       DO k=kts,ktf
       DO i = i_start, i_end
@@ -3188,6 +3190,7 @@ SUBROUTINE horizontal_diffusion ( name, field, tendency, MUT, c1, c2,  &
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN(ite,ide-1)
 
+!$acc parallel loop gang vector collapse(3) async(1)
       DO j = j_start, j_end
       DO k=kts+1,ktf
       DO i = i_start, i_end
@@ -3233,6 +3236,7 @@ SUBROUTINE horizontal_diffusion ( name, field, tendency, MUT, c1, c2,  &
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN(ite,ide-1)
 
+!$acc parallel loop gang vector collapse(3) async(1)
       DO j = j_start, j_end
       DO k=kts,ktf
       DO i = i_start, i_end
@@ -3256,6 +3260,8 @@ SUBROUTINE horizontal_diffusion ( name, field, tendency, MUT, c1, c2,  &
       ENDDO
            
    ENDIF
+
+!$acc wait(1)
 
 END SUBROUTINE horizontal_diffusion
 
@@ -3340,6 +3346,7 @@ SUBROUTINE horizontal_diffusion_3dmp ( name, field, tendency, MUT, c1, c2,  &
       IF ( config_flags%periodic_x ) i_start = its
       IF ( config_flags%periodic_x ) i_end = MIN(ite,ide-1)
 
+!$acc parallel loop gang vector collapse(3) async(1)
       DO j = j_start, j_end
       DO k=kts,ktf
       DO i = i_start, i_end
@@ -3366,6 +3373,8 @@ SUBROUTINE horizontal_diffusion_3dmp ( name, field, tendency, MUT, c1, c2,  &
       ENDDO
       ENDDO
       ENDDO
+
+!$acc wait(1)
 
 END SUBROUTINE horizontal_diffusion_3dmp
 
@@ -5577,6 +5586,7 @@ END SUBROUTINE phy_prep
 
    IF (config_flags%shcu_physics .gt. 0) THEN
 
+      !$acc parallel loop collapse(3) async(1)
       DO J=j_start,j_end
       DO K=k_start,k_end
       DO I=i_start,i_end
@@ -5588,6 +5598,7 @@ END SUBROUTINE phy_prep
       ENDDO
 
       IF (P_QV .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5598,6 +5609,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QC .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5608,6 +5620,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QR .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5618,6 +5631,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF (P_QI .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5628,6 +5642,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF(P_QS .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5638,6 +5653,7 @@ END SUBROUTINE phy_prep
       ENDIF
 
       IF(P_QG .ge. PARAM_FIRST_SCALAR)THEN
+         !$acc parallel loop collapse(3) async(1)
          DO J=j_start,j_end
          DO K=k_start,k_end
          DO I=i_start,i_end
@@ -5646,6 +5662,8 @@ END SUBROUTINE phy_prep
          ENDDO
          ENDDO
       ENDIF
+      !$acc wait(1)
+
 
    ENDIF
 

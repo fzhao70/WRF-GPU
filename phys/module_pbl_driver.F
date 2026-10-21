@@ -1781,7 +1781,8 @@ CONTAINS
                   ims, ime, jms, jme, kms, kme, kts, kte)
               end if
 
-              ! phase 44: MYNN-EDMF on the GPU (module_bl_mynnedmf_gpu) for the WRF default MYNN options;
+              ! phase 44: MYNN-EDMF on the GPU (module_bl_mynnedmf_gpu) for the WRF default MYNN options
+              ! (phase 46: also bl_mynn_tkeadvect .true./.false. and bl_mynn_edmf 0/1);
               ! first step (initflag=1), non-default options, WRF-Chem, perturbations, RQSBLTEN present,
               ! no snow species: the unchanged host scheme below.
               mynn_gpu = .false.
@@ -1802,9 +1803,10 @@ CONTAINS
                    PRESENT(bl_mynn_mixaerosols) .AND. PRESENT(bl_mynn_mixnumcon) .AND.                &
                    PRESENT(bl_mynn_output) .AND. PRESENT(bl_mynn_cloudmix) .AND.                      &
                    PRESENT(bl_mynn_mixqt) .AND. PRESENT(bl_mynn_ess) ) THEN
-                 IF ( tke_budget == 0 .AND. spp_pbl == 0 .AND. .NOT. bl_mynn_tkeadvect .AND.          &
+                 IF ( tke_budget == 0 .AND. spp_pbl == 0 .AND.                                       &
                       bl_mynn_closure == 2.6 .AND. bl_mynn_cloudpdf == 2 .AND.                        &
-                      bl_mynn_mixlength == 1 .AND. bl_mynn_edmf == 1 .AND. bl_mynn_edmf_dd == 0 .AND.  &
+                      bl_mynn_mixlength == 1 .AND. (bl_mynn_edmf == 0 .OR. bl_mynn_edmf == 1) .AND.    &
+                      bl_mynn_edmf_dd == 0 .AND.                                                  &
                       bl_mynn_edmf_mom == 1 .AND. bl_mynn_edmf_tke == 0 .AND.                         &
                       bl_mynn_mixscalars == 0 .AND. bl_mynn_mixaerosols == 1 .AND.                    &
                       bl_mynn_mixnumcon == 0 .AND. bl_mynn_output == 0 .AND.                          &

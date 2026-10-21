@@ -15,7 +15,7 @@
 
     private
 
-    public :: Farms_driver
+    public :: Farms_driver, Farms_driver_resident
 
     real, parameter :: THREE_OVER_TWO = 3.0 / 2.0
     integer, parameter :: TAU_ICE_METHOD = 1
@@ -197,8 +197,207 @@
     end subroutine Farms_driver
 
 
+    ! PHASE 46 RADFARMS: device version of Farms_driver (radiation driver residency path).
+    ! One thread per (i,j) column. The column copies rhodz/re_*_k(kms:kme) and the array-section
+    ! actuals (qv(i,:,j), qc(i,:,j)+qi(i,:,j)+qs(i,:,j)) are replaced by k loops over the 3-D arrays
+    ! (no per-thread device malloc). Every integral keeps the Integrate_1var/2var term and order
+    ! (k = kts, kte-1 ascending; var1 * rhodz, var1 * var2 * rhodz); the five 1-var integrals share
+    ! one k loop and the four 2-var integrals a second one (independent accumulators). The re_*_k
+    ! clamp of Farms_driver is applied per k. Farms_driver (host) is unchanged.
+    subroutine Farms_driver_resident (ims, ime, jms, jme, its, ite, jts, jte, kms, kme, kts, kte,  &
+           p8w, rho, dz8w, albedo, aer_opt, aerssa2d, aerasy2d, aod5502d, angexp2d,  &
+           coszen_loc, qv, qi, qs, qc, re_cloud, re_ice, re_snow,    &
+           julian, swdown2, swddir2, swddni2, swddif2, swdownc2, swddnic2, &
+           has_reqc, has_reqi, has_reqs, cldfra)
+
+      implicit None
+
+      integer, intent(in) :: ims, ime, jms, jme, its, ite, jts, jte, kms, kme, &
+          kts, kte
+
+      integer, intent(in) :: aer_opt, has_reqc, has_reqi, has_reqs
+      real,    intent(in) :: julian
+
+      real, dimension(ims:ime, jms:jme), intent(in) :: albedo, coszen_loc
+
+      real, dimension(ims:ime, kms:kme, jms:jme ), intent(in) :: qv, qi, qs, qc, &
+          p8w, rho, dz8w, cldfra
+      real, dimension(ims:ime, kms:kme, jms:jme ), intent(in) :: re_cloud, re_ice, re_snow
+
+      real, dimension(ims:ime, jms:jme), intent(inout) :: aerssa2d, aerasy2d, aod5502d, angexp2d
+      real, dimension(ims:ime,jms:jme), intent(inout) :: swddir2, swdown2, &
+                                                         swddif2, swddni2, &
+                                                         swdownc2, swddnic2
+
+        ! Local
+      integer :: i, j, k, ijulian, hreqc, hreqi, hreqs
+      real    :: tau_qv, tau_qi, tau_qs, pmw, swp, iwp, lwp, beta
+      real    :: re_cloud_path, re_ice_path, re_snow_path, q_aux, cldfra_h
+      real    :: rhodz_k, re_k, qsum_k
+      real    :: ghi_l, dni_l, dif_l, dir_l, ghi_clear_l, dni_clear_l
+
+      ijulian = int(julian)
+      hreqc = has_reqc
+      hreqi = has_reqi
+      hreqs = has_reqs
+
+!$acc parallel loop gang vector collapse(2) default(present) &
+!$acc private(k, tau_qv, tau_qi, tau_qs, pmw, swp, iwp, lwp, beta, re_cloud_path, re_ice_path, &
+!$acc         re_snow_path, q_aux, cldfra_h, rhodz_k, re_k, qsum_k, ghi_l, dni_l, dif_l, dir_l, &
+!$acc         ghi_clear_l, dni_clear_l)
+      j_loop: do j = jts, jte
+         i_loop: do i = its, ite
+           daytime_if: if (coszen_loc(i, j) <= 0.0 ) then
+             swdown2(i, j) = 0.0
+             swddni2(i, j) = 0.0
+             swddir2(i, j) = 0.0
+             swddif2(i, j) = 0.0
+             swdownc2(i, j) = 0.0
+             swddnic2(i, j) = 0.0
+           else
+               ! Integrate_1var: PMW (qv), LWP (qc), IWP (qi), SWP (qs), qc+qi+qs
+             pmw = 0.0
+             lwp = 0.0
+             iwp = 0.0
+             swp = 0.0
+             q_aux = 0.0
+!$acc loop seq
+             do k = kts, kte - 1
+               rhodz_k = rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j))
+               qsum_k = qc(i, k, j) + qi(i, k, j) + qs(i, k, j)
+               pmw = pmw + qv(i, k, j) * rhodz_k
+               lwp = lwp + qc(i, k, j) * rhodz_k
+               iwp = iwp + qi(i, k, j) * rhodz_k
+               swp = swp + qs(i, k, j) * rhodz_k
+               q_aux = q_aux + qsum_k * rhodz_k
+             end do
+
+               ! Integrate_2var: effective radius water/ice/snow paths, horizontal cloud fraction
+             re_cloud_path = 0.0
+             re_ice_path = 0.0
+             re_snow_path = 0.0
+             cldfra_h = 0.0
+!$acc loop seq
+             do k = kts, kte - 1
+               rhodz_k = rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j))
+               if (lwp > 0.0) then
+                 re_k = re_cloud(i, k, j)
+                 if (hreqc == 1) then
+                   if (CLDFRA (i, k, j) > 0.0 .and. re_k < 2.5E-6) re_k = RE_CLOUD_CLIM
+                 else
+                   re_k = RE_CLOUD_CLIM
+                 end if
+                 re_cloud_path = re_cloud_path + qc(i, k, j) * re_k * rhodz_k
+               end if
+               if (iwp > 0.0) then
+                 re_k = re_ice(i, k, j)
+                 if (hreqi == 1) then
+                   if (cldfra(i, k, j) > 0.0 .and. re_k < 5.0E-6) re_k = RE_ICE_CLIM
+                 else
+                   re_k = RE_ICE_CLIM
+                 end if
+                 re_ice_path = re_ice_path + qi(i, k, j) * re_k * rhodz_k
+               end if
+               if (swp > 0.0) then
+                 re_k = re_snow(i, k, j)
+                 if (hreqs == 1) then
+                   if (cldfra(i, k, j) > 0.0 .and. re_k < 10.0E-6) re_k = RE_SNOW_CLIM
+                 else
+                   re_k = RE_SNOW_CLIM
+                 end if
+                 re_snow_path = re_snow_path + qs(i, k, j) * re_k * rhodz_k
+               end if
+               if (q_aux > 0.0) then
+                 qsum_k = qc(i, k, j) + qi(i, k, j) + qs(i, k, j)
+                 cldfra_h = cldfra_h + qsum_k * cldfra(i, k, j) * rhodz_k
+               end if
+             end do
+
+               ! Calc effective radius water
+             if (lwp > 0.0) then
+               re_cloud_path = re_cloud_path / lwp
+             else
+               re_cloud_path = 0.0
+             end if
+
+               ! Calc effective radius ice
+             if (iwp > 0.0) then
+               re_ice_path = re_ice_path / iwp
+             else
+               re_ice_path = 0.0
+             end if
+
+               ! Calc effective radius snow
+             if (swp > 0.0) then
+               re_snow_path = re_snow_path / swp
+             else
+               re_snow_path = 0.0
+             end if
+
+             ! Calculate horizontal cloud fraction
+             if (q_aux > 0.0) then
+               cldfra_h = cldfra_h / q_aux
+             else
+               cldfra_h = 0.0
+             end if
+
+               ! optical thickness  water
+             if (re_cloud_path > 0.0) then
+               tau_qv = THREE_OVER_TWO * lwp / re_cloud_path / 1000.0
+             else
+               tau_qv = 0.0
+             end if
+
+               ! Optical thickness ice
+             if (re_ice_path > 0.0) then
+               if (TAU_ICE_METHOD == 1) then
+                   ! Eq 10 in Matrosov et al. (2002)
+                 tau_qi = iwp * 1000.0 * (0.02 + 4.2 / (2.0 * re_ice_path * 1.0e+6))
+               else
+                 tau_qi = iwp * 1000.0 * (-0.006656 + 3.686 / (2.0 * re_ice_path * 1.0e+6))
+               end if
+             else
+               tau_qi = 0.0
+             end if
+
+               ! Optical thickness snow
+             if (re_snow_path > 0.0) then
+               if (TAU_ICE_METHOD == 1) then
+                   ! Eq 10 in Matrosov et al. (2002)
+                 tau_qs = swp * 1000.0 * (0.02 + 4.2 / (2.0 * re_snow_path * 1.0e+6))
+               else
+                 tau_qs = swp * 1000.0 * (-0.006656 + 3.686 / (2.0 * re_snow_path * 1.0e+6))
+               end if
+             else
+               tau_qs = 0.0
+             end if
+
+             beta = aod5502d(i, j) * (1000.0/ 550.0) ** (- angexp2d(i, j))
+
+             Call Farms (p8w(i, 1, j), albedo(i, j), aerssa2d(i, j),         &
+                 aerasy2d(i, j), coszen_loc(i, j), beta,                     &
+                 angexp2d(i, j), pmw, tau_qv, tau_qi, tau_qs, cldfra_h,      &
+                 re_cloud_path, re_ice_path, re_snow_path, ijulian,          &
+                 ghi_l, dni_l, dif_l, dir_l,                                 &
+                 ghi_clear_l, dni_clear_l)
+
+             swdown2(i, j) = ghi_l
+             swddni2(i, j) = dni_l
+             swddif2(i, j) = dif_l
+             swddir2(i, j) = dir_l
+             swdownc2(i, j) = ghi_clear_l
+             swddnic2(i, j) = dni_clear_l
+
+          end if daytime_if
+        end do i_loop
+      end do j_loop
+
+    end subroutine Farms_driver_resident
+
+
     function Integrate_1var(rhodz, var1_1d, kms, kme, kts, kte) &
         result (return_value)
+!$acc routine seq
       
       implicit none
 
@@ -219,6 +418,7 @@
 
     function Integrate_2var(rhodz, var1_1d, var2_1d, kms, kme, kts, kte) &
         result (return_value)
+!$acc routine seq
 
       implicit none
 
@@ -240,6 +440,7 @@
     subroutine FARMS (p_pa, albdo, ssa, g, solarangle, beta, alpha, w_mm, &
         tau_qv, tau_qi, tau_qs, cldfra_h, re_cloud_path_m, re_ice_path_m, re_snow_path_m, &
         juday, ghi, dni, dif, dir, ghi_clear, dni_clear)
+!$acc routine seq
 
         !!!!!! This Fast All-sky Radiation Model for Solar applications (FARMS) was developed by
         !!!!!! Yu Xie (Yu.Xie@nrel.gov). Please contact him for more
@@ -275,9 +476,9 @@
 
       implicit none
   
-      real, intent(in) :: p_pa, albdo, ssa, g, solarangle, beta, alpha, w_mm, &
+      real, value, intent(in) :: p_pa, albdo, ssa, g, solarangle, beta, alpha, w_mm, &
           tau_qv, tau_qi, tau_qs, re_cloud_path_m, re_ice_path_m, re_snow_path_m, cldfra_h
-      integer, intent(in) :: juday
+      integer, value, intent(in) :: juday
       real, intent(out) :: ghi, dni, dir, dif, ghi_clear, dni_clear
 
         ! Local vars
@@ -395,10 +596,11 @@
 
 
     subroutine SUNEARTH( juday, R )
+!$acc routine seq
 
       implicit none
 
-      integer, intent(in) :: juday
+      integer, value, intent(in) :: juday
       real, intent(out) :: R
 
       real :: pi, b, R1
@@ -417,10 +619,11 @@
 
     subroutine CLEARSKYALL( p, albdo, SSA, g, Z, Radius, beta,&
         alpha, ozone, w, Tddclr, Tduclr, Ruuclr, Tuuclr )
+!$acc routine seq
 
         implicit none
 
-        real, intent(in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
+        real, value, intent(in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
         real, intent(out) :: Tddclr, Tduclr, Ruuclr, Tuuclr
 
           ! Local vars
@@ -468,10 +671,11 @@
 
     subroutine CLEARSKY(p, albdo, SSA, g, Z, Radius, beta,&
         alpha, ozone, w, Tddclr, Tduclr, Ruuclr)
+!$acc routine seq
 
       implicit none
 
-      real, intent(in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
+      real, value, intent(in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
       real, intent(out) :: Tddclr, Tduclr, Ruuclr
      
 
@@ -487,9 +691,10 @@
         ! This subroutine for the all-sky fast model is given by
         ! Yu Xie (Yu.Xie@nrel.gov)
 
+!$acc routine seq
       implicit none
 
-      real, intent (in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
+      real, value, intent (in) :: p, albdo, SSA, g, Z, Radius, beta, alpha, ozone, w
       real, intent (out) :: Tddclr, Tduclr, Ruuclr
 
         ! Local vars
@@ -539,10 +744,11 @@
 
 
     subroutine WATERMODEL( tau, De, solarangle, Tducld, Ruucld )
+!$acc routine seq
         
       implicit none
 
-      real, intent (in) :: tau, De, solarangle
+      real, value, intent (in) :: tau, De, solarangle
       real, intent (out) :: Tducld, Ruucld
 
         ! Local vars
@@ -577,10 +783,11 @@
 
 
     subroutine ICEMODEL( tau, De, solarangle, Tducld, Ruucld )
+!$acc routine seq
 
       implicit none
 
-      real, intent (in) :: tau, De, solarangle
+      real, value, intent (in) :: tau, De, solarangle
       real, intent (out) :: Tducld, Ruucld
 
         ! Local vars

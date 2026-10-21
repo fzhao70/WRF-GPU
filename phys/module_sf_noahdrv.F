@@ -753,6 +753,16 @@ CONTAINS
 !  could not reach it.  Heap allocations are.
    REAL,    ALLOCATABLE, DIMENSION(:,:) :: NOAH_RC_TILE
    INTEGER, ALLOCATABLE, DIMENSION(:,:) :: NOAH_DID_TILE
+!  Per-column host fall-back (phase 46, 2026-10-20).  A tile with a land-ice or an active
+!  irrigation-channel column used to run the upstream host loop for EVERY column.  Now only
+!  those columns (NOAH_HOSTCOL = 1) take the upstream loop; all others take NOAH_COL on the
+!  device.  NOAH_ROWCNT(J) = number of host columns in row J, so the host skips clean rows
+!  without touching their managed pages.
+   LOGICAL :: NOAH_MIXED, NOAH_RUN_COL
+   INTEGER :: NOAH_NHOST, NOAH_RCNT, NOAH_II, NOAH_JJ
+   CHARACTER(LEN=160) :: NOAH_MSG
+   INTEGER, ALLOCATABLE, DIMENSION(:,:) :: NOAH_HOSTCOL
+   INTEGER, ALLOCATABLE, DIMENSION(:)   :: NOAH_ROWCNT
 
    IRRIGATION_CHANNEL =0.0
    HFX_PHY = 0.0   ! initialize
@@ -841,6 +851,13 @@ CONTAINS
 !  the same way the land-ice exclusion below is a scan and not an assumption.
 !  ------------------------------------------------------------------------------------
 !  Both scans now use one device reduction so the host never touches IRR_CHAN/XLAND/XICE/IVGTYP.
+!
+!  Phase 46 (2026-10-20): a hit no longer sends the whole tile to the host.  It sets
+!  NOAH_MIXED: the flagged columns are marked in NOAH_HOSTCOL, the device kernel skips them,
+!  and the upstream loop below runs for them only.  A tile with no hit executes exactly the
+!  statements it executed before (the scans, the original kernel, the rc2 kernel, RETURN).
+      NOAH_MIXED = .FALSE.
+      NOAH_NHOST = 0
       IF ( NOAH_USE_GPU ) THEN
          NOAH_FALLBACK_ANY = 0
          IF ( PRESENT(IRR_CHAN) ) THEN
@@ -861,7 +878,46 @@ CONTAINS
             ENDDO
             ENDDO
          ENDIF
-         IF ( NOAH_FALLBACK_ANY .NE. 0 ) NOAH_USE_GPU = .FALSE.
+         IF ( NOAH_FALLBACK_ANY .NE. 0 ) NOAH_MIXED = .TRUE.
+      ENDIF
+
+!  Mixed tile: mark the host columns with the SAME per-column test as the scan above, and
+!  count them per row.  The row count is read on the host; NOAH_HOSTCOL only for rows with
+!  a host column.
+      IF ( NOAH_MIXED ) THEN
+         ALLOCATE( NOAH_HOSTCOL(its:ite,jts:jte) )
+         ALLOCATE( NOAH_ROWCNT(jts:jte) )
+         IF ( PRESENT(IRR_CHAN) ) THEN
+!$acc parallel loop gang vector collapse(2) default(present) if(.NOT. NOAH_ON_HOST)
+            DO J = jts,jte
+            DO I = its,ite
+               NOAH_HOSTCOL(I,J) = 0
+               IF ( IRR_CHAN(I,J) .NE. 0. ) NOAH_HOSTCOL(I,J) = 1
+               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_HOSTCOL(I,J) = 1
+            ENDDO
+            ENDDO
+         ELSE
+!$acc parallel loop gang vector collapse(2) default(present) if(.NOT. NOAH_ON_HOST)
+            DO J = jts,jte
+            DO I = its,ite
+               NOAH_HOSTCOL(I,J) = 0
+               IF ( (XLAND(I,J)-1.5) .LT. 0. .AND. XICE(I,J) .LT. XICE_THRESHOLD  &
+                    .AND. IVGTYP(I,J) .EQ. ISICE ) NOAH_HOSTCOL(I,J) = 1
+            ENDDO
+            ENDDO
+         ENDIF
+!$acc parallel loop gang vector default(present) private(NOAH_RCNT)        &
+!$acc reduction(+:NOAH_NHOST) if(.NOT. NOAH_ON_HOST)
+         DO J = jts,jte
+            NOAH_RCNT = 0
+!$acc loop seq
+            DO I = its,ite
+               NOAH_RCNT = NOAH_RCNT + NOAH_HOSTCOL(I,J)
+            ENDDO
+            NOAH_ROWCNT(J) = NOAH_RCNT
+            NOAH_NHOST = NOAH_NHOST + NOAH_RCNT
+         ENDDO
       ENDIF
 
 !  ------------------------------------------------------------------------------------
@@ -875,6 +931,13 @@ CONTAINS
       IF ( ITIMESTEP .EQ. 1 ) THEN
          IF ( .NOT. NOAH_USE_GPU ) THEN
             CALL wrf_message( 'module_sf_noahdrv: NOAH_PATH=UPSTREAM_FALLBACK' )
+         ELSE IF ( NOAH_MIXED ) THEN
+            IF ( NOAH_ON_HOST ) THEN
+               WRITE(NOAH_MSG,'(A,I0)') 'module_sf_noahdrv: NOAH_PATH=HOST_KERNEL+UPSTREAM_COLUMNS n=', NOAH_NHOST
+            ELSE
+               WRITE(NOAH_MSG,'(A,I0)') 'module_sf_noahdrv: NOAH_PATH=DEVICE+UPSTREAM_COLUMNS n=', NOAH_NHOST
+            ENDIF
+            CALL wrf_message( TRIM(NOAH_MSG) )
          ELSE IF ( NOAH_ON_HOST ) THEN
             CALL wrf_message( 'module_sf_noahdrv: NOAH_PATH=HOST_KERNEL' )
          ELSE
@@ -888,6 +951,8 @@ CONTAINS
          ALLOCATE( NOAH_DID_TILE(its:ite,jts:jte) )
          NOAH_IERR_TILE = 0
 
+         IF ( .NOT. NOAH_MIXED ) THEN
+!  Clean tile: the original kernel, unchanged.
 !$acc parallel loop gang vector collapse(2)                                &
 !$acc private(NOAH_SMC_P,NOAH_STC_P,NOAH_SWC_P,NOAH_SMAV_P)                &
 !$acc reduction(ior:NOAH_IERR_TILE)                                        &
@@ -948,6 +1013,76 @@ CONTAINS
          ENDDO
          ENDDO
 
+         ELSE
+!  Mixed tile: the same kernel body, statement for statement, for NOAH_HOSTCOL = 0 columns;
+!  a host column is left untouched here (NOAH_DID_TILE = 0 keeps the rc2/xlai2 kernel off
+!  it) and is computed by the upstream loop after this block.
+!$acc parallel loop gang vector collapse(2)                                &
+!$acc private(NOAH_SMC_P,NOAH_STC_P,NOAH_SWC_P,NOAH_SMAV_P)                &
+!$acc reduction(ior:NOAH_IERR_TILE)                                        &
+!$acc default(present) if(.NOT. NOAH_ON_HOST)
+         DO J = jts,jte
+         DO I = its,ite
+         IF ( NOAH_HOSTCOL(I,J) .EQ. 0 ) THEN
+
+            DO NS = 1,NSOIL
+               NOAH_SMC_P(NS) = SMOIS(I,NS,J)
+               NOAH_STC_P(NS) = TSLB (I,NS,J)
+               NOAH_SWC_P(NS) = SH2O (I,NS,J)
+            ENDDO
+
+            NOAH_IERR_COL = 0
+
+            CALL NOAH_COL ( I, J, ITIMESTEP, NSOIL, DZS, DT, SLOPETYP,               &
+                            ISURBAN, ISICE, XICE_THRESHOLD, OPT_THCND,               &
+                            MYJ, FRPCPN, RDLAI2D, USEMONALB, UA_PHYS, LOCAL,         &
+                            FDTLIW, FDTW,                                            &
+                            P8W3D(I,1,J), P8W3D(I,KTS,J), P8W3D(I,KTS+1,J),          &
+                            QV3D(I,1,J), T3D(I,1,J), DZ8W(I,1,J),                    &
+                            QGH(I,J), QZ0(I,J), GLW(I,J), SWDOWN(I,J),               &
+                            RAINBL(I,J), SR(I,J),                                    &
+                            XLAND(I,J), XICE(I,J), TMN(I,J), VEGFRA(I,J),            &
+                            SHDMIN(I,J), SHDMAX(I,J), SNOALB(I,J), EMBCK(I,J),       &
+                            IVGTYP(I,J), ISLTYP(I,J),                                &
+                            TSK(I,J), EMISS(I,J), ALBEDO(I,J), ALBBCK(I,J),          &
+                            Z0(I,J), ZNT(I,J), CANWAT(I,J), SNOW(I,J), SNOWH(I,J),   &
+                            SNOWC(I,J), SNOTIME(I,J), RIB(I,J), LAI(I,J),            &
+                            CHS(I,J), CQS2(I,J), CHS2(I,J),                          &
+                            NOAH_SMC_P, NOAH_STC_P, NOAH_SWC_P, NOAH_SMAV_P,         &
+                            NOAH_SMCREL_W, NOAH_DID_SFLX,                            &
+                            fasdas,                                                  &
+                            HFX(I,J), QFX(I,J), LH(I,J), GRDFLX(I,J), QSFC(I,J),     &
+                            CHKLOWQ(I,J), SMSTAV(I,J), SMSTOT(I,J),                  &
+                            SFCRUNOFF(I,J), UDRUNOFF(I,J), ACSNOM(I,J),              &
+                            ACSNOW(I,J), SNOPCX(I,J), POTEVP(I,J), NOAHRES(I,J),     &
+                            FLX4_2D(I,J), FVB_2D(I,J), FBUR_2D(I,J), FGSN_2D(I,J),   &
+                            NOAH_RC_COL, NOAH_IERR_COL )
+
+            DO NS = 1,NSOIL
+               SMOIS(I,NS,J) = NOAH_SMC_P(NS)
+               TSLB (I,NS,J) = NOAH_STC_P(NS)
+               SH2O (I,NS,J) = NOAH_SWC_P(NS)
+            ENDDO
+            IF ( NOAH_SMCREL_W ) THEN
+               DO NS = 1,NSOIL
+                  SMCREL(I,NS,J) = NOAH_SMAV_P(NS)
+               ENDDO
+            ENDIF
+
+            NOAH_RC_TILE(I,J)  = NOAH_RC_COL
+            NOAH_DID_TILE(I,J) = 0
+            IF ( NOAH_DID_SFLX ) NOAH_DID_TILE(I,J) = 1
+
+            NOAH_IERR_TILE = IOR( NOAH_IERR_TILE, NOAH_IERR_COL )
+
+         ELSE
+            NOAH_RC_TILE(I,J)  = 0.
+            NOAH_DID_TILE(I,J) = 0
+         ENDIF
+         ENDDO
+         ENDDO
+         ENDIF
+
 !  rc2/xlai2 are OPTIONAL, and an absent optional cannot be referenced inside a kernel even
 !  under a false branch -- the slab port paid for that lesson.  So the PRESENT() test stays
 !  on the host and the write is its own kernel.  The NOAH_DID_TILE guard reproduces upstream,
@@ -964,6 +1099,7 @@ CONTAINS
             ENDDO
          ENDIF
 
+         IF ( .NOT. NOAH_MIXED ) THEN
          DEALLOCATE( NOAH_RC_TILE )
          DEALLOCATE( NOAH_DID_TILE )
 
@@ -972,6 +1108,13 @@ CONTAINS
 !  Everything after JLOOP sits behind SF_URBAN_PHYSICS == 2 or 3, which this path excludes,
 !  so there is nothing left to do.
          RETURN
+         ENDIF
+
+!  Mixed tile: raise the device columns' errors, then fall through to the upstream loop,
+!  which visits only the NOAH_HOSTCOL = 1 columns (the kernels above are synchronous, so
+!  the host sees their results).  NOAH_RC_TILE/NOAH_DID_TILE stay allocated: the loop reads
+!  them for upstream's loop-carried RC (see the ILOOP head) and frees them after JLOOP.
+         CALL NOAH_RAISE_IERR( NOAH_IERR_TILE )
 
       ENDIF
 
@@ -987,8 +1130,16 @@ CONTAINS
      ENDDO
      JLOOP : DO J=jts,jte
 
+!  Phase 46 mixed tile: rows without a host column were done on the device.
+      IF ( NOAH_MIXED ) THEN
+         IF ( NOAH_ROWCNT(J) .EQ. 0 ) CYCLE JLOOP
+      ENDIF
+
       IF(ITIMESTEP.EQ.1)THEN
         DO 50 I=its,ite
+          NOAH_RUN_COL = .TRUE.
+          IF ( NOAH_MIXED ) NOAH_RUN_COL = ( NOAH_HOSTCOL(I,J) .NE. 0 )
+          IF ( NOAH_RUN_COL ) THEN
 !*** initialize soil conditions for IHOP 31 May case
 !         IF((XLAND(I,J)-1.5) < 0.)THEN
 !            if (I==108.and.j==85) then
@@ -1024,12 +1175,35 @@ CONTAINS
               ENDDO
             ENDIF
           ENDIF
+          ENDIF                                                           ! NOAH_RUN_COL
 !
    50   CONTINUE
       ENDIF                                                               ! end of initialization over ocean
 
 !-----------------------------------------------------------------------
       ILOOP : DO I=its,ite
+!  Phase 46 mixed tile: only host columns run here.  Upstream's RC is loop-carried: a
+!  land-ice column does not call SFLX and writes rc2(I,J) = RC left by the last column that
+!  did (in this J-outer, I-inner order).  Reproduce that from the per-column RC record
+!  (device columns: NOAH_COL's RC; host columns: recorded after the rc2 write below).  If no
+!  earlier column ran SFLX, RC keeps whatever it held, as upstream.
+        IF ( NOAH_MIXED ) THEN
+           IF ( NOAH_HOSTCOL(I,J) .EQ. 0 ) CYCLE ILOOP
+           NOAH_II = I
+           NOAH_JJ = J
+           DO
+              NOAH_II = NOAH_II - 1
+              IF ( NOAH_II .LT. its ) THEN
+                 NOAH_JJ = NOAH_JJ - 1
+                 NOAH_II = ite
+              ENDIF
+              IF ( NOAH_JJ .LT. jts ) EXIT
+              IF ( NOAH_DID_TILE(NOAH_II,NOAH_JJ) .EQ. 1 ) THEN
+                 RC = NOAH_RC_TILE(NOAH_II,NOAH_JJ)
+                 EXIT
+              ENDIF
+           ENDDO
+        ENDIF
 ! surface pressure
         PSFC=P8w3D(i,1,j)
 ! pressure in middle of lowest layer
@@ -1435,6 +1609,12 @@ CONTAINS
        rc2(I,J) = RC                                              ! for output
        xlai2(I,J) = XLAI
        endif
+!  Phase 46 mixed tile: record this column's RC for the carry at the ILOOP head (a land-ice
+!  column records the RC it inherited, which is what a later land-ice column would inherit).
+       IF ( NOAH_MIXED ) THEN
+          NOAH_RC_TILE(I,J)  = RC
+          NOAH_DID_TILE(I,J) = 1
+       ENDIF
 
 #if 0
           IF(IPRINT) THEN
@@ -1863,6 +2043,15 @@ CONTAINS
 
       ENDDO ILOOP                                                       ! of I loop
    ENDDO JLOOP                                                          ! of J loop
+
+!  Phase 46 mixed tile: SF_URBAN_PHYSICS is 0 on this path, so the urban blocks below are
+!  skipped exactly as on the device path.
+      IF ( NOAH_MIXED ) THEN
+         DEALLOCATE( NOAH_RC_TILE )
+         DEALLOCATE( NOAH_DID_TILE )
+         DEALLOCATE( NOAH_HOSTCOL )
+         DEALLOCATE( NOAH_ROWCNT )
+      ENDIF
 
       IF (SF_URBAN_PHYSICS == 2) THEN
 

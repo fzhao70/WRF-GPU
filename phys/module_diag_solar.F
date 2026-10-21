@@ -58,7 +58,7 @@ CONTAINS
      INTEGER, DIMENSION(num_tiles), INTENT(IN) :: i_start, i_end, j_start, j_end
  
      INTEGER :: i, j, k, its, ite, jts, jte, ij
-     REAL    :: pmw, swp, iwp, lwp, q_aux, wc
+     REAL    :: pmw, swp, iwp, lwp, q_aux, wc, acc_s
      REAL, PARAMETER :: THREE_OVER_TWO = 3.0 / 2.0
      REAL, PARAMETER :: PI = 4.0 * ATAN(1.0)
      REAL, PARAMETER :: DEGRAD = 180.0 / PI
@@ -66,8 +66,7 @@ CONTAINS
      REAL, PARAMETER :: WC_MIN = 1E-5
      REAL, PARAMETER :: RE_MIN = 0.0
      REAL, PARAMETER :: MISSING = -999.0
-     REAL, DIMENSION(kms:kme) :: rhodz
-     INTEGER, PARAMETER :: TAU_ICE_METHOD = 1
+      INTEGER, PARAMETER :: TAU_ICE_METHOD = 1
      INTEGER, PARAMETER :: I_TO_PLOT = 299, J_TO_PLOT = 84
 
 !      !$OMP PARALLEL DO   &
@@ -77,6 +76,9 @@ CONTAINS
          ite = i_end(ij)
          jts = j_start(ij)
          jte = j_end(ij)
+         !$acc wait(1)
+         !$acc parallel loop gang vector collapse(2) default(present) &
+         !$acc private(k, pmw, swp, iwp, lwp, q_aux, wc, acc_s)
          DO j = jts, jte
            DO i = its, ite
 
@@ -94,15 +96,25 @@ CONTAINS
              ghi_accum(i, j) = ghi_accum(i, j) + swdnb(i, j) * dt
 
              !!! 2-D CLOUD FRACTION
-             cldfrac2d(i, j) = MAXVAL( cldfrac3d(i, kts:kte-1, j) )
+             acc_s = -HUGE(acc_s)
+             !$acc loop seq
+             do k = kts, kte - 1
+               acc_s = MAX( acc_s, cldfrac3d(i, k, j) )
+             end do
+             cldfrac2d(i, j) = acc_s
 
              !!! PREPARE FOR VARIABLE INTEGRATIONS
-             rhodz(:) = rho(i, :, j) * dz8w(i, :, j) / (1. + qv(i, :, j))
+             ! (rhodz is evaluated per k inside each integral below)
 
              !!! WATER VAPOR
              if (f_qv) then
                  ! Calc water vapor path
-               pmw = integrate_1var (rhodz, qv(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qv(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               pmw = acc_s
                wvp2d(i, j) = pmw
              end if
 
@@ -110,15 +122,24 @@ CONTAINS
              if (f_qc .and. p_qc > param_first_scalar) then
                  !!! RESOLVED !!!
                  ! Calc liquid water path
-               q_aux = integrate_1var (rhodz, qc(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qc(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               q_aux = acc_s
                lwp = q_aux
                lwp2d(i, j) = SIGN( MAX( lwp, 0.0 ), 1.0 )
 
                if (has_reqc == 1) then
                    ! Calc effective radius water
                  if (q_aux > Q_MIN) then
-                   re_cloud_path(i, j) = integrate_2var (rhodz, qc(i, :, j), &
-                       re_cloud(i, :, j), kms, kme, kts, kte)
+                   acc_s = 0.0
+                   !$acc loop seq
+                   do k = kts, kte - 1
+                     acc_s = acc_s + qc(i, k, j) * re_cloud(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+                   end do
+                   re_cloud_path(i, j) = acc_s
                    re_cloud_path(i, j) = re_cloud_path(i, j) / q_aux
                  else
                    re_cloud_path(i, j) = 0.0
@@ -134,15 +155,24 @@ CONTAINS
 
                  !!! TOTAL (RESOLVED + UNRESOLVED) !!!
                  ! Calc liquid water path
-               q_aux = integrate_1var (rhodz, qc_tot(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qc_tot(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               q_aux = acc_s
                lwp = q_aux
                lwp2d_tot(i, j) = SIGN( MAX( lwp, 0.0 ), 1.0 )
 
                if (has_reqc == 1) then
                    ! Calc effective radius water
                  if (q_aux > Q_MIN) then
-                   re_cloud_path_tot(i, j) = integrate_2var (rhodz, qc_tot(i, :, j), &
-                       re_cloud(i, :, j), kms, kme, kts, kte)
+                   acc_s = 0.0
+                   !$acc loop seq
+                   do k = kts, kte - 1
+                     acc_s = acc_s + qc_tot(i, k, j) * re_cloud(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+                   end do
+                   re_cloud_path_tot(i, j) = acc_s
                    re_cloud_path_tot(i, j) = re_cloud_path_tot(i, j) / q_aux
                  else
                    re_cloud_path_tot(i, j) = 0.0
@@ -168,15 +198,24 @@ CONTAINS
              if (f_qi .and. p_qi > param_first_scalar) then
                  !!! RESOLVED !!!
                  ! Calc ice water path
-               q_aux = integrate_1var (rhodz, qi(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qi(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               q_aux = acc_s
                iwp = q_aux
                iwp2d(i, j) = SIGN( MAX( iwp, 0.0 ), 1.0 )
 
                if (has_reqi == 1) then
                    ! Calc effective radius ice
                  if (q_aux > Q_MIN) then
-                   re_ice_path(i, j) = integrate_2var (rhodz, qi(i, :, j), &
-                       re_ice(i, :, j), kms, kme, kts, kte)
+                   acc_s = 0.0
+                   !$acc loop seq
+                   do k = kts, kte - 1
+                     acc_s = acc_s + qi(i, k, j) * re_ice(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+                   end do
+                   re_ice_path(i, j) = acc_s
                    re_ice_path(i, j) = re_ice_path(i, j) / q_aux
                  else
                    re_ice_path(i, j) = 0.0
@@ -197,15 +236,24 @@ CONTAINS
 
                  !!! TOTAL (RESOLVED + UNRESOLVED) !!!
                  ! Calc ice water path
-               q_aux = integrate_1var (rhodz, qi_tot(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qi_tot(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               q_aux = acc_s
                iwp = q_aux
                iwp2d_tot(i, j) = SIGN( MAX( iwp, 0.0 ), 1.0 )
 
                if (has_reqi == 1) then
                    ! Calc effective radius ice
                  if (q_aux > Q_MIN) then
-                   re_ice_path_tot(i, j) = integrate_2var (rhodz, qi_tot(i, :, j), &
-                       re_ice(i, :, j), kms, kme, kts, kte)
+                   acc_s = 0.0
+                   !$acc loop seq
+                   do k = kts, kte - 1
+                     acc_s = acc_s + qi_tot(i, k, j) * re_ice(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+                   end do
+                   re_ice_path_tot(i, j) = acc_s
                    re_ice_path_tot(i, j) = re_ice_path_tot(i, j) / q_aux
                  else
                    re_ice_path_tot(i, j) = 0.0
@@ -236,14 +284,23 @@ CONTAINS
              if (f_qs .and. p_qs > param_first_scalar) then
                  !!! RESOLVED !!!
                  ! Calc effective radius snow
-               q_aux = integrate_1var (rhodz, qs(i, :, j), kms, kme, kts, kte)
+               acc_s = 0.0
+               !$acc loop seq
+               do k = kts, kte - 1
+                 acc_s = acc_s + qs(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+               end do
+               q_aux = acc_s
                swp = q_aux
                swp2d(i, j) = SIGN( MAX( swp, 0.0 ), 1.0 )
 
                if (has_reqs == 1) then
                  if (q_aux > Q_MIN) then
-                   re_snow_path(i, j) = integrate_2var (rhodz, qs(i, :, j), &
-                       re_snow(i, :, j), kms, kme, kts, kte)
+                   acc_s = 0.0
+                   !$acc loop seq
+                   do k = kts, kte - 1
+                     acc_s = acc_s + qs(i, k, j) * re_snow(i, k, j) * (rho(i, k, j) * dz8w(i, k, j) / (1. + qv(i, k, j)))
+                   end do
+                   re_snow_path(i, j) = acc_s
                    re_snow_path(i, j) = re_snow_path(i, j) / q_aux
                  else
                    re_snow_path(i, j) = 0.0
@@ -400,6 +457,7 @@ CONTAINS
       INTEGER :: k
 
       return_value = 0.0
+      !$acc loop seq
       do k = kts, kte - 1
         return_value = return_value + var1_1d(k) * rhodz(k)
       end do
@@ -420,6 +478,7 @@ CONTAINS
       INTEGER :: k
 
       return_value = 0.0
+      !$acc loop seq
       do k = kts, kte - 1
         return_value = return_value + var1_1d(k) * var2_1d(k) * rhodz(k)
       end do
