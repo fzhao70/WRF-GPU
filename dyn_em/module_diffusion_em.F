@@ -168,8 +168,13 @@
     ktes1   = kte-1
     ktes2   = kte-2
 
+! F4ATM: dn/dnw were read on the host here; that dragged the managed page holding the 1-D grid arrays (also read
+! by calculate_N2, horizontal_pressure_gradient, ...) back to the CPU once per call and later kernels re-faulted it.
+! Same two statements, evaluated on the device and returned by value.
+!$acc serial copyout(cft1,cft2)
     cft2    = - 0.5 * dnw(ktes1) / dn(ktes1)
     cft1    = 1.0 - cft2
+!$acc end serial
 
     ktf     = MIN( kte, kde-1 )
 

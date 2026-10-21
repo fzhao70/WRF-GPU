@@ -15,6 +15,13 @@ module module_fr_fire_util
 ! 4. add the variable and value in namelist.input
 
 
+! phase 47 OPT: deferred device NaN check state (see print_3d_stats_d, fire_nan_check_begin/end)
+integer, parameter :: nan_max=2048
+logical, save :: nan_defer=.false.
+integer, save :: nan_n=0
+integer, allocatable, save :: nan_flag(:,:)
+character(len=128), save :: nan_name(nan_max)
+
 integer,save::          &
  fire_print_msg=2,      &  ! print FIRE progress
  fire_print_file=1,     &  ! write many files by write_array_m; compile with DEBUG_OUT, do not run in parallel
@@ -51,6 +58,13 @@ logical,save::              &
  fire_lsm_zcoupling=.false.     ! flag to activate reference velocity at a different height from fire_wind_height
 
 integer, parameter:: REAL_SUM=10, REAL_MAX=20, RNRM_SUM=30, RNRM_MAX=40
+
+! ---- phase 47 GPU port (OpenACC): persistent scratch arrays (replace automatic arrays of the fire step).
+! Allocated on first use with the exact bounds needed, reallocated only when the bounds change
+! (phase 20/44 persistent-scratch pattern). Under -gpu=mem:managed an ALLOCATE is managed memory.
+real, allocatable, dimension(:,:), save :: fs_lfn_out, fs_tend, fs_ffb, fs_ffe, fs_ua, fs_va, &
+                                           fs_fmc_k, fs_fmc_f, fs_za
+real, allocatable, dimension(:,:,:), save :: fs_altw, fs_altub, fs_altvb, fs_hgtu, fs_hgtv, fs_hfx, fs_qfx
 
 contains
 
@@ -1130,6 +1144,7 @@ integer:: i,j,k
 real:: avg_a,max_a,min_a,t,aa,bb
 character(len=128)::msg
 ! if(fire_print_msg.eq.0)return
+!$acc wait(1)
 ! check for nans in any case
 bb=0.
 do j=jps,jpe
@@ -1278,6 +1293,7 @@ logical op
 character(len=128)::fname,msg
 !****
 if(fire_print_file.eq.0.or.id.le.0)return
+!$acc wait(1)
 call check_mesh_2dim(its,ite,jts,jte,ims,ime,jms,jme)
 call wrf_get_nproc (nprocs)
 call wrf_get_myproc(myproc)
@@ -1480,6 +1496,7 @@ equivalence(rel,iel)
 character(len=256)msg
 
 if(fire_print_msg.le.0)return
+!$acc wait(1)
 
 ipe1=ifval(ipe.eq.ide.and.istag.ne.0,ipe+1,ipe)
 kpe1=ifval(kpe.eq.kde.and.kstag.ne.0,kpe+1,kpe)
@@ -1551,6 +1568,7 @@ real::rel
 logical:: dosum,domax
 character(len=256)msg
 
+!$acc wait(1)
 ipe1=ifval(ipe.eq.ide.and.istag.ne.0,ipe+1,ipe)
 kpe1=ifval(kpe.eq.kde.and.kstag.ne.0,kpe+1,kpe)
 jpe1=ifval(jpe.eq.jde.and.jstag.ne.0,jpe+1,jpe)
@@ -1642,5 +1660,635 @@ if(gsum.ne.gsum)call crash('fun_real: NaN detected')
 fun_real=gsum
 
 end function fun_real
+
+
+!
+!****************
+! phase 47 GPU port (OpenACC) of the per-step fire code.
+! Conventions: every compute construct is async(1) (the queue of the RSL halo pack/unpack and of the
+! dynamics), default(present) (all arrays are managed grid arrays, persistent scratch or declare-create
+! tables); a reduction result is read only after !$acc wait(1); host code that reads device-written
+! data waits first. Statements are copied from the host routines in the same order.
+!****************
+!
+
+subroutine fire_scratch2d(a,i1,i2,j1,j2)
+!*** purpose: persistent device scratch, (re)allocated only when the bounds change
+implicit none
+real, allocatable, dimension(:,:), intent(inout)::a
+integer, intent(in)::i1,i2,j1,j2
+if(allocated(a))then
+    if(lbound(a,1).ne.i1.or.ubound(a,1).ne.i2.or.lbound(a,2).ne.j1.or.ubound(a,2).ne.j2)then
+!$acc wait(1)
+!$acc exit data delete(a)
+        deallocate(a)
+    endif
+endif
+if(.not.allocated(a))then
+    allocate(a(i1:i2,j1:j2))
+!$acc enter data create(a)
+endif
+end subroutine fire_scratch2d
+
+subroutine fire_scratch3d(a,i1,i2,k1,k2,j1,j2)
+!*** purpose: persistent device scratch, (re)allocated only when the bounds change
+implicit none
+real, allocatable, dimension(:,:,:), intent(inout)::a
+integer, intent(in)::i1,i2,k1,k2,j1,j2
+if(allocated(a))then
+    if(lbound(a,1).ne.i1.or.ubound(a,1).ne.i2.or.lbound(a,2).ne.k1.or.ubound(a,2).ne.k2 &
+       .or.lbound(a,3).ne.j1.or.ubound(a,3).ne.j2)then
+!$acc wait(1)
+!$acc exit data delete(a)
+        deallocate(a)
+    endif
+endif
+if(.not.allocated(a))then
+    allocate(a(i1:i2,k1:k2,j1:j2))
+!$acc enter data create(a)
+endif
+end subroutine fire_scratch3d
+
+!
+!****************
+!
+
+real function fire_ex(a,b,bias)
+!$acc routine seq
+!*** purpose: device copy of the statement function EX of continue_at_boundary
+implicit none
+real, value:: a,b,bias
+fire_ex=(1.-bias)*(2.*a-b)+bias*max(2.*a-b,a,b)   ! extrapolation, max quarded
+end function fire_ex
+
+subroutine continue_at_boundary_d(ix,iy,bias, & ! do x direction or y direction
+    ims,ime,jms,jme, &                ! memory dims
+    ids,ide,jds,jde, &                ! domain dims
+    ips,ipe,jps,jpe, &                ! patch dims
+    its,ite,jts,jte, &                ! tile dims
+    itso,iteo,jtso,jteo, &            ! tile dims where set
+    lfn)                              ! array
+implicit none
+!*** description
+! device version of continue_at_boundary: x strips, then y strips, then corners, in the host order
+!*** arguments
+integer, intent(in)::ix,iy              ! not 0 = do x or y (1 or 2) direction
+real,intent(in)::bias                   ! 0=none, 1.=max
+integer, intent(in)::ims,ime,jms,jme, &                ! memory dims
+    ids,ide,jds,jde, &                ! domain dims
+    ips,ipe,jps,jpe, &                ! patch dims
+    its,ite,jts,jte                   ! tile dims
+integer, intent(out)::itso,jtso,iteo,jteo ! where set
+real,intent(inout),dimension(ims:ime,jms:jme)::lfn
+!*** local
+integer i,j,ic,jx1,jx2,iy1,iy2,cs
+logical::dox1,dox2,doy1,doy2,docorner,c11,c12,c21,c22
+character(len=128)::msg
+integer::its1,ite1,jts1,jte1
+integer,parameter::halo=1           ! only 1 domain halo is needed since ENO1 is used near domain boundaries
+real::bias_l
+!*** executable
+
+bias_l=bias
+! for dislay only
+itso=its
+jtso=jts
+iteo=ite
+jteo=jte
+its1=its
+jts1=jts
+ite1=ite
+jte1=jte
+if(its.eq.ips.and..not.its.eq.ids)its1=its-halo
+if(jts.eq.jps.and..not.jts.eq.jds)jts1=jts-halo
+if(ite.eq.ipe.and..not.ite.eq.ide)ite1=ite+halo
+if(jte.eq.jpe.and..not.jte.eq.jde)jte1=jte+halo
+write(msg,'(a,2i5,a,f5.2)')'continue_at_boundary: directions',ix,iy,' bias ',bias 
+call message(msg)
+! phase 47 OPT: all strips and corners in ONE kernel. The host order was x strips, y strips, corners; the
+! writes (columns ids-1/ide+1 for x, rows jds-1/jde+1 for y, the four corner points) never touch a point that
+! another strip or corner reads (reads are columns ids,ids+1,ide,ide-1 / rows jds,jds+1,jde,jde-1 inside the
+! tile range, which never reaches column ids-1 / ide+1 or row jds-1 / jde+1), so the result is order independent.
+dox1=.false.
+dox2=.false.
+doy1=.false.
+doy2=.false.
+docorner=.false.
+if(ix.ne.0)then
+    if(its.eq.ids)then
+        dox1=.true.
+        itso=ids-1
+    endif
+    if(ite.eq.ide)then
+        dox2=.true.
+        iteo=ide+1
+    endif
+endif
+if(iy.ne.0)then
+    if(jts.eq.jds)then
+        doy1=.true.
+        jtso=jds-1
+    endif
+    if(jte.eq.jde)then
+        doy2=.true.
+        jteo=jde+1
+    endif
+endif
+if(ix.ne.0.and.iy.ne.0)then
+  if((its.eq.ids.or.ite.eq.ide).and.(jts.eq.jds.or.jte.eq.jde))docorner=.true.
+endif
+! trip counts: empty loop when the strip is not on this tile
+jx1=jts1-1
+jx2=jts1-1
+iy1=its1-1
+iy2=its1-1
+if(dox1)jx1=jte1
+if(dox2)jx2=jte1
+if(doy1)iy1=ite1
+if(doy2)iy2=ite1
+cs=0
+if(docorner)cs=4
+c11=its.eq.ids.and.jts.eq.jds
+c12=its.eq.ids.and.jte.eq.jde
+c21=ite.eq.ide.and.jts.eq.jds
+c22=ite.eq.ide.and.jte.eq.jde
+if(dox1.or.dox2.or.doy1.or.doy2.or.docorner)then
+!$acc parallel default(present) async(1)
+!$acc loop gang vector
+        do j=jts1,jx1
+            lfn(ids-1,j)=fire_ex(lfn(ids,j),lfn(ids+1,j),bias_l)
+        enddo
+!$acc loop gang vector
+        do j=jts1,jx2
+            lfn(ide+1,j)=fire_ex(lfn(ide,j),lfn(ide-1,j),bias_l)
+        enddo
+!$acc loop gang vector
+        do i=its1,iy1
+            lfn(i,jds-1)=fire_ex(lfn(i,jds),lfn(i,jds+1),bias_l)
+        enddo
+!$acc loop gang vector
+        do i=its1,iy2
+            lfn(i,jde+1)=fire_ex(lfn(i,jde),lfn(i,jde-1),bias_l)
+        enddo
+!$acc loop gang vector
+        do ic=1,cs
+          if(ic.eq.1.and.c11)lfn(ids-1,jds-1)=fire_ex(lfn(ids,jds),lfn(ids+1,jds+1),bias_l)
+          if(ic.eq.2.and.c12)lfn(ids-1,jde+1)=fire_ex(lfn(ids,jde),lfn(ids+1,jde-1),bias_l)
+          if(ic.eq.3.and.c21)lfn(ide+1,jds-1)=fire_ex(lfn(ide,jds),lfn(ide-1,jds+1),bias_l)
+          if(ic.eq.4.and.c22)lfn(ide+1,jde+1)=fire_ex(lfn(ide,jde),lfn(ide-1,jde-1),bias_l)
+        enddo
+!$acc end parallel
+endif
+if(ix.ne.0)then
+    write(msg,'(8(a,i5))')'continue_at_boundary: x:',its,':',ite,',',jts,':',jte,' ->',itso,':',iteo,',',jts1,':',jte1
+    call message(msg)
+endif
+if(iy.ne.0)then
+    write(msg,'(8(a,i5))')'continue_at_boundary: y:',its,':',ite,',',jts,':',jte,' ->',its1,':',ite1,',',jtso,':',jteo
+    call message(msg)
+endif
+end subroutine continue_at_boundary_d
+
+!
+!****************
+!
+
+subroutine sum_2d_cells_d(     &
+       ims2,ime2,jms2,jme2,    &
+       its2,ite2,jts2,jte2,    &
+       v2,                     &  ! input       
+       ims1,ime1,jms1,jme1,    &
+       its1,ite1,jts1,jte1,    &
+       v1)                        ! output
+implicit none
+!*** purpose: device version of sum_2d_cells; per coarse cell gather, the ir*jr sum in the host order
+integer, intent(in)::its1,ite1,jts1,jte1,ims1,ime1,jms1,jme1
+real, intent(out)::v1(ims1:ime1,jms1:jme1)
+integer, intent(in)::its2,ite2,jts2,jte2,ims2,ime2,jms2,jme2
+real, intent(in)::v2(ims2:ime2,jms2:jme2)
+!*** local
+integer:: i1,i2,j1,j2,ir,jr,isz1,isz2,jsz1,jsz2,ioff,joff,ibase,jbase
+real t
+character(len=128)msg
+!*** executable
+call check_mesh_2dim(its1,ite1,jts1,jte1,ims1,ime1,jms1,jme1)
+call check_mesh_2dim(its2,ite2,jts2,jte2,ims2,ime2,jms2,jme2)
+isz1 = ite1-its1+1
+jsz1 = jte1-jts1+1
+isz2 = ite2-its2+1
+jsz2 = jte2-jts2+1
+if(isz1.le.0.or.jsz1.le.0.or.isz2.le.0.or.jsz2.le.0)then
+    call message('all mesh sizes must be positive')
+    goto 9
+endif
+ir=isz2/isz1
+jr=jsz2/jsz1
+if(isz2.ne.isz1*ir .or. jsz2.ne.jsz1*jr)then
+    call message('input mesh size must be multiple of output mesh size')
+    goto 9
+endif
+
+! v1 = sum(v2)
+!$acc parallel loop gang vector collapse(2) default(present) private(jbase,ibase,t,j2,i2,joff,ioff) async(1)
+do j1=jts1,jte1
+    do i1=its1,ite1
+       jbase=jts2+jr*(j1-jts1)
+       ibase=its2+ir*(i1-its1)
+       t=0.
+!$acc loop seq
+       do joff=0,jr-1
+           j2=joff+jbase
+!$acc loop seq
+           do ioff=0,ir-1
+               i2=ioff+ibase
+               t=t+v2(i2,j2)
+           enddo
+       enddo
+       v1(i1,j1)=t
+    enddo
+enddo
+return
+
+9 continue
+write(msg,91)its2,ite2,jts2,jte2,ims2,ime2,jms2,jme2
+call message(msg)
+write(msg,91)its1,ite1,jts1,jte1,ims1,ime1,jms1,jme1
+call message(msg)
+write(msg,92)'input  mesh size:',isz2,jsz2
+call message(msg)
+91 format('dimensions: ',8i8)
+write(msg,92)'output mesh size:',isz1,jsz1
+call message(msg)
+92 format(a,2i8)
+call crash('module_fr_spread_util:sum_mesh_cells: bad mesh sizes')
+end subroutine sum_2d_cells_d
+
+!
+!****************
+!
+
+subroutine interpolate_2d_d(  &
+    ims2,ime2,jms2,jme2, & ! array coarse grid
+    its2,ite2,jts2,jte2, & ! dimensions coarse grid
+    ims1,ime1,jms1,jme1, & ! array coarse grid
+    its1,ite1,jts1,jte1, & ! dimensions fine grid
+    ir,jr,               & ! refinement ratio
+    rip2,rjp2,rip1,rjp1, & ! (rip2,rjp2) on grid 2 lines up with (rip1,rjp1) on grid 1 
+    v2, &                  ! in coarse grid  
+    v1  )                  ! out fine grid
+implicit none
+!*** purpose
+! device version of interpolate_2d as a fine-node GATHER. The host routine loops over coarse cells
+! (j2 outer, i2 inner) and writes every fine node of the cell; a node on a cell boundary is written
+! more than once and the host result is the LAST writer = the largest j2 whose node range contains
+! j1, then the largest i2 whose range contains i1 (the writer set is a product of a j2 set and an
+! i2 set). Each fine node searches a small window of candidate cells, tests membership with the
+! host formulas for rjo/js/je and rio/is/ie, and evaluates the host interpolation statement once
+! with the winning cell. Nodes that no cell covers are not written (as on the host).
+!*** arguments
+integer, intent(in)::its1,ite1,jts1,jte1,ims1,ime1,jms1,jme1
+integer, intent(in)::its2,ite2,jts2,jte2,ims2,ime2,jms2,jme2
+integer, intent(in)::ir,jr
+real,intent(in):: rjp1,rip1,rjp2,rip2
+real, intent(inout)::v1(ims1:ime1,jms1:jme1)
+real, intent(in)::v2(ims2:ime2,jms2:jme2)
+!*** local
+integer:: i1,i2,j1,j2,is,ie,js,je,jc,ic,i2w,j2w
+real:: tx,ty,rx,ry
+real:: rio,rjo,riow,rjow
+logical:: fi,fj
+intrinsic::ceiling,floor
+!*** executable
+call check_mesh_2dim(its1,ite1,jts1,jte1,ims1,ime1,jms1,jme1)
+call check_mesh_2dim(its2,ite2,jts2,jte2,ims2,ime2,jms2,jme2)
+rx=1./ir
+ry=1./jr
+!$acc parallel loop gang vector collapse(2) default(present) async(1) &
+!$acc private(i2,j2,is,ie,js,je,jc,ic,i2w,j2w,tx,ty,rio,rjo,riow,rjow,fi,fj)
+do j1=jts1,jte1
+    do i1=its1,ite1
+        ! last coarse row j2 (host loop jts2:jte2-1) whose fine range js:je contains j1
+        fj=.false.
+        j2w=jts2
+        rjow=0.
+        jc=floor((j1-rjp1)/real(jr)+rjp2)
+!$acc loop seq
+        do j2=min(jte2-1,jc+2),max(jts2,jc-3),-1
+            if(.not.fj)then
+                rjo=rjp1+jr*(j2-rjp2)       ! mesh 1 coordinate of the mesh 2 patch start
+                js=max(jts1,ceiling(rjo))   ! lower bound of mesh 1 patch for this mesh 2 cell
+                je=min(jte1,floor(rjo)+jr)  ! upper bound of mesh 1 patch for this mesh 2 cell 
+                if(j1.ge.js.and.j1.le.je)then
+                    fj=.true.
+                    j2w=j2
+                    rjow=rjo
+                endif
+            endif
+        enddo
+        ! last coarse column i2 (host loop its2:ite2-1) whose fine range is:ie contains i1
+        fi=.false.
+        i2w=its2
+        riow=0.
+        ic=floor((i1-rip1)/real(ir)+rip2)
+!$acc loop seq
+        do i2=min(ite2-1,ic+2),max(its2,ic-3),-1
+            if(.not.fi)then
+                rio=rip1+ir*(i2-rip2)
+                is=max(its1,ceiling(rio))
+                ie=min(ite1,floor(rio)+ir)
+                if(i1.ge.is.and.i1.le.ie)then
+                    fi=.true.
+                    i2w=i2
+                    riow=rio
+                endif
+            endif
+        enddo
+        if(fi.and.fj)then
+            ty = (j1-rjow)*ry
+            tx = (i1-riow)*rx
+            v1(i1,j1)=                     &
+                  (1-tx)*(1-ty)*v2(i2w,j2w)  &
+             +    (1-tx)*ty  *v2(i2w,j2w+1)  &
+             +      tx*(1-ty)*v2(i2w+1,j2w)  &
+             +        tx*ty  *v2(i2w+1,j2w+1)  
+        endif
+    enddo
+enddo
+end subroutine interpolate_2d_d
+
+!
+!****************
+!
+
+subroutine interpolate_z2fire_d(id,                 & ! for debug output, <= 0 no output
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              &
+    ifds, ifde, jfds, jfde,                       & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,                       &
+    ifts,ifte,jfts,jfte,                          &
+    ir,jr,                                        & ! atm/fire grid ratio
+    zs,                                       & ! atm grid arrays in
+    zsf,flag_z0)                                      ! fire grid arrays out
+implicit none
+!*** purpose: device version of interpolate_z2fire (za -> persistent scratch fs_za)
+integer, intent(in)::id,                          &
+    ids,ide, jds,jde,                    & ! atm domain bounds
+    ims,ime,jms,jme,                    & ! atm memory bounds 
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              & ! atm tile bounds
+    ifds, ifde, jfds, jfde,                       & ! fire domain bounds
+    ifms, ifme, jfms, jfme,                       & ! fire memory bounds
+    ifts,ifte,jfts,jfte,                          & ! fire tile bounds
+    ir,jr                                         ! atm/fire grid refinement ratio
+real, intent(in), dimension(ims:ime, jms:jme):: zs
+real,intent(inout), dimension(ifms:ifme,jfms:jfme):: zsf
+integer,intent(in)::flag_z0 
+call fire_scratch2d(fs_za,its-2,ite+2,jts-2,jte+2)
+call interpolate_z2fire_dw(id,ids,ide,jds,jde,ims,ime,jms,jme,ips,ipe,jps,jpe,its,ite,jts,jte, &
+    ifds,ifde,jfds,jfde,ifms,ifme,jfms,jfme,ifts,ifte,jfts,jfte,ir,jr,zs,zsf,flag_z0,fs_za)
+end subroutine interpolate_z2fire_d
+
+subroutine interpolate_z2fire_dw(id,                 & ! for debug output, <= 0 no output
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              &
+    ifds, ifde, jfds, jfde,                       & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,                       &
+    ifts,ifte,jfts,jfte,                          &
+    ir,jr,                                        & ! atm/fire grid ratio
+    zs,                                       & ! atm grid arrays in
+    zsf,flag_z0,za)                                   ! fire grid arrays out, scratch
+implicit none
+integer, intent(in)::id,                          &
+    ids,ide, jds,jde,                    & ! atm domain bounds
+    ims,ime,jms,jme,                    & ! atm memory bounds 
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              & ! atm tile bounds
+    ifds, ifde, jfds, jfde,                       & ! fire domain bounds
+    ifms, ifme, jfms, jfme,                       & ! fire memory bounds
+    ifts,ifte,jfts,jfte,                          & ! fire tile bounds
+    ir,jr                                         ! atm/fire grid refinement ratio
+real, intent(in), dimension(ims:ime, jms:jme):: zs  ! terrain height at atm cell centers
+real,intent(inout), dimension(ifms:ifme,jfms:jfme)::&
+    zsf                                             ! terrain height fire grid nodes
+integer,intent(in)::flag_z0 
+real, dimension(its-2:ite+2,jts-2:jte+2), intent(inout):: za      ! terrain height (scratch)
+!*** local
+integer:: i,j,jts1,jte1,its1,ite1,jfts1,jfte1,ifts1,ifte1,itso,jtso,iteo,jteo
+
+    jts1=max(jts-1,jds) ! lower loop limit by one less when at end of domain
+    its1=max(its-1,ids) ! ASSUMES THE HALO IS THERE if patch != domain
+    jte1=min(jte+1,jde) 
+    ite1=min(ite+1,ide)
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j = jts1,jte1
+        do i = its1,ite1 
+            ! copy to local array
+            za(i,j)=zs(i,j)           
+        enddo
+    enddo
+
+    call continue_at_boundary_d(1,1,0., & ! do x direction or y direction
+    its-2,ite+2,jts-2,jte+2,           &                ! memory dims
+    ids,ide,jds,jde, &            ! domain dims - winds defined up to +1
+    ips,ipe,jps,jpe, &            ! patch dims - winds defined up to +1
+    its1,ite1,jts1,jte1, &                ! tile dims
+    itso,jtso,iteo,jteo, &
+    za)                               ! array
+
+    ! interpolate to tile plus strip along domain boundary if at boundary
+    jfts1=snode(jfts,jfds,-1) ! lower loop limit by one less when at end of domain
+    ifts1=snode(ifts,ifds,-1)
+    jfte1=snode(jfte,jfde,+1) 
+    ifte1=snode(ifte,ifde,+1)
+                     
+    call interpolate_2d_d(  &
+        its-2,ite+2,jts-2,jte+2, & ! memory dims atm grid tile
+        its1-1,ite1+1,jts1-1,jte1+1, & ! where atm grid values set
+        ifms,ifme,jfms,jfme,    & ! array dims fire grid
+        ifts1,ifte1,jfts1,jfte1,  & ! dimensions fire grid tile
+        ir,jr,                  & ! refinement ratio
+        real(ids),real(jds),ifds+(ir-1)*0.5,jfds+(jr-1)*0.5, & ! line up by lower left corner of domain
+        za,                     & ! in atm grid     
+        zsf)                      ! out fire grid
+
+if (flag_z0 .eq. 1 ) then 
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+  do j=jfts1,jfte1
+    do i=ifts1,ifte1
+      zsf(i,j)=max(zsf(i,j),0.001)
+    enddo
+  enddo
+endif
+
+end subroutine interpolate_z2fire_dw
+
+!
+!****************
+!
+
+subroutine print_3d_stats_d(ips,ipe,kps,kpe,jps,jpe, &
+                         ims,ime,kms,kme,jms,jme, &
+                         a,name)
+implicit none
+!*** purpose: device version of print_3d_stats. The NaN check that print_3d_stats does in any case
+! (sum of all values is NaN) is a device sum reduction; when it finds a NaN, or when
+! fire_print_msg>0 (statistics), the host routine runs after a wait and does exactly what it did.
+integer, intent(in)::ips,ipe,jps,jpe,ims,ime,jms,jme,kms,kme,kps,kpe
+real, intent(in)::a(ims:ime,kms:kme,jms:jme)
+character(len=*),intent(in)::name
+integer:: i,j,k,sid
+real:: bb,v
+if(fire_print_msg.eq.0)then
+    if(nan_defer.and.nan_n.lt.nan_max)then
+! phase 47 OPT: deferred NaN check. Record the stage id, set device flags (1=NaN, 2=+Inf, 3=-Inf),
+! no wait; fire_nan_check_end reads all flags once at the end of the step.
+! The host check was "sum is NaN" = any NaN, or both +Inf and -Inf present; the host test is replayed exactly.
+        nan_n=nan_n+1
+        sid=nan_n
+        nan_name(sid)=name
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+        do j=jps,jpe
+          do k=kps,kpe
+            do i=ips,ipe
+               v=a(i,k,j)
+               if(v.ne.v)then
+!$acc atomic write
+                   nan_flag(1,sid)=1
+               elseif(v.gt.huge(v))then
+!$acc atomic write
+                   nan_flag(2,sid)=1
+               elseif(v.lt.-huge(v))then
+!$acc atomic write
+                   nan_flag(3,sid)=1
+               endif
+            enddo
+          enddo
+        enddo
+        return
+    endif
+    bb=0.
+!$acc parallel loop gang vector collapse(3) default(present) reduction(+:bb) async(1)
+    do j=jps,jpe
+      do k=kps,kpe
+        do i=ips,ipe
+           bb=bb+a(i,k,j)
+        enddo
+      enddo
+    enddo
+!$acc wait(1)
+    if(bb.eq.bb)return
+endif
+!$acc wait(1)
+call print_3d_stats(ips,ipe,kps,kpe,jps,jpe, &
+                         ims,ime,kms,kme,jms,jme, &
+                         a,name)
+end subroutine print_3d_stats_d
+
+subroutine fire_nan_check_begin()
+!*** purpose: start deferred NaN checks for one fire step (flags zeroed on the device, no wait)
+implicit none
+integer::n,m,i_nan
+if(.not.allocated(nan_flag))then
+    allocate(nan_flag(3,nan_max))
+!$acc enter data create(nan_flag)
+endif
+m=nan_max
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do n=1,m
+  do i_nan=1,3
+    nan_flag(i_nan,n)=0
+  enddo
+enddo
+nan_n=0
+nan_defer=.true.
+end subroutine fire_nan_check_begin
+
+subroutine fire_nan_check_end()
+!*** purpose: the ONE host read per step; crash with the text print_3d_stats would have used
+!    for the first stage (in call order) that saw a NaN
+implicit none
+integer::n
+character(len=128)::msg
+nan_defer=.false.
+if(nan_n.le.0)return
+!$acc wait(1)
+!$acc update host(nan_flag(1:3,1:nan_n))
+do n=1,nan_n
+  if(nan_flag(1,n).ne.0.or.(nan_flag(2,n).ne.0.and.nan_flag(3,n).ne.0))then
+    msg='NaN detected in '//trim(nan_name(n))
+    call crash(msg)
+  endif
+enddo
+end subroutine fire_nan_check_end
+
+subroutine print_2d_stats_d(ips,ipe,jps,jpe, &
+                         ims,ime,jms,jme, &
+                         a,name)
+implicit none
+integer, intent(in)::ips,ipe,jps,jpe,ims,ime,jms,jme
+real, intent(in)::a(ims:ime,jms:jme)
+character(len=*),intent(in)::name
+call print_3d_stats_d(ips,ipe,1,1,jps,jpe, &
+                         ims,ime,1,1,jms,jme, &
+                         a,name)
+end subroutine print_2d_stats_d
+
+subroutine print_3d_stats_by_slice_d(ips,ipe,kps,kpe,jps,jpe, &
+                         ims,ime,kms,kme,jms,jme, &
+                         a,name)
+implicit none
+integer, intent(in)::ips,ipe,jps,jpe,ims,ime,jms,jme,kms,kme,kps,kpe
+real, intent(in)::a(ims:ime,kms:kme,jms:jme)
+character(len=*),intent(in)::name
+integer::k
+character(len=128)::msg
+do k=kps,kpe
+! print 3d stats for each horizontal slice separately
+    write(msg,'(i2,1x,a)')k,name
+    call print_3d_stats_d(ips,ipe,k,k,jps,jpe, &
+                         ims,ime,kms,kme,jms,jme, &
+                         a,msg)
+enddo
+end subroutine print_3d_stats_by_slice_d
+
+subroutine print_2d_stats_vec_d(ips,ipe,jps,jpe, &
+                         ims,ime,jms,jme, &
+                         ax,ay,name)
+implicit none
+integer, intent(in)::ips,ipe,jps,jpe,ims,ime,jms,jme
+real, intent(in), dimension(ims:ime,jms:jme)::ax,ay
+character(len=*),intent(in)::name
+integer:: i,j
+real:: t 
+real:: avg_a,max_a,min_a 
+character(len=25)::id
+id=name
+call print_2d_stats_d(ips,ipe,jps,jpe, &
+                         ims,ime,jms,jme, &
+                         ax,id//'/x ')
+call print_2d_stats_d(ips,ipe,jps,jpe, &
+                         ims,ime,jms,jme, &
+                         ay,id//'/y ')
+! the rest only feeds print_stat_line, which returns at once when fire_print_msg==0
+if(fire_print_msg.eq.0)return
+!$acc wait(1)
+avg_a=0
+max_a=-huge(max_a)
+min_a= huge(min_a)
+do j=jps,jpe
+    do i=ips,ipe
+        t=sqrt(ax(i,j)**2+ay(i,j)**2)
+        max_a=max(max_a,t)
+        min_a=min(min_a,t)
+        avg_a=avg_a+t
+    enddo
+enddo
+avg_a = avg_a/((ipe-ips+1)*(jpe-jps+1))
+call print_stat_line(id//'/sz',ips,ipe,jps,jpe,min_a,max_a,avg_a)
+end subroutine print_2d_stats_vec_d
 
 end module module_fr_fire_util

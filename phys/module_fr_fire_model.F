@@ -157,7 +157,7 @@ type(fire_params),intent(inout)::fp
 !*** local
 
 integer :: xifms,xifme,xjfms,xjfme  ! memory bounds for pass-through arguments to normal spread
-real, dimension(ifts:ifte,jfts:jfte)::fuel_frac_burnt,fuel_frac_end
+! phase 47: fuel_frac_burnt, fuel_frac_end -> persistent scratch fs_ffb, fs_ffe (module_fr_fire_util)
 integer::ignited,ig,i,j,itso,iteo,jtso,jteo
 real::tbound,err,erri,errj,maxgrad,grad,tfa,thf,mhf,tqf,mqf,aw,mw
 character(len=128)::msg
@@ -167,6 +167,8 @@ integer:: stat_lev=1
     ! PAJ:
   real :: start_time_ig, end_time_ig
   real, parameter :: EPSILON = 0.00001
+! phase 47 GPU port
+  integer :: nign
 
 !*** executable
 
@@ -255,13 +257,14 @@ elseif (ifun.eq.4) then  ! do the timestep
         ! fuel moisture may have changed, reset the precomputed ros parameters
         ! uses nfuel_cat to set the other fuel data arrays
         ! needs zsf on halo width 1 to compute the terrain gradient
-        call set_fire_params(    &       ! also on restart
+        ! phase 47: device version (fp% arrays passed explicitly)
+        call set_fire_params_d(  &       ! also on restart
             ifds,ifde,jfds,jfde, &
             ifms,ifme,jfms,jfme, &
             ifts,ifte,jfts,jfte, &
             fdx,fdy,nfuel_cat0,  &
             nfuel_cat,fuel_time, &
-            fp)
+            grid%fgip,grid%ischap,grid%betafl,grid%bbb,grid%phiwc,grid%r_0,grid%iboros,grid%fmc_g)
     endif
 
     if(fire_print_msg.ge.stat_lev)then
@@ -292,7 +295,7 @@ elseif (ifun.eq.4) then  ! do the timestep
 !        ifms,ifme,jfms,jfme, &
 !        lfn,tign,fuel_time,time_start,fuel_frac,fire_area) ! fuel frac is shared
 
-    call print_2d_stats(ifts,ifte,jfts,jfte, &
+    call print_2d_stats_d(ifts,ifte,jfts,jfte, &
                    ifms,ifme,jfms,jfme, &
                    fuel_frac,'model: fuel_frac start')
 
@@ -310,6 +313,26 @@ elseif (ifun.eq.4) then  ! do the timestep
 
     if(.not. freeze_fire)then
 
+       if(fire_upwinding_on_device())then
+         ! phase 47: device level set (fire_upwind_split=0, fire_upwinding 1-3,5-9)
+         call prop_ls_rk3_d(id,                         &
+             ifds,ifde,jfds,jfde,                       & 
+             ifms,ifme,jfms,jfme,                       &
+             ifps,ifpe,jfps,jfpe,                       &          
+             ifts,ifte,jfts,jfte,                       &
+             time_start,dt,fdx,fdy,tbound,              &
+             lfn,                                       &
+             lfn_0,lfn_1,lfn_2,                         & 
+             lfn_out,tign,ros,                          &
+             grid%uf,grid%vf,grid%dzdxf,grid%dzdyf,grid%ischap,grid%bbb,grid%betafl,grid%phiwc,grid%r_0, &
+             grid,                                      & 
+             ids_hu,ide_hu,jds_hu,jde_hu,kds_hu,kde_hu, & 
+             ims_hu,ime_hu,jms_hu,jme_hu,kms_hu,kme_hu, & 
+             ips_hu,ipe_hu,jps_hu,jpe_hu,kps_hu,kpe_hu  &
+         ) 
+       else
+         ! host level set (fire_upwind_split/=0 or fire_upwinding 0, 4 or other)
+!$acc wait(1)
          call prop_ls_rk3(id,                           &
              ifds,ifde,jfds,jfde,                       & 
              ifms,ifme,jfms,jfme,                       &
@@ -324,21 +347,22 @@ elseif (ifun.eq.4) then  ! do the timestep
              ims_hu,ime_hu,jms_hu,jme_hu,kms_hu,kme_hu, & 
              ips_hu,ipe_hu,jps_hu,jpe_hu,kps_hu,kpe_hu  &
          ) 
+       endif
 
-       call tign_update(ifts,ifte,jfts,jfte, & 
+       call tign_update_d(ifts,ifte,jfts,jfte, & 
                         ifms,ifme,jfms,jfme, &                    
                         ifds,jfds,ifde,jfde, &
                         time_start,dt,       &  
                         lfn,lfn_out,tign     &             
                        )
 
-       call calc_flame_length(ifts,ifte,jfts,jfte, & 
+       call calc_flame_length_d(ifts,ifte,jfts,jfte, & 
                               ifms,ifme,jfms,jfme, &
-                              ros,fp%iboros,flame_length,ros_front,fire_area)
+                              ros,grid%iboros,flame_length,ros_front,fire_area)
 
        if (fire_lsm_reinit) then ! DME added call to reinitialize level-set function
           
-           call reinit_ls_rk3(id,                                    &
+           call reinit_ls_rk3_d(id,                                  &
                           ifts,ifte,jfts,jfte,                       &                  
                           ifms,ifme,jfms,jfme,                       &                     
                           ifds,ifde,jfds,jfde,                       &                     
@@ -365,13 +389,9 @@ elseif (ifun.eq.5) then ! copy the result of timestep back to input
 
     if (.not. freeze_fire) then
 
-       do j=jfts,jfte
-           do i=ifts,ifte
-               lfn(i,j)=lfn_out(i,j)
-               ! if want to try timestep again treat tign the same way here
-               ! even if tign does not need a halo
-           enddo
-       enddo
+       ! phase 47: device copy (kernels live in helper routines: NVHPC 25.9 cannot put this routine's
+       ! FORMAT/SAVE static data into device code)
+       call fire_model_copy_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,lfn_out,lfn)
 
     endif
 
@@ -383,20 +403,25 @@ elseif (ifun.eq.5) then ! copy the result of timestep back to input
 
   if ( fire_is_real_perim .and. time_start >= start_time_ig .and. time_start < start_time_ig + dt) then
     ignited = 0
-    do j = jfts, jfte
-      do i = ifts, ifte
-        lfn(i, j) = lfn_hist(i, j)
-        if (abs(lfn(i, j)) < EPSILON) then
-          tign(i, j)= time_start
-          ignited = ignited + 1
-        end if
-      enddo
-    enddo
+    call fire_model_perim_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,time_start,lfn_hist,lfn,tign,nign)
+    ignited = ignited + nign
   elseif (.not. fire_is_real_perim) then
     do ig = 1,num_ignitions
     
 !  for now, check for ignition every time step...
 !        if(ignition_line(ig)%end_time>=time_start.and.ignition_line(ig)%start_time<time_start+dt)then 
+          if(fire_print_msg.le.1)then
+            ! phase 47: device ignition (its messages are all silent for fire_print_msg<=1)
+            call ignite_fire_d(                           &
+                ifds,ifde,jfds,jfde,                      & ! fire domain dims - the whole domain
+                ifms,ifme,jfms,jfme,                      &
+                ifts,ifte,jfts,jfte,                      &
+                ignition_line(ig),                        &
+                time_start,time_start+dt,                 &
+                coord_xf,coord_yf,unit_xf,unit_yf,        & 
+                lfn,tign,ignited)
+          else
+!$acc wait(1)
             call ignite_fire(                             &
                 ifds,ifde,jfds,jfde,                      & ! fire domain dims - the whole domain
                 ifms,ifme,jfms,jfme,                      &
@@ -405,6 +430,7 @@ elseif (ifun.eq.5) then ! copy the result of timestep back to input
                 time_start,time_start+dt,                 &
                 coord_xf,coord_yf,unit_xf,unit_yf,        & 
                 lfn,tign,ignited)
+          endif
 
             ignitions_done=ignitions_done+1
             ignited_tile(ignitions_done)=ignited
@@ -421,7 +447,7 @@ elseif (ifun.eq.5) then ! copy the result of timestep back to input
  end if
             
 
-    call print_2d_stats(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme, &
+    call print_2d_stats_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme, &
                    lfn,'fire_model: lfn out')
 
     
@@ -431,36 +457,45 @@ elseif (ifun.eq.6) then ! timestep postprocessing
 
   if(.not. freeze_fire)then
 
+    ! phase 47: fuel_frac_end, fuel_frac_burnt -> persistent scratch fs_ffe, fs_ffb (tile dimensioned)
+    call fire_scratch2d(fs_ffe,ifts,ifte,jfts,jfte)
+    call fire_scratch2d(fs_ffb,ifts,ifte,jfts,jfte)
+
     ! compute the heat fluxes from the fuel burned
     ! needs lfn and tign from neighbors so halo must be updated before
+    if(fuel_left_method.eq.1)then
+    call fuel_left_d(&
+        ifms,ifme,jfms,jfme, &
+        ifts,ifte,jfts,jfte, &
+        ifts,ifte,jfts,jfte, &
+        lfn,tign,fuel_time,time_start+dt,fs_ffe,fire_area) !fuel_frac_end is private and tile based
+    else
+!$acc wait(1)
     call fuel_left(&
         ifms,ifme,jfms,jfme, &
         ifts,ifte,jfts,jfte, &
         ifts,ifte,jfts,jfte, &
-        lfn,tign,fuel_time,time_start+dt,fuel_frac_end,fire_area) !fuel_frac_end is private and tile based
+        lfn,tign,fuel_time,time_start+dt,fs_ffe,fire_area) !fuel_frac_end is private and tile based
+    endif
 
-    call print_2d_stats(ifts,ifte,jfts,jfte, &
+    call print_2d_stats_d(ifts,ifte,jfts,jfte, &
                    ifts,ifte,jfts,jfte, &
-                   fuel_frac_end,'model: fuel_frac end')
+                   fs_ffe,'model: fuel_frac end')
     
-    do j=jfts,jfte
-        do i=ifts,ifte
-            fuel_frac_burnt(i,j)=fuel_frac(i,j)-fuel_frac_end(i,j) ! fuel lost this timestep
-            burnt_area_dt(i,j)=fuel_frac_burnt(i,j)
-            fuel_frac(i,j)=fuel_frac_end(i,j) ! copy new value to state array
-        enddo
-    enddo
+    call fire_model_burnt_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme, &
+                   fuel_frac,fs_ffe,fs_ffb,burnt_area_dt)
 
-    call print_2d_stats(ifts,ifte,jfts,jfte, &
+    call print_2d_stats_d(ifts,ifte,jfts,jfte, &
                    ifts,ifte,jfts,jfte, &
-                   fuel_frac_burnt,'model: fuel_frac burned')
+                   fs_ffb,'model: fuel_frac burned')
         
-    call heat_fluxes(dt,fp,                       &
+    call heat_fluxes_d(dt,                        &
         ifms,ifme,jfms,jfme,                      &
         ifts,ifte,jfts,jfte,                      &
         ifts,ifte,jfts,jfte,                      &  ! fuel_frac_burned is tile dimensioned
-        fp%fgip,                                     &
-        fuel_frac_burnt,                          & !
+        grid%fmc_g,                               &
+        grid%fgip,                                &
+        fs_ffb,                                   & !
         grnhfx,grnqfx)                              !out
 
     if(fire_print_msg.ge.stat_lev)then
@@ -521,18 +556,14 @@ elseif (ifun.eq.6) then ! timestep postprocessing
 !$OMP END CRITICAL(FIRE_MODEL_CRIT)
         call message(msg)
         
-        do j=jfts,jfte
-            do i=ifts,ifte
-                grnhfx(i,j)=fire_const_grnhfx
-                grnqfx(i,j)=fire_const_grnqfx
-            enddo
-        enddo
+        call fire_model_const_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fire_const_grnhfx,fire_const_grnqfx, &
+                                grnhfx,grnqfx)
 
       endif
 
    endif
 
-    call print_2d_stats(ifts,ifte,jfts,jfte, &
+    call print_2d_stats_d(ifts,ifte,jfts,jfte, &
                    ifms,ifme,jfms,jfme, &
                    grnhfx,'model: heat flux(J/m^2/s)')
 
@@ -544,6 +575,93 @@ else
 endif
 
 end subroutine fire_model
+
+!
+!*****************
+!
+
+subroutine fire_model_burnt_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme, &
+                   fuel_frac,fuel_frac_end,fuel_frac_burnt,burnt_area_dt)
+!*** purpose: phase 47, device version of the burnt-fuel update of fire_model (ifun=6)
+implicit none
+integer, intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme
+real, intent(inout), dimension(ifms:ifme,jfms:jfme):: fuel_frac
+real, intent(in), dimension(ifts:ifte,jfts:jfte):: fuel_frac_end
+real, intent(out), dimension(ifts:ifte,jfts:jfte):: fuel_frac_burnt
+real, intent(out), dimension(ifms:ifme,jfms:jfme):: burnt_area_dt
+integer::i,j
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte
+        do i=ifts,ifte
+            fuel_frac_burnt(i,j)=fuel_frac(i,j)-fuel_frac_end(i,j) ! fuel lost this timestep
+            burnt_area_dt(i,j)=fuel_frac_burnt(i,j)
+            fuel_frac(i,j)=fuel_frac_end(i,j) ! copy new value to state array
+        enddo
+    enddo
+end subroutine fire_model_burnt_d
+
+subroutine fire_model_copy_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,lfn_out,lfn)
+!*** purpose: phase 47, device version of the ifun=5 copy lfn=lfn_out
+implicit none
+integer, intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme
+real, intent(in), dimension(ifms:ifme,jfms:jfme):: lfn_out
+real, intent(inout), dimension(ifms:ifme,jfms:jfme):: lfn
+integer::i,j
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+       do j=jfts,jfte
+           do i=ifts,ifte
+               lfn(i,j)=lfn_out(i,j)
+               ! if want to try timestep again treat tign the same way here
+               ! even if tign does not need a halo
+           enddo
+       enddo
+end subroutine fire_model_copy_d
+
+subroutine fire_model_perim_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,time_start,lfn_hist,lfn,tign,ignited)
+!*** purpose: phase 47, device version of the observed-perimeter initialization of fire_model (ifun=5)
+implicit none
+integer, intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme
+real, intent(in)::time_start
+real, intent(in), dimension(ifms:ifme,jfms:jfme):: lfn_hist
+real, intent(inout), dimension(ifms:ifme,jfms:jfme):: lfn,tign
+integer, intent(out)::ignited
+real, parameter :: EPSILON = 0.00001
+integer::i,j,nign
+real::time_start_l
+time_start_l = time_start
+nign = 0
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nign) async(1)
+    do j = jfts, jfte
+      do i = ifts, ifte
+        lfn(i, j) = lfn_hist(i, j)
+        if (abs(lfn(i, j)) < EPSILON) then
+          tign(i, j)= time_start_l
+          nign = nign + 1
+        end if
+      enddo
+    enddo
+!$acc wait(1)
+ignited = nign
+end subroutine fire_model_perim_d
+
+subroutine fire_model_const_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,cgh,cgq,grnhfx,grnqfx)
+!*** purpose: phase 47, device version of the constant heat flux of fire_model (ifun=6)
+implicit none
+integer, intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme
+real, intent(in)::cgh,cgq
+real, intent(out), dimension(ifms:ifme,jfms:jfme):: grnhfx,grnqfx
+integer::i,j
+real::cgh_l,cgq_l
+cgh_l=cgh
+cgq_l=cgq
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+        do j=jfts,jfte
+            do i=ifts,ifte
+                grnhfx(i,j)=cgh_l
+                grnqfx(i,j)=cgq_l
+            enddo
+        enddo
+end subroutine fire_model_const_d
 
 !
 !*****************

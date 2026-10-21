@@ -2754,6 +2754,8 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
    REAL :: msfuxt , msfxffl
    REAL :: max_cfl_diag        ! separate accumulator for the serial diagnostic pass (GPU path)
    REAL :: vcfl_red, hcfl_red  ! S1: local reduction targets; the dummies alias managed solve_em storage
+   LOGICAL :: polar_loc         ! F4ATM: kernel-local copies of config_flags members (no TYPE copy per launch)
+   INTEGER :: wdamping_loc
    
    REAL    :: w_damp_on
    REAL    :: w_crit_cfl    = 2.0
@@ -2799,8 +2801,13 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
    some1 = 0
    some2 = 0
 
+#if !defined(WRF_OPENACC) || defined(OPTIMIZE_CFL_TEST)
+! F4ATM: on the GPU path the dummies are set once after the kernel and only when someone reads them
+! (use_adaptive_time_step, or the some1>0 message); a host store here pulled the managed page that also
+! holds 1-D grid arrays read by horizontal_pressure_gradient back to the CPU 3x per step.
    max_vert_cfl  = 0.
    max_horiz_cfl = 0.
+#endif
    total = 0
 
    w_crit_cfl = config_flags%w_crit_cfl
@@ -2866,6 +2873,8 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 ! max is exact and order-independent and both start from 0., so the values are unchanged.
    vcfl_red = 0.
    hcfl_red = 0.
+   polar_loc    = config_flags%polar
+   wdamping_loc = config_flags%w_damping
 !$acc parallel loop collapse(3) private(vert_cfl,horiz_cfl,msfuxt) &
 !$acc          reduction(max:vcfl_red,hcfl_red) reduction(+:some1) async(1)
    DO j = jts,jtf
@@ -2874,7 +2883,7 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 
          vert_cfl = abs(ww(i,k,j)/(c1f(k)*mut(i,j)+c2f(k))*rdnw(k)*dt)
 
-         IF(config_flags%polar ) THEN
+         IF(polar_loc ) THEN
             msfuxt = MIN(msfux(i,j), msfxffl)
          ELSE
             msfuxt = msfux(i,j)
@@ -2889,7 +2898,7 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
 
          IF (vert_cfl .gt. 2.) some1 = some1 + 1
 
-         IF ((vert_cfl .gt. w_damp_on) .and. (config_flags%w_damping == 1) ) THEN
+         IF ((vert_cfl .gt. w_damp_on) .and. (wdamping_loc == 1) ) THEN
 
            rw_tend(i,k,j) = rw_tend(i,k,j)-sign(1.,w(i,k,j))*w_alpha*(vert_cfl-w_crit_cfl)*(c1f(k)*mut(i,j)+c2f(k))
 
@@ -2899,8 +2908,12 @@ SUBROUTINE w_damp( rw_tend, max_vert_cfl,max_horiz_cfl, &
      ENDDO
    ENDDO
    !$acc wait(1)
-   max_vert_cfl  = vcfl_red
-   max_horiz_cfl = hcfl_red
+! F4ATM: the only reader of the dummies is solve_em under use_adaptive_time_step (max_*_cfl_tmp) and the
+! some1>0 message below; with both off the store is skipped (no host write to the managed page).
+   IF ( config_flags%use_adaptive_time_step .OR. some1 .GT. 0 ) THEN
+     max_vert_cfl  = vcfl_red
+     max_horiz_cfl = hcfl_red
+   ENDIF
 
 ! Serial diagnostic pass -- only when the run is already in trouble.  Recovers maxi/maxj/maxk/
 ! maxdub/maxdeta and emits the identical per-point wrf_debug messages.  Deliberately does NOT

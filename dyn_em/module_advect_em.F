@@ -197,7 +197,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
    REAL,  DIMENSION( its-1:ite+1, kts:kte ) :: fqx
    
    LOGICAL :: degrade_xs, degrade_ys
-   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no polar code: all on the GPU (FIX47B: open BCs included)
    LOGICAL :: degrade_xe, degrade_ye
 
 ! definition of flux operators, 3rd, 4th, 5th or 6th order
@@ -233,8 +233,9 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
    vert_order = config_flags%v_mom_adv_order
 ! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
 ! an SER batch; any other configuration drains before its host code, as before.
-  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
-            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+! FIX47B: open lateral BCs no longer force the host path; their radiative boundary strips below run as
+! async(1) kernels with if(adv_gpu) (host execution, as before, when adv_gpu is false).
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. config_flags%polar
   IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
      !$acc wait(1)
   END IF
@@ -1358,6 +1359,7 @@ END IF
         j_start = jts
         j_end   = MIN(jte,jde-1)
 
+        !$acc parallel loop gang vector collapse(2) private(ub) if(adv_gpu) async(1)   ! FIX47B
         DO j = j_start, j_end
         DO k = kts, ktf
           ub = MIN(ru(its,k,j)-cb*(c1(k)*mut(its,j)+c2(k)), 0.)
@@ -1373,6 +1375,7 @@ END IF
         j_start = jts
         j_end   = MIN(jte,jde-1)
 
+        !$acc parallel loop gang vector collapse(2) private(ub) if(adv_gpu) async(1)   ! FIX47B
         DO j = j_start, j_end
         DO k = kts, ktf
           ub = MAX(ru(ite,k,j)+cb*(c1(k)*mut(ite-1,j)+c2(k)), 0.)
@@ -1403,12 +1406,14 @@ END IF
 
    IF( (config_flags%open_ys) .and. (jts == jds)) THEN
 
+      !$acc parallel loop gang private(mrdy, ip, im) if(adv_gpu) async(1)   ! FIX47B
       DO i = i_start, i_end
 
          mrdy=msfux(i,jts)*rdy       ! ADT eqn 44, 2nd term on RHS
          ip = MIN( imax, i   )
          im = MAX( imin, i-1 )
 
+         !$acc loop vector private(vw, vb, dvm, dvp)
          DO k=kts,ktf
 
           vw = 0.5*(rv(ip,k,jts)+rv(im,k,jts))
@@ -1425,12 +1430,14 @@ END IF
 
    IF( (config_flags%open_ye) .and. (jte == jde)) THEN
 
+      !$acc parallel loop gang private(mrdy, ip, im) if(adv_gpu) async(1)   ! FIX47B
       DO i = i_start, i_end
 
          mrdy=msfux(i,jte-1)*rdy     ! ADT eqn 44, 2nd term on RHS
          ip = MIN( imax, i   )
          im = MAX( imin, i-1 )
 
+         !$acc loop vector private(vw, vb, dvm, dvp)
          DO k=kts,ktf
 
           vw = 0.5*(rv(ip,k,jte)+rv(im,k,jte))
@@ -1725,7 +1732,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
    INTEGER :: vert_order
    
    LOGICAL :: degrade_xs, degrade_ys
-   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no polar code: all on the GPU (FIX47B: open BCs included)
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -1766,8 +1773,9 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
    vert_order = config_flags%v_mom_adv_order
 ! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
 ! an SER batch; any other configuration drains before its host code, as before.
-  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
-            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+! FIX47B: open lateral BCs no longer force the host path; their radiative boundary strips below run as
+! async(1) kernels with if(adv_gpu) (host execution, as before, when adv_gpu is false).
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. config_flags%polar
   IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
      !$acc wait(1)
   END IF
@@ -2944,6 +2952,7 @@ END IF
         i_start = its
         i_end   = MIN(ite,ide-1)
 
+        !$acc parallel loop gang vector collapse(2) private(vb) if(adv_gpu) async(1)   ! FIX47B
         DO i = i_start, i_end
         DO k = kts, ktf
           vb = MIN(rv(i,k,jts)-cb*(c1(k)*mut(i,jts)+c2(k)), 0.)
@@ -2959,6 +2968,7 @@ END IF
         i_start = its
         i_end   = MIN(ite,ide-1)
 
+        !$acc parallel loop gang vector collapse(2) private(vb) if(adv_gpu) async(1)   ! FIX47B
         DO i = i_start, i_end
         DO k = kts, ktf
           vb = MAX(rv(i,k,jte)+cb*(c1(k)*mut(i,jte-1)+c2(k)), 0.)
@@ -2992,12 +3002,14 @@ END IF
 
    IF( (config_flags%open_xs) .and. (its == ids)) THEN
 
+      !$acc parallel loop gang private(mrdx, jp, jm) if(adv_gpu) async(1)   ! FIX47B
       DO j = j_start, j_end
 
          mrdx=msfvy(its,j)*rdx       ! ADT eqn 45, 1st term on RHS
          jp = MIN( jmax, j   )
          jm = MAX( jmin, j-1 )
 
+         !$acc loop vector private(uw, ub, dup, dum)
          DO k=kts,ktf
 
           uw = 0.5*(ru(its,k,jp)+ru(its,k,jm))
@@ -3013,12 +3025,14 @@ END IF
    ENDIF
 
    IF( (config_flags%open_xe) .and. (ite == ide) ) THEN
+      !$acc parallel loop gang private(mrdx, jp, jm) if(adv_gpu) async(1)   ! FIX47B
       DO j = j_start, j_end
 
          mrdx=msfvy(ite-1,j)*rdx     ! ADT eqn 45, 1st term on RHS
          jp = MIN( jmax, j   )
          jm = MAX( jmin, j-1 )
 
+         !$acc loop vector private(uw, ub, dup, dum)
          DO k=kts,ktf
 
           uw = 0.5*(ru(ite,k,jp)+ru(ite,k,jm))
@@ -3338,7 +3352,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
    INTEGER :: horz_order, vert_order
    
    LOGICAL :: degrade_xs, degrade_ys
-   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no polar code: all on the GPU (FIX47B: open BCs included)
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -3378,8 +3392,9 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
   vert_order = config_flags%v_sca_adv_order
 ! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
 ! an SER batch; any other configuration drains before its host code, as before.
-  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
-            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+! FIX47B: open lateral BCs no longer force the host path; their radiative boundary strips below run as
+! async(1) kernels with if(adv_gpu) (host execution, as before, when adv_gpu is false).
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. config_flags%polar
   IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
      !$acc wait(1)
   END IF
@@ -4455,6 +4470,7 @@ END IF
 
    IF( (config_flags%open_xs) .and. (its == ids) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
        DO k = kts, ktf
          ub = MIN( 0.5*(ru(its,k,j)+ru(its+1,k,j)), 0. )
@@ -4471,6 +4487,7 @@ END IF
 
    IF( (config_flags%open_xe) .and. (ite == ide) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
        DO k = kts, ktf
          ub = MAX( 0.5*(ru(ite-1,k,j)+ru(ite,k,j)), 0. )
@@ -4487,6 +4504,7 @@ END IF
 
    IF( (config_flags%open_ys) .and. (jts == jds) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vb) if(adv_gpu) async(1)   ! FIX47B
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MIN( 0.5*(rv(i,k,jts)+rv(i,k,jts+1)), 0. )
@@ -4503,6 +4521,7 @@ END IF
 
    IF( (config_flags%open_ye) .and. (jte == jde)) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vb) if(adv_gpu) async(1)   ! FIX47B
        DO k = kts, ktf
        DO i = i_start, i_end
          vb = MAX( 0.5*(rv(i,k,jte-1)+rv(i,k,jte)), 0. )
@@ -4785,7 +4804,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
    REAL,  DIMENSION( its:ite+1, kts:kte ) :: fqx
    
    LOGICAL :: degrade_xs, degrade_ys
-   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no open/polar code: all on the GPU
+   LOGICAL :: adv_gpu   ! T2: horizontal order 5 + vertical order 3, no polar code: all on the GPU (FIX47B: open BCs included)
    LOGICAL :: degrade_xe, degrade_ye
 
    INTEGER :: jp1, jp0, jtmp
@@ -4824,8 +4843,9 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
   vert_order = config_flags%v_sca_adv_order
 ! T2: on the all-GPU path every compute construct is async(1) and the exit drain is skipped inside
 ! an SER batch; any other configuration drains before its host code, as before.
-  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. ( config_flags%polar .OR. &
-            config_flags%open_xs .OR. config_flags%open_xe .OR. config_flags%open_ys .OR. config_flags%open_ye )
+! FIX47B: open lateral BCs no longer force the host path; their radiative boundary strips below run as
+! async(1) kernels with if(adv_gpu) (host execution, as before, when adv_gpu is false).
+  adv_gpu = ( horz_order == 5 ) .AND. ( vert_order == 3 ) .AND. .NOT. config_flags%polar
   IF ( .NOT. adv_gpu ) THEN   ! T2: host-code path; drain queue 1 before host statements
      !$acc wait(1)
   END IF
@@ -6275,6 +6295,7 @@ END IF
 
    IF( (config_flags%open_xs) .and. (its == ids)) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(uw, ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
        DO k = kts+1, ktf
 
@@ -6293,6 +6314,7 @@ END IF
        ENDDO
 
        k = ktf+1
+       !$acc parallel loop gang vector private(uw, ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
 
          uw = 0.5*( (2.-fzm(k-1))*(ru(its,k-1,j)+ru(its+1,k-1,j))   &
@@ -6312,6 +6334,7 @@ END IF
 
    IF( (config_flags%open_xe) .and. (ite == ide)) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(uw, ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
        DO k = kts+1, ktf
 
@@ -6330,6 +6353,7 @@ END IF
        ENDDO
 
        k = ktf+1
+       !$acc parallel loop gang vector private(uw, ub) if(adv_gpu) async(1)   ! FIX47B
        DO j = j_start, j_end
 
          uw = 0.5*( (2.-fzm(k-1))*(ru(ite-1,k-1,j)+ru(ite,k-1,j))    &
@@ -6350,6 +6374,7 @@ END IF
 
    IF( (config_flags%open_ys) .and. (jts == jds)) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vw, vb) if(adv_gpu) async(1)   ! FIX47B
        DO i = i_start, i_end
        DO k = kts+1, ktf
 
@@ -6368,6 +6393,7 @@ END IF
        ENDDO
 
        k = ktf+1
+       !$acc parallel loop gang vector private(vw, vb) if(adv_gpu) async(1)   ! FIX47B
        DO i = i_start, i_end
          vw = 0.5*( (2.-fzm(k-1))*(rv(i,k-1,jts)+rv(i,k-1,jts+1))    &
                    -fzp(k-1)*(rv(i,k-2,jts)+rv(i,k-2,jts+1))   )
@@ -6386,6 +6412,7 @@ END IF
 
    IF( (config_flags%open_ye) .and. (jte == jde) ) THEN
 
+       !$acc parallel loop gang vector collapse(2) private(vw, vb) if(adv_gpu) async(1)   ! FIX47B
        DO i = i_start, i_end
        DO k = kts+1, ktf
 
@@ -6404,6 +6431,7 @@ END IF
        ENDDO
 
        k = ktf+1
+       !$acc parallel loop gang vector private(vw, vb) if(adv_gpu) async(1)   ! FIX47B
        DO i = i_start, i_end
 
          vw = 0.5*( (2.-fzm(k-1))*(rv(i,k-1,jte-1)+rv(i,k-1,jte))    &

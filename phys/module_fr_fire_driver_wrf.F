@@ -75,7 +75,7 @@ subroutine fire_driver_em_step (grid , config_flags               &
 
     USE module_domain, only: domain , get_ijk_from_subgrid
     USE module_configure , only : grid_config_rec_type
-    USE module_fr_fire_util, only : fire_test_steps
+    USE module_fr_fire_util, only : fire_test_steps, fire_nan_check_begin, fire_nan_check_end
     implicit none
 
     TYPE(domain) , TARGET          :: grid   ! data
@@ -95,6 +95,7 @@ subroutine fire_driver_em_step (grid , config_flags               &
     integer:: ij 
 
     call message('fire_driver_em_step: FIRE step start')
+    call fire_nan_check_begin()
 
     ! get fire mesh dimensions
     CALL get_ijk_from_subgrid (  grid ,                   &
@@ -124,6 +125,19 @@ subroutine fire_driver_em_step (grid , config_flags               &
        kts=kds
        kte=kde
 
+      if(config_flags%fire_sfc_flx.eq.0)then
+       ! phase 47: device tendencies (fire_sfc_flx=0)
+       call fire_tendency_d(               &
+            ids,ide-1, kds,kde, jds,jde-1, & ! domain dimensions
+            ims,ime, kms,kme, jms,jme,      &
+            its,ite, kts,kte, jts,jte,      & ! 
+            grid%grnhfx,grid%grnqfx,grid%canhfx,grid%canqfx,        & ! fluxes on atm grid 
+            config_flags%fire_ext_grnd,config_flags%fire_ext_crwn,config_flags%fire_crwn_hgt,                &
+            config_flags%fire_sfc_flx,config_flags%fire_heat_peak,config_flags%fire_tg_ub, &
+            grid%ht,z_at_w,dz8w,grid%mut,grid%c1h,grid%c2h,rho,          &
+            grid%rthfrten,grid%rqvfrten)                ! out
+      else
+!$acc wait(1)
        call fire_tendency(                 &
             ids,ide-1, kds,kde, jds,jde-1, & ! domain dimensions
             ims,ime, kms,kme, jms,jme,      &
@@ -133,13 +147,19 @@ subroutine fire_driver_em_step (grid , config_flags               &
             config_flags%fire_sfc_flx,config_flags%fire_heat_peak,config_flags%fire_tg_ub, &
             grid%ht,z_at_w,dz8w,grid%mut,grid%c1h,grid%c2h,rho,          &
             grid%rthfrten,grid%rqvfrten)                ! out
+      endif
 
      enddo
 
        ! debug print to compare
 
-       call print_3d_stats(its,ite,kts,kte,jts,jte,ims,ime,kms,kme,jms,jme,grid%rthfrten,'fire_driver_phys:rthfrten')
-       call print_3d_stats(its,ite,kts,kte,jts,jte,ims,ime,kms,kme,jms,jme,grid%rqvfrten,'fire_driver_phys:rqvfrten')
+       call print_3d_stats_d(its,ite,kts,kte,jts,jte,ims,ime,kms,kme,jms,jme,grid%rthfrten,'fire_driver_phys:rthfrten')
+       call print_3d_stats_d(its,ite,kts,kte,jts,jte,ims,ime,kms,kme,jms,jme,grid%rqvfrten,'fire_driver_phys:rqvfrten')
+
+    ! phase 47: all fire device work (queue 1) is complete before the caller (add_a2a, output) uses it
+    ! phase 47 OPT: the one host read of the deferred NaN flags (waits on queue 1 itself)
+    call fire_nan_check_end()
+!$acc wait(1)
 
     call message('fire_driver_em_step: FIRE step complete')
             

@@ -22,7 +22,7 @@ use module_fr_fire_model
 use module_fr_fire_phys, only : fire_params , init_fuel_cats
 use module_fr_fire_util
 use module_fr_fire_core, only: ignition_line_type
-use module_fr_fire_atm, only: add_fire_tracer_emissions 
+use module_fr_fire_atm, only: add_fire_tracer_emissions, add_fire_tracer_emissions_d 
 
 USE module_domain, only: domain
 USE module_configure, only: grid_config_rec_type
@@ -64,6 +64,7 @@ halo_fire_wind_a_sub, halo_fire_ph_sub, halo_fire_zsf_sub, halo_fire_longlat_sub
 halo_fire_phb_sub, halo_fire_z0_sub, halo_fire_lfn_sub, halo_fire_mfg_sub, &
 halo_fire_mag_sub
 #endif
+    USE module_state_description, ONLY : num_tracer, p_fire_smoke
 
     implicit none
 !*** arguments
@@ -85,7 +86,7 @@ halo_fire_mag_sub
     TYPE(ignition_line_type), DIMENSION(fire_max_ignitions):: ignition_line
     integer::fire_ifun,ir,jr,fire_ignition_longlat,istep,itimestep
     logical::need_lfn_update,restart
-    real, dimension(ifms:ifme, jfms:jfme)::lfn_out  
+    ! phase 47: lfn_out -> persistent scratch fs_lfn_out (module_fr_fire_util)
     real:: corner_ll,corner_ul,corner_ur,corner_lr
     character(len=128)msg
     real:: unit_fxlong ,unit_fxlat
@@ -98,6 +99,9 @@ halo_fire_mag_sub
 
 
 !*** executable
+
+    ! phase 47 GPU port: work array lfn_out (one timestep) as persistent scratch
+    call fire_scratch2d(fs_lfn_out,ifms,ifme,jfms,jfme)
 
 ! populate our structures from wrf
 
@@ -254,6 +258,8 @@ halo_fire_mag_sub
 
         endif
        endif
+! phase 47: the RSL halo unpack runs on queue 1; host code below may read the exchanged arrays
+!$acc wait(1)
 #endif
 
         
@@ -292,7 +298,7 @@ halo_fire_mag_sub
             grid%tign_g,grid%fuel_frac,          & ! state arrays, fire grid
             grid%fire_area,                               & ! redundant, for display, fire grid
             grid%burnt_area_dt,                               & ! redundant, for display
-            lfn_out,                                      & ! work - one timestep    
+            fs_lfn_out,                                   & ! work - one timestep    
             grid%avg_fuel_frac,                           & ! out redundant arrays, atm grid
             grid%grnhfx,grid%grnqfx,grid%canhfx,grid%canqfx, & ! out redundant arrays, atm grid
             grid%grnhfx_fu,grid%grnqfx_fu, & ! out redundant arrays, atm grid
@@ -340,10 +346,24 @@ halo_fire_mag_sub
                 endif
             endif
             endif
+!$acc wait(1)
 #endif
 
 ! DME update tracer emissions
      if(fire_ifun.eq.6 .AND. config_flags%tracer_opt.eq.3)then
+      if(config_flags%fire_smk_scheme.eq.0)then
+       ! phase 47: device emission (smk_scheme=0); tracer(:,:,:,p_fire_smoke) as a 3-D array
+       if(num_tracer > 0)call add_fire_tracer_emissions_d(config_flags%tracer_opt,grid%dt,grid%dx,grid%dy, &
+                 ifms,ifme,jfms,jfme,    &
+                 ifps,ifpe,jfps,jfpe,    &
+                 ids,ide,kds,kde,jds,jde,          &
+                 ims,ime,kms,kme,jms,jme,          &
+                 ips,ipe,kps,kpe,jps,jpe,          &
+                 rho,dz8w,                         &
+                 grid%burnt_area_dt,grid%fgip, &
+                 grid%tracer(ims,kms,jms,p_fire_smoke),config_flags%fire_tracer_smoke)
+      else
+!$acc wait(1)
        call add_fire_tracer_emissions(config_flags%tracer_opt,grid%dt,grid%dx,grid%dy, &
                  ifms,ifme,jfms,jfme,    &
                  ifps,ifpe,jfps,jfpe,    &
@@ -354,6 +374,7 @@ halo_fire_mag_sub
                  grid%burnt_area_dt,grid%fgip, &
                  grid%tracer,config_flags%fire_tracer_smoke, &
                  config_flags%fire_smk_scheme,config_flags%fire_smk_peak,config_flags%fire_smk_ext,config_flags%fire_tg_ub,grid%ht,z_at_w)
+      endif
      endif
 ! DME
       enddo
@@ -675,6 +696,27 @@ do ij=1,num_tiles
       
       ! one timestep of the moisture model
           call message('advance_moisture start')
+         if(fire_print_msg.lt.3)then
+          ! phase 47: device moisture model (no prints inside its loop for fire_print_msg<3)
+          call advance_moisture_d(  &
+              itimestep.eq.1,             & ! initialize?
+              ims,ime,  jms,jme,          & ! memory dimensions
+              its,ite,  jts,jte,          & ! tile dimensions
+              nfmc,                       & ! number of moisture fields
+              dt_moisture,                & ! moisture model time step
+              fmep_decay_tlag,            & ! moisture extended model assim. diffs decay tlag
+              rainc, rainnc,              & ! accumulated rain 
+              t2, q2, psfc,               & ! temperature (K), vapor contents (kg/kg), pressure (Pa) at the surface
+              rain_old,                   & ! previous value of accumulated rain
+              t2_old, q2_old, psfc_old,   & ! previous values of the atmospheric state at surface
+              rh_fire,                    & ! relative humidity, diagnostics
+              fmc_gc,                     & ! fuel moisture fields updated, by class, assumed set to something reasonable
+              fmep,                       & ! fuel moisture extended model parameters
+              fmc_equi,                   &  ! fuel moisture fields updated, by class equilibrium diagnostic
+              fmc_lag                    &  ! fuel moisture fields updated, by class tendency diagnostic
+          )
+         else
+!$acc wait(1)
           call advance_moisture(    &
               itimestep.eq.1,             & ! initialize?
               ims,ime,  jms,jme,          & ! memory dimensions
@@ -692,6 +734,7 @@ do ij=1,num_tiles
               fmc_equi,                   &  ! fuel moisture fields updated, by class equilibrium diagnostic
               fmc_lag                    &  ! fuel moisture fields updated, by class tendency diagnostic
           )
+         endif
           call message('advance_moisture end')
       endif
     endif
@@ -819,7 +862,7 @@ do ij=1,num_tiles
         call write_array_m3(its,ite,kts,kde-1,jts,jte1,ims,ime,kms,kme,jms,jme,v,'v_2',id)
         call write_array_m3(its,ite,kts,kde,jts,jte,ims,ime,kms,kme,jms,jme,ph,'ph_2',id)
         call write_array_m3(its,ite,kts,kde,jts,jte,ims,ime,kms,kme,jms,jme,phb,'phb',id)
-        call interpolate_atm2fire(id,                     & ! flag for debug output
+        call interpolate_atm2fire_d(id,                   & ! flag for debug output (phase 47: device)
             fire_wind_height,                             & ! height to interpolate to
             ids,ide, kds,kde, jds,jde,                    & ! atm grid dimensions
             ims,ime, kms,kme, jms,jme,                    &
@@ -835,7 +878,7 @@ do ij=1,num_tiles
             ph,phb,                                       &
             z0,zs,                                        & ! 2D atm grid arrays in
             uah,vah,                                      & ! 2D atm grid out
-            fp%vx,fp%vy,fz0)                                    ! fire grid arrays out
+            grid%uf,grid%vf,fz0)                                ! fire grid arrays out (= fp%vx,fp%vy)
 
       endif
 
@@ -848,7 +891,7 @@ do ij=1,num_tiles
       !! print *,'ifun=4, run_fuel_moisture=',run_fuel_moisture
       if(run_fuel_moisture)then
         call message('fuel_moisture start')
-        call fuel_moisture(                &
+        call fuel_moisture_d(              &       ! phase 47: device
         id,                                     & ! for prints and maybe file names
         nfmc,                                &
         ids,ide, jds,jde,               & ! atm grid dimensions
@@ -906,19 +949,19 @@ do ij=1,num_tiles
 
     if(ifun.eq.6)then ! heat fluxes into the atmosphere    
     
-        call print_2d_stats(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fgrnhfx,'fire_driver:fgrnhfx')
-        call print_2d_stats(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fgrnqfx,'fire_driver:fgrnqfx')
+        call print_2d_stats_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fgrnhfx,'fire_driver:fgrnhfx')
+        call print_2d_stats_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fgrnqfx,'fire_driver:fgrnqfx')
     
         ! sum the fluxes over atm cells
         if(use_atm_vars)then                                  
-          call sum_2d_cells(        &
+          call sum_2d_cells_d(      &
             ifms,ifme,jfms,jfme,  &
             ifts,ifte,jfts,jfte,  &
             fuel_frac,              &
             ims, ime, jms, jme,   &
             its,ite,jts,jte,      &
             avg_fuel_frac)
-          call sum_2d_cells(        &
+          call sum_2d_cells_d(      &
             ifms,ifme,jfms,jfme,  &
             ifts,ifte,jfts,jfte,  &
             fgrnhfx,              &
@@ -926,7 +969,7 @@ do ij=1,num_tiles
             its,ite,jts,jte,      &
             grnhfx)
 !comment out the next call to get results as before commit 55fd92051196b796891b60cb7ec1c4bdb8800078
-          call sum_2d_cells(        &
+          call sum_2d_cells_d(      &
             ifms,ifme,jfms,jfme,  &
             ifts,ifte,jfts,jfte,  &
             fgrnqfx,              &
@@ -939,23 +982,12 @@ do ij=1,num_tiles
 !$OMP end CRITICAL(FIRE_DRIVER_CRIT)
 	  call message(msg)
           s = 1./(ir*jr)
-          do j=jts,jte
-            do i=its,ite
-                ! DME heat fluxes contribution for the case wiythout feedback
-                grnhfx_fu(i,j)=grnhfx(i,j)*s
-                grnqfx_fu(i,j)=grnqfx(i,j)*s
-                ! scale surface fluxes to get the averages
-                avg_fuel_frac(i,j)=avg_fuel_frac(i,j)*s
-                grnhfx(i,j)=fire_atm_feedback*grnhfx(i,j)*s
-                grnqfx(i,j)=fire_atm_feedback*grnqfx(i,j)*s
-                ! we do not have canopy fluxes yet...
-                canhfx(i,j)=0
-                canqfx(i,j)=0
-            enddo
-          enddo
+          ! phase 47: device scaling loop (kernel in a helper routine)
+          call fire_driver_scale_d(its,ite,jts,jte,ims,ime,jms,jme,s,fire_atm_feedback, &
+              grnhfx,grnqfx,canhfx,canqfx,grnhfx_fu,grnqfx_fu,avg_fuel_frac)
 
-          call print_2d_stats(its,ite,jts,jte,ims,ime,jms,jme,grnhfx,'fire_driver:grnhfx')
-          call print_2d_stats(its,ite,jts,jte,ims,ime,jms,jme,grnqfx,'fire_driver:grnqfx')
+          call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme,grnhfx,'fire_driver:grnhfx')
+          call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme,grnqfx,'fire_driver:grnqfx')
        endif
 
     endif ! ifun=6
@@ -1668,5 +1700,483 @@ fire_fmc_read           = config_flags%fire_fmc_read
 
 
 end subroutine set_flags
+
+
+!
+!*****************************
+! phase 47 GPU port: device versions (OpenACC, async(1), default(present)); see module_fr_fire_util
+!*****************************
+!
+
+subroutine fire_driver_scale_d(its,ite,jts,jte,ims,ime,jms,jme,s,fab, &
+    grnhfx,grnqfx,canhfx,canqfx,grnhfx_fu,grnqfx_fu,avg_fuel_frac)
+!*** purpose: phase 47, device version of the flux scaling loop of fire_driver_phys (ifun=6)
+implicit none
+integer, intent(in)::its,ite,jts,jte,ims,ime,jms,jme
+real, intent(in)::s,fab
+real, intent(inout), dimension(ims:ime,jms:jme)::grnhfx,grnqfx,canhfx,canqfx,grnhfx_fu,grnqfx_fu,avg_fuel_frac
+integer::i,j
+real::s_l,fab_l
+s_l=s
+fab_l=fab
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+          do j=jts,jte
+            do i=its,ite
+                ! DME heat fluxes contribution for the case wiythout feedback
+                grnhfx_fu(i,j)=grnhfx(i,j)*s_l
+                grnqfx_fu(i,j)=grnqfx(i,j)*s_l
+                ! scale surface fluxes to get the averages
+                avg_fuel_frac(i,j)=avg_fuel_frac(i,j)*s_l
+                grnhfx(i,j)=fab_l*grnhfx(i,j)*s_l
+                grnqfx(i,j)=fab_l*grnqfx(i,j)*s_l
+                ! we do not have canopy fluxes yet...
+                canhfx(i,j)=0
+                canqfx(i,j)=0
+            enddo
+          enddo
+end subroutine fire_driver_scale_d
+
+!
+!*****************************
+!
+
+subroutine interpolate_atm2fire_d(id,             & ! for debug output, <= 0 no output
+    fire_wind_height,                             & ! interpolation height
+    ids,ide, kds,kde, jds,jde,                    & ! atm grid dimensions
+    ims,ime, kms,kme, jms,jme,                    &
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              &
+    ifds, ifde, jfds, jfde,                       & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,                       &
+    ifps, ifpe, jfps, jfpe,                       & ! fire patch bounds
+    ifts,ifte,jfts,jfte,                          &
+    ir,jr,                                        & ! atm/fire grid ratio
+    u_frame, v_frame,                             & ! velocity frame correction
+    u,v,                                          & ! atm grid arrays in
+    ph,phb,                                       &
+    z0,zs,                                        &
+    uah,vah,                                      &
+    uf,vf,z0f)                                          ! fire grid arrays out
+implicit none
+!*** purpose: device version of interpolate_atm2fire; the automatic arrays ua,va,altw,altub,altvb,
+! hgtu,hgtv -> persistent scratch
+integer, intent(in)::id                           
+real, intent(in):: fire_wind_height                 ! height above the terrain for vertical interpolation
+integer, intent(in)::                             &
+    ids,ide, kds,kde, jds,jde,                    & ! atm domain bounds
+    ims,ime, kms,kme, jms,jme,                    & ! atm memory bounds 
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              & ! atm tile bounds
+    ifds, ifde, jfds, jfde,                       & ! fire domain bounds
+    ifms, ifme, jfms, jfme,                       & ! fire memory bounds
+    ifps, ifpe, jfps, jfpe,                       & ! fire patch bounds
+    ifts,ifte,jfts,jfte,                          & ! fire tile bounds
+    ir,jr                                         ! atm/fire grid refinement ratio
+real, intent(in):: u_frame, v_frame                 ! velocity frame correction
+real,intent(in),dimension(ims:ime,kms:kme,jms:jme)::&
+    u,v,                                          & ! atm wind velocity, staggered  
+    ph,phb                                          ! geopotential
+real,intent(in),dimension(ims:ime,jms:jme)::&
+    z0,                                           & ! roughness height
+    zs                                              ! terrain height
+real,intent(out),dimension(ims:ime,jms:jme)::&
+    uah,                                           & ! atm wind at fire_wind_height, diagnostics
+    vah                                              ! 
+real,intent(out), dimension(ifms:ifme,jfms:jfme)::&
+    uf,vf                                           ! wind velocity fire grid nodes 
+real,intent(in),dimension(ifms:ifme,jfms:jfme)::z0f ! roughness length in fire grid 
+
+call fire_scratch2d(fs_ua,its-2,ite+2,jts-2,jte+2)
+call fire_scratch2d(fs_va,its-2,ite+2,jts-2,jte+2)
+call fire_scratch3d(fs_altw,its-2,ite+2,kds,kde,jts-2,jte+2)
+call fire_scratch3d(fs_altub,its-2,ite+2,kds,kde,jts-2,jte+2)
+call fire_scratch3d(fs_altvb,its-2,ite+2,kds,kde,jts-2,jte+2)
+call fire_scratch3d(fs_hgtu,its-2,ite+2,kds,kde,jts-2,jte+2)
+call fire_scratch3d(fs_hgtv,its-2,ite+2,kds,kde,jts-2,jte+2)
+call interpolate_atm2fire_dw(id,fire_wind_height,ids,ide,kds,kde,jds,jde,ims,ime,kms,kme,jms,jme, &
+    ips,ipe,jps,jpe,its,ite,jts,jte,ifds,ifde,jfds,jfde,ifms,ifme,jfms,jfme,ifps,ifpe,jfps,jfpe, &
+    ifts,ifte,jfts,jfte,ir,jr,u_frame,v_frame,u,v,ph,phb,z0,zs,uah,vah,uf,vf,z0f, &
+    fs_ua,fs_va,fs_altw,fs_altub,fs_altvb,fs_hgtu,fs_hgtv)
+end subroutine interpolate_atm2fire_d
+
+subroutine interpolate_atm2fire_dw(id,            & ! for debug output, <= 0 no output
+    fire_wind_height,                             & ! interpolation height
+    ids,ide, kds,kde, jds,jde,                    & ! atm grid dimensions
+    ims,ime, kms,kme, jms,jme,                    &
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              &
+    ifds, ifde, jfds, jfde,                       & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,                       &
+    ifps, ifpe, jfps, jfpe,                       & ! fire patch bounds
+    ifts,ifte,jfts,jfte,                          &
+    ir,jr,                                        & ! atm/fire grid ratio
+    u_frame, v_frame,                             & ! velocity frame correction
+    u,v,                                          & ! atm grid arrays in
+    ph,phb,                                       &
+    z0,zs,                                        &
+    uah,vah,                                      &
+    uf,vf,z0f,                                    & ! fire grid arrays out
+    ua,va,altw,altub,altvb,hgtu,hgtv)               ! scratch
+    
+implicit none
+!*** purpose: interpolate winds and height
+
+!*** arguments
+integer, intent(in)::id                           
+real, intent(in):: fire_wind_height                 ! height above the terrain for vertical interpolation
+integer, intent(in)::                             &
+    ids,ide, kds,kde, jds,jde,                    & ! atm domain bounds
+    ims,ime, kms,kme, jms,jme,                    & ! atm memory bounds 
+    ips,ipe,jps,jpe,                              &
+    its,ite,jts,jte,                              & ! atm tile bounds
+    ifds, ifde, jfds, jfde,                       & ! fire domain bounds
+    ifms, ifme, jfms, jfme,                       & ! fire memory bounds
+    ifps, ifpe, jfps, jfpe,                       & ! fire patch bounds
+    ifts,ifte,jfts,jfte,                          & ! fire tile bounds
+    ir,jr                                         ! atm/fire grid refinement ratio
+real, intent(in):: u_frame, v_frame                 ! velocity frame correction
+real,intent(in),dimension(ims:ime,kms:kme,jms:jme)::&
+    u,v,                                          & ! atm wind velocity, staggered  
+    ph,phb                                          ! geopotential
+real,intent(in),dimension(ims:ime,jms:jme)::&
+    z0,                                           & ! roughness height
+    zs                                              ! terrain height
+real,intent(out),dimension(ims:ime,jms:jme)::&
+    uah,                                           & ! atm wind at fire_wind_height, diagnostics
+    vah                                              ! 
+real,intent(out), dimension(ifms:ifme,jfms:jfme)::&
+    uf,vf                                           ! wind velocity fire grid nodes 
+real,intent(in),dimension(ifms:ifme,jfms:jfme)::z0f ! roughness length in fire grid 
+real, dimension(its-2:ite+2,jts-2:jte+2), intent(inout):: ua,va   ! atm winds, interpolated over height, still staggered grid
+real, dimension(its-2:ite+2,kds:kde,jts-2:jte+2), intent(inout):: altw,altub,altvb,hgtu,hgtv ! altitudes
+    
+!*** local
+character(len=256)::msg
+integer:: i,j,k,ifts1,ifte1,jfts1,jfte1,ite1,jte1
+integer::itst,itet,jtst,jtet,itsu,iteu,jtsu,jteu,itsv,itev,jtsv,jtev
+integer::kdmax,its1,jts1,ips1,jps1
+integer::ib1,ib2,jb1,jb2,n,nedge
+integer::itsou,iteou,jtsou,jteou,itsov,iteov,jtsov,jteov
+real:: ground,loght,loglast,logz0,logfwh,ht,zr
+real::r_nan
+integer::i_nan
+equivalence (i_nan,r_nan)
+real::fire_wind_height_local,z0fc
+real::ust_d,wsf,wsf1,uf_temp,vf_temp
+real,parameter::vk_kappa=0.4
+real::r_nan_l,fwh_l,zcref_l
+logical::found
+
+!*** executable
+
+! debug init local arrays
+i_nan=2147483647
+r_nan_l=r_nan
+! phase 47 OPT: the NaN initialisation is fused into the altw kernel below (same values, same cells)
+
+
+if(kds.ne.1)then
+  write(msg,*)'WARNING: bottom index kds=',kds,' should be 1?'
+  call message(msg)
+endif
+
+    ite1=snode(ite,ide,1)
+    jte1=snode(jte,jde,1)
+    ! do this in any case to check for nans
+    call print_3d_stats_d(its,ite1,kds,kde,jts,jte,ims,ime,kms,kme,jms,jme,u,'wind U in')
+    call print_3d_stats_d(its,ite,kds,kde,jts,jte1,ims,ime,kms,kme,jms,jme,v,'wind V in')
+
+    if(fire_print_msg.gt.0)then
+       write(msg,'(a,f7.2,a)')'interpolate_atm2fire: log-interpolation of wind to',fire_wind_height,' m'
+       call message(msg)
+    endif
+
+    ! indexing
+       
+    ! file for u
+    itst=ifval(ids.eq.its,its,its-1)
+    itet=ifval(ide.eq.ite,ite,ite+1)
+    jtst=ifval(jds.ge.jts,jts,jts-1)
+    jtet=ifval(jde.eq.jte,jte,jte+1)
+
+if(fire_print_msg.ge.1)then
+  write(msg,'(a,'' dimensions '',a4,'':'',i6,'' to '',i6,'' by '',i6,'' to '',i6)')'atm input  ','tile',its,ite,jts,jte
+  call message(msg)
+  write(msg,'(a,'' dimensions '',a4,'':'',i6,'' to '',i6,'' by '',i6,'' to '',i6)')'altw       ','tile',itst,itet,jtst,jtet
+  call message(msg)
+endif
+
+    kdmax=kde-1   ! max layer to interpolate from, can be less
+
+! phase 47 OPT: NaN init of ua,va (k=kds), altub,hgtu,hgtv and altw outside its computed range, plus altw
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+    do j=jts-2,jte+2
+      do k=kds,kde
+        do i=its-2,ite+2
+          if(k.eq.kds)then
+            ua(i,j)=r_nan_l
+            va(i,j)=r_nan_l
+          endif
+          altub(i,k,j)=r_nan_l
+          hgtu(i,k,j)=r_nan_l
+          hgtv(i,k,j)=r_nan_l
+          if(i.ge.itst.and.i.le.itet.and.j.ge.jtst.and.j.le.jtet.and.k.le.kdmax+1)then
+            altw(i,k,j) = (ph(i,k,j)+phb(i,k,j))/g             ! altitude of the bottom w-point 
+          else
+            altw(i,k,j)=r_nan_l
+          endif
+        enddo
+      enddo
+    enddo
+
+! values at u points
+    itsu=ifval(ids.eq.its,its+1,its)  ! staggered direction
+    iteu=ifval(ide.eq.ite,ite,ite+1)  ! staggered direction
+    jtsu=ifval(jds.ge.jts,jts,jts-1)
+    jteu=ifval(jde.eq.jte,jte,jte+1)
+
+if(fire_print_msg.ge.1)then
+  write(msg,'(a,'' dimensions '',a4,'':'',i6,'' to '',i6,'' by '',i6,'' to '',i6)')'u interp at','tile',itsu,iteu,jtsu,jteu
+  call message(msg)
+endif
+
+!   (the v index ranges and the fused altub/altvb kernel follow below)
+
+! values at v points
+    jtsv=ifval(jds.eq.jts,jts+1,jts)  ! staggered direction
+    jtev=ifval(jde.eq.jte,jte,jte+1)  ! staggered direction
+    itsv=ifval(ids.ge.its,its,its-1)
+    itev=ifval(ide.eq.ite,ite,ite+1)
+
+if(fire_print_msg.ge.1)then
+  write(msg,'(a,'' dimensions '',a4,'':'',i6,'' to '',i6,'' by '',i6,'' to '',i6)')'v interp at','tile',itsv,itev,jtsv,jtev
+  call message(msg)
+endif
+! phase 47 OPT: altub and altvb (both read only altw) in one kernel over the bounding box
+    ib1=min(itsu,itsv)
+    ib2=max(iteu,itev)
+    jb1=min(jtsu,jtsv)
+    jb2=max(jteu,jtev)
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+    do j = jb1,jb2
+      do k=kds,kdmax+1
+        do i = ib1,ib2
+          if(i.ge.itsu.and.i.le.iteu.and.j.ge.jtsu.and.j.le.jteu)then
+            altub(i,k,j)= 0.5*(altw(i-1,k,j)+altw(i,k,j))      ! altitude of the bottom point under u-point
+          endif
+          if(i.ge.itsv.and.i.le.itev.and.j.ge.jtsv.and.j.le.jtev)then
+            altvb(i,k,j)= 0.5*(altw(i,k,j-1)+altw(i,k,j))      ! altitude of the bottom point under v-point
+          endif
+        enddo
+      enddo
+    enddo
+! hgtu and hgtv read altub/altvb of neighbouring layers: second kernel
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+    do j = jb1,jb2
+      do k=kds,kdmax
+        do i = ib1,ib2
+          if(i.ge.itsu.and.i.le.iteu.and.j.ge.jtsu.and.j.le.jteu)then
+            hgtu(i,k,j) =  0.5*(altub(i,k,j)+altub(i,k+1,j)) - altub(i,kds,j)  ! height of the u-point above the ground
+          endif
+          if(i.ge.itsv.and.i.le.itev.and.j.ge.jtsv.and.j.le.jtev)then
+            hgtv(i,k,j) =  0.5*(altvb(i,k,j)+altvb(i,k+1,j)) - altvb(i,kds,j)  ! height of the v-point above the ground
+          endif
+        enddo
+      enddo
+    enddo
+
+        call write_array_m3(itsu,iteu,kds,kdmax,jtsu,jteu,its-2,ite+2,kds,kde,jts-2,jte+2,altub,'altub',id)
+        call write_array_m3(itsv,itev,kds,kdmax,jtsv,jtev,its-2,ite+2,kds,kde,jts-2,jte+2,altvb,'altvb',id)
+        call write_array_m3(itsu,iteu,kds,kdmax,jtsu,jteu,its-2,ite+2,kds,kde,jts-2,jte+2,hgtu,'hgtu',id)
+        call write_array_m3(itsv,itev,kds,kdmax,jtsv,jtev,its-2,ite+2,kds,kde,jts-2,jte+2,hgtv,'hgtv',id)
+! DME
+if (fire_lsm_zcoupling) then
+  logfwh = log(fire_lsm_zcoupling_ref)
+  fire_wind_height_local = fire_lsm_zcoupling_ref
+else
+  logfwh = log(fire_wind_height)
+  fire_wind_height_local = fire_wind_height
+endif
+
+    ! interpolate u, staggered in X
+    ! (the host loop over k leaves with goto 10 at the first layer above the height: exit flag)
+
+! phase 47 OPT: u and v interpolation (independent: ua from hgtu, va from hgtv) in one kernel over the bounding box
+!$acc parallel loop gang vector collapse(2) default(present) private(zr,ht,loght,logz0,loglast,found) async(1)
+    do j = jb1,jb2
+      do i = ib1,ib2
+      if(i.ge.itsu.and.i.le.iteu.and.j.ge.jtsu.and.j.le.jteu)then
+        zr = 0.5*(z0(i,j)+z0(i-1,j)) ! interpolated roughness length under this u point
+        if(fire_wind_height_local > zr)then       !  
+          found=.false.
+!$acc loop seq
+          do k=kds,kdmax
+           if(.not.found)then
+            ht = hgtu(i,k,j)      ! height of this u point above the ground
+            if( .not. ht < fire_wind_height_local) then ! found layer k this point is in
+              loght = log(ht)
+              if(k.eq.kds)then               ! first layer, log linear interpolation from 0 at zr
+                logz0 = log(zr)
+                ua(i,j)= u(i,k,j)*(logfwh-logz0)/(loght-logz0)
+              else                           ! log linear interpolation
+                loglast=log(hgtu(i,k-1,j))
+                ua(i,j)= u(i,k-1,j) + (u(i,k,j) - u(i,k-1,j)) * ( logfwh - loglast) / (loght - loglast)
+              endif
+              found=.true.                   ! goto 10
+            endif
+            if(.not.found)then
+            if(k.eq.kdmax)then                 ! last layer, still not high enough
+              ua(i,j)=u(i,k,j) 
+            endif
+            endif
+           endif
+          enddo
+        else  ! roughness higher than the fire wind height
+          ua(i,j)=0.
+        endif
+      endif
+      if(i.ge.itsv.and.i.le.itev.and.j.ge.jtsv.and.j.le.jtev)then
+        zr = 0.5*(z0(i,j-1)+z0(i,j)) ! roughness length under this v point
+        if(fire_wind_height_local > zr)then       !  
+          found=.false.
+!$acc loop seq
+          do k=kds,kdmax
+           if(.not.found)then
+            ht = hgtv(i,k,j)      ! height of this u point above the ground
+            if( .not. ht < fire_wind_height_local) then ! found layer k this point is in
+              loght = log(ht)
+              if(k.eq.kds)then               ! first layer, log linear interpolation from 0 at zr
+                logz0 = log(zr)
+                va(i,j)= v(i,k,j)*(logfwh-logz0)/(loght-logz0)
+              else                           ! log linear interpolation
+                loglast=log(hgtv(i,k-1,j))
+                va(i,j)= v(i,k-1,j) + (v(i,k,j) - v(i,k-1,j)) * ( logfwh - loglast) / (loght - loglast)
+              endif
+              found=.true.                   ! goto 11
+            endif
+            if(.not.found)then
+            if(k.eq.kdmax)then                 ! last layer, still not high enough
+              va(i,j)=v(i,k,j) 
+            endif
+            endif
+           endif
+          enddo
+        else  ! roughness higher than the fire wind height
+          va(i,j)=0.
+        endif
+      endif
+      enddo
+    enddo
+
+! phase 47 OPT: both edge copies (different arrays, independent) in one kernel
+    nedge=max(jteu-jtsu+1,itev-itsv+1)
+!$acc parallel loop gang vector default(present) async(1)
+    do n = 0,nedge-1
+      if(n.le.jteu-jtsu)ua(itsu-1,jtsu+n)=ua(itsu,jtsu+n)
+      if(n.le.itev-itsv)va(itsv+n,jtsv-1)=va(itsv+n,jtsv)
+    enddo
+
+!   store the output for diagnostics (DEBUG_OUT)
+!   phase 47 OPT: the second copy below covers the same range and overwrites this one; only
+!   write_array_m (returns at once unless fire_print_file/=0 and id>0) can see it
+    if(fire_print_file.ne.0.and.id.gt.0)then
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j = jts,jte1
+      do i = its,ite1
+        uah(i,j)=ua(i,j)
+        vah(i,j)=va(i,j)
+      enddo
+    enddo
+    endif
+
+    call write_array_m(its,ite1,jts,jte,ims,ime,jms,jme,uah,'uah_n',id) ! no reflection
+    call write_array_m(its,ite,jts,jte1,ims,ime,jms,jme,vah,'vah_n',id)
+
+    ips1 = ifval(ips.eq.ids,ips+1,ips)
+
+    call continue_at_boundary_d(1,1,0., & ! x direction 
+       TDIMS,                  &! memory dims atm grid tile
+       ids+1,ide,jds,jde, &     ! domain dims - where u defined
+       ips1,ipe,jps,jpe, &     ! patch dims 
+       itsu,iteu,jtsu,jteu, & ! tile dims - in nonextended direction one beyond if at patch boundary but not domain
+       itsou,iteou,jtsou,jteou, & ! out, where set
+       ua)                           ! array
+
+    jps1 = ifval(jps.eq.jds,jps+1,jps)
+
+    call continue_at_boundary_d(1,1,0., & ! y direction 
+       TDIMS,                  & ! memory dims atm grid tile
+       ids,ide,jds+1,jde, &      ! domain dims - where v wind defined
+       ips,ipe,jps1,jpe, &        ! patch dims 
+       itsv,itev,jtsv,jtev, & ! tile dims
+       itsov,iteov,jtsov,jteov, & ! where set
+       va)                           ! array
+
+!   store the output for diagnostics
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j = jts,jte1
+      do i = its,ite1
+        uah(i,j)=ua(i,j)
+        vah(i,j)=va(i,j)
+      enddo
+    enddo
+
+        call write_array_m(itsou,iteou,jtsou,jteou,TDIMS,ua,'ua',id)
+        call write_array_m(itsov,iteov,jtsov,jteov,TDIMS,va,'va',id)
+
+    ! don't have all values valid, don't check
+     write(msg,'(a,f6.2,a)')'atm mesh wind U at',fire_wind_height,' m'
+     call print_2d_stats_d(itsou,iteou,jtsou,jteou,TDIMS,ua,msg)
+     write(msg,'(a,f6.2,a)')'atm mesh wind V at',fire_wind_height,' m'
+     call print_2d_stats_d(itsov,iteov,jtsov,jteov,TDIMS,va,msg)
+    call print_2d_stats_d(its,ite1,jts,jte,ims,ime,jms,jme,uah,'UAH')
+    call print_2d_stats_d(its,ite,jts,jte1,ims,ime,jms,jme,vah,'VAH')
+
+    call interpolate_2d_d(  &
+        TDIMS,                  & ! memory dims atm grid tile
+        itsou,iteou,jtsou,jteou,& ! where set
+        ifms,ifme,jfms,jfme,    & ! array dims fire grid
+        ifts,ifte,jfts,jfte,& ! dimensions on the fire grid to interpolate to
+        ir,jr,                  & ! refinement ratio
+        real(ids),real(jds),ifds-0.5,jfds+(jr-1)*0.5, & ! line up by lower left corner of domain
+        ua,                     & ! in atm grid     
+        uf)                      ! out fire grid
+
+    call interpolate_2d_d(  &
+        TDIMS,                  & ! memory dims atm grid tile
+        itsov,iteov,jtsov,jteov,& ! where set 
+        ifms,ifme,jfms,jfme,    & ! array dims fire grid
+        ifts,ifte,jfts,jfte,& ! dimensions on the fire grid to interpolate to
+        ir,jr,                  & ! refinement ratio
+        real(ids),real(jds),ifds+(ir-1)*0.5,jfds-0.5, & ! line up by lower left corner of domain
+        va,                     & ! in atm grid     
+        vf)                      ! out fire grid
+
+! DME here code to extrapolate mid-flame height velocity -> fire_lsm_zcoupling = .true.
+if (fire_lsm_zcoupling) then
+  zcref_l=fire_lsm_zcoupling_ref
+  fwh_l=fire_wind_height
+!$acc parallel loop gang vector collapse(2) default(present) private(uf_temp,vf_temp,wsf,z0fc,ust_d,wsf1) async(1)
+  do j = jfts,jfte
+    do i = ifts,ifte
+      uf_temp=uf(i,j)
+      vf_temp=vf(i,j)
+      wsf=max(sqrt(uf_temp**2.+vf_temp**2.),0.1)
+      z0fc=z0f(i,j)
+      ust_d=wsf*vk_kappa/log(zcref_l/z0fc)
+      wsf1=(ust_d/vk_kappa)*log((fwh_l+z0fc)/z0fc)
+      uf(i,j)=wsf1*uf_temp/wsf
+      vf(i,j)=wsf1*vf_temp/wsf
+    enddo
+  enddo
+endif
+
+
+call print_2d_stats_vec_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,uf,vf,'fire wind (m/s)')
+        call write_array_m(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,uf,'uf1',id)
+        call write_array_m(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,vf,'vf1',id)
+return
+
+end subroutine interpolate_atm2fire_dw
 
 end module module_fr_fire_driver
