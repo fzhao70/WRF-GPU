@@ -277,7 +277,7 @@ elements. Tests: MPI unit test at 2.5 GiB on every path; the 12.4 GB restart is 
 restart continuation is bitwise identical to the continuous run; all production gates byte identical, 1 km speed unchanged.
 Two traps: `frame/Makefile` never recompiles `pack_utils.o` in an incremental build (`pack_utils.o :` has no
 prerequisites; delete it); a PnetCDF restart read with `nocolons = .false.` fails to open the colon file name, so every
-run namelist now sets `nocolons = .true.` ([README_Build_Run.md §4f](README_Build_Run.md)).
+run namelist now sets `nocolons = .true.` ([README_Build_Run_Full.md §4f](README_Build_Run_Full.md#4f-pnetcdf-output-io_form--11-set-nocolons--true)).
 
 ### Phase 31: Noah-MP tiles with sea ice on the GPU (2026-10-09)
 
@@ -520,11 +520,11 @@ How to read it:
 * **Speed on A100:** aim for roughly **60,000–250,000 columns per GPU**. Below ~30,000 per GPU, extra
   GPUs add little (5 km: 1 -> 4 GPUs is about 3.0x). Across 2 nodes, 1 km scales 1.79x from 4 to 8 GPUs with
   Cray MPICH (halos over Slingshot); with Open MPI it was 1.51x because its halos between nodes go over TCP
-  ([README_Build_Run.md §1](README_Build_Run.md#1-environment)).
+  ([README_Build_Run_Full.md §1](README_Build_Run_Full.md#1-environment)).
 * **V100 (*estimate*):** about 1.7–1.8x slower per GPU than A100 (HBM2 900 vs 1,555 GB/s; an earlier
   LES comparison put 10 V100 at 5–6 A100). Aim for ~40,000–150,000 columns per GPU; one 8-way Casper
   V100 node (8 x 32 GB) holds the 1 km grid at ~125,000 columns per GPU. Build with `-gpu=cc70` and
-  CUDA 12.9 (CUDA 13 dropped Volta; [README_Build_Run.md](README_Build_Run.md)).
+  CUDA 12.9 (CUDA 13 dropped Volta; [README_Build_Run_Full.md](README_Build_Run_Full.md#1-environment)).
 * **H100 (*estimate*):** about 1.5–2x faster per GPU than A100 (HBM3 ~3.35 TB/s on SXM; less on PCIe),
   but the fixed per-step cost (~42 ms of launches and syncs at 5 km) does not shrink, so an H100 needs
   more columns per GPU to pay: aim for ~150,000–650,000. Needs a `cc90` build, and
@@ -671,7 +671,7 @@ Phase-20 stage gates:
 | step | change | gate | status |
 | --- | --- | --- | --- |
 | runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
-| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
+| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run_Full.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |
 | soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | in production `7f5b7c88` |

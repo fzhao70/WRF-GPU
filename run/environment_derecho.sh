@@ -47,7 +47,7 @@ export NETCDF_classic=1
 export WRFIO_NCD_LARGE_FILE_SUPPORT=1
 # $PNETCDF/lib must be here too.  NCAR's spack module for parallel-netcdf prepends only
 # NCAR_LDFLAGS_PARALLEL_NETCDF and PATH, NOT LD_LIBRARY_PATH, so wrf.exe links fine and then
-# dies at load with "libpnetcdf.so.7 => not found" -- the same trap README_Build_Run.md 4a records
+# dies at load with "libpnetcdf.so.7 => not found" -- the same trap README_Build_Run_Full.md 4a records
 # for netcdf lib64, which exits 127 with no message in rsl.  Caught by build 7549329's ldd check.
 export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:$PNETCDF/lib${WRF_MPI_GTL:+:$WRF_MPI_GTL}:${LD_LIBRARY_PATH:-}"
 export WRF_GPU_ARCH=a100
@@ -58,7 +58,7 @@ export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_MAX_ACTIVE_LEVELS=1
 # A100 40 GB: without it the per-call scratch of advect_scalar_pd/horizontal_diffusion_s leaves the
 # pool and the phase-18 HEAD ordinary step slows 2.9x.  80-100 measured equal and bit identical
 # (job 7602402); 100 by decision 2026-09-25.  wrf_mpiexec forwards it to every rank.
-# See README_Build_Run.md 4e.
+# See README_Build_Run_Full.md 4e.
 export NVCOMPILER_ACC_POOL_THRESHOLD=100
 export NOAHMP_PROFILE=0
 unset NOAHMP_PROFILE_CPP WRF_NOAHMP_PROFILE

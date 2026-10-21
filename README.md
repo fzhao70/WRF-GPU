@@ -35,7 +35,7 @@ two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is a
 
 | read this | for |
 | --- | --- |
-| [README_Build_Run.md](README_Build_Run.md) | environment, build, run, correctness checks — read it before running anything |
+| [README_Build_Run.md](README_Build_Run.md) | build and run, short version (H100 and A30 on MedicineBow included); full version with the traps, correctness checks and timing protocol: [README_Build_Run_Full.md](README_Build_Run_Full.md) |
 | [README_Current_States.md](README_Current_States.md) | the production binary today: what is in it, how fast it is, how it was verified, open items |
 | [README.GPU.md](README.GPU.md) | the details behind this page: measurements, GPU sizing data, porting rules, Noah-MP options |
 
@@ -100,7 +100,7 @@ source run/environment_derecho.sh
 ./configure                                   # 86 (NVHPC OpenACC GPU, dmpar), nesting 1
 # Cray MPICH only: link the GPU transport layer
 sed -i "s#^LDFLAGS_LOCAL .*#LDFLAGS_LOCAL = -L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL#" configure.wrf
-./compile -j 1 em_real > compile.log 2>&1     # then the checks in README_Build_Run.md 3a
+./compile -j 1 em_real > compile.log 2>&1     # then the checks in README_Build_Run.md
 
 # run (in the run directory; 2 Derecho nodes x 4 A100 shown)
 source run/environment_derecho.sh
@@ -118,6 +118,7 @@ Scripts in `run/`: source the environment file before configuring, compiling and
 | `run/environment_casper.sh` | Casper V100 / A100 / L40 / H100 (set `WRF_GPU_ARCH`), Open MPI |
 | `run/gpu_bind_a100_derecho.sh` | GPU binder for Derecho A100 |
 | `run/gpu_bind_{v100,a100,l40,h100}_casper.sh` | GPU binders for Casper, one per GPU type |
+| `run/environment_medbow.sh` | MedicineBow (UWyo ARCC) H100 (`WRF_GPU_ARCH=h100`), HPC-X Open MPI under Slurm; launch with `run/gpu_bind_h100_casper.sh`; Slurm jobs in `jobs/medbow/` |
 
 What each script sets, how the binders place ranks and I/O servers, and where they were tested:
 [README.GPU.md](README.GPU.md#run-scripts-in-detail).

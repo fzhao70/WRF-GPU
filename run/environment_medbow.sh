@@ -31,7 +31,7 @@ export LD_LIBRARY_PATH="$NETCDF/lib:$PNETCDF/lib:$HDF5/lib:${LD_LIBRARY_PATH:-}"
 export WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_CHEM=0
 export WRF_HYDRO=0 WRF_KPP=0 WRF_PLUS_CORE=0
 export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_MAX_ACTIVE_LEVELS=1
-# NVHPC OpenACC pool threshold (% of device memory).  Value measured on A100 40 GB (README_Build_Run.md 4e);
+# NVHPC OpenACC pool threshold (% of device memory).  Value measured on A100 40 GB (README_Build_Run_Full.md 4e);
 # it is a share of device memory, so re-measure on the 80 GB H100.
 export NVCOMPILER_ACC_POOL_THRESHOLD=100
 export NOAHMP_PROFILE=0
