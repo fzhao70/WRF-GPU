@@ -825,8 +825,9 @@ CONTAINS
 
       NOAH_USE_GPU = .TRUE.
 #ifdef WRF_HYDRO
-!  NOAH_COL does not carry the WRF_HYDRO surface-head / infiltration exchange.
-      NOAH_USE_GPU = .FALSE.
+!  Phase 49 H9NOAH (2026-10-21): NOAH_COL now carries the WRF_HYDRO exchange (SFCHEADRT in,
+!  SFCHEADRT/INFXSRT/SOLDRAIN out) with the host path's statements, so a WRF_HYDRO build no
+!  longer refuses the device path.  All other capability tests below are unchanged.
 #endif
       IF ( SF_URBAN_PHYSICS .NE. 0 ) NOAH_USE_GPU = .FALSE.
       IF ( fasdas .NE. 0 )           NOAH_USE_GPU = .FALSE.
@@ -991,7 +992,12 @@ CONTAINS
                             SFCRUNOFF(I,J), UDRUNOFF(I,J), ACSNOM(I,J),              &
                             ACSNOW(I,J), SNOPCX(I,J), POTEVP(I,J), NOAHRES(I,J),     &
                             FLX4_2D(I,J), FVB_2D(I,J), FBUR_2D(I,J), FGSN_2D(I,J),   &
+#ifdef WRF_HYDRO
+                            NOAH_RC_COL, NOAH_IERR_COL,                              &
+                            SFCHEADRT(I,J), INFXSRT(I,J), SOLDRAIN(I,J) )
+#else
                             NOAH_RC_COL, NOAH_IERR_COL )
+#endif
 
             DO NS = 1,NSOIL
                SMOIS(I,NS,J) = NOAH_SMC_P(NS)
@@ -1056,7 +1062,12 @@ CONTAINS
                             SFCRUNOFF(I,J), UDRUNOFF(I,J), ACSNOM(I,J),              &
                             ACSNOW(I,J), SNOPCX(I,J), POTEVP(I,J), NOAHRES(I,J),     &
                             FLX4_2D(I,J), FVB_2D(I,J), FBUR_2D(I,J), FGSN_2D(I,J),   &
+#ifdef WRF_HYDRO
+                            NOAH_RC_COL, NOAH_IERR_COL,                              &
+                            SFCHEADRT(I,J), INFXSRT(I,J), SOLDRAIN(I,J) )
+#else
                             NOAH_RC_COL, NOAH_IERR_COL )
+#endif
 
             DO NS = 1,NSOIL
                SMOIS(I,NS,J) = NOAH_SMC_P(NS)
@@ -2337,7 +2348,12 @@ CONTAINS
                          HFX_C, QFX_C, LH_C, GRDFLX_C, QSFC_C, CHKLOWQ_C,         &
                          SMSTAV_C, SMSTOT_C, SFCRUNOFF_C, UDRUNOFF_C,             &
                          ACSNOM_C, ACSNOW_C, SNOPCX_C, POTEVP_C, NOAHRES_C,       &
+#ifdef WRF_HYDRO
+                         FLX4_C, FVB_C, FBUR_C, FGSN_C, RC_C, NOAH_IERR,          &
+                         SFCHEADRT_C, INFXSRT_C, SOLDRAIN_C )
+#else
                          FLX4_C, FVB_C, FBUR_C, FGSN_C, RC_C, NOAH_IERR )
+#endif
 !$acc routine seq
    IMPLICIT NONE
 
@@ -2383,6 +2399,14 @@ CONTAINS
    REAL,    INTENT(INOUT) :: QSFC_C, SMSTAV_C, SMSTOT_C, NOAHRES_C
    REAL,    INTENT(INOUT) :: FLX4_C, FVB_C, FBUR_C, FGSN_C, RC_C
    INTEGER, INTENT(INOUT) :: NOAH_IERR
+#ifdef WRF_HYDRO
+! --- WRF_HYDRO exchange at this column (phase 49 H9NOAH).  INOUT: upstream (lsm, ICE == 0
+!     branch) reads sfcheadrt/infxsrt and writes all three only on a non-glacial land column
+!     that runs SFLX; every other column must read back what was already there.
+   REAL,    INTENT(INOUT) :: SFCHEADRT_C, INFXSRT_C, SOLDRAIN_C
+!  Upstream's lsm-level `etpnd1` (assigned from ETPND1_hydro after SFLX, never read).
+   REAL    :: etpnd1
+#endif
 
 ! --- locals: exactly the ILOOP-local set of the upstream driver --------------------------
    INTEGER :: NS, ICE, NROOT, SOILTYP, VEGTYP
@@ -2399,6 +2423,10 @@ CONTAINS
    REAL    :: ET(NSOLD)
 !  WRF_HYDRO stand-ins.  Upstream sets these three to zero in the non-WRF_HYDRO build and
 !  passes them to SFLX; the GPU path is disabled outright when WRF_HYDRO is defined.
+#ifdef WRF_HYDRO
+!  (Superseded in a WRF_HYDRO build by phase 49 H9NOAH: the GPU path is taken, and the ICE == 0
+!  branch below sets them from SFCHEADRT_C/INFXSRT_C exactly as upstream lsm does.)
+#endif
    REAL    :: etpnd1_hydro, sfcheadrt_hydro, infxsrt_hydro
 !  FASDAS stand-ins.  Upstream carries these as lsm-level scalars across ILOOP, and SFLX
 !  writes QFX_PHY and HCPCT_FASDAS UNCONDITIONALLY (module_sf_noahlsm.F, in EVAPO and HRT) --
@@ -2611,6 +2639,13 @@ CONTAINS
          ! Non-glacial land
          DID_SFLX = .TRUE.
 
+#ifdef WRF_HYDRO
+!  Upstream lsm, same statements and order (the FASDAS block before them is fasdas == 1 only,
+!  excluded on this path).  The non-hydro zeros set at the top of this routine are overwritten.
+         etpnd1_hydro = 0.
+         sfcheadrt_hydro = SFCHEADRT_C
+         infxsrt_hydro = INFXSRT_C
+#endif
          CALL SFLX (I,J,FFROZP, ISURBAN, DT,ZLVL,NSOIL,SLDPTH,       &    !C
                    LOCAL,                                            &    !L
                    LUTYPE, SLTYPE,                                   &    !CL
@@ -2638,6 +2673,14 @@ CONTAINS
                   ,OPT_THCND,AOASIS                                  &    !O
                   ,XSDA_QFX, HFX_PHY, QFX_PHY, XQNORM, FASDAS_IN, HCPCT_FASDAS  &
                   ,NOAH_IERR )
+#ifdef WRF_HYDRO
+!  Upstream lsm writes these right after SFLX (after NOAH_RAISE_IERR there; here the error
+!  code is raised by lsm after the kernel, and an error aborts the run either way).
+         SOLDRAIN_C = RUNOFF2*DT*1000.0
+         SFCHEADRT_C = sfcheadrt_hydro
+         INFXSRT_C = INFXSRT_hydro
+         etpnd1 = etpnd1_hydro
+#endif
 
       ELSE
 

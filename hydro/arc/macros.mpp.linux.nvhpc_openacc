@@ -1,0 +1,27 @@
+# H0b macros (phase 49 HYDBUILD, 2026-10-20): nvfortran with WRF's GPU flags; derived from arc/macros.mpp.linux.
+# Differences vs upstream: F90FLAGS = WRF flags (no -Kieee, adds -tp/-acc/-gpu/-Minfo); no ".IGNORE:" (errors stop make);
+# CPPFLAGS fixed to -DMPP_LAND -DWRF_HYDRO (HYDRO_D, SPATIAL_SOIL, NUDGING, OUTPUT_CHAN_CONN, PRECIP_DOUBLE, HYDRO_REALTIME, RAPID all off);
+# MODFLAGS (typo variable used by Routing/Overland and Routing/Subsurface) set equal to MODFLAG.
+HYDRO_D =
+SPATIAL_SOIL =
+HYDRO_REALTIME =
+WRF_HYDRO_NUDGING =
+OUTPUT_CHAN_CONN =
+PRECIP_DOUBLE =
+
+RM		=	rm -f
+RMD		=	rm -f
+COMPILER90=	mpif90
+COMPILERCC=	mpicc
+F90FLAGS  =     -Mfree -c -byteswapio -O2 -tp=zen3 -acc=gpu -gpu=cuda12.9,cc80,lineinfo,mem:managed -Minfo=accel
+DEBUGFLAGS =  -DHYDRO_D -g
+LDFLAGS	=
+MODFLAG	=	-I./ -I ../../MPP -I ../MPP -I ../mod -I ../../mod -I ../../../mod
+MODFLAGS =	$(MODFLAG)
+CPPINVOKE	= -Mpreprocess
+CPPFLAGS	=  -DMPP_LAND -DWRF_HYDRO -I../Data_Rec
+LIBS 	=
+NETCDF_INC = /glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/include
+NETCDF_LIB = /glade/u/apps/derecho/25.10/spack/opt/spack/netcdf/4.9.3/nvhpc/25.9/7c2b/lib
+NETCDFINC	=	$(NETCDF_INC)
+NETCDFLIB	=	-L$(NETCDF_LIB) -lnetcdff -lnetcdf

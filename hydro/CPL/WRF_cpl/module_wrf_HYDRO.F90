@@ -5,7 +5,8 @@ module module_WRF_HYDRO
     use mpi
     use module_mpp_land, only: global_nx, global_ny, decompose_data_real, &
                  write_io_real, my_id, mpp_land_bcast_real1, IO_id, &
-                mpp_land_bcast_real, mpp_land_bcast_int1, mpp_land_init
+                mpp_land_bcast_real, mpp_land_bcast_int1, mpp_land_init, &
+                hydro_gpu_enabled
     use module_CPL_LAND, only: CPL_LAND_INIT, cpl_outdate, HYDRO_COMM_WORLD
     use module_hydro_stop, only: HYDRO_stop
 #endif
@@ -59,6 +60,8 @@ CONTAINS
         integer :: i,j
 
         integer :: ierr
+        integer :: wrf_compute_comm   ! phase 49: WRF compute communicator (wrf_get_dm_communicator)
+        logical :: use_gpu
 
 !output flux and state variable
 
@@ -86,7 +89,11 @@ CONTAINS
 
 
 #ifdef MPP_LAND
-           call MPI_Comm_dup(MPI_COMM_WORLD, HYDRO_COMM_WORLD, ierr)
+           ! phase 49 (2026-10-21): hydro uses WRF's compute communicator, not MPI_COMM_WORLD, so that quilt I/O
+           ! servers (nio_tasks_per_group > 0), which never call the LSM, are not part of the hydro communicator.
+           ! Without I/O servers the two communicators have the same ranks in the same order.
+           call wrf_get_dm_communicator(wrf_compute_comm)
+           call MPI_Comm_dup(wrf_compute_comm, HYDRO_COMM_WORLD, ierr)
            call MPP_LAND_INIT(grid%e_we - grid%s_we - 1, grid%e_sn - grid%s_sn - 1)
 
            call mpp_land_bcast_int1 (nlst(did)%nsoil)
@@ -184,6 +191,17 @@ CONTAINS
 
         nn = nlst(did)%nsoil
 
+! phase 49 (HYDRT): WRF <-> hydro copies as device loops unless HYDRO_GPU_FORCE_HOST=1 / no OpenACC /
+! HYDRO_D, and only when the hydro LSM arrays have the patch shape the whole-array assignments imply.
+        use_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        use_gpu = hydro_gpu_enabled()
+        if (use_gpu) then
+           if (size(RT_DOMAIN(did)%STC,1) .ne. ix .or. size(RT_DOMAIN(did)%STC,2) .ne. jx .or. &
+               size(RT_DOMAIN(did)%STC,3) .lt. nlst(did)%nsoil) use_gpu = .false.
+        end if
+#endif
+
         ! get the data from WRF
 
 
@@ -192,6 +210,15 @@ CONTAINS
 #ifdef HYDRO_D
            write(6,*) "restart initial data from offline file"
 #endif
+       else if (use_gpu) then
+            call hyd_cpl_in_k(grid%TSLB, grid%smois, grid%sh2o, &
+                 lbound(grid%TSLB,1), ubound(grid%TSLB,1), lbound(grid%TSLB,2), ubound(grid%TSLB,2), &
+                 lbound(grid%TSLB,3), ubound(grid%TSLB,3), &
+                 grid%infxsrt, grid%soldrain, &
+                 lbound(grid%infxsrt,1), ubound(grid%infxsrt,1), lbound(grid%infxsrt,2), ubound(grid%infxsrt,2), &
+                 its, ite, jts, jte, nlst(did)%nsoil, &
+                 RT_DOMAIN(did)%STC, RT_DOMAIN(did)%smc, RT_DOMAIN(did)%sh2ox, &
+                 size(RT_DOMAIN(did)%STC,3), rt_domain(did)%infxsrt, rt_domain(did)%soldrain)
        else
             do k = 1, nlst(did)%nsoil
                 RT_DOMAIN(did)%STC(:,:,k) = grid%TSLB(its:ite,k,jts:jte)
@@ -205,6 +232,17 @@ CONTAINS
             call HYDRO_exe(did)
 
 
+        if (use_gpu) then
+! add for update the WRF state variable; update WRF variable after running routing model (device loops).
+            call hyd_cpl_out_k(grid%smois, grid%sh2o, &
+                 lbound(grid%smois,1), ubound(grid%smois,1), lbound(grid%smois,2), ubound(grid%smois,2), &
+                 lbound(grid%smois,3), ubound(grid%smois,3), &
+                 grid%sfcheadrt, &
+                 lbound(grid%sfcheadrt,1), ubound(grid%sfcheadrt,1), lbound(grid%sfcheadrt,2), ubound(grid%sfcheadrt,2), &
+                 its, ite, jts, jte, nlst(did)%nsoil, &
+                 RT_DOMAIN(did)%smc, RT_DOMAIN(did)%sh2ox, size(RT_DOMAIN(did)%smc,3), &
+                 rt_domain(did)%overland%control%surface_water_head_lsm)
+        else
 ! add for update the WRF state variable.
             do k = 1, nlst(did)%nsoil
                 ! grid%TSLB(its:ite,k,jts:jte) = RT_DOMAIN(did)%STC(:,:,k)
@@ -214,6 +252,7 @@ CONTAINS
 
 ! update WRF variable after running routing model.
             grid%sfcheadrt(its:ite,jts:jte) = rt_domain(did)%overland%control%surface_water_head_lsm
+        endif
 
 ! provide groundwater soil flux to WRF for fully coupled simulations (FERSCH 09/2014)
             if(nlst(did)%GWBASESWCRT .eq. 3 ) then
@@ -227,6 +266,66 @@ CONTAINS
 
             RT_DOMAIN(did)%initialized = .true.
      end subroutine wrf_cpl_HYDRO
+
+! phase 49 (HYDRT): WRF -> hydro copy-in as device loops (explicit-shape dummies, no grid% in kernels).
+! Same element mapping as RT_DOMAIN%X(:,:,k) = grid%X(its:ite,k,jts:jte) and the 2-D copies.
+     subroutine hyd_cpl_in_k(tslb, smois, sh2o, i1, i2, k1, k2, j1, j2, infx_w, sold_w, a1, a2, b1, b2, &
+                             its, ite, jts, jte, nsoil, stc, smc, sh2ox, nz, infx_rt, sold_rt)
+       implicit none
+       integer, intent(in) :: i1, i2, k1, k2, j1, j2, a1, a2, b1, b2, its, ite, jts, jte, nsoil, nz
+       real, intent(in), dimension(i1:i2,k1:k2,j1:j2) :: tslb, smois, sh2o
+       real, intent(in), dimension(a1:a2,b1:b2) :: infx_w, sold_w
+       real, dimension(ite-its+1,jte-jts+1,nz) :: stc, smc, sh2ox
+       real, dimension(ite-its+1,jte-jts+1) :: infx_rt, sold_rt
+       integer :: i, j, k
+!$acc wait
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+       do k = 1, nsoil
+          do j = jts, jte
+             do i = its, ite
+                stc(i-its+1,j-jts+1,k) = tslb(i,k,j)
+                smc(i-its+1,j-jts+1,k) = smois(i,k,j)
+                sh2ox(i-its+1,j-jts+1,k) = sh2o(i,k,j)
+             end do
+          end do
+       end do
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+       do j = jts, jte
+          do i = its, ite
+             infx_rt(i-its+1,j-jts+1) = infx_w(i,j)
+             sold_rt(i-its+1,j-jts+1) = sold_w(i,j)
+          end do
+       end do
+!$acc wait(1)
+     end subroutine hyd_cpl_in_k
+
+! phase 49 (HYDRT): hydro -> WRF copy-out as device loops (TSLB is not written back, as on the host).
+     subroutine hyd_cpl_out_k(smois, sh2o, i1, i2, k1, k2, j1, j2, sfchead_w, a1, a2, b1, b2, &
+                              its, ite, jts, jte, nsoil, smc, sh2ox, nz, swhlsm)
+       implicit none
+       integer, intent(in) :: i1, i2, k1, k2, j1, j2, a1, a2, b1, b2, its, ite, jts, jte, nsoil, nz
+       real, dimension(i1:i2,k1:k2,j1:j2) :: smois, sh2o
+       real, dimension(a1:a2,b1:b2) :: sfchead_w
+       real, intent(in), dimension(ite-its+1,jte-jts+1,nz) :: smc, sh2ox
+       real, intent(in), dimension(ite-its+1,jte-jts+1) :: swhlsm
+       integer :: i, j, k
+!$acc parallel loop gang vector collapse(3) default(present) async(1)
+       do k = 1, nsoil
+          do j = jts, jte
+             do i = its, ite
+                smois(i,k,j) = smc(i-its+1,j-jts+1,k)
+                sh2o(i,k,j) = sh2ox(i-its+1,j-jts+1,k)
+             end do
+          end do
+       end do
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+       do j = jts, jte
+          do i = its, ite
+             sfchead_w(i,j) = swhlsm(i-its+1,j-jts+1)
+          end do
+       end do
+!$acc wait(1)
+     end subroutine hyd_cpl_out_k
 
 
 

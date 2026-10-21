@@ -50,6 +50,14 @@ module module_levelpool
 
     end type levelpool
 
+    ! phase 49 (H6LAKE): SoA copy of the static level pool properties for device code
+    ! (managed under -gpu=mem:managed; built by levelpool_dev_setup, read-only afterwards).
+    integer, save :: lpd_n = -1                 ! number of lakes in the copy (-1: not built)
+    logical, save :: lpd_all_levelpool = .false.
+    real, allocatable, dimension(:), save :: lpd_ar, lpd_we, lpd_maxh, lpd_wc, lpd_wl, lpd_dl, &
+                                             lpd_oe, lpd_oc, lpd_oa
+    integer, allocatable, dimension(:), save :: lpd_opt
+
 contains
 
     !Level Pool Constructor
@@ -415,5 +423,390 @@ contains
     ! ----------------------------------------------------------------
     end subroutine LEVELPOOL_PHYSICS
     ! ----------------------------------------------------------------
+
+    ! ================================================================
+    ! phase 49 (H6LAKE): device-callable level pool reservoirs.
+    ! Everything below is additive; the polymorphic host path above is unchanged.
+    !
+    ! Interface (for host code and for device-side channel routing, see notes/H6LAKE.md):
+    !  - levelpool_dev_setup(reservoirs, nlakes, all_levelpool): host; flattens the static level pool
+    !    properties of rt_domain%reservoirs(:) into the SoA arrays lpd_* (managed); all_levelpool is
+    !    .false. if any lake is not of dynamic type levelpool (persistence / RFC types read external
+    !    time series and stay on the host: callers then keep the polymorphic host loop).
+    !  - LEVELPOOL_PHYSICS_DEV(...): !$acc routine seq, statement-preserving copy of LEVELPOOL_PHYSICS;
+    !    scalar inputs BY VALUE, new elevation in H_out, error code instead of hydro_stop.
+    !  - levelpool_run_one_dev(l, ...): !$acc routine seq, = reservoirs(l)%ptr%run(...) for a level pool
+    !    lake l, property arrays passed as explicit-shape dummies (pass lpd_* into your kernel).
+    !  - levelpool_lakes_run_dev(...): host driver of the gridded-channel lake loop
+    !    (drive_CHANNEL "mass balances of lakes"): one device thread per lake, async(1) + wait(1).
+    !  - lake_gather_build / lake_gather_r8_dev: deterministic replacement of the lake-inflow
+    !    scatter-adds QLLAKE8(lake(m)) += v(m), QLAKEI8(LAKENODE(..)) += QLINK(..): per-lake ordered
+    !    gather over the items in host loop order (bitwise identical sums).
+    ! ================================================================
+
+    subroutine levelpool_dev_setup(reservoirs, nlakes, all_levelpool)
+        use module_reservoir, only: reservoir_container
+        implicit none
+        integer, intent(in) :: nlakes
+        class(reservoir_container), intent(in) :: reservoirs(:)
+        logical, intent(out) :: all_levelpool
+        integer :: i, n
+
+        if (lpd_n == nlakes) then
+            all_levelpool = lpd_all_levelpool
+            return
+        endif
+
+        n = max(nlakes, 1)
+        if (allocated(lpd_ar)) then
+            deallocate(lpd_ar, lpd_we, lpd_maxh, lpd_wc, lpd_wl, lpd_dl, lpd_oe, lpd_oc, lpd_oa, lpd_opt)
+        endif
+        allocate(lpd_ar(n), lpd_we(n), lpd_maxh(n), lpd_wc(n), lpd_wl(n), lpd_dl(n), &
+                 lpd_oe(n), lpd_oc(n), lpd_oa(n), lpd_opt(n))
+        lpd_ar = 0.0; lpd_we = 0.0; lpd_maxh = 0.0; lpd_wc = 0.0; lpd_wl = 0.0; lpd_dl = 0.0
+        lpd_oe = 0.0; lpd_oc = 0.0; lpd_oa = 0.0; lpd_opt = 0
+
+        lpd_all_levelpool = .true.
+        do i = 1, nlakes
+            if (.not. associated(reservoirs(i)%ptr)) then
+                lpd_all_levelpool = .false.
+                cycle
+            endif
+            select type (r => reservoirs(i)%ptr)
+            type is (levelpool)
+                lpd_ar(i)   = r%properties%lake_area
+                lpd_we(i)   = r%properties%weir_elevation
+                lpd_maxh(i) = r%properties%max_depth
+                lpd_wc(i)   = r%properties%weir_coeffecient
+                lpd_wl(i)   = r%properties%weir_length
+                lpd_dl(i)   = r%properties%dam_length
+                lpd_oe(i)   = r%properties%orifice_elevation
+                lpd_oc(i)   = r%properties%orifice_coefficient
+                lpd_oa(i)   = r%properties%orifice_area
+                lpd_opt(i)  = r%properties%lake_opt
+            class default
+                lpd_all_levelpool = .false.
+            end select
+        end do
+#ifdef RESERVOIR_D
+        ! diagnostic logging (log_levelpool_diagnostic_data) exists only in the host path
+        lpd_all_levelpool = .false.
+#endif
+        lpd_n = nlakes
+        all_levelpool = lpd_all_levelpool
+    end subroutine levelpool_dev_setup
+
+
+    ! Statement-preserving device copy of LEVELPOOL_PHYSICS (same statements, order and literals).
+    ! ierr = 1 where the original calls hydro_stop("Invalid lake option supplied to LEVELPOOL_PHYSICS()").
+    subroutine LEVELPOOL_PHYSICS_DEV(lake_opt,qi0,qi1,ql,dt,H_in,ar,we,maxh,wc,wl,dl,oe,oc,oa,H_out,qo1,ierr)
+        !$acc routine seq
+        implicit none
+        integer, value :: lake_opt
+        real, value :: qi0, qi1, ql, dt, H_in, ar, we, maxh, wc, wl, dl, oe, oc, oa
+        real, intent(out) :: H_out
+        real, intent(out) :: qo1
+        integer, intent(out) :: ierr
+
+        real :: H, Htmp
+        real :: sap
+        real :: discharge
+        real :: tmp1, tmp2
+        real :: dh, dh1, dh2, dh3
+        real :: It, Itdt_3, Itdt_2_3
+        real :: maxWeirDepth
+
+        ierr = 0
+        H = H_in
+        Htmp = H
+
+        if (LAKE_OPT == 2) then
+           qo1 = qi1
+           H = Htmp
+
+        else if (LAKE_OPT == 1) then
+
+           It = qi0
+           Itdt_3   = qi0 + ((qi1 + ql - qi0) * 0.33)
+           Itdt_2_3 = qi0 + ((qi1 + ql - qi0) * 0.67)
+           maxWeirDepth =  maxh - we
+
+           sap = ar * 1.0E6
+
+           dh = H - we
+           if (dh > maxWeirDepth) then
+              dh = maxWeirDepth
+           endif
+
+           tmp1 = oc * oa * sqrt(2. * 9.81 * ( H - oe ))
+           tmp2 = wc * wl * (dh ** (3./2.))
+
+           if(H > maxh) then
+             discharge =  tmp1 + tmp2 + (wc* (wl*dl) * (H-maxh)**(3./2.))
+           else if (dh > 0.0 ) then
+             discharge = tmp1 + tmp2
+           else if ( H > oe ) then
+             discharge = oc * oa * sqrt(2. * 9.81 * ( H - oe ) )
+           else
+             discharge = 0.0
+           endif
+
+           if (sap > 0) then
+              dh1 = ((It - discharge)/sap)*dt
+           else
+              dh1 = 0.0
+           endif
+
+           dh = (H+dh1/3) - we
+           if (dh > maxWeirDepth) then
+              dh = maxWeirDepth
+           endif
+
+           tmp1 = oc * oa * sqrt(2. * 9.81 * ( (H+dh1/3.) - oe ) )
+           tmp2 = wc * wl * (dh ** (3./2.))
+
+           if(H > maxh) then
+             discharge =  tmp1 + tmp2 + (wc* (wl*dl) * (H-maxh)**(3./2.))
+           else if (dh > 0.0 ) then
+             discharge = tmp1 + tmp2
+           else if ( (H+dh1/3) > oe ) then
+             discharge = oc * oa * sqrt(2. * 9.81 * ( (H+dh1/3.) - oe ) )
+           else
+             discharge = 0.0
+            endif
+
+           if (sap > 0.0) then
+              dh2 = ((Itdt_3 - discharge)/sap)*dt
+           else
+              dh2 = 0.0
+           endif
+
+           dh = (H + (0.667*dh2)) - we
+           if (dh > maxWeirDepth) then
+              dh = maxWeirDepth
+           endif
+
+           tmp1 = oc * oa * sqrt(2. * 9.81 * ( (H+dh2*0.667) - oe ) )
+           tmp2 = wc * wl * (dh ** (3./2.))
+
+           if(H > maxh) then
+              discharge =  tmp1 + tmp2 + (wc* (wl*dl) * (H-maxh)**(3./2.))
+           else if (dh > 0.0 ) then
+              discharge = tmp1 + tmp2
+           else if ( (H+dh2*0.667) > oe ) then
+              discharge = oc * oa * sqrt(2. * 9.81 * ( (H+dh2*0.667) - oe ) )
+           else
+              discharge = 0.0
+           endif
+
+           if (sap > 0.0) then
+              dh3 = ((Itdt_2_3 - discharge)/sap)*dt
+           else
+              dh3 = 0.0
+           endif
+
+           dh = (dh1/4.) + (0.75*dh3)
+           H = H + dh
+
+           dh = H - we
+           if (dh > maxWeirDepth) then
+              dh = maxWeirDepth
+           endif
+
+           tmp1 = oc * oa * sqrt(2. * 9.81 * ( H - oe ) )
+           tmp2 = wc * wl * (dh ** (3./2.))
+
+           if(H > maxh) then
+              discharge =  tmp1 + tmp2 + (wc* (wl*dl) * (H-maxh)**(3./2.))
+           else if (dh > 0.0 ) then
+              discharge = tmp1 + tmp2
+           else if ( H > oe ) then
+              discharge = oc * oa * sqrt(2. * 9.81 * ( H - oe ) )
+           else
+              discharge = 0.0
+           endif
+
+           qo1  = discharge
+
+        else
+           ierr = 1
+           qo1 = 0.0
+        endif
+
+        H_out = H
+
+    end subroutine LEVELPOOL_PHYSICS_DEV
+
+
+    ! Device equivalent of rt_domain%reservoirs(l)%ptr%run(qi0, qi1, ql, water_elevation, outflow, dt, ...)
+    ! for a level pool lake l: H_out = new water_elevation, qo1 = outflow. The run's other outputs are
+    ! constants for level pool (dynamic_reservoir_type = 1, assimilated_value = -9999.0, source file ""),
+    ! set on the host by the caller. Pass lpd_ar ... lpd_opt (size n) as the property arrays.
+    subroutine levelpool_run_one_dev(l, qi0, qi1, ql, dt, H_in, H_out, qo1, ierr, n, &
+                                     ar, we, maxh, wc, wl, dl, oe, oc, oa, opt)
+        !$acc routine seq
+        implicit none
+        integer, value :: l, n
+        real, value :: qi0, qi1, ql, dt, H_in
+        real, intent(out) :: H_out, qo1
+        integer, intent(out) :: ierr
+        real, intent(in) :: ar(n), we(n), maxh(n), wc(n), wl(n), dl(n), oe(n), oc(n), oa(n)
+        integer, intent(in) :: opt(n)
+
+        call LEVELPOOL_PHYSICS_DEV(opt(l), qi0, qi1, ql, dt, H_in, ar(l), we(l), maxh(l), wc(l), wl(l), &
+                                   dl(l), oe(l), oc(l), oa(l), H_out, qo1, ierr)
+    end subroutine levelpool_run_one_dev
+
+
+    ! Host driver: device version of the gridded-channel lake loop (module_channel_routing.F90, drive_CHANNEL):
+    !    do i = 1, NLAKES
+    !      if(lake_index(i) .gt. 0) then        (MPP_LAND)
+    !        call reservoirs(i)%ptr%run(QLAKEIP(i), QLAKEI(i), QLLAKE(i), RESHT(i), QLAKEO(i), DTCT,
+    !                                   final_reservoir_type(i), reservoir_assimilated_value(i), ..._source_file(i))
+    !        QLAKEIP(i) = QLAKEI(i)
+    ! Precondition: levelpool_dev_setup(...) returned all_levelpool = .true. for these nlakes.
+    ! The input arrays must be managed/present (rt_domain arrays or the caller's allocatables).
+    subroutine levelpool_lakes_run_dev(nlakes, lake_index, qlakeip, qlakei, qllake, resht, qlakeo, dtct, &
+                                       final_type, assim_value, assim_file)
+        implicit none
+        integer, intent(in) :: nlakes
+        integer, intent(in) :: lake_index(nlakes)
+        real, intent(inout) :: qlakeip(nlakes), resht(nlakes), qlakeo(nlakes)
+        real, intent(in) :: qlakei(nlakes), qllake(nlakes)
+        real, intent(in) :: dtct
+        integer, intent(inout) :: final_type(nlakes)
+        real, intent(inout) :: assim_value(nlakes)
+        character(len=256), intent(inout) :: assim_file(nlakes)
+        integer :: i, firstbad
+
+        if (nlakes .le. 0) return
+        if (lpd_n /= nlakes) call hydro_stop("levelpool_lakes_run_dev: levelpool_dev_setup not called")
+
+        firstbad = huge(firstbad)
+        call lpd_lakes_k(nlakes, lake_index, qlakeip, qlakei, qllake, resht, qlakeo, dtct, &
+                         lpd_ar, lpd_we, lpd_maxh, lpd_wc, lpd_wl, lpd_dl, lpd_oe, lpd_oc, lpd_oa, lpd_opt, firstbad)
+        if (firstbad /= huge(firstbad)) then
+            call hydro_stop("Invalid lake option supplied to LEVELPOOL_PHYSICS()")
+        endif
+
+        ! constant outputs of run_levelpool_reservoir, host-only arrays (never on the device)
+        do i = 1, nlakes
+#ifdef MPP_LAND
+            if (lake_index(i) .gt. 0) then
+#endif
+                final_type(i) = 1
+                assim_value(i) = -9999.0
+                assim_file(i) = ""
+#ifdef MPP_LAND
+            endif
+#endif
+        end do
+    end subroutine levelpool_lakes_run_dev
+
+
+    subroutine lpd_lakes_k(nlakes, lake_index, qlakeip, qlakei, qllake, resht, qlakeo, dtct, &
+                           ar, we, maxh, wc, wl, dl, oe, oc, oa, opt, firstbad)
+        implicit none
+        integer, intent(in) :: nlakes
+        integer, intent(in) :: lake_index(nlakes)
+        real, intent(inout) :: qlakeip(nlakes), resht(nlakes), qlakeo(nlakes)
+        real, intent(in) :: qlakei(nlakes), qllake(nlakes)
+        real, intent(in) :: dtct
+        real, intent(in) :: ar(nlakes), we(nlakes), maxh(nlakes), wc(nlakes), wl(nlakes), dl(nlakes)
+        real, intent(in) :: oe(nlakes), oc(nlakes), oa(nlakes)
+        integer, intent(in) :: opt(nlakes)
+        integer, intent(inout) :: firstbad
+        integer :: i, ierr
+        real :: hnew, qo
+
+        !$acc parallel loop gang vector default(present) async(1) private(ierr, hnew, qo) &
+        !$acc   reduction(min:firstbad)
+        do i = 1, nlakes
+#ifdef MPP_LAND
+            if (lake_index(i) .gt. 0) then
+#endif
+                call LEVELPOOL_PHYSICS_DEV(opt(i), qlakeip(i), qlakei(i), qllake(i), dtct, resht(i), ar(i), we(i), &
+                                           maxh(i), wc(i), wl(i), dl(i), oe(i), oc(i), oa(i), hnew, qo, ierr)
+                if (ierr /= 0) then
+                    firstbad = min(firstbad, i)
+                else
+                    resht(i) = hnew
+                    qlakeo(i) = qo
+                endif
+                qlakeip(i) = qlakei(i)
+#ifdef MPP_LAND
+            endif
+#endif
+        end do
+        !$acc wait(1)
+    end subroutine lpd_lakes_k
+
+
+    ! Build a per-lake CSR list of the items m = 1..m_items with key(m) in 1..nlakes, in increasing m
+    ! (= the host loop order of the scatter-add). Items with key <= 0 or > nlakes are skipped.
+    ! start(1:nlakes+1), idx(1:max(count,1)) are (re)allocated; keep them across calls while the
+    ! keys are static (lake mask / LAKENODE / node order do not change during a run).
+    subroutine lake_gather_build(m_items, key, nlakes, start, idx)
+        implicit none
+        integer, intent(in) :: m_items, nlakes
+        integer, intent(in) :: key(m_items)
+        integer, allocatable, intent(inout) :: start(:), idx(:)
+        integer :: m, l, ntot
+        integer, allocatable :: fill(:)
+
+        if (allocated(start)) deallocate(start)
+        if (allocated(idx)) deallocate(idx)
+        allocate(start(max(nlakes,0)+1))
+        start = 0
+        ntot = 0
+        do m = 1, m_items
+            l = key(m)
+            if (l .ge. 1 .and. l .le. nlakes) then
+                start(l+1) = start(l+1) + 1
+                ntot = ntot + 1
+            endif
+        end do
+        start(1) = 1
+        do l = 1, nlakes
+            start(l+1) = start(l+1) + start(l)
+        end do
+        allocate(idx(max(ntot,1)))
+        idx = 0
+        allocate(fill(max(nlakes,1)))
+        fill = 0
+        do m = 1, m_items
+            l = key(m)
+            if (l .ge. 1 .and. l .le. nlakes) then
+                idx(start(l) + fill(l)) = m
+                fill(l) = fill(l) + 1
+            endif
+        end do
+        deallocate(fill)
+    end subroutine lake_gather_build
+
+
+    ! acc(l) = acc(l) + val(idx(k)) for k = start(l) .. start(l+1)-1 in order (one thread per lake):
+    ! bitwise equal to the serial scatter  do m=1,M: acc(key(m)) = acc(key(m)) + val(m).
+    ! acc is real*8, val real (the original adds a real expression to the real*8 accumulator).
+    ! async(1); the caller waits (wait(1)) before host/MPI access to acc.
+    subroutine lake_gather_r8_dev(nlakes, nidx, m_items, start, idx, val, acc)
+        implicit none
+        integer, intent(in) :: nlakes, nidx, m_items
+        integer, intent(in) :: start(nlakes+1), idx(nidx)
+        real, intent(in) :: val(m_items)
+        real*8, intent(inout) :: acc(nlakes)
+        integer :: l, k
+        real*8 :: s
+
+        !$acc parallel loop gang vector default(present) async(1) private(s)
+        do l = 1, nlakes
+            s = acc(l)
+            !$acc loop seq
+            do k = start(l), start(l+1) - 1
+                s = s + val(idx(k))
+            end do
+            acc(l) = s
+        end do
+    end subroutine lake_gather_r8_dev
 
 end module module_levelpool

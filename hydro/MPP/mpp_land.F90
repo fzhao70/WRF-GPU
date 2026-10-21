@@ -4,6 +4,7 @@ MODULE MODULE_MPP_LAND
    use MODULE_CPL_LAND
    use mpi
    use iso_fortran_env, only: int64
+   use iso_c_binding, only: c_ptr, c_size_t, c_f_pointer, c_associated
 
    IMPLICIT NONE
    !integer, public :: HYDRO_COMM_WORLD ! communicator for WRF-Hydro - moved to MODULE_CPL_LAND
@@ -29,6 +30,36 @@ MODULE MODULE_MPP_LAND
    !dwj offset vectors and size vectors for scatterv and gatherv
    integer, allocatable, dimension(:), public :: offset_vectors, offset_vectors_rt
    integer, allocatable, dimension(:), public :: size_vectors, size_vectors_rt
+
+   ! phase 49 (HYDRT): GPU routing path switch and device halo buffers.
+   logical, private, save :: hydro_gpu_checked = .false.
+   logical, private, save :: hydro_gpu_flag = .false.
+   ! phase 49 (FIX49): coalesced device halo messages. Buffers = host malloc (not managed) + acc enter data
+   ! create: kernels and GPU-aware MPI use only the device copy. Two views (real*8, real) of each buffer.
+   type(c_ptr), private, save :: hdvb_p(4)
+   integer, private, save :: hdvb_cap = 0
+   real*8, pointer, contiguous, private :: hdvb_s1_8(:) => null(), hdvb_s2_8(:) => null()
+   real*8, pointer, contiguous, private :: hdvb_r1_8(:) => null(), hdvb_r2_8(:) => null()
+   real,   pointer, contiguous, private :: hdvb_s1_4(:) => null(), hdvb_s2_4(:) => null()
+   real,   pointer, contiguous, private :: hdvb_r1_4(:) => null(), hdvb_r2_4(:) => null()
+   real,   allocatable, dimension(:), private :: hdv_int_tmp
+   ! placeholders for unused MPP_LAND_COM_GRP_DEV slots (size 1, managed; allocated by hydro_gpu_enabled)
+   real,    allocatable, dimension(:), public :: hdv_nil4
+   real*8,  allocatable, dimension(:), public :: hdv_nil8
+   integer, allocatable, dimension(:), public :: hdv_nili
+   private :: c_ptr, c_size_t, c_f_pointer, c_associated
+
+   interface
+      type(c_ptr) function hdv_c_malloc(n) bind(C, name='malloc')
+         import :: c_ptr, c_size_t
+         integer(c_size_t), value :: n
+      end function hdv_c_malloc
+      subroutine hdv_c_free(p) bind(C, name='free')
+         import :: c_ptr
+         type(c_ptr), value :: p
+      end subroutine hdv_c_free
+   end interface
+   private :: hdv_c_malloc, hdv_c_free
 
    interface check_land
       module procedure check_landreal1
@@ -2832,6 +2863,496 @@ contains
             fromImage, tag, HYDRO_COMM_WORLD, mpp_status, ierr)
       endif
    end subroutine mpp_comm_1d_char
+
+
+!===================================================================================================
+! phase 49 (HYDRT): GPU routing path switch + device halo exchange (pack/unpack on the device).
+! hydro_gpu_enabled(): .true. when compiled with OpenACC and env HYDRO_GPU_FORCE_HOST is not "1".
+! MPP_LAND_COM_REAL_DEV / _REAL8_DEV / _INTEGER_DEV have the semantics of MPP_LAND_COM_REAL / _REAL8 /
+! _INTEGER (flag 99 = copy the halo, any other flag = sum the two overlap lines).
+! phase 49 (FIX49): all three are one-array cases of MPP_LAND_COM_GRP_DEV, which exchanges several arrays
+! (and all their layers) with one message per neighbour and direction (LR then UB, same per-array
+! operation order), one pack/unpack kernel per step, device-resident (non-managed) buffers and GPU-aware
+! MPI, so neither the host nor MPI ever touches managed memory here.
+!===================================================================================================
+   logical function hydro_gpu_enabled()
+      implicit none
+      character(len=8) :: envv
+      integer :: envlen, envstat
+      if (.not. hydro_gpu_checked) then
+#ifdef _OPENACC
+         hydro_gpu_flag = .true.
+         envv = ' '
+         envlen = 0
+         call get_environment_variable('HYDRO_GPU_FORCE_HOST', envv, envlen, envstat)
+         if (envstat .eq. 0 .and. envlen .gt. 0) then
+            if (envv(1:1) .eq. '1') hydro_gpu_flag = .false.
+         end if
+#else
+         hydro_gpu_flag = .false.
+#endif
+         hydro_gpu_checked = .true.
+         call hdv_nil_ensure()
+         if (my_id .eq. IO_id) write(6,*) 'WRF-Hydro routing on GPU (HYDRO_GPU_FORCE_HOST=1 selects host): ', &
+            hydro_gpu_flag
+      end if
+      hydro_gpu_enabled = hydro_gpu_flag
+   end function hydro_gpu_enabled
+
+   subroutine hdv_nil_ensure()
+      implicit none
+      if (.not. allocated(hdv_nil4)) allocate(hdv_nil4(1))
+      if (.not. allocated(hdv_nil8)) allocate(hdv_nil8(1))
+      if (.not. allocated(hdv_nili)) allocate(hdv_nili(1))
+   end subroutine hdv_nil_ensure
+
+   ! Message buffers: host malloc (NOT managed under -gpu=mem:managed) + !$acc enter data create, so the
+   ! kernels and the GPU-aware MPI (host_data use_device) only ever use the device copy; the host copy
+   ! is never touched. Grow-only; nw = needed capacity in 8-byte words.
+   subroutine hdvb_ensure(nw)
+      implicit none
+      integer, intent(in) :: nw
+      integer :: k, ncap
+      if (nw .le. hdvb_cap) return
+      if (hdvb_cap .gt. 0) then
+!$acc exit data delete(hdvb_s1_8, hdvb_s2_8, hdvb_r1_8, hdvb_r2_8)
+         do k = 1, 4
+            call hdv_c_free(hdvb_p(k))
+         end do
+      end if
+      ncap = max(nw, 2*hdvb_cap, 4096)
+      do k = 1, 4
+         hdvb_p(k) = hdv_c_malloc(int(ncap, c_size_t) * 8_c_size_t)
+         if (.not. c_associated(hdvb_p(k))) then
+            write(6,*) 'FATAL ERROR: hdvb_ensure: malloc failed for the device halo buffers, words =', ncap
+            call mpp_land_abort()
+         end if
+      end do
+      call c_f_pointer(hdvb_p(1), hdvb_s1_8, [ncap])
+      call c_f_pointer(hdvb_p(1), hdvb_s1_4, [2*ncap])
+      call c_f_pointer(hdvb_p(2), hdvb_s2_8, [ncap])
+      call c_f_pointer(hdvb_p(2), hdvb_s2_4, [2*ncap])
+      call c_f_pointer(hdvb_p(3), hdvb_r1_8, [ncap])
+      call c_f_pointer(hdvb_p(3), hdvb_r1_4, [2*ncap])
+      call c_f_pointer(hdvb_p(4), hdvb_r2_8, [ncap])
+      call c_f_pointer(hdvb_p(4), hdvb_r2_4, [2*ncap])
+!$acc enter data create(hdvb_s1_8, hdvb_s2_8, hdvb_r1_8, hdvb_r2_8)
+      hdvb_cap = ncap
+   end subroutine hdvb_ensure
+
+   ! ---- one kernel for all arrays and layers of a coalesced halo message ------------------------
+   ! Line q of array a = column a(q,:,l) (lr) or row a(:,q,l) (.not. lr); p = position along the line.
+   ! Buffer layout (both views of one buffer): real*8 slots first, element (m-1)*w*len + t*len + p;
+   ! then the real slots, real-view element off4 + (m-1)*w*len + t*len + p with off4 = 2*l8*w*len.
+   ! op 1 pack  : if doa  buffer a <- lines qa..qa+w-1 ; if dob  buffer b <- lines qb..qb+w-1
+   ! op 2 unpack: if doa  lines qa..qa+w-1 <- buffer a ; if dob  lines qb..qb+w-1 <- buffer b
+   ! op 3 sum   : lines qa..qa+w-1 = lines + buffer a (same expression as a(1,:)+data_r(1,:)), then
+   !              buffer b <- the summed lines (the original re-pack of the summed lines)
+   ! Every thread owns one (array, layer, position): no two threads touch the same element.
+   subroutine hdvg_k(op, lr, nx, ny, w, qa, doa, qb, dob, &
+                     n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, n7,a7, m1,d1, m2,d2, &
+                     ba4, ba8, bb4, bb8, ncap)
+      implicit none
+      integer, intent(in) :: op, nx, ny, w, qa, qb, ncap
+      logical, intent(in) :: lr, doa, dob
+      integer, intent(in) :: n1, n2, n3, n4, n5, n6, n7, m1, m2
+      real :: a1(nx,ny,n1)
+      real :: a2(nx,ny,n2)
+      real :: a3(nx,ny,n3)
+      real :: a4(nx,ny,n4)
+      real :: a5(nx,ny,n5)
+      real :: a6(nx,ny,n6)
+      real :: a7(nx,ny,n7)
+      real*8 :: d1(nx,ny,m1)
+      real*8 :: d2(nx,ny,m2)
+      real :: ba4(2*ncap), bb4(2*ncap)
+      real*8 :: ba8(ncap), bb8(ncap)
+      integer :: len, l4, l8, k1, k2, k3, k4, k5, k6, off4
+      integer :: m, p, t, s, l, e0, e, ia, ja, ib, jb
+
+      if (lr) then
+         len = ny
+      else
+         len = nx
+      end if
+      k1 = n1
+      k2 = k1 + n2
+      k3 = k2 + n3
+      k4 = k3 + n4
+      k5 = k4 + n5
+      k6 = k5 + n6
+      l4 = k6 + n7
+      l8 = m1 + m2
+      off4 = 2*l8*w*len
+      if (l4 + l8 .eq. 0) return
+!$acc parallel loop gang vector collapse(2) default(present) present(ba4, ba8, bb4, bb8) async(1) &
+!$acc   private(t, s, l, e0, e, ia, ja, ib, jb)
+      do m = 1, l4 + l8
+         do p = 1, len
+            if (m .le. l4) then
+               e0 = off4 + (m-1)*w*len + p
+               if (m .le. k1) then
+                  s = 1
+                  l = m
+               else if (m .le. k2) then
+                  s = 2
+                  l = m - k1
+               else if (m .le. k3) then
+                  s = 3
+                  l = m - k2
+               else if (m .le. k4) then
+                  s = 4
+                  l = m - k3
+               else if (m .le. k5) then
+                  s = 5
+                  l = m - k4
+               else if (m .le. k6) then
+                  s = 6
+                  l = m - k5
+               else
+                  s = 7
+                  l = m - k6
+               end if
+            else
+               e0 = (m-l4-1)*w*len + p
+               if (m - l4 .le. m1) then
+                  s = 8
+                  l = m - l4
+               else
+                  s = 9
+                  l = m - l4 - m1
+               end if
+            end if
+!$acc loop seq
+            do t = 0, w-1
+               e = e0 + t*len
+               if (lr) then
+                  ia = qa + t
+                  ja = p
+                  ib = qb + t
+                  jb = p
+               else
+                  ia = p
+                  ja = qa + t
+                  ib = p
+                  jb = qb + t
+               end if
+               select case (s)
+             case (1)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a1(ia,ja,l)
+                   if (dob) bb4(e) = a1(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a1(ia,ja,l) = ba4(e)
+                   if (dob) a1(ib,jb,l) = bb4(e)
+                else
+                   a1(ia,ja,l) = a1(ia,ja,l) + ba4(e)
+                   bb4(e) = a1(ia,ja,l)
+                end if
+             case (2)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a2(ia,ja,l)
+                   if (dob) bb4(e) = a2(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a2(ia,ja,l) = ba4(e)
+                   if (dob) a2(ib,jb,l) = bb4(e)
+                else
+                   a2(ia,ja,l) = a2(ia,ja,l) + ba4(e)
+                   bb4(e) = a2(ia,ja,l)
+                end if
+             case (3)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a3(ia,ja,l)
+                   if (dob) bb4(e) = a3(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a3(ia,ja,l) = ba4(e)
+                   if (dob) a3(ib,jb,l) = bb4(e)
+                else
+                   a3(ia,ja,l) = a3(ia,ja,l) + ba4(e)
+                   bb4(e) = a3(ia,ja,l)
+                end if
+             case (4)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a4(ia,ja,l)
+                   if (dob) bb4(e) = a4(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a4(ia,ja,l) = ba4(e)
+                   if (dob) a4(ib,jb,l) = bb4(e)
+                else
+                   a4(ia,ja,l) = a4(ia,ja,l) + ba4(e)
+                   bb4(e) = a4(ia,ja,l)
+                end if
+             case (5)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a5(ia,ja,l)
+                   if (dob) bb4(e) = a5(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a5(ia,ja,l) = ba4(e)
+                   if (dob) a5(ib,jb,l) = bb4(e)
+                else
+                   a5(ia,ja,l) = a5(ia,ja,l) + ba4(e)
+                   bb4(e) = a5(ia,ja,l)
+                end if
+             case (6)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a6(ia,ja,l)
+                   if (dob) bb4(e) = a6(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a6(ia,ja,l) = ba4(e)
+                   if (dob) a6(ib,jb,l) = bb4(e)
+                else
+                   a6(ia,ja,l) = a6(ia,ja,l) + ba4(e)
+                   bb4(e) = a6(ia,ja,l)
+                end if
+             case (7)
+                if (op .eq. 1) then
+                   if (doa) ba4(e) = a7(ia,ja,l)
+                   if (dob) bb4(e) = a7(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) a7(ia,ja,l) = ba4(e)
+                   if (dob) a7(ib,jb,l) = bb4(e)
+                else
+                   a7(ia,ja,l) = a7(ia,ja,l) + ba4(e)
+                   bb4(e) = a7(ia,ja,l)
+                end if
+             case (8)
+                if (op .eq. 1) then
+                   if (doa) ba8(e) = d1(ia,ja,l)
+                   if (dob) bb8(e) = d1(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) d1(ia,ja,l) = ba8(e)
+                   if (dob) d1(ib,jb,l) = bb8(e)
+                else
+                   d1(ia,ja,l) = d1(ia,ja,l) + ba8(e)
+                   bb8(e) = d1(ia,ja,l)
+                end if
+             case (9)
+                if (op .eq. 1) then
+                   if (doa) ba8(e) = d2(ia,ja,l)
+                   if (dob) bb8(e) = d2(ib,jb,l)
+                else if (op .eq. 2) then
+                   if (doa) d2(ia,ja,l) = ba8(e)
+                   if (dob) d2(ib,jb,l) = bb8(e)
+                else
+                   d2(ia,ja,l) = d2(ia,ja,l) + ba8(e)
+                   bb8(e) = d2(ia,ja,l)
+                end if
+             end select
+            end do
+         end do
+      end do
+   end subroutine hdvg_k
+
+   ! integer -> real copy over the whole array (in_out_data = data + 0.0)
+   subroutine hdv_int2real(d, r, n)
+      implicit none
+      integer, intent(in) :: n
+      integer, intent(in) :: d(n)
+      real :: r(n)
+      integer :: k
+!$acc parallel loop gang vector default(present) async(1)
+      do k = 1, n
+         r(k) = d(k) + 0.0
+      end do
+   end subroutine hdv_int2real
+
+   ! real -> integer copy over the whole array (data = in_out_data + 0)
+   subroutine hdv_real2int(r, d, n)
+      implicit none
+      integer, intent(in) :: n
+      real, intent(in) :: r(n)
+      integer :: d(n)
+      integer :: k
+!$acc parallel loop gang vector default(present) async(1)
+      do k = 1, n
+         d(k) = r(k) + 0
+      end do
+   end subroutine hdv_real2int
+
+   ! ---- coalesced device halo exchange ----------------------------------------------------------
+   ! MPP_LAND_COM_GRP_DEV(nx, ny, flag, n1,a1, ..., n6,a6, m1,d1, m2,d2, ni,idata):
+   ! the same result as calling, for every array of the list, MPP_LAND_COM_REAL (a1..a6, each layer
+   ! l = 1..nk of a(nx,ny,nk)), MPP_LAND_COM_REAL8 (d1, d2) and MPP_LAND_COM_INTEGER (idata if ni = 1)
+   ! with the same flag (99 = copy the halo lines, else sum the two overlap lines), because the
+   ! arrays are distinct and every array still gets, in the same order, the same operations: LR
+   ! (send right/receive left, then send left/receive right) before UB (up, then down); copy: both send
+   ! lines packed before the receives, halo lines replaced after; sum: right lines sent, received lines
+   ! added to lines 1:2 (same expression), summed lines 1:2 sent left, received lines replace nx-1:nx.
+   ! Integer arrays: whole-array int->real, real halo, whole-array real->int as MPP_LAND_COM_INTEGER
+   ! (done even without neighbours, as the original). Unused slots: n = 0 with hdv_nil4/8/i.
+   ! Differences to MPP_LAND_COM_*: one message per neighbour and direction carries all arrays (MPI_BYTE,
+   ! device buffers, GPU-aware MPI, Irecv/Isend/Waitall per step, same tags 11/21/31/41); one kernel per
+   ! pack/unpack step; one stream wait before each MPI step and one at the end (host readers follow).
+   ! H7OVN (phase 49 round 3): optional last argument phase = 1 -> LR exchange only (as MPP_LAND_LR_COM),
+   ! phase = 2 -> UB exchange only (as MPP_LAND_UB_COM); absent -> both (unchanged behaviour).
+   subroutine MPP_LAND_COM_GRP_DEV(nx, ny, flag, n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, &
+                                   m1,d1, m2,d2, ni,idata, phase)
+      implicit none
+      integer, intent(in) :: nx, ny, flag, n1, n2, n3, n4, n5, n6, m1, m2, ni
+      integer, intent(in), optional :: phase   ! H7OVN
+      real :: a1(nx,ny,n1), a2(nx,ny,n2), a3(nx,ny,n3), a4(nx,ny,n4), a5(nx,ny,n5), a6(nx,ny,n6)
+      real*8 :: d1(nx,ny,m1), d2(nx,ny,m2)
+      integer :: idata(nx*ny*ni)
+      integer :: iph, len, nn, lo, hi, tga, tgb, w, l4, l8, nw, nbytes, nreq, ierr
+      integer :: req(4)
+      logical :: lr, dolo, dohi
+
+      call hdv_nil_ensure()
+      l4 = n1 + n2 + n3 + n4 + n5 + n6 + ni
+      l8 = m1 + m2
+      if (allocated(hdv_int_tmp)) then
+         if (size(hdv_int_tmp) .lt. nx*ny) deallocate(hdv_int_tmp)
+      end if
+      if (.not. allocated(hdv_int_tmp)) allocate(hdv_int_tmp(nx*ny))
+      if (ni .gt. 0) call hdv_int2real(idata, hdv_int_tmp, nx*ny)
+
+      do iph = 1, 2
+         ! H7OVN: one direction only when phase is present
+         if (present(phase)) then
+            if (phase .ne. iph) cycle
+         end if
+         lr = (iph .eq. 1)
+         if (lr) then
+            lo = left_id
+            hi = right_id
+            len = ny
+            nn = nx
+            tga = 11
+            tgb = 21
+         else
+            lo = down_id
+            hi = up_id
+            len = nx
+            nn = ny
+            tga = 31
+            tgb = 41
+         end if
+         dolo = (lo .ge. 0)
+         dohi = (hi .ge. 0)
+         if (.not. (dolo .or. dohi)) cycle
+         if (flag .eq. 99) then
+            w = 1
+         else
+            w = 2
+         end if
+         nw = l8*w*len + (l4*w*len + 1)/2
+         nbytes = 8*l8*w*len + 4*l4*w*len
+         call hdvb_ensure(nw)
+
+         if (flag .eq. 99) then   ! replace the halo lines
+            ! pack: line nn-1 -> s1 (to hi), line 2 -> s2 (to lo)
+            call hdvg_k(1, lr, nx, ny, 1, nn-1, dohi, 2, dolo, &
+                        n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, ni,hdv_int_tmp, m1,d1, m2,d2, &
+                        hdvb_s1_4, hdvb_s1_8, hdvb_s2_4, hdvb_s2_8, hdvb_cap)
+!$acc wait(1)
+            nreq = 0
+!$acc host_data use_device(hdvb_s1_8, hdvb_s2_8, hdvb_r1_8, hdvb_r2_8)
+            if (dolo) then   ! receive from lo (its "send to hi first", tag tga)
+               nreq = nreq + 1
+               call MPI_Irecv(hdvb_r1_8, nbytes, MPI_BYTE, lo, tga, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+            if (dohi) then   ! receive from hi (its "send to lo second", tag tgb)
+               nreq = nreq + 1
+               call MPI_Irecv(hdvb_r2_8, nbytes, MPI_BYTE, hi, tgb, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+            if (dohi) then
+               nreq = nreq + 1
+               call MPI_Isend(hdvb_s1_8, nbytes, MPI_BYTE, hi, tga, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+            if (dolo) then
+               nreq = nreq + 1
+               call MPI_Isend(hdvb_s2_8, nbytes, MPI_BYTE, lo, tgb, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+!$acc end host_data
+            call MPI_Waitall(nreq, req, MPI_STATUSES_IGNORE, ierr)
+            ! unpack: r1 -> line 1 (from lo), r2 -> line nn (from hi)
+            call hdvg_k(2, lr, nx, ny, 1, 1, dolo, nn, dohi, &
+                        n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, ni,hdv_int_tmp, m1,d1, m2,d2, &
+                        hdvb_r1_4, hdvb_r1_8, hdvb_r2_4, hdvb_r2_8, hdvb_cap)
+
+         else   ! get the sum
+            ! step 1: lines nn-1:nn -> hi; lines from lo added to 1:2 and re-packed into s2
+            if (dohi) call hdvg_k(1, lr, nx, ny, 2, nn-1, .true., 1, .false., &
+                        n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, ni,hdv_int_tmp, m1,d1, m2,d2, &
+                        hdvb_s1_4, hdvb_s1_8, hdvb_s2_4, hdvb_s2_8, hdvb_cap)
+!$acc wait(1)
+            nreq = 0
+!$acc host_data use_device(hdvb_s1_8, hdvb_r1_8)
+            if (dolo) then
+               nreq = nreq + 1
+               call MPI_Irecv(hdvb_r1_8, nbytes, MPI_BYTE, lo, tga, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+            if (dohi) then
+               nreq = nreq + 1
+               call MPI_Isend(hdvb_s1_8, nbytes, MPI_BYTE, hi, tga, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+!$acc end host_data
+            call MPI_Waitall(nreq, req, MPI_STATUSES_IGNORE, ierr)
+            if (dolo) call hdvg_k(3, lr, nx, ny, 2, 1, .true., 1, .false., &
+                        n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, ni,hdv_int_tmp, m1,d1, m2,d2, &
+                        hdvb_r1_4, hdvb_r1_8, hdvb_s2_4, hdvb_s2_8, hdvb_cap)
+            ! step 2: summed lines 1:2 -> lo; lines from hi replace nn-1:nn
+!$acc wait(1)
+            nreq = 0
+!$acc host_data use_device(hdvb_s2_8, hdvb_r2_8)
+            if (dohi) then
+               nreq = nreq + 1
+               call MPI_Irecv(hdvb_r2_8, nbytes, MPI_BYTE, hi, tgb, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+            if (dolo) then
+               nreq = nreq + 1
+               call MPI_Isend(hdvb_s2_8, nbytes, MPI_BYTE, lo, tgb, HYDRO_COMM_WORLD, req(nreq), ierr)
+            end if
+!$acc end host_data
+            call MPI_Waitall(nreq, req, MPI_STATUSES_IGNORE, ierr)
+            if (dohi) call hdvg_k(2, lr, nx, ny, 2, nn-1, .true., 1, .false., &
+                        n1,a1, n2,a2, n3,a3, n4,a4, n5,a5, n6,a6, ni,hdv_int_tmp, m1,d1, m2,d2, &
+                        hdvb_r2_4, hdvb_r2_8, hdvb_r1_4, hdvb_r1_8, hdvb_cap)
+         end if
+      end do
+
+      if (ni .gt. 0) call hdv_real2int(hdv_int_tmp, idata, nx*ny)
+!$acc wait(1)
+   end subroutine MPP_LAND_COM_GRP_DEV
+
+   subroutine MPP_LAND_COM_REAL_DEV(in_out_data,NX,NY,flag)
+!   ### device version of MPP_LAND_COM_REAL (same semantics).
+      implicit none
+      integer NX,NY
+      integer flag
+      real in_out_data(nx,ny)
+
+      call hdv_nil_ensure()
+      call MPP_LAND_COM_GRP_DEV(nx, ny, flag, 1,in_out_data, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, &
+                                0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil8, 0,hdv_nil8, 0,hdv_nili)
+
+   end subroutine MPP_LAND_COM_REAL_DEV
+
+   subroutine MPP_LAND_COM_REAL8_DEV(in_out_data,NX,NY,flag)
+!   ### device version of MPP_LAND_COM_REAL8 (same semantics).
+      implicit none
+      integer NX,NY
+      integer flag
+      real*8 in_out_data(nx,ny)
+
+      call hdv_nil_ensure()
+      call MPP_LAND_COM_GRP_DEV(nx, ny, flag, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, &
+                                0,hdv_nil4, 0,hdv_nil4, 1,in_out_data, 0,hdv_nil8, 0,hdv_nili)
+
+   end subroutine MPP_LAND_COM_REAL8_DEV
+
+   subroutine MPP_LAND_COM_INTEGER_DEV(data,NX,NY,flag)
+!   ### device version of MPP_LAND_COM_INTEGER: whole-array int->real, real halo exchange, real->int.
+      implicit none
+      integer NX,NY
+      integer flag
+      integer data(nx,ny)
+
+      call hdv_nil_ensure()
+      call MPP_LAND_COM_GRP_DEV(nx, ny, flag, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, &
+                                0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil8, 0,hdv_nil8, 1,data)
+
+   end subroutine MPP_LAND_COM_INTEGER_DEV
 
 
 END MODULE MODULE_MPP_LAND

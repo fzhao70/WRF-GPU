@@ -11,6 +11,14 @@ module module_GW_baseflow
 
 !#include "rt_include.inc"
 !yw #include "namelist.inc"
+
+! phase 49 (H6LAKE): persistent state of simp_gw_buck_dev (managed under -gpu=mem:managed).
+! Per-basin CSR list of the LSM cells of each GW basin in the host loop order of simp_gw_buck
+! (i outer, j inner), built once from the static GWSUBBASMSK; basin partial sums (real*8).
+   integer, save :: gwd_ix = -1, gwd_jx = -1, gwd_nb = -1, gwd_ncell = 0
+   integer, allocatable, dimension(:), save :: gwd_start, gwd_ci, gwd_cj
+   real*8,  allocatable, dimension(:), save :: gwd_sum8, gwd_sum8s, gwd_ct8
+
 contains
 
 !------------------------------------------------------------------------------
@@ -299,6 +307,9 @@ contains
 
 
 !!!Initialize variables...
+! phase 49 (H6LAKE) upstream fix: qout_spill is read below for every GWBASESWCRT but assigned only
+! in the GWBASESWCRT=1 branch (uninitialised read for =2 and >=4); intended value 0.
+   qout_spill = 0.
    ct_bas8 = 0
    sum_perc8 = 0.
    sum_perc8_surf = 0.
@@ -491,6 +502,284 @@ contains
 !------------------------------------------------------------------------------
    End subroutine simp_gw_buck
 !------------------------------------------------------------------------------
+
+#ifdef MPP_LAND
+!------------------------------------------------------------------------------
+! phase 49 (H6LAKE): device version of simp_gw_buck (same argument list, same results).
+!  1. basin sums: one device thread per basin walks its CSR cell list in the host order
+!     (i outer, j inner) -> sum_perc8 / sum_perc8_surf / ct_bas8 bitwise equal to the
+!     O(cells x basins) host search; clamping (<0 or >1000 -> 0) applied on read as in the original.
+!  2. gw_sum_real (MPI, host) unchanged, after !$acc wait(1).
+!  3. bucket update: one device thread per basin, statements of the original basin loop
+!     (real*8 depth, EXP for GWBASESWCRT=1 = device libm, the only transcendental).
+!  4. qinflowbase: one device thread per routing cell.
+! Ends with !$acc wait(1): host readers (channel routing, output, MPI) see completed data.
+!------------------------------------------------------------------------------
+   subroutine simp_gw_buck_dev(ix,jx,ixrt,jxrt,numbasns,gnumbasns,basns_area,basnsInd,gw_strm_msk_lind,&
+                            gwsubbasmsk, runoff1x_in, runoff2x_in, z_gwsubbas_tmp, qin_gwsubbas,&
+                            qout_gwsubbas,qinflowbase,gw_strm_msk,gwbas_pix_ct,dist,DT,&
+                            C,ex,z_mx,GWBASESWCRT,OVRTSWCRT)
+   implicit none
+   integer, intent(in)                               :: ix,jx,ixrt,jxrt
+   integer, intent(in)                               :: numbasns, gnumbasns
+   integer, intent(in), dimension(ix,jx)             :: gwsubbasmsk
+   real, intent(in), dimension(ix,jx)                :: runoff2x_in
+   real, intent(in), dimension(ix,jx)                :: runoff1x_in
+   real, intent(in)                                  :: basns_area(numbasns),dist(ixrt,jxrt,9),DT
+   integer(kind=int64), intent(in)                   :: basnsInd(numbasns)
+   real, intent(in),dimension(numbasns)              :: C,ex,z_mx
+   real, intent(out),dimension(numbasns)             :: qout_gwsubbas
+   real, intent(out),dimension(numbasns)             :: qin_gwsubbas
+   real, intent(inout),dimension(numbasns)           :: z_gwsubbas_tmp
+   real, intent(out),dimension(ixrt,jxrt)            :: qinflowbase
+   integer, intent(in),dimension(ixrt,jxrt)          :: gw_strm_msk, gw_strm_msk_lind
+   integer, intent(in)                               :: GWBASESWCRT
+   integer, intent(in)                               :: OVRTSWCRT
+   real, dimension(numbasns)                         :: gwbas_pix_ct
+
+   integer :: nb
+
+   nb = max(numbasns, 1)
+   if (gwd_ix /= ix .or. gwd_jx /= jx .or. gwd_nb /= numbasns) then
+      call gwd_build(ix, jx, numbasns, gwsubbasmsk, basnsInd)
+   endif
+
+!!!Calculate aggregated percolation from deep runoff into GW basins (ordered per-basin gather)...
+   if (numbasns > 0) then
+      call gwd_basin_sums_k(ix, jx, numbasns, nb, gwd_ncell, gwd_start, gwd_ci, gwd_cj, &
+           runoff1x_in, runoff2x_in, OVRTSWCRT, gwd_sum8, gwd_sum8s, gwd_ct8)
+      !$acc wait(1)
+   endif
+
+   call gw_sum_real(gwd_sum8,numbasns,gnumbasns,basnsInd)
+   call gw_sum_real(gwd_sum8s,numbasns,gnumbasns,basnsInd)
+   call gw_sum_real(gwd_ct8,numbasns,gnumbasns,basnsInd)
+
+!!!Loop through GW basins to adjust for inflow/outflow
+!!!Distribute basin integrated baseflow to stream pixels as stream 'inflow'...
+!   (numbasns = 0: no basin on this rank, gw_strm_msk_lind <= 0 everywhere -> qinflowbase = 0)
+   if (numbasns > 0) then
+      call gwd_bucket_k(numbasns, nb, gwd_sum8, gwd_sum8s, gwd_ct8, basns_area, C, ex, z_mx, DT, &
+           GWBASESWCRT, z_gwsubbas_tmp, qin_gwsubbas, qout_gwsubbas)
+      call gwd_qinflow_k(ixrt, jxrt, numbasns, gw_strm_msk_lind, qout_gwsubbas, gwbas_pix_ct, dist, DT, &
+           qinflowbase)
+   else
+      call gwd_zero2_k(ixrt, jxrt, qinflowbase)
+   endif
+   !$acc wait(1)
+
+   end subroutine simp_gw_buck_dev
+
+
+! Host, once (GWSUBBASMSK is static after READ_SIMP_GW): CSR cell lists per basin in the order in
+! which simp_gw_buck adds them (do i=1,ix; do j=1,jx; do bas=1,numbasns; if mask == basnsInd(bas)).
+   subroutine gwd_build(ix, jx, numbasns, gwsubbasmsk, basnsInd)
+   implicit none
+   integer, intent(in) :: ix, jx, numbasns
+   integer, intent(in) :: gwsubbasmsk(ix,jx)
+   integer(kind=int64), intent(in) :: basnsInd(numbasns)
+   integer :: i, j, bas, ntot, nb
+   integer, allocatable :: fill(:)
+
+   nb = max(numbasns, 1)
+   if (allocated(gwd_start)) deallocate(gwd_start)
+   if (allocated(gwd_ci)) deallocate(gwd_ci)
+   if (allocated(gwd_cj)) deallocate(gwd_cj)
+   if (allocated(gwd_sum8)) deallocate(gwd_sum8)
+   if (allocated(gwd_sum8s)) deallocate(gwd_sum8s)
+   if (allocated(gwd_ct8)) deallocate(gwd_ct8)
+   allocate(gwd_start(nb+1), gwd_sum8(nb), gwd_sum8s(nb), gwd_ct8(nb), fill(nb))
+   gwd_start = 0
+   gwd_sum8 = 0.d0
+   gwd_sum8s = 0.d0
+   gwd_ct8 = 0.d0
+   fill = 0
+
+   ntot = 0
+   do i=1,ix
+     do j=1,jx
+       do bas=1,numbasns
+         if(gwsubbasmsk(i,j).eq.basnsInd(bas) ) then
+           gwd_start(bas+1) = gwd_start(bas+1) + 1
+           ntot = ntot + 1
+         end if
+       end do
+     end do
+   end do
+   gwd_start(1) = 1
+   do bas = 1, nb
+     gwd_start(bas+1) = gwd_start(bas+1) + gwd_start(bas)
+   end do
+
+   allocate(gwd_ci(max(ntot,1)), gwd_cj(max(ntot,1)))
+   gwd_ci = 1
+   gwd_cj = 1
+   do i=1,ix
+     do j=1,jx
+       do bas=1,numbasns
+         if(gwsubbasmsk(i,j).eq.basnsInd(bas) ) then
+           gwd_ci(gwd_start(bas) + fill(bas)) = i
+           gwd_cj(gwd_start(bas) + fill(bas)) = j
+           fill(bas) = fill(bas) + 1
+         end if
+       end do
+     end do
+   end do
+   deallocate(fill)
+
+   gwd_ncell = max(ntot,1)
+   gwd_ix = ix
+   gwd_jx = jx
+   gwd_nb = numbasns
+   end subroutine gwd_build
+
+
+   subroutine gwd_basin_sums_k(ix, jx, numbasns, nb, ncell, start, ci, cj, runoff1x_in, runoff2x_in, &
+        OVRTSWCRT, sum_perc8, sum_perc8_surf, ct_bas8)
+   implicit none
+   integer, intent(in) :: ix, jx, numbasns, nb, ncell, OVRTSWCRT
+   integer, intent(in) :: start(nb+1), ci(ncell), cj(ncell)
+   real, intent(in) :: runoff1x_in(ix,jx), runoff2x_in(ix,jx)
+   real*8, intent(out) :: sum_perc8(nb), sum_perc8_surf(nb), ct_bas8(nb)
+   integer :: bas, k, i, j
+   real :: runoff1x, runoff2x
+
+   !$acc parallel loop gang vector default(present) async(1) private(runoff1x, runoff2x, i, j)
+   do bas = 1, numbasns
+     ct_bas8(bas) = 0
+     sum_perc8(bas) = 0.
+     sum_perc8_surf(bas) = 0.
+     !$acc loop seq
+     do k = start(bas), start(bas+1) - 1
+       i = ci(k)
+       j = cj(k)
+       runoff2x = runoff2x_in(i,j)
+       runoff1x = runoff1x_in(i,j)
+       if((runoff2x.lt.0.).OR.(runoff2x.gt.1000.)) then
+         runoff2x=0.
+       end if
+       if((runoff1x.lt.0.).OR.(runoff1x.gt.1000.)) then
+         runoff1x=0.
+       end if
+       if(OVRTSWCRT.eq.0) then
+         sum_perc8_surf(bas) = sum_perc8_surf(bas)+runoff1x
+       end if
+       sum_perc8(bas) = sum_perc8(bas)+runoff2x
+       ct_bas8(bas) = ct_bas8(bas) + 1
+     end do
+   end do
+   end subroutine gwd_basin_sums_k
+
+
+! Statements of the simp_gw_buck basin loop; per-basin arrays of the original (net_perc,
+! net_perc_surf, qin_gwsubbas_surf, sum_perc, sum_perc_surf, ct_bas, z_gwsubbas) are thread locals.
+! qout_spill starts at 0 for every basin (= the host value after the upstream fix: it is either
+! assigned before use (GWBASESWCRT=1) or never assigned).
+   subroutine gwd_bucket_k(numbasns, nb, sum_perc8, sum_perc8_surf, ct_bas8, basns_area, C, ex, z_mx, DT, &
+        GWBASESWCRT, z_gwsubbas_tmp, qin_gwsubbas, qout_gwsubbas)
+   implicit none
+   integer, intent(in) :: numbasns, nb, GWBASESWCRT
+   real*8, intent(in) :: sum_perc8(nb), sum_perc8_surf(nb), ct_bas8(nb)
+   real, intent(in) :: basns_area(numbasns), C(numbasns), ex(numbasns), z_mx(numbasns), DT
+   real, intent(inout) :: z_gwsubbas_tmp(numbasns)
+   real, intent(out) :: qin_gwsubbas(numbasns), qout_gwsubbas(numbasns)
+   integer :: bas
+   real*8 :: z_gwsubbas
+   real :: sum_perc, sum_perc_surf, ct_bas, net_perc, net_perc_surf, qin_gwsubbas_surf
+   real :: qout_max, qout_spill, z_gw_spill
+
+   !$acc parallel loop gang vector default(present) async(1) &
+   !$acc   private(z_gwsubbas, sum_perc, sum_perc_surf, ct_bas, net_perc, net_perc_surf, qin_gwsubbas_surf, &
+   !$acc           qout_max, qout_spill, z_gw_spill)
+   DO bas=1,numbasns
+     qout_spill = 0.
+     qout_gwsubbas(bas) = 0.
+     z_gwsubbas = z_gwsubbas_tmp(bas)
+     sum_perc = sum_perc8(bas)
+     sum_perc_surf = sum_perc8_surf(bas)
+     ct_bas = ct_bas8(bas)
+
+     net_perc = sum_perc / ct_bas   !units (mm)
+     qin_gwsubbas(bas) = net_perc/1000.* &
+                         ct_bas*basns_area(bas)/DT    !units (m^3/s)
+
+     net_perc_surf = sum_perc_surf / ct_bas   !units (mm)
+     qin_gwsubbas_surf = net_perc_surf/1000.* &
+                         ct_bas*basns_area(bas)/DT    !units (m^3/s)
+
+     z_gwsubbas = z_gwsubbas + qin_gwsubbas(bas)*DT/( &
+                       ct_bas*basns_area(bas))*1000.   !  units (mm)
+
+     if(GWBASESWCRT.eq.1) then
+
+     qout_spill = 0.
+     z_gw_spill = 0.
+     if (z_gwsubbas.gt.z_mx(bas)) then
+       z_gw_spill = z_gwsubbas - z_mx(bas)
+       z_gwsubbas = z_mx(bas)
+     else
+       z_gw_spill = 0.
+     end if
+
+     qout_spill = z_gw_spill/1000.*(ct_bas*basns_area(bas))/DT
+
+     qout_max = z_gwsubbas/1000.*(ct_bas*basns_area(bas))/DT
+
+     qout_gwsubbas(bas) = C(bas)*(EXP(ex(bas)*z_gwsubbas/z_mx(bas))-1)
+
+     qout_gwsubbas(bas) = MIN(qout_max,qout_gwsubbas(bas))
+
+     elseif (GWBASESWCRT.eq.2) then
+
+       qout_gwsubbas(bas) = qin_gwsubbas(bas)
+
+     end if
+
+     z_gwsubbas = z_gwsubbas - qout_gwsubbas(bas)*DT/( &
+                       ct_bas*basns_area(bas))*1000.   ! units (mm)
+
+     qout_gwsubbas(bas) = qout_gwsubbas(bas) + qout_spill + qin_gwsubbas_surf  ! units (cms)
+
+     z_gwsubbas_tmp(bas) = z_gwsubbas
+   END DO
+   end subroutine gwd_bucket_k
+
+
+   subroutine gwd_qinflow_k(ixrt, jxrt, numbasns, gw_strm_msk_lind, qout_gwsubbas, gwbas_pix_ct, dist, DT, &
+        qinflowbase)
+   implicit none
+   integer, intent(in) :: ixrt, jxrt, numbasns
+   integer, intent(in) :: gw_strm_msk_lind(ixrt,jxrt)
+   real, intent(in) :: qout_gwsubbas(numbasns), gwbas_pix_ct(numbasns), dist(ixrt,jxrt,9), DT
+   real, intent(out) :: qinflowbase(ixrt,jxrt)
+   integer :: i, j
+
+   !$acc parallel loop gang vector collapse(2) default(present) async(1)
+   do j=1,jxrt
+     do i=1,ixrt
+       qinflowbase(i,j) = 0.
+       if (gw_strm_msk_lind(i,j).gt.0) then
+         qinflowbase(i,j) = qout_gwsubbas(gw_strm_msk_lind(i,j))*1000.*DT/ &
+            gwbas_pix_ct(gw_strm_msk_lind(i,j))/dist(i,j,9)     ! units (mm)
+       end if
+     end do
+   end do
+   end subroutine gwd_qinflow_k
+
+
+   subroutine gwd_zero2_k(ixrt, jxrt, a)
+   implicit none
+   integer, intent(in) :: ixrt, jxrt
+   real, intent(out) :: a(ixrt,jxrt)
+   integer :: i, j
+   !$acc parallel loop gang vector collapse(2) default(present) async(1)
+   do j=1,jxrt
+     do i=1,ixrt
+       a(i,j) = 0.
+     end do
+   end do
+   end subroutine gwd_zero2_k
+#endif
 
 
 
