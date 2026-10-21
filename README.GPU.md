@@ -10,6 +10,41 @@ Besides the dynamical core and the main physics, the WRF application systems are
 (phase 49, separate `WRF_HYDRO` build), together with MYJ, MYNN and HAILCAST (phase 44). These are on branch
 `phase50_integration` (one commit per phase), not yet in the production binary; their sections follow phase 44 below.
 
+## Schematics of the port
+
+Schematics from the GMD manuscript in preparation (images in `project_docs/assets/schematics/`); the run
+layout on Derecho is in [README.md](README.md#run-layout).
+
+**WRF solver structure.** (a) Driver, mediation and model layers, one patch per MPI rank (one GPU), and the
+(i, k, j) array layout. (b) One `solve_em` time step: Runge–Kutta loop, acoustic substeps and halo exchanges.
+
+<p align="center"><img src="project_docs/assets/schematics/wrf_timestep.png" alt="WRF software layers, domain decomposition and the solve_em time step" width="860"></p>
+
+**Loop structures.** The six loop structures in WRF and the GPU thread layout used for each.
+
+<p align="center"><img src="project_docs/assets/schematics/loop_structures.png" alt="Six WRF loop structures and their GPU versions" width="860"></p>
+
+**Memory model and halo exchange.** (a) Page migration under CUDA managed memory. (b) Porting cycle guided by page
+faults. (c) Halo-exchange path between GPUs, current and earlier.
+
+<p align="center"><img src="project_docs/assets/schematics/memory_model.png" alt="Managed-memory page migration, fault-guided porting cycle and halo-exchange path" width="860"></p>
+
+**RRTMG radiation.** Per-column upstream call, column-first pools and the per-chunk GPU pipeline.
+
+<p align="center"><img src="project_docs/assets/schematics/rrtmg_pipeline.png" alt="RRTMG radiation restructured into a per-chunk GPU pipeline" width="860"></p>
+
+**Noah-MP.** GPU/host dispatcher and the array-of-structures to structure-of-arrays layout.
+
+<p align="center"><img src="project_docs/assets/schematics/noahmp_layout.png" alt="Noah-MP dispatcher and AoS to SoA layout" width="860"></p>
+
+**Asynchronous execution.** Synchronous vs asynchronous kernel launches and the one-stream fix.
+
+<p align="center"><img src="project_docs/assets/schematics/async_execution.png" alt="Synchronous and asynchronous kernel execution and the one-stream fix" width="860"></p>
+
+**Verification.** The acceptance gates and an FMA operand-order example.
+
+<p align="center"><img src="project_docs/assets/schematics/verification_gates.png" alt="Acceptance gates and FMA operand-order example" width="860"></p>
+
 ## Performance of the production binary
 
 Production `6432b880` (installed 2026-10-10, build 7788821) = `d2f854ed` + phase 34 Noah-MP host-replay fix (carrier stage 13; output and speed unchanged; a host column replay no longer aborts the run; record `diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md`). `d2f854ed` (build 7779220) = `6f31f38a` + phase 32 64-bit quilt output on the compute ranks (output and speed unchanged; a 12.4 GB WUS 9 km restart no longer crashes; record `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`). `6f31f38a` (build 7775699) = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU (5 km coastal with the lake on 0.0866 -> 0.0657 s/step, -24.1%; lake-off output and speed unchanged) + phase 31 Noah-MP tiles with sea-ice columns on the GPU (WUS 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310; output without sea ice unchanged); record `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`. `0493240f` (build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =

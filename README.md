@@ -14,7 +14,7 @@
   <a href="#performance-gpu-vs-cpu"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="#how-the-port-works"><b>How it works</b></a> ·
+  <a href="#run-layout"><b>Run layout</b></a> ·
   <a href="#what-is-ported"><b>What is ported</b></a> ·
   <a href="#the-patches-directory"><b>Patches</b></a> ·
   <a href="README.GPU.md"><b>Development record</b></a>
@@ -159,46 +159,15 @@ Measured (EC-Earth3 2030 CONUS, 1130 × 800 × 51 at 6 km, 8 A100, 113,000 colum
 GPU, peak use 30.8 GiB (31,529 MiB) per GPU; step 0.356 s with FDDA vs 0.336 s without (6 h, mean; median +7.0%). The CPU reference
 on 512 cores pays +17% for the same nudging. Record: `diagnostics/phase33_fdda_port_20261010/README.md`.
 
-#### How the port works  ####
+#### Run layout  ####
 
-Schematics from the GMD manuscript in preparation (images in `project_docs/assets/schematics/`).
-
-**Run layout on Derecho.** One MPI rank per GPU on cores 0–3, one quilt (output) rank per node on core 4. Rank 0
-reads the input and scatters it with MPI, and the quilt ranks write history with PnetCDF. Halos go GPU to GPU over
-NVLink and Slingshot, and the model state moves between host and GPU only by managed-memory page migration. The
-legend gives transfer rates measured on Derecho.
+One MPI rank per GPU on cores 0–3, one quilt (output) rank per node on core 4. Rank 0 reads the input and scatters
+it with MPI, and the quilt ranks write history with PnetCDF. Halos go GPU to GPU over NVLink and Slingshot, and the
+model state moves between host and GPU only by managed-memory page migration. The legend gives transfer rates
+measured on Derecho. The other schematics of the port (solver, loops, memory, RRTMG, Noah-MP, asynchrony,
+verification) are in [README.GPU.md](README.GPU.md#schematics-of-the-port).
 
 <p align="center"><img src="project_docs/assets/schematics/system_topology.png" alt="System topology: disk, host memory, CPU cores, GPUs and kernel execution on two Derecho GPU nodes" width="860"></p>
-
-**WRF solver structure.** (a) Driver, mediation and model layers, one patch per MPI rank (one GPU), and the
-(i, k, j) array layout. (b) One `solve_em` time step: Runge–Kutta loop, acoustic substeps and halo exchanges.
-
-<p align="center"><img src="project_docs/assets/schematics/wrf_timestep.png" alt="WRF software layers, domain decomposition and the solve_em time step" width="860"></p>
-
-**Loop structures.** The six loop structures in WRF and the GPU thread layout used for each.
-
-<p align="center"><img src="project_docs/assets/schematics/loop_structures.png" alt="Six WRF loop structures and their GPU versions" width="860"></p>
-
-**Memory model and halo exchange.** (a) Page migration under CUDA managed memory. (b) Porting cycle guided by page
-faults. (c) Halo-exchange path between GPUs, current and earlier.
-
-<p align="center"><img src="project_docs/assets/schematics/memory_model.png" alt="Managed-memory page migration, fault-guided porting cycle and halo-exchange path" width="860"></p>
-
-**RRTMG radiation.** Per-column upstream call, column-first pools and the per-chunk GPU pipeline.
-
-<p align="center"><img src="project_docs/assets/schematics/rrtmg_pipeline.png" alt="RRTMG radiation restructured into a per-chunk GPU pipeline" width="860"></p>
-
-**Noah-MP.** GPU/host dispatcher and the array-of-structures to structure-of-arrays layout.
-
-<p align="center"><img src="project_docs/assets/schematics/noahmp_layout.png" alt="Noah-MP dispatcher and AoS to SoA layout" width="860"></p>
-
-**Asynchronous execution.** Synchronous vs asynchronous kernel launches and the one-stream fix.
-
-<p align="center"><img src="project_docs/assets/schematics/async_execution.png" alt="Synchronous and asynchronous kernel execution and the one-stream fix" width="860"></p>
-
-**Verification.** The acceptance gates and an FMA operand-order example.
-
-<p align="center"><img src="project_docs/assets/schematics/verification_gates.png" alt="Acceptance gates and FMA operand-order example" width="860"></p>
 
 #### What is ported  ####
 
