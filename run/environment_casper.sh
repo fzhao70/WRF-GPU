@@ -14,6 +14,7 @@ module purge
 module load ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1
 WRF_MPI=openmpi
 export WRF_MPI
+export WRF_MPI_LDFLAGS=        # MPI link flags for ./configure (LDFLAGS_LOCAL); Open MPI needs none
 export WRF_GPU_ARCH=${WRF_GPU_ARCH:-v100}
 case $WRF_GPU_ARCH in
     v100|a100|l40|h100) ;;

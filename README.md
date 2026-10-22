@@ -97,9 +97,7 @@ Every variable except `TH2` is bit identical to the previous binaries; `TH2` (di
 ```bash
 # build (A100 on Derecho shown; on Casper: export WRF_GPU_ARCH=v100; source run/environment_casper.sh)
 export WRF_GPU_ARCH=a100; source run/environment_derecho.sh
-./configure                                   # 86 (NVHPC OpenACC GPU, dmpar), nesting 1
-# Cray MPICH only: link the GPU transport layer
-sed -i "s#^LDFLAGS_LOCAL .*#LDFLAGS_LOCAL = -L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL#" configure.wrf
+./configure                                   # 86 (NVHPC OpenACC GPU, dmpar), nesting 1; GPU target + MPI link flags from the environment
 ./compile -j 1 em_real > compile.log 2>&1     # then the checks in README_Build_Run.md
 
 # run (in the run directory; 2 Derecho nodes x 4 A100 shown)

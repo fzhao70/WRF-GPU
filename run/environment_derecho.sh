@@ -39,6 +39,9 @@ case $WRF_MPI in
     *) echo "environment.sh: WRF_MPI must be cray-mpich, openmpi or auto (got '$WRF_MPI')" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 export WRF_MPI
+# MPI link flags that ./configure writes into configure.wrf (LDFLAGS_LOCAL): Cray MPICH needs its GPU transport
+# layer linked into wrf.exe for GPU-aware MPI; Open MPI needs nothing.
+export WRF_MPI_LDFLAGS=${WRF_MPI_GTL:+"-L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL"}
 # ./configure reads $PNETCDF (configure:322) and $PNETCDF_QUILT (configure:498); the latter
 # compiles write_outbuf_pnc in frame/module_quilt_outbuf_ops.F, which is what keeps quilting
 # usable.  parallel-netcdf/1.14.1 is the build against the MPI loaded above.
