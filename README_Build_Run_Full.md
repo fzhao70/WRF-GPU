@@ -202,6 +202,28 @@ ls -l main/wrf.exe main/ideal.exe                                    # exes exis
 For any change to an OpenACC file, also recompile that one file by hand **without `-w`** and
 require zero `NVFORTRAN-W` (the command line is in `phase0/SESSION_2026-08-05_HANDOFF.md` §5).
 
+### 3b. WRF-Hydro build (separate `wrf_hydro.exe`)
+
+The coupled WRF/WRF-Hydro executable is a second build of the same source; the GPU port of the hydro routing and of
+the Noah-MP / Noah LSM hydro exchange (phase 49) is compiled only into it.
+
+```bash
+source run/environment_derecho.sh
+export WRF_HYDRO=1                  # after the environment file, which sets WRF_HYDRO=0
+./configure                         # option 86; ENVCOMPDEFS gets -DWRF_HYDRO (Cray MPICH: LDFLAGS_LOCAL edit as in §2)
+cp hydro/arc/macros.mpp.linux.nvhpc_openacc hydro/macros   # replaces the CPU macros configure wrote
+cp hydro/arc/Makefile.mpp hydro/Makefile.comm
+./compile -j 1 em_real > compile.log 2>&1
+grep -E 'mpif90.*-DWRF_HYDRO.*-acc=gpu' compile.log | head -1   # hydro library compiled with the GPU flags
+nm main/wrf.exe | grep -ci wrf_drv_hydro                        # non-zero
+```
+
+`hydro/arc/macros.mpp.linux.nvhpc_openacc` carries the A100 flags (`-tp=zen3`, `cc80`) and Derecho's NetCDF paths;
+edit them for another GPU. It drops upstream's `.IGNORE:`, so a hydro compile error stops the build. Production:
+`real_case_multires_derecho_build/bin_hydro/wrf_hydro.exe`, built by
+`diagnostics/phase50_integration_20261021/infra/build_hydro.pbs` from the frozen `configure.wrf` with `-DWRF_HYDRO`.
+At run time, `HYDRO_GPU_FORCE_HOST=1` runs the original host routing code; `rt_option = 2` always runs on the host.
+
 ## 4. Running — the two things that silently void a run
 
 ### 4a. `LD_LIBRARY_PATH` needs lib64 too

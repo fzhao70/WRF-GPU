@@ -319,3 +319,18 @@ Step 1 and the non-resident path keep the host loop. Part of phase 38 track V3 (
 installed combination C1. Gates: wrfout byte identical to 54f923a7 (TH2 aside, which another C1 file changes) on the 5 km
 set, WUS 45 km (sea-ice tile) and 9 km, 1 km ocean/coastal, CONUS 6 km, ocean 7-day 43/43, coastal 7-day 37/37. Record:
 `diagnostics/phase38_conus_followup_20261012/small/RESULTS.md`, `combined/RESULTS.md`.
+
+## 15 - WRF-Hydro exchange on the device (phase 49)
+
+`15_wrf_hydro_exchange_on_gpu.patch`. Applies on top of 14 with `--fuzz=0 -p0`; 4 files in `drivers/wrf/`
+(`NoahmpGpuDriverMod.F90`, `NoahmpWRFmainMod.F90`, `GpuWaterVarInTransferMod.F90`, `GpuWaterVarOutTransferMod.F90`).
+In a `WRF_HYDRO` build `NoahmpGpuCapable` refused the GPU path (`control: wrf_hydro`), so every Noah-MP call ran on the
+host. All changes are under `#ifdef WRF_HYDRO`: the two refusals are compiled out; the GPU column transfers read
+`ZWATBLE2D`/`sfcheadrt` and write `infxsrt`/`soldrain`/`qtiledrain` with the statements and order of the host
+`WaterVarInTransferMod.F90`/`WaterVarOutTransferMod.F90`; the host loop that copies the five hydro arrays into
+`NoahmpIO` is a device loop when the IO is resident; the five arrays join the residency set (enter/exit data, host and
+device updates). A build without `WRF_HYDRO` compiles the same code as stage 14: production `f01e2f83` (stage 15
+applied) is byte identical to the phase 44 build on the 5 km set and the ocean/coastal 7-day runs. Under `WRF_HYDRO`,
+Noah-MP on the GPU differs from the host path by the device libm (gated GPU-vs-GPU, as for stages 01-14); repeat runs
+are byte identical; synthetic coastal 5 km case, 4 A100: 0.5026 -> 0.2216 s/step from this stage alone (hydro routing
+on the host in both). Record: `diagnostics/phase49_wrfhydro_20261020/tracks/PORT/{RESULT.md,notes/HYDNMP.md}`.
