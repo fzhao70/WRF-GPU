@@ -46,8 +46,10 @@ sed -i -e "s/^ run_hours .*/ run_hours                           = 0,/" \
 sed -i "s/^ nio_tasks_per_group = .*/ nio_tasks_per_group = 0,/" namelist.input
 
 rm -f rsl.* wrfinput_d01 wrfout_d01_*
+# ideal.exe on ONE rank: em_les draws its random theta perturbation per patch (dyn_em/module_initialize_ideal.F), so
+# wrfinput_d01 from N ranks differs from the 1-rank one and runs on different GPU counts could not be compared.
 t0=$(date +%s)
-wrf_mpiexec $NGPU 1 $BIND ./ideal.exe
+wrf_mpiexec 1 1 $BIND ./ideal.exe
 echo "ideal.exe rc=$? wall=$(( $(date +%s) - t0 )) s"
 tail -1 rsl.out.0000
 mkdir -p ideal_rsl && mv rsl.* ideal_rsl/

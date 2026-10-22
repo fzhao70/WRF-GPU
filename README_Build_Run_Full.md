@@ -108,9 +108,13 @@ selects `-gpu=cuda13.2,cc121` and `-tp=gb10`. Both build on a GB10 compute node 
 the stanza's `#ARCH` line lists `aarch64`, where it is configure option 23 (dmpar). SquareTop has no `/bin/csh`: the
 environment file puts a tcsh (`/project/uwyo-0008/software/tcsh-6.24.16/bin`, with a `csh` link) on `PATH`, and
 `compile`/`clean` are run as `csh ./compile ...`. The GB10 nodes have one GPU each, so N GPUs are N nodes; the only
-GH200 is the login node, so GH200 runs are started there without Slurm. Tested 2026-10-21: em_les (test/em_les, 40x40x40,
-10 min) on 1 GH200 completes (8.4 ms/step), also with one PnetCDF quilt server sharing the GPU; no CPU reference.
-The GB10 target builds; it has not been run yet.
+GH200 is the login node, so GH200 runs are started there without Slurm. Tested 2026-10-21 with
+`jobs/squaretop/run_em_les.sh` (test/em_les, 40x40x40, 10 min, no CPU reference), all SUCCESS with no NaN:
+1 GH200 (8.4 ms/step); 1 GH200 + one PnetCDF quilt server, wrfout bit identical to the unquilted run; 1 GB10
+(9.4 ms/step); 2 GB10 on 2 nodes (11.8 ms/step). From the same `wrfinput_d01`, GB10 vs GH200 and 1 vs 2 GPUs (1x2) differ
+by at most about 2e-3 in U/W/T after 10 min; the 1-vs-2 difference is the same size on one GH200 with 2 ranks.
+`ideal.exe` must run on one rank for such comparisons: em_les draws its random initial theta perturbation per patch,
+so a 2-rank `wrfinput_d01` differs from the 1-rank one and the turbulent runs then differ at O(1).
 
 **Managed memory is load-bearing.** The build uses `-gpu=mem:managed`; all WRF state lives in
 managed allocations and host↔device movement is by page fault. Unported (host) physics simply

@@ -11,7 +11,7 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 | Casper (NCAR) | V100 32 GB | `run/environment_casper.sh`, `WRF_GPU_ARCH=v100` | `run/gpu_bind_v100_casper.sh` | development machine of the port |
 | Casper (NCAR) | A100, L40, H100 | `run/environment_casper.sh`, `WRF_GPU_ARCH=a100\|l40\|h100` | `run/gpu_bind_{a100,l40,h100}_casper.sh` | L40 and H100 not run on Casper |
 | MedicineBow (UWyo ARCC) | H100 80 GB | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_casper.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)) |
-| SquareTop (UWyo ARCC, aarch64) | GB10 (DGX Spark, 1 per node) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gb10` | `run/gpu_bind_gb10_squaretop.sh` | builds (`jobs/squaretop/build_em_les.slurm`); not yet run |
+| SquareTop (UWyo ARCC, aarch64) | GB10 (DGX Spark, 1 per node) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gb10` | `run/gpu_bind_gb10_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GB10 (9.4 ms/step) and 2 GB10 on 2 nodes (11.8 ms/step): SUCCESS (`jobs/squaretop/run_em_les.sh`) |
 | SquareTop (UWyo ARCC, aarch64) | GH200 480GB (login node `sqt-log1`) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gh200` | `run/gpu_bind_gh200_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GH200: SUCCESS, 8.4 ms/step; also with 1 quilt server (`jobs/squaretop/run_em_les.sh`) |
 | MedicineBow (UWyo ARCC) | A30 24 GB | not in this repository | not in this repository | run: 16 A30 on 2 nodes (job 24640076, built at `11922f33`) |
 
