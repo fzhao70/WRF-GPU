@@ -15,17 +15,16 @@ bash patches/apply_patches.sh
 | `ysu/` | YSU PBL column routine | `phys/physics_mmm/bl_ysu.F90` |
 | `noahmp/` | Noah-MP LSM (incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange) | `phys/noahmp/` (5 changed, 161 new files) |
 
-`SHA256SUMS.txt` holds the hash of every patched file; `apply_patches.sh` checks it.
+`external/` holds the full GPU version of every patched file (`external/physics_mmm/…`, `external/noahmp/…`, same paths
+as in the submodules) for reading and searching; the build uses the patches. `SHA256SUMS.txt` holds the hash of every
+patched file. `apply_patches.sh` checks the applied sources against both, so a stale copy in `external/` stops it.
 
-To change a submodule file: apply the patches, edit the file, then regenerate that scheme's patch and the hashes,
-for example for YSU:
+To change a submodule file: run `apply_patches.sh`, edit the file in `phys/physics_mmm/` or `phys/noahmp/` (not in
+`external/`), then regenerate the patches, the hashes and `external/` together:
 
 ```bash
-git -C phys/physics_mmm diff --full-index -- bl_ysu.F90 > patches/ysu/bl_ysu.patch
-# Noah-MP (new files included):
-#   git -C phys/noahmp add -A -N . && git -C phys/noahmp diff --full-index --binary > patches/noahmp/noahmp.patch && git -C phys/noahmp reset -q
-{ git -C phys/physics_mmm status --porcelain | awk '{print "phys/physics_mmm/"$2}'
-  git -C phys/noahmp status --porcelain -uall | awk '{print "phys/noahmp/"$2}'; } | sort | xargs sha256sum > patches/SHA256SUMS.txt
+bash patches/update_patches.sh
+git diff --stat patches/
 ```
 
 The earlier step-by-step patch chain these files were built from is kept in `diagnostics/patch_history/`.

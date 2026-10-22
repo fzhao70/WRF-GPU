@@ -190,7 +190,7 @@ compiles the upstream CPU versions of WSM6, YSU, the revised MM5 surface layer, 
 outside the two submodules is committed directly.
 
 ```bash
-bash patches/apply_patches.sh      # applies all six patches and checks 171 file hashes; ends with "OK: 171 patched files"
+bash patches/apply_patches.sh      # applies all six patches, checks 171 files; ends with "OK: 171 patched files ..."
 ```
 
 | folder | scheme | submodule file(s) |
@@ -200,9 +200,13 @@ bash patches/apply_patches.sh      # applies all six patches and checks 171 file
 | `patches/ntiedtke/` | New Tiedtke cumulus | `cu_ntiedtke.F90` |
 | `patches/ysu/` | YSU PBL column routine | `bl_ysu.F90` |
 | `patches/noahmp/` | Noah-MP LSM, incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange | `phys/noahmp/` (5 changed, 161 new files) |
+| `patches/external/` | full GPU version of all 171 files above, for reading (not applied) | `physics_mmm/…`, `noahmp/…` |
 
-A patch that does not apply leaves its submodule unchanged; reset it with `git submodule update --init --force` and run
-the script again. How to change a submodule file and regenerate its patch: [patches/README.md](patches/README.md).
+`patches/external/` holds the full GPU version of every patched file (same paths as in the submodules) to read; the
+build uses the patches, and the script checks that both agree. A patch that does not apply leaves its submodule
+unchanged; reset it with `git submodule update --init --force` and run the script again. To change a submodule file,
+edit it in `phys/`, then `bash patches/update_patches.sh` regenerates the patches, hashes and `external/`
+([patches/README.md](patches/README.md)).
 Pinned commits and the earlier step-by-step patch chain: [README.GPU.md](README.GPU.md#submodule-patch-chain).
 
 ---
