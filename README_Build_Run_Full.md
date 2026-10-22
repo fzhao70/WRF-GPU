@@ -208,7 +208,7 @@ The coupled WRF/WRF-Hydro executable is a second build of the same source; the G
 the Noah-MP / Noah LSM hydro exchange (phase 49) is compiled only into it.
 
 ```bash
-source run/environment_derecho.sh
+export WRF_GPU_ARCH=a100; source run/environment_derecho.sh
 export WRF_HYDRO=1                  # after the environment file, which sets WRF_HYDRO=0
 ./configure                         # option 86; ENVCOMPDEFS gets -DWRF_HYDRO (Cray MPICH: LDFLAGS_LOCAL edit as in §2)
 cp hydro/arc/macros.mpp.linux.nvhpc_openacc hydro/macros   # replaces the CPU macros configure wrote

@@ -28,7 +28,7 @@ Which environment file sets it:
 
 | environment file | `WRF_GPU_ARCH` | allowed values |
 | --- | --- | --- |
-| `run/environment_derecho.sh` | always `a100` (Derecho GPU nodes are A100 only), no export needed | `a100` |
+| `run/environment_derecho.sh` | `a100` (Derecho GPU nodes are A100 only); the file also sets it, export it anyway | `a100` |
 | `run/environment_casper.sh` | from the caller, default `v100` | `v100`, `a100`, `l40`, `h100` |
 | `run/environment_medbow.sh` | from the caller, default `h100` | `h100`, `l40`, `a100` |
 
@@ -42,7 +42,7 @@ environment file has been sourced.
 #    (commands: README.md, "The patches/ directory")
 
 # 2. environment (pick one)
-source run/environment_derecho.sh                                # Derecho A100, Cray MPICH (sets WRF_GPU_ARCH=a100)
+export WRF_GPU_ARCH=a100; source run/environment_derecho.sh      # Derecho A100, Cray MPICH
 export WRF_GPU_ARCH=v100; source run/environment_casper.sh       # Casper (v100 | a100 | l40 | h100)
 export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow H100
 
