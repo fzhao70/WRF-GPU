@@ -14,6 +14,26 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 | MedicineBow (UWyo ARCC) | A30 24 GB | not in this repository | not in this repository | run: 16 A30 on 2 nodes (job 24640076, built at `11922f33`) |
 
 Each GPU type needs its own clean build: `WRF_GPU_ARCH` selects `-gpu=ccXX` and `-tp` in `arch/configure.defaults`.
+Supported values (all with CUDA 12.9 and `mem:managed`):
+
+| `WRF_GPU_ARCH` | GPU | device code | host `-tp` | run |
+| --- | --- | --- | --- | --- |
+| `a100` | A100 40/80 GB | `cc80` | `zen3` | Derecho (production) |
+| `v100` | V100 32 GB | `cc70` | `skylake` | Casper |
+| `l40` | L40 48 GB | `cc89` | `znver4` | not run |
+| `h100` | H100 80 GB | `cc90` | `$GPU_TP_H100` (default `x86-64-v3`; `environment_medbow.sh` sets `znver4`) + per-file register caps | MedicineBow |
+| `portable` | V100 and A100 | `cc70` + `cc80` | `px` | functional tests only; never time it |
+
+Which environment file sets it:
+
+| environment file | `WRF_GPU_ARCH` | allowed values |
+| --- | --- | --- |
+| `run/environment_derecho.sh` | always `a100` (Derecho GPU nodes are A100 only), no export needed | `a100` |
+| `run/environment_casper.sh` | from the caller, default `v100` | `v100`, `a100`, `l40`, `h100` |
+| `run/environment_medbow.sh` | from the caller, default `h100` | `h100`, `l40`, `a100` |
+
+`make` reads `WRF_GPU_ARCH` at compile time (default `v100` when unset), so compile and recompile in a shell where the
+environment file has been sourced.
 
 ## Build
 
@@ -22,7 +42,7 @@ Each GPU type needs its own clean build: `WRF_GPU_ARCH` selects `-gpu=ccXX` and 
 #    (commands: README.md, "The patches/ directory")
 
 # 2. environment (pick one)
-source run/environment_derecho.sh                                # Derecho A100, Cray MPICH
+source run/environment_derecho.sh                                # Derecho A100, Cray MPICH (sets WRF_GPU_ARCH=a100)
 export WRF_GPU_ARCH=v100; source run/environment_casper.sh       # Casper (v100 | a100 | l40 | h100)
 export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow H100
 
