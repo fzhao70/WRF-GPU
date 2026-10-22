@@ -10,10 +10,14 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 | Derecho (NCAR) | A100 40 GB | `run/environment_derecho.sh` | `run/gpu_bind_a100_derecho.sh` | production; all A100 numbers in [README.md](README.md#performance-gpu-vs-cpu) |
 | Casper (NCAR) | V100 32 GB | `run/environment_casper.sh`, `WRF_GPU_ARCH=v100` | `run/gpu_bind_v100_casper.sh` | development machine of the port |
 | Casper (NCAR) | A100, L40, H100 | `run/environment_casper.sh`, `WRF_GPU_ARCH=a100\|l40\|h100` | `run/gpu_bind_{a100,l40,h100}_casper.sh` | L40 and H100 not run on Casper |
-| MedicineBow (UWyo ARCC) | H100 80 GB | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_casper.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)) |
+| MedicineBow (UWyo ARCC) | H100 80 GB (`mb-h100`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_medbow.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)) |
+| MedicineBow (UWyo ARCC) | L40S 48 GB (`mb-l40s`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=l40` | `run/gpu_bind_l40_medbow.sh` | builds; em_les smoke test not yet run |
+| MedicineBow (UWyo ARCC) | A30 24 GB (`mb-a30`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a30` | `run/gpu_bind_a30_medbow.sh` | run: 16 A30 on 2 nodes ([README.md](README.md#performance-gpu-vs-cpu)) |
+| MedicineBow (UWyo ARCC) | RTX A6000 48 GB (`mb-a6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a6000` | `run/gpu_bind_a6000_medbow.sh` | builds; em_les smoke test not yet run |
+| MedicineBow (UWyo ARCC) | RTX PRO 6000 Blackwell 96 GB (`mb-r6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=r6000` | `run/gpu_bind_r6000_medbow.sh` | builds; em_les smoke test not yet run |
+| MedicineBow (UWyo ARCC) | T4 16 GB (`teton-gpu`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=t4` | `run/gpu_bind_t4_medbow.sh` | builds; em_les smoke test not yet run |
 | SquareTop (UWyo ARCC, aarch64) | GB10 (DGX Spark, 1 per node) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gb10` | `run/gpu_bind_gb10_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GB10 (9.4 ms/step) and 2 GB10 on 2 nodes (11.8 ms/step): SUCCESS (`jobs/squaretop/run_em_les.sh`) |
 | SquareTop (UWyo ARCC, aarch64) | GH200 480GB (login node `sqt-log1`) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gh200` | `run/gpu_bind_gh200_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GH200: SUCCESS, 8.4 ms/step; also with 1 quilt server (`jobs/squaretop/run_em_les.sh`) |
-| MedicineBow (UWyo ARCC) | A30 24 GB | not in this repository | not in this repository | run: 16 A30 on 2 nodes (job 24640076, built at `11922f33`) |
 
 Each GPU type needs its own clean build: `WRF_GPU_ARCH` selects `-gpu=ccXX` and `-tp` in `arch/configure.defaults`.
 Supported values (all with `mem:managed`; CUDA 12.9 on x86-64, 13.2 on aarch64):
@@ -21,8 +25,12 @@ Supported values (all with `mem:managed`; CUDA 12.9 on x86-64, 13.2 on aarch64):
 | `WRF_GPU_ARCH` | GPU | device code | host `-tp` | run |
 | --- | --- | --- | --- | --- |
 | `a100` | A100 40/80 GB | `cc80` | `zen3` | Derecho (production) |
+| `a30` | A30 24 GB | `cc80` | `x86-64-v3` (`environment_medbow.sh` sets `znver4`) | MedicineBow |
 | `v100` | V100 32 GB | `cc70` | `skylake` | Casper |
-| `l40` | L40 48 GB | `cc89` | `znver4` | not run |
+| `l40` | L40 / L40S 48 GB | `cc89` | `znver4` | MedicineBow (L40S) |
+| `a6000` | RTX A6000 48 GB | `cc86` | `x86-64-v3` (`environment_medbow.sh` sets `znver4`) | MedicineBow |
+| `r6000` | RTX PRO 6000 Blackwell Server 96 GB | `cc120` | `x86-64-v3` (`environment_medbow.sh` sets `znver4`) | MedicineBow |
+| `t4` | T4 16 GB | `cc75` | `x86-64-v3` (Intel hosts) | MedicineBow `teton-gpu` |
 | `h100` | H100 80 GB | `cc90` | `x86-64-v3` (`environment_medbow.sh` sets `WRF_GPU_TP=znver4`) + per-file register caps | MedicineBow |
 | `gh200` | GH200 (H100 96 GB) | `cc90`, CUDA 13.2 + h100 register caps | `grace` | SquareTop login node |
 | `gb10` | GB10 (128 GB shared with the CPU) | `cc121`, CUDA 13.2 | `gb10` | SquareTop compute nodes |
@@ -34,7 +42,7 @@ Which environment file sets it:
 | --- | --- | --- |
 | `run/environment_derecho.sh` | `a100` (Derecho GPU nodes are A100 only); the file also sets it, export it anyway | `a100` |
 | `run/environment_casper.sh` | from the caller, default `v100` | `v100`, `a100`, `l40`, `h100` |
-| `run/environment_medbow.sh` | from the caller, default `h100` | `h100`, `l40`, `a100` |
+| `run/environment_medbow.sh` | from the caller, default `h100` | `h100`, `l40`, `a30`, `a6000`, `r6000`, `t4` |
 | `run/environment_squaretop.sh` | from the caller, default `gb10` | `gb10`, `gh200` |
 
 `./configure` writes `WRF_GPU_ARCH`, the optional host override `WRF_GPU_TP` and the MPI link flags `WRF_MPI_LDFLAGS`
@@ -52,7 +60,7 @@ bash patches/apply_patches.sh                   # must end with "OK: 171 patched
 # 2. environment (pick one)
 export WRF_GPU_ARCH=a100; source run/environment_derecho.sh      # Derecho A100, Cray MPICH
 export WRF_GPU_ARCH=v100; source run/environment_casper.sh       # Casper (v100 | a100 | l40 | h100)
-export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow H100
+export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow (h100 | l40 | a30 | a6000 | r6000 | t4)
 export WRF_GPU_ARCH=gb10; source run/environment_squaretop.sh    # SquareTop GB10 | gh200 (aarch64)
 
 # 3. configure: option 86 (NVHPC OpenACC GPU, dmpar; option 23 on aarch64), nesting 1
@@ -68,7 +76,7 @@ ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o main/wrf.exe
 ```
 
 Batch build scripts: `real_case_multires_derecho_build/build_a100.pbs` (Derecho, PBS) and
-`jobs/medbow/build_em_les_h100.slurm` (MedicineBow, Slurm), `jobs/squaretop/build_em_les.slurm` (SquareTop, Slurm, both targets).
+`jobs/medbow/build_em_les.slurm` (MedicineBow, Slurm, any `WRF_GPU_ARCH`; build on a CPU node), `jobs/squaretop/build_em_les.slurm` (SquareTop, Slurm, both targets).
 
 WRF-Hydro (coupled, separate executable; A100 flags only): after step 2 and before step 3
 
@@ -98,7 +106,7 @@ wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE run/gpu_bind_<arch>_<machine>.sh ./w
 | --- | --- | --- |
 | Derecho | PBS, queue `gpu`, `select=<nodes>:ncpus=64:mpiprocs=5:ngpus=4` | [README_Build_Run_Full.md §4c](README_Build_Run_Full.md#4c-pbs-templates) |
 | Casper | PBS, queue `casper`, `gpu_type=v100_8way` (etc.) | [README_Build_Run_Full.md §4c](README_Build_Run_Full.md#4c-pbs-templates) |
-| MedicineBow | Slurm, partition `mb-h100`, `--gres=gpu:h100:4` | `jobs/medbow/run_em_les_1000_h100.slurm` |
+| MedicineBow | Slurm: `mb-h100 --gres=gpu:h100:N`, `mb-l40s --gres=gpu:l40s:N`, `mb-a30 --gres=gpu:a30:N`, `mb-a6000 --gres=gpu:a6000:N`, `mb-r6000 --gres=gpu:r6000:N`, `teton-gpu --gres=gpu:t4:N` | smoke test for any of them: `jobs/medbow/run_em_les.slurm`; 4 H100 at 1 km: `jobs/medbow/run_em_les_1000_h100.slurm` |
 | SquareTop GB10 | Slurm, partition `squaretop`, `--nodes=N --ntasks-per-node=1 --gres=gpu:gb10:1` (one GPU per node) | `jobs/squaretop/run_em_les.sh` |
 | SquareTop GH200 | none: the GH200 is the login node, `bash` directly | `WRF_GPU_ARCH=gh200 bash jobs/squaretop/run_em_les.sh <run dir>` |
 

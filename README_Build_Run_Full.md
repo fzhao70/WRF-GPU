@@ -91,6 +91,14 @@ flags. WRF has been built and run for H100 on MedicineBow (`run/environment_medb
 times in README.md); there is no CPU reference for those runs. On an 80 GB card re-measure
 `NVCOMPILER_ACC_POOL_THRESHOLD` (4e): it is a share of device memory.
 
+**All MedicineBow GPUs.** `run/environment_medbow.sh` takes `WRF_GPU_ARCH` = `h100` (`mb-h100`), `l40` (L40S, `mb-l40s`),
+`a30` (`mb-a30`), `a6000` (RTX A6000, `mb-a6000`), `r6000` (RTX PRO 6000 Blackwell Server Edition, cc120, `mb-r6000`) or
+`t4` (`teton-gpu`), all CUDA 12.9 with nvhpc-sdk 25.7 and HPC-X Open MPI 4.1.7. It sets `WRF_GPU_TP=znver4` for the AMD
+EPYC hosts (Zen 4; Zen 5 on `mb-r6000`); the T4 nodes are Intel and keep the `x86-64-v3` default, as must an A30 build
+for the Intel `beartooth-gpu` nodes (`export WRF_GPU_TP=x86-64-v3` before sourcing). Each GPU has its own binder,
+`run/gpu_bind_<arch>_medbow.sh`. Build any of them on a CPU node with `jobs/medbow/build_em_les.slurm` and smoke-test with
+`jobs/medbow/run_em_les.slurm` (test/em_les, 40x40x40, 10 min; usage in the script header).
+
 For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
 This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU
 and AMD Zen 4 host CPU. OpenACC and single precision remain enabled. NVHPC can
@@ -141,8 +149,8 @@ between machines comes from three environment variables, set by `run/environment
 
 | variable | meaning | Derecho | Casper | MedicineBow | SquareTop |
 | --- | --- | --- | --- | --- | --- |
-| `WRF_GPU_ARCH` | GPU target: `a100`, `v100`, `l40`, `h100`, `gh200`, `gb10` or `portable` (device code `-gpu=...,ccXX` and the default host `-tp`) | `a100` | from the caller, default `v100` | from the caller, default `h100` | from the caller, default `gb10` |
-| `WRF_GPU_TP` | optional host CPU override, `-tp=<value>` (`nvfortran -help -tp` lists them); empty = the default of `WRF_GPU_ARCH` | empty (`zen3`) | empty | `znver4` for `h100` | empty (`gb10` / `grace`) |
+| `WRF_GPU_ARCH` | GPU target: `a100`, `a30`, `v100`, `l40`, `a6000`, `r6000`, `t4`, `h100`, `gh200`, `gb10` or `portable` (device code `-gpu=...,ccXX` and the default host `-tp`) | `a100` | from the caller, default `v100` | from the caller, default `h100` | from the caller, default `gb10` |
+| `WRF_GPU_TP` | optional host CPU override, `-tp=<value>` (`nvfortran -help -tp` lists them); empty = the default of `WRF_GPU_ARCH` | empty (`zen3`) | empty | `znver4` (all but `t4`) | empty (`gb10` / `grace`) |
 | `WRF_MPI_LDFLAGS` | extra MPI link flags, written to `LDFLAGS_LOCAL` | `-L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL` (Cray MPICH) | empty (Open MPI) | empty (HPC-X Open MPI) | empty (HPC-X Open MPI 5) |
 
 How it works:
@@ -151,7 +159,7 @@ How it works:
    `CONFIGURE_WRF_GPU_TP` and `CONFIGURE_WRF_MPI_LDFLAGS`, and one `ifeq` block per target that sets `GPU_TP`,
    `GPU_TARGET` and, for `h100` and `gh200`, the per-file register caps (`REGCAP_*`).
 2. `arch/Config.pl` replaces the placeholders with the values of the shell that runs `./configure`. It stops,
-   and removes any older `configure.wrf`, when `WRF_GPU_ARCH` is unset or not one of the seven targets, or when
+   and removes any older `configure.wrf`, when `WRF_GPU_ARCH` is unset or not one of the eleven targets, or when
    `WRF_MPI=cray-mpich` and `WRF_MPI_LDFLAGS` lacks `-lmpi_gtl_cuda`.
 3. `configure.wrf` then holds, for example on Derecho,
 
@@ -196,7 +204,7 @@ If the netcdf check fails on a future WRF version bump, the reference is
 ### 2a. Setting up a new machine
 
 A new machine needs an environment file and a GPU binder; `arch/` changes only for a GPU that is not one of the
-seven targets.
+eleven targets.
 
 1. Copy the closest environment file (`run/environment_derecho.sh` for Cray MPICH, `run/environment_casper.sh`
    or `run/environment_medbow.sh` for Open MPI; `run/environment_squaretop.sh` for aarch64) to `run/environment_<machine>.sh` and set in it:
@@ -212,7 +220,7 @@ seven targets.
      `WRFIO_NCD_LARGE_FILE_SUPPORT=1`, `WRF_HYDRO=0`, `NVCOMPILER_ACC_POOL_THRESHOLD=100`, the library paths on
      `LD_LIBRARY_PATH`, `ulimit -s unlimited`), and `wrf_mpiexec` for the machine's launcher.
 2. Copy a binder (`run/gpu_bind_a100_derecho.sh` for PBS + Cray MPICH, `run/gpu_bind_<arch>_casper.sh` for
-   Open MPI) to `run/gpu_bind_<arch>_<machine>.sh` and check that it maps each compute rank to its own GPU (4b).
+   PBS + Open MPI, `run/gpu_bind_<arch>_medbow.sh` for Slurm + Open MPI) to `run/gpu_bind_<arch>_<machine>.sh` and check that it maps each compute rank to its own GPU (4b).
 3. Build: `source run/environment_<machine>.sh`, `./configure` (option 86), check the three lines above, then 3.
 4. Re-measure `NVCOMPILER_ACC_POOL_THRESHOLD` (4e) on GPUs with more than 40 GB.
 
@@ -314,6 +322,8 @@ local rank is the quilt server on GPU 0) and refuses to start on a node whose GP
 | --- | --- | --- |
 | Derecho | `run/environment_derecho.sh` (same as `real_case_multires_derecho_build/environment.sh`) | `run/gpu_bind_a100_derecho.sh` |
 | Casper | `run/environment_casper.sh` (set `WRF_GPU_ARCH=v100\|a100\|l40\|h100` first; Open MPI 5.0.8) | `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` |
+| MedicineBow | `run/environment_medbow.sh` (set `WRF_GPU_ARCH=h100\|l40\|a30\|a6000\|r6000\|t4` first; HPC-X Open MPI 4.1.7) | `run/gpu_bind_{h100,l40,a30,a6000,r6000,t4}_medbow.sh` |
+| SquareTop | `run/environment_squaretop.sh` (set `WRF_GPU_ARCH=gb10\|gh200` first; HPC-X Open MPI 5) | `run/gpu_bind_gb10_squaretop.sh`, `run/gpu_bind_gh200_squaretop.sh` |
 
 ```bash
 source run/environment_<machine>.sh

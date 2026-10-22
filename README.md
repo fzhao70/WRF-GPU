@@ -94,7 +94,7 @@ Scripts in `run/`: source the environment file before configuring, compiling and
 | `run/environment_casper.sh` | Casper V100 / A100 / L40 / H100 (set `WRF_GPU_ARCH`), Open MPI |
 | `run/gpu_bind_a100_derecho.sh` | GPU binder for Derecho A100 |
 | `run/gpu_bind_{v100,a100,l40,h100}_casper.sh` | GPU binders for Casper, one per GPU type |
-| `run/environment_medbow.sh` | MedicineBow (UWyo ARCC) H100 (`WRF_GPU_ARCH=h100`), HPC-X Open MPI under Slurm; launch with `run/gpu_bind_h100_casper.sh`; Slurm jobs in `jobs/medbow/` |
+| `run/environment_medbow.sh` | MedicineBow (UWyo ARCC): H100, L40S, A30, RTX A6000, RTX PRO 6000 Blackwell, T4 (`WRF_GPU_ARCH=h100\|l40\|a30\|a6000\|r6000\|t4`), HPC-X Open MPI under Slurm; launch with `run/gpu_bind_<arch>_medbow.sh`; Slurm jobs in `jobs/medbow/` |
 | `run/environment_squaretop.sh` | SquareTop (UWyo ARCC, aarch64) GB10 compute nodes (`WRF_GPU_ARCH=gb10`) or the GH200 login node (`WRF_GPU_ARCH=gh200`), HPC-X Open MPI 5; launch with `run/gpu_bind_{gb10,gh200}_squaretop.sh`; scripts in `jobs/squaretop/` |
 
 What each script sets, how the binders place ranks and I/O servers, and where they were tested:
