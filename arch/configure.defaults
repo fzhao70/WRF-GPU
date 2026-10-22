@@ -2340,7 +2340,7 @@ CC_TOOLS        =      $(SCC)
 ###########################################################
 #ARCH    Linux x86_64, NVHPC compiler with nvc, OpenACC GPU (A100/V100/L40/H100) # serial smpar dmpar dm+sm
 #
-DESCRIPTION     =       NVHPC ($SFC/$SCC): OpenACC GPU (A100/V100/L40/H100 via WRF_GPU_ARCH, default v100)
+DESCRIPTION     =       NVHPC ($SFC/$SCC): OpenACC GPU (A100/V100/L40/H100, WRF_GPU_ARCH fixed at configure time)
 DMPARALLEL      =       # 1
 OMPCPP          =       # -D_OPENMP
 OMP             =       # -mp -Minfo=mp -Mrecursive
@@ -2363,17 +2363,22 @@ else
 endif
 ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $(NOAHMP_PROFILE_CPP)
 #---------------------------------------------------------------------------------------
-# GPU TARGET SWITCH.  Select with:  export WRF_GPU_ARCH=a100 | v100 | l40 | h100 | portable
+# GPU TARGET SWITCH.  ./configure writes the target into configure.wrf from the environment of the shell it
+# runs in (set by run/environment_<machine>.sh; arch/Config.pl stops if WRF_GPU_ARCH is unset or unknown):
+#   WRF_GPU_ARCH     a100 | v100 | l40 | h100 | portable   (device code and default host -tp below)
+#   WRF_GPU_TP       optional host -tp override (e.g. znver4); empty = the default of WRF_GPU_ARCH
+#   WRF_MPI_LDFLAGS  extra MPI link flags (Cray MPICH: its GPU transport layer); empty for Open MPI
+# The values are literal text in configure.wrf: make does not read them from the environment, so a
+# rebuild in any shell builds the same binary.  Change the target by re-running ./configure (and clean).
 #   a100     : Derecho GPU nodes and Casper casper37-44.  CPU=milan(zen3), GPU=A100 40/80GB cc80, CUDA 12.9
 #              (pinned, as in the production configure.wrf; nvhpc/25.9 would otherwise default to CUDA 13.0).
 #   v100     : Casper casper08/24/25/28/29/30/31/36.  CPU=skylake|cascadelake, GPU=V100 32GB cc70.
 #              MUST pin -gpu=cuda12.9: nvhpc/25.9 defaults to CUDA 13.0, which DROPPED Volta/cc70
 #              ("libnvvm : error: -arch=compute_70 is an unsupported option").
-#   l40      : Casper L40 nodes.  CPU=AMD Zen 4 (znver4), GPU=L40 48GB cc89, CUDA 12.9.
-#   h100     : x86-64 hosts with H100 (cc90), CUDA 12.9.  COMPILE SUPPORT ONLY, NOT RUN OR VALIDATED.
-#              -tp=x86-64-v3 (AVX2) runs on any current Intel or AMD host; set GPU_TP_H100 to the
-#              host's own value (e.g. sapphirerapids, znver4) for a tuned build.  Grace-Hopper (ARM)
-#              hosts need an aarch64 nvhpc and a different -tp; not covered.
+#   l40      : Casper L40 nodes.  CPU=AMD Zen 4 (znver4), GPU=L40 48GB cc89, CUDA 12.9.  Not run.
+#   h100     : x86-64 hosts with H100 (cc90), CUDA 12.9.  Run on MedicineBow (run/environment_medbow.sh sets
+#              WRF_GPU_TP=znver4).  Default -tp=x86-64-v3 (AVX2) runs on any current Intel or AMD host.
+#              Grace-Hopper (ARM) hosts need an aarch64 nvhpc and a different -tp; not covered.
 #              Re-measure NVCOMPILER_ACC_POOL_THRESHOLD (a share of device memory) on 80 GB cards.
 #   portable : -tp=px, fat cc70+cc80 device binary for V100/A100 nodes.
 #              FUNCTIONAL TESTING ONLY - -tp=px disables AVX2/AVX-512 host codegen; never time with it.
@@ -2384,7 +2389,8 @@ ARCH_LOCAL      =       -DNONSTANDARD_SYSTEM_SUBR  -DWRF_USE_CLM -DWRF_OPENACC $
 # This block lives in arch/configure.defaults so ./configure REGENERATES it -- it was previously
 # hand-patched into configure.wrf after every configure and silently lost each rerun.
 #---------------------------------------------------------------------------------------
-WRF_GPU_ARCH ?= v100
+WRF_GPU_ARCH    =       CONFIGURE_WRF_GPU_ARCH
+WRF_GPU_TP      =       CONFIGURE_WRF_GPU_TP
 # Per-file register caps (-gpu=maxregcount) for hot OpenACC kernels, set in the h100 branch only.
 # Value form ',maxregcount:NN' (appended to $(GPU_TARGET)); empty = no cap, and dyn_em/Makefile and
 # phys/Makefile then emit no override at all, so the other targets compile exactly as before.
@@ -2408,8 +2414,7 @@ ifeq ($(WRF_GPU_ARCH),l40)
   GPU_TARGET    =       -gpu=cuda12.9,cc89,lineinfo,mem:managed
 else
 ifeq ($(WRF_GPU_ARCH),h100)
-  GPU_TP_H100   ?=      x86-64-v3
-  GPU_TP        =       -tp=$(GPU_TP_H100)
+  GPU_TP        =       -tp=x86-64-v3
   GPU_TARGET    =       -gpu=cuda12.9,cc90,lineinfo,mem:managed
   # Per-file register caps, measured on 1 H100 (em_les 500x500x60, see README.GPU.md "Register caps").
   REGCAP_SMALL_STEP = ,maxregcount:64
@@ -2429,9 +2434,12 @@ endif
 endif
 endif
 endif
+ifneq ($(strip $(WRF_GPU_TP)),)
+  GPU_TP        =       -tp=$(WRF_GPU_TP)
+endif
 
 CFLAGS_LOCAL    =       -w -O3 $(GPU_TP) -DWRF_OPENACC   # Phase 4: buf_for_proc.c device buffers (acc_malloc)
-LDFLAGS_LOCAL   =
+LDFLAGS_LOCAL   =       CONFIGURE_WRF_MPI_LDFLAGS
 CPLUSPLUSLIB    =
 ESMF_LDFLAG     =       $(CPLUSPLUSLIB)
 FCOPTIM         =       -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET) -Minfo=accel # arch selected by WRF_GPU_ARCH above # -Mfprelaxed

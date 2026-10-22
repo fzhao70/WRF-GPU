@@ -37,8 +37,8 @@ otherwise; set `WRF_MPI=openmpi` (or `cray-mpich`) before sourcing it to force o
 
 | `WRF_MPI` | modules | run-time additions |
 | --- | --- | --- |
-| `cray-mpich` | `ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 netcdf/4.9.3 parallel-netcdf/1.14.1` | `MPICH_GPU_SUPPORT_ENABLED=1`; `/opt/cray/pe/mpich/8.1.32/gtl/lib` on `LD_LIBRARY_PATH` |
-| `openmpi` | `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3 parallel-netcdf/1.14.1` | — |
+| `cray-mpich` | `ncarenv/25.10 nvhpc/25.9 cuda/12.9.0 cray-mpich/8.1.32 netcdf/4.9.3 parallel-netcdf/1.14.1` | `MPICH_GPU_SUPPORT_ENABLED=1`; `/opt/cray/pe/mpich/8.1.32/gtl/lib` on `LD_LIBRARY_PATH`; `WRF_MPI_LDFLAGS` = the GTL link flags for `./configure` (2) |
+| `openmpi` | `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.9 netcdf/4.9.3 parallel-netcdf/1.14.1` | `WRF_MPI_LDFLAGS` empty |
 
 Both then set `PNETCDF_QUILT=1 NETCDF_classic=1 WRFIO_NCD_LARGE_FILE_SUPPORT=1 WRF_GPU_ARCH=a100
 OMP_NUM_THREADS=1 NVCOMPILER_ACC_POOL_THRESHOLD=100` (4e), the netcdf/PnetCDF library paths (4a) and
@@ -85,8 +85,8 @@ is not a variable between them. The MPI and netcdf builds are machine-native and
 
 **H100 (run on MedicineBow, not validated against a CPU reference).** `export WRF_GPU_ARCH=h100` selects
 `-gpu=cuda12.9,cc90,lineinfo,mem:managed` and `-tp=x86-64-v3` (AVX2), which runs on any current
-Intel or AMD host. For a host-tuned build add `GPU_TP_H100=<value>` to the make line or environment
-(for example `sapphirerapids` or `znver4`; `nvfortran -help -tp` lists them). nvhpc 25.9 accepts these
+Intel or AMD host. For a host-tuned build set `WRF_GPU_TP=<value>` before `./configure` (2)
+(for example `sapphirerapids` or `znver4`; `nvfortran -help -tp` lists them; `environment_medbow.sh` sets `znver4`). nvhpc 25.9 accepts these
 flags. WRF has been built and run for H100 on MedicineBow (`run/environment_medbow.sh`, `jobs/medbow/`; step
 times in README.md); there is no CPU reference for those runs. Grace-Hopper hosts are
 aarch64 and need an aarch64 nvhpc and a different `-tp`. On an 80 GB card re-measure
@@ -119,35 +119,91 @@ CPU versions of WSM6, YSU, the surface layer, New Tiedtke and Noah-MP.
 ./configure          # choose 86 (NVHPC OpenACC GPU, dmpar), nesting 1
 ```
 
-The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) emits a GPU TARGET
-SWITCH into `configure.wrf` that reads `WRF_GPU_ARCH` at build time
-(`a100` | `v100` | `l40` | `h100` | `portable`, **default `v100`**). The menu label lists
-A100/V100/L40/H100; choose the GPU with the environment variable (`h100` is compile-only, see 1).
-`./configure` takes the MPI compiler wrappers (`mpif90`, `mpicc`) from the loaded MPI module and
-`PNETCDFPATH` from `$PNETCDF`, so under `environment_derecho.sh` it already names the cray-mpich PnetCDF.
-For a Cray MPICH build, after `./configure` add the GTL to the link line, exactly as the frozen Derecho
-file does:
+### How the GPU target and the MPI link flags get into `configure.wrf`
 
-```
-LDFLAGS_LOCAL   =    -L/opt/cray/pe/mpich/8.1.32/gtl/lib -lmpi_gtl_cuda -Wl,-rpath,/opt/cray/pe/mpich/8.1.32/gtl/lib
-```
+The NVHPC OpenACC GPU menu entry (currently option 86 for dmpar) is one stanza for every machine. What differs
+between machines comes from three environment variables, set by `run/environment_<machine>.sh`, which
+`./configure` writes into `configure.wrf` as literal text:
 
-The `portable` option
-retains its generic CPU target and combined cc70/cc80 device code for V100/A100.
+| variable | meaning | Derecho | Casper | MedicineBow |
+| --- | --- | --- | --- | --- |
+| `WRF_GPU_ARCH` | GPU target: `a100`, `v100`, `l40`, `h100` or `portable` (device code `-gpu=...,ccXX` and the default host `-tp`) | `a100` | from the caller, default `v100` | from the caller, default `h100` |
+| `WRF_GPU_TP` | optional host CPU override, `-tp=<value>` (`nvfortran -help -tp` lists them); empty = the default of `WRF_GPU_ARCH` | empty (`zen3`) | empty | `znver4` for `h100` |
+| `WRF_MPI_LDFLAGS` | extra MPI link flags, written to `LDFLAGS_LOCAL` | `-L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL` (Cray MPICH) | empty (Open MPI) | empty (HPC-X Open MPI) |
 
-Since the commit that added this section, everything that used to need hand-patching after
-`./configure` is generated automatically (the switch block lives in `arch/configure.defaults`;
-the netcdf `lib64` path and the `-lnetcdf` detection fix live in `arch/Config.pl` and
-`configure`). After any configure, verify rather than patch:
+How it works:
+
+1. `arch/configure.defaults` (the OpenACC stanza) has the placeholders `CONFIGURE_WRF_GPU_ARCH`,
+   `CONFIGURE_WRF_GPU_TP` and `CONFIGURE_WRF_MPI_LDFLAGS`, and one `ifeq` block per target that sets `GPU_TP`,
+   `GPU_TARGET` and, for `h100`, the per-file register caps (`REGCAP_*`).
+2. `arch/Config.pl` replaces the placeholders with the values of the shell that runs `./configure`. It stops,
+   and removes any older `configure.wrf`, when `WRF_GPU_ARCH` is unset or not one of the five targets, or when
+   `WRF_MPI=cray-mpich` and `WRF_MPI_LDFLAGS` lacks `-lmpi_gtl_cuda`.
+3. `configure.wrf` then holds, for example on Derecho,
+
+   ```
+   WRF_GPU_ARCH    =       a100
+   WRF_GPU_TP      =
+   LDFLAGS_LOCAL   =       -L/opt/cray/pe/mpich/8.1.32/gtl/lib -lmpi_gtl_cuda -Wl,-rpath,/opt/cray/pe/mpich/8.1.32/gtl/lib
+   ```
+
+   A variable set in a makefile takes precedence over the environment, so `make` ignores any `WRF_GPU_ARCH` in
+   the shell: a rebuild in a fresh shell, or one with another value exported, builds the same target. To change
+   the target, source the environment again, `./clean -a` and run `./configure` again.
+
+Why the MPI link flags are needed: the halo exchange passes GPU buffers straight to MPI. Cray MPICH accepts GPU
+pointers only when its GPU transport layer (`libmpi_gtl_cuda`) is linked into `wrf.exe` and
+`MPICH_GPU_SUPPORT_ENABLED=1` is set at run time (the environment file sets both); without the library MPICH
+reads device pointers as host memory and crashes. The stanza compiles through `mpif90`, which does not add it.
+Open MPI is CUDA-aware through its own libraries and needs no extra flags. (Before phase 51 this line was added
+to `configure.wrf` by hand with `sed` after every `./configure`.)
+
+On Derecho a fresh `./configure` under `environment_derecho.sh` gives the same compiler, GPU, `-tp`, MPI-link,
+CPP and library flags as the frozen production file `real_case_multires_derecho_build/provenance/configure.wrf.a100_derecho_craympich`
+(26 build variables compared with `make`, 2026-10-21), so it builds the production binary's flags.
+
+`./configure` also takes the MPI compiler wrappers (`mpif90`, `mpicc`) from the loaded MPI module and
+`PNETCDFPATH` from `$PNETCDF`, so under `environment_derecho.sh` it names the cray-mpich PnetCDF. The `portable`
+target keeps a generic CPU (`-tp=px`) and combined cc70/cc80 device code for V100/A100; never time it.
+
+Everything that used to need hand-patching after `./configure` is generated (the switch block lives in
+`arch/configure.defaults`; the GPU and MPI values, the netcdf `lib64` path and the `-lnetcdf` detection fix live
+in `arch/Config.pl` and `configure`). After any configure, verify rather than patch:
 
 ```bash
-grep -c 'WRF_GPU_ARCH' configure.wrf          # >0: switch block present
-grep 'lnetcdff -lnetcdf' configure.wrf        # BOTH libraries on the link line
+grep -E '^(WRF_GPU_ARCH|WRF_GPU_TP|LDFLAGS_LOCAL) ' configure.wrf   # the values of your machine
+grep 'lnetcdff -lnetcdf' configure.wrf                               # BOTH libraries on the link line
 ```
 
-If either check fails on a future WRF version bump, the reference is
+If the netcdf check fails on a future WRF version bump, the reference is
 `phase0/configure.wrf.known-good-v100`. `external/io_netcdf/makefile` carries its own
 `-L$(NETCDFPATH)/lib64` in-tree.
+
+### 2a. Setting up a new machine
+
+A new machine needs an environment file and a GPU binder; `arch/` changes only for a GPU that is not one of the
+five targets.
+
+1. Copy the closest environment file (`run/environment_derecho.sh` for Cray MPICH, `run/environment_casper.sh`
+   or `run/environment_medbow.sh` for Open MPI) to `run/environment_<machine>.sh` and set in it:
+   - the modules: NVHPC (25.9 is the tested version), CUDA 12.9 where it is a separate module, the MPI, netCDF
+     and PnetCDF built with that NVHPC and MPI, and `NETCDF`/`PNETCDF` pointing at them;
+   - `WRF_GPU_ARCH` (default for the machine's GPU, checked against the allowed values as in the Casper file);
+   - `WRF_GPU_TP` when the host CPU is not the default of that target (for example `znver4` for AMD Zen 4,
+     `sapphirerapids` for Intel Sapphire Rapids);
+   - `WRF_MPI` and `WRF_MPI_LDFLAGS`: for Cray MPICH, `MPICH_GPU_SUPPORT_ENABLED=1` and
+     `WRF_MPI_LDFLAGS="-L<cray-mpich>/gtl/lib -lmpi_gtl_cuda -Wl,-rpath,<cray-mpich>/gtl/lib"`
+     (`<cray-mpich>` is the root of the loaded `cray-mpich` module); for Open MPI or HPC-X, `WRF_MPI_LDFLAGS=` empty;
+   - the build switches and run-time settings of the other files (`PNETCDF_QUILT=1`, `NETCDF_classic=1`,
+     `WRFIO_NCD_LARGE_FILE_SUPPORT=1`, `WRF_HYDRO=0`, `NVCOMPILER_ACC_POOL_THRESHOLD=100`, the library paths on
+     `LD_LIBRARY_PATH`, `ulimit -s unlimited`), and `wrf_mpiexec` for the machine's launcher.
+2. Copy a binder (`run/gpu_bind_a100_derecho.sh` for PBS + Cray MPICH, `run/gpu_bind_<arch>_casper.sh` for
+   Open MPI) to `run/gpu_bind_<arch>_<machine>.sh` and check that it maps each compute rank to its own GPU (4b).
+3. Build: `source run/environment_<machine>.sh`, `./configure` (option 86), check the three lines above, then 3.
+4. Re-measure `NVCOMPILER_ACC_POOL_THRESHOLD` (4e) on GPUs with more than 40 GB.
+
+A new GPU type (another compute capability) is one more `ifeq` block in the stanza and one more value in the list
+that `arch/Config.pl` accepts.
 
 ## 3. Build
 
@@ -208,9 +264,9 @@ The coupled WRF/WRF-Hydro executable is a second build of the same source; the G
 the Noah-MP / Noah LSM hydro exchange (phase 49) is compiled only into it.
 
 ```bash
-source run/environment_derecho.sh
+export WRF_GPU_ARCH=a100; source run/environment_derecho.sh
 export WRF_HYDRO=1                  # after the environment file, which sets WRF_HYDRO=0
-./configure                         # option 86; ENVCOMPDEFS gets -DWRF_HYDRO (Cray MPICH: LDFLAGS_LOCAL edit as in §2)
+./configure                         # option 86; ENVCOMPDEFS gets -DWRF_HYDRO
 cp hydro/arc/macros.mpp.linux.nvhpc_openacc hydro/macros   # replaces the CPU macros configure wrote
 cp hydro/arc/Makefile.mpp hydro/Makefile.comm
 ./compile -j 1 em_real > compile.log 2>&1

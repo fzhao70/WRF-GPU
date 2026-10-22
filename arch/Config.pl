@@ -665,6 +665,28 @@ while ( <CONFIGURE_DEFAULTS> )
     $_ =~ s/CONFIGURE_RTTOV_PATH/$sw_rttov_path/g ;
     $_ =~ s/CONFIGURE_CLOUDCV_FLAG/$sw_cloudcv_flag/g ;
     $_ =~ s/CONFIGURE_WAVELET_FLAG/$sw_wavelet_flag/g ;
+    # WRF-GPU OpenACC stanza: GPU target, host -tp override and MPI link flags are written into
+    # configure.wrf as literal text from the environment (run/environment_<machine>.sh).
+    if ( /CONFIGURE_WRF_GPU_ARCH/ ) {
+      $wrf_gpu_arch = $ENV{WRF_GPU_ARCH} ;
+      if ( $wrf_gpu_arch !~ /^(a100|v100|l40|h100|portable)$/ ) {
+        printf STDERR "\n*** The OpenACC GPU option needs WRF_GPU_ARCH = a100, v100, l40, h100 or portable (got '%s').\n", $wrf_gpu_arch ;
+        printf STDERR "*** Source run/environment_<machine>.sh (or export WRF_GPU_ARCH) and run ./configure again.\n\n" ;
+        unlink "configure.wrf" ;   # never leave an older configure.wrf behind
+        exit 1 ;
+      }
+      $_ =~ s/CONFIGURE_WRF_GPU_ARCH/$wrf_gpu_arch/g ;
+    }
+    $_ =~ s/CONFIGURE_WRF_GPU_TP/$ENV{WRF_GPU_TP}/g ;
+    if ( /CONFIGURE_WRF_MPI_LDFLAGS/ ) {
+      if ( $ENV{WRF_MPI} eq "cray-mpich" && $ENV{WRF_MPI_LDFLAGS} !~ /mpi_gtl_cuda/ ) {
+        printf STDERR "\n*** WRF_MPI=cray-mpich needs WRF_MPI_LDFLAGS with -lmpi_gtl_cuda (GPU-aware MPI); got '%s'.\n", $ENV{WRF_MPI_LDFLAGS} ;
+        printf STDERR "*** Source run/environment_<machine>.sh and run ./configure again.\n\n" ;
+        unlink "configure.wrf" ;
+        exit 1 ;
+      }
+      $_ =~ s/CONFIGURE_WRF_MPI_LDFLAGS/$ENV{WRF_MPI_LDFLAGS}/g ;
+    }
     if ( $sw_ifort_r8 ) {
       $_ =~ s/^PROMOTION.*=/PROMOTION       =       -r8 /g ;
     }

@@ -14,6 +14,29 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 | MedicineBow (UWyo ARCC) | A30 24 GB | not in this repository | not in this repository | run: 16 A30 on 2 nodes (job 24640076, built at `11922f33`) |
 
 Each GPU type needs its own clean build: `WRF_GPU_ARCH` selects `-gpu=ccXX` and `-tp` in `arch/configure.defaults`.
+Supported values (all with CUDA 12.9 and `mem:managed`):
+
+| `WRF_GPU_ARCH` | GPU | device code | host `-tp` | run |
+| --- | --- | --- | --- | --- |
+| `a100` | A100 40/80 GB | `cc80` | `zen3` | Derecho (production) |
+| `v100` | V100 32 GB | `cc70` | `skylake` | Casper |
+| `l40` | L40 48 GB | `cc89` | `znver4` | not run |
+| `h100` | H100 80 GB | `cc90` | `x86-64-v3` (`environment_medbow.sh` sets `WRF_GPU_TP=znver4`) + per-file register caps | MedicineBow |
+| `portable` | V100 and A100 | `cc70` + `cc80` | `px` | functional tests only; never time it |
+
+Which environment file sets it:
+
+| environment file | `WRF_GPU_ARCH` | allowed values |
+| --- | --- | --- |
+| `run/environment_derecho.sh` | `a100` (Derecho GPU nodes are A100 only); the file also sets it, export it anyway | `a100` |
+| `run/environment_casper.sh` | from the caller, default `v100` | `v100`, `a100`, `l40`, `h100` |
+| `run/environment_medbow.sh` | from the caller, default `h100` | `h100`, `l40`, `a100` |
+
+`./configure` writes `WRF_GPU_ARCH`, the optional host override `WRF_GPU_TP` and the MPI link flags `WRF_MPI_LDFLAGS`
+(Cray MPICH: its GPU transport layer) from the environment into `configure.wrf`, and stops if `WRF_GPU_ARCH` is unset.
+`make` does not read them, so a rebuild in any shell builds the same target; to change it, source the environment
+again, `./clean -a` and `./configure`. How it works and how to set up a new machine:
+[README_Build_Run_Full.md §2, §2a](README_Build_Run_Full.md#2-configure).
 
 ## Build
 
@@ -22,14 +45,13 @@ Each GPU type needs its own clean build: `WRF_GPU_ARCH` selects `-gpu=ccXX` and 
 #    (commands: README.md, "The patches/ directory")
 
 # 2. environment (pick one)
-source run/environment_derecho.sh                                # Derecho A100, Cray MPICH
+export WRF_GPU_ARCH=a100; source run/environment_derecho.sh      # Derecho A100, Cray MPICH
 export WRF_GPU_ARCH=v100; source run/environment_casper.sh       # Casper (v100 | a100 | l40 | h100)
 export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow H100
 
 # 3. configure: option 86 (NVHPC OpenACC GPU, dmpar), nesting 1
-./configure
-# Derecho with Cray MPICH only: link the GPU transport layer
-sed -i "s#^LDFLAGS_LOCAL .*#LDFLAGS_LOCAL = -L$WRF_MPI_GTL -lmpi_gtl_cuda -Wl,-rpath,$WRF_MPI_GTL#" configure.wrf
+./configure                     # writes the GPU target and MPI link flags of the environment into configure.wrf
+grep -E '^(WRF_GPU_ARCH|WRF_GPU_TP|LDFLAGS_LOCAL) ' configure.wrf   # check them
 
 # 4. compile (-j 1 is required: the WRF build races on .mod files)
 ./compile -j 1 em_real > compile.log 2>&1        # em_les for the idealized cases
@@ -88,7 +110,8 @@ Run-directory and namelist requirements:
 | topic | section of [README_Build_Run_Full.md](README_Build_Run_Full.md) |
 | --- | --- |
 | modules, MPI choice (Cray MPICH vs Open MPI), CUDA pin, H100/L40 flags | §1 Environment |
-| configure checks, frozen `configure.wrf` files | §2 Configure, §3 Build |
+| configure checks, how the GPU target and MPI link flags are set, frozen `configure.wrf` files | §2 Configure, §3 Build |
+| setting up a new machine | §2a |
 | why rc=0 is not a build check | §3a |
 | binders, `wrf_mpiexec`, quilt servers, PBS templates | §4b, §4c |
 | pool threshold, PnetCDF file names | §4e, §4f |

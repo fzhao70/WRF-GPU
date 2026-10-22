@@ -13,12 +13,13 @@ module purge
 source /project/cowy-3exascend/library/env.sh
 WRF_MPI=openmpi
 export WRF_MPI
+export WRF_MPI_LDFLAGS=        # MPI link flags for ./configure (LDFLAGS_LOCAL); Open MPI needs none
 export WRF_GPU_ARCH=${WRF_GPU_ARCH:-h100}
 case $WRF_GPU_ARCH in
     # RRTMG LW batch caps (read by rrtmg_lwinit; defaults 4096/1024 are the 40 GB A100 values).
     # 16384/16384 on the 80 GB H100: incremental radiation -9.1%, wrfout byte identical, +23 GB
     # peak GPU memory at 250,000 columns per GPU (job 24652103). Not for smaller GPUs.
-    h100) export GPU_TP_H100=${GPU_TP_H100:-znver4}
+    h100) export WRF_GPU_TP=${WRF_GPU_TP:-znver4}      # host -tp written into configure.wrf (default x86-64-v3)
           export RRTMG_LW_COLMAX=${RRTMG_LW_COLMAX:-16384} RRTMG_LW_CHUNK_MAX=${RRTMG_LW_CHUNK_MAX:-16384} ;;
     l40|a100) ;;
     *) echo "environment_medbow.sh: WRF_GPU_ARCH must be h100, l40 or a100 (got '$WRF_GPU_ARCH')" >&2; return 1 2>/dev/null || exit 1 ;;
