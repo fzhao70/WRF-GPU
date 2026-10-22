@@ -75,6 +75,53 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
+### Measurement setup and history of the README numbers
+
+Provenance of the performance tables and notes in [README.md](README.md#performance-gpu-vs-cpu).
+
+**A100 rows (GPU vs CPU table).** Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
+record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging
+(`grid_fdda = 1`) on the GPU to `80e3ce08` (phase 38); output and speed without it are unchanged.
+
+**H100 and A30 rows (MedicineBow).** These rows were measured on MedicineBow (UWyo ARCC) with a setup that differs from the A100 rows, so do not
+read the A100/H100/A30 differences as pure hardware differences, and there is no CPU reference for these rows. The
+MedicineBow runs start from `ideal.exe` (em_les, same grid and physics: WSM6, RRTMG with `radt = 5`, YSU, revised MM5
+surface layer, Noah-MP, no cumulus; ocean `ideal_xland = 2`, coastal `= 3`). They use a fixed `dt = 8 s`, run for 30 min
+(225 steps, 6 radiation calls), report the mean of steps 11 onward, and are unquilted. The A100 rows use real-data input,
+adaptive dt, a 20-min window and `steps[3:]`. Other MedicineBow settings: NVHPC 25.7, HPC-X Open MPI 4.1.7, `mpirun --bind-to none`.
+* 4 H100: job 24659573 (`mbh100-006`), branch `medbow_h100_quilt_fix` at `04c6929e` (RRTMG LW caps
+  16384/16384 from `run/environment_medbow.sh`). Ocean is the mean of two passes (0.2686 / 0.2656 s), coastal is one
+  pass. Ordinary step 0.221–0.224 s, radiation step 1.82–1.84 s, peak 64–66 GB per GPU.
+* 16 A30: job 24640076 (`mba30-[007-008]`, 8 per node, 62,500 columns per GPU), built at `11922f33`. One pass per case.
+  Ordinary step 0.217 s (ocean) / 0.228 s (coastal), radiation step 1.28 / 1.30 s.
+* 1 H100, 2.5 km: job 24640077 (`mbh100-002`, ocean, one pass), built at `6cbce9c0` (before the RRTMG cap change).
+  Ordinary step 0.2035 s, radiation step 1.92 s. With the same binary on 4 H100 at 1 km (job 24623394), at the same
+  250,000 columns per GPU, the ordinary step is 0.2233 s, so MPI halos cost about 9%.
+
+**Regional applications.** The CONUS case went from 3.25x (`6432b880`) to 3.71x (phase 37, `54f923a7`) to 4.49x (phase 38, `80e3ce08`: Thompson
+kernel, the device-resident radiation path for Thompson, small per-step CPU-fault fixes, the Noah-MP `TH2` loop on the GPU).
+The same changes made the WUS cases 18–26% faster (45 km 3190 -> 2606 s, nudged 4351 -> 3520 s, 9 km 4153 -> 3076 s).
+Every variable except `TH2` is bit identical to the previous binaries; `TH2` (diagnostic only) differs by at most 2 ULP
+(GPU vs host `powf`). Records: `case_comparision/PERFORMANCE_APPLICATION_CASES.md`,
+`diagnostics/phase38_conus_followup_20261012/`, `diagnostics/phase40_paper_retiming_20261013/`.
+
+**Grid nudging memory and speed** (README "Grid nudging (FDDA) needs more GPU"): record
+`diagnostics/phase33_fdda_port_20261010/README.md`.
+
+**"What is ported" table.** The components ported in phase 44 and phases 46-49 (MYJ, MYNN, HAILCAST, WRF-Solar,
+WRF-Fire, WRF-LES, WRF-Hydro) are in production `f01e2f83` since 2026-10-21 (branch `phase50_integration`, one
+commit per phase; records in `diagnostics/phase4*_*/tracks/*/RESULT.md`, install record
+`diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md`); WRF-Hydro is the separate
+`real_case_multires_derecho_build/bin_hydro/wrf_hydro.exe`. Options whose GPU results
+differ from their CPU code beyond 1 ULP (device `exp`/`log`/`pow`, FMA) are gated GPU-vs-GPU: repeat identity, the
+output of every other option byte identical, and a shared-libm oracle or a CPU comparison (user decision 2026-10-21).
+
+**Options that ran their CPU code before being ported.** Before phase 33, spectral nudging made the 6 km step about 22x slower (7.37 vs 0.336 s, 6 h mean) and was
+not reproducible run to run. Before phase 24, KF-Eta and BMJ on that path made the
+5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it
+about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
+sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
+
 ### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; in production `f01e2f83`)
 
 `diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production
@@ -628,6 +675,12 @@ vs host libm + FMA only): Noah-MP (2026-09-29), Thompson, the cumulus schemes (p
 **Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** The per-call
 1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns
 to WRF).
+
+## Submodule patch chain
+
+`phys/noahmp` and `phys/physics_mmm` are pinned at the upstream commits `5da0b241` and `550b5b49`. The patch commands
+in [README.md](README.md#the-patches-directory) were verified 2026-10-09: the result is byte identical to the
+production build sources; record `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`.
 
 ## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
 
