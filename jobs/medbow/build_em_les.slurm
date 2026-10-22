@@ -4,9 +4,9 @@
 #SBATCH --partition=mb
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=2
 #SBATCH --mem=64G
-#SBATCH --time=04:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=%x.%j.out
 # Build em_les on a MedicineBow CPU node for any MedicineBow GPU (the -gpu/-tp flags are compile-time only, so no GPU
 # is needed).  WRF_GPU_ARCH = h100 (default) | l40 | a30 | a6000 | r6000 | t4.  Submit from the build tree root:
@@ -20,7 +20,7 @@ source run/environment_medbow.sh || exit 1
 grep -qE "^WRF_GPU_ARCH += +$WRF_GPU_ARCH\$" configure.wrf || { echo "configure.wrf is not for WRF_GPU_ARCH=$WRF_GPU_ARCH; rerun ./configure" >&2; exit 1; }
 log=compile_em_les_$WRF_GPU_ARCH.log
 date; hostname
-./compile -j ${SLURM_CPUS_PER_TASK:-1} em_les > $log 2>&1
+./compile -j 1 em_les > $log 2>&1     # -j 1 is required: the WRF build races on .mod files
 echo "compile rc=$?"; date
 # README_Build_Run_Full.md 3a: rc=0 is not a build check
 echo "NVVM/ignored errors: $(grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' $log)  (must be 0)"
