@@ -97,7 +97,11 @@ times in README.md); there is no CPU reference for those runs. On an 80 GB card 
 EPYC hosts (Zen 4; Zen 5 on `mb-r6000`); the T4 nodes are Intel and keep the `x86-64-v3` default, as must an A30 build
 for the Intel `beartooth-gpu` nodes (`export WRF_GPU_TP=x86-64-v3` before sourcing). Each GPU has its own binder,
 `run/gpu_bind_<arch>_medbow.sh`. Build any of them on a CPU node with `jobs/medbow/build_em_les.slurm` and smoke-test with
-`jobs/medbow/run_em_les.slurm` (test/em_les, 40x40x40, 10 min; usage in the script header).
+`jobs/medbow/run_em_les.slurm` (test/em_les, 40x40x40, 10 min; usage in the script header);
+`jobs/medbow/check_gpu_binders.sh` and `jobs/medbow/submit_em_les_all_gpus.sh` run the binder check and the smoke test
+on every GPU type. Tested 2026-10-22: all six build; A30, RTX A6000, RTX PRO 6000 Blackwell and T4 complete the smoke
+test on 1 GPU (no NaN) and pass the binder check; L40S and 4 x H100 not yet run. Results:
+[README_Build_Run.md](README_Build_Run.md#medicinebow-every-gpu-type).
 
 For Casper's L40 nodes, select `export WRF_GPU_ARCH=l40` in the build environment.
 This uses `-gpu=cuda12.9,cc89,lineinfo,mem:managed` and `-tp=znver4` for the L40 GPU

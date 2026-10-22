@@ -10,12 +10,12 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 | Derecho (NCAR) | A100 40 GB | `run/environment_derecho.sh` | `run/gpu_bind_a100_derecho.sh` | production; all A100 numbers in [README.md](README.md#performance-gpu-vs-cpu) |
 | Casper (NCAR) | V100 32 GB | `run/environment_casper.sh`, `WRF_GPU_ARCH=v100` | `run/gpu_bind_v100_casper.sh` | development machine of the port |
 | Casper (NCAR) | A100, L40, H100 | `run/environment_casper.sh`, `WRF_GPU_ARCH=a100\|l40\|h100` | `run/gpu_bind_{a100,l40,h100}_casper.sh` | L40 and H100 not run on Casper |
-| MedicineBow (UWyo ARCC) | H100 80 GB (`mb-h100`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_medbow.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)) |
-| MedicineBow (UWyo ARCC) | L40S 48 GB (`mb-l40s`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=l40` | `run/gpu_bind_l40_medbow.sh` | builds; em_les smoke test not yet run |
-| MedicineBow (UWyo ARCC) | A30 24 GB (`mb-a30`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a30` | `run/gpu_bind_a30_medbow.sh` | run: 16 A30 on 2 nodes ([README.md](README.md#performance-gpu-vs-cpu)) |
-| MedicineBow (UWyo ARCC) | RTX A6000 48 GB (`mb-a6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a6000` | `run/gpu_bind_a6000_medbow.sh` | builds; em_les smoke test not yet run |
-| MedicineBow (UWyo ARCC) | RTX PRO 6000 Blackwell 96 GB (`mb-r6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=r6000` | `run/gpu_bind_r6000_medbow.sh` | builds; em_les smoke test not yet run |
-| MedicineBow (UWyo ARCC) | T4 16 GB (`teton-gpu`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=t4` | `run/gpu_bind_t4_medbow.sh` | builds; em_les smoke test not yet run |
+| MedicineBow (UWyo ARCC) | H100 80 GB (`mb-h100`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_medbow.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)); em_les smoke test on 4 H100 not yet run |
+| MedicineBow (UWyo ARCC) | L40S 48 GB (`mb-l40s`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=l40` | `run/gpu_bind_l40_medbow.sh` | builds; em_les smoke test not yet run ([below](#medicinebow-every-gpu-type)) |
+| MedicineBow (UWyo ARCC) | A30 24 GB (`mb-a30`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a30` | `run/gpu_bind_a30_medbow.sh` | run: 16 A30 on 2 nodes ([README.md](README.md#performance-gpu-vs-cpu)); em_les smoke test, 1 GPU: SUCCESS, 12.1 ms/step ([below](#medicinebow-every-gpu-type)) |
+| MedicineBow (UWyo ARCC) | RTX A6000 48 GB (`mb-a6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a6000` | `run/gpu_bind_a6000_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 9.4 ms/step ([below](#medicinebow-every-gpu-type)) |
+| MedicineBow (UWyo ARCC) | RTX PRO 6000 Blackwell 96 GB (`mb-r6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=r6000` | `run/gpu_bind_r6000_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 12.4 ms/step ([below](#medicinebow-every-gpu-type)) |
+| MedicineBow (UWyo ARCC) | T4 16 GB (`teton-gpu`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=t4` | `run/gpu_bind_t4_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 12.2 ms/step ([below](#medicinebow-every-gpu-type)) |
 | SquareTop (UWyo ARCC, aarch64) | GB10 (DGX Spark, 1 per node) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gb10` | `run/gpu_bind_gb10_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GB10 (9.4 ms/step) and 2 GB10 on 2 nodes (11.8 ms/step): SUCCESS (`jobs/squaretop/run_em_les.sh`) |
 | SquareTop (UWyo ARCC, aarch64) | GH200 480GB (login node `sqt-log1`) | `run/environment_squaretop.sh`, `WRF_GPU_ARCH=gh200` | `run/gpu_bind_gh200_squaretop.sh` | run: em_les 40x40x40, 10 min, 1 GH200: SUCCESS, 8.4 ms/step; also with 1 quilt server (`jobs/squaretop/run_em_les.sh`) |
 
@@ -120,6 +120,35 @@ Run-directory and namelist requirements:
 - Noah-MP `opt_runsrf = 6` (VIC) runs on the CPU.
 - WRF-Hydro `rt_option = 2` runs on the CPU (its GPU port has no valid test case yet); `HYDRO_GPU_FORCE_HOST=1` runs
   all hydro routing on the CPU.
+
+### MedicineBow: every GPU type
+
+One patched source tree, one build tree per GPU (the `-gpu`/`-tp` flags are compile-time only, so all six build on CPU
+nodes), then the binder check and the em_les smoke test on each GPU type:
+
+```bash
+# source tree: clone, patches (bash patches/apply_patches.sh); then per GPU a copy, configured and built
+for a in h100 l40 a30 a6000 r6000 t4; do
+    cp -a <src> <build root>/$a && cd <build root>/$a
+    (export WRF_GPU_ARCH=$a; source run/environment_medbow.sh && printf '86\n1\n' | ./configure)
+    sbatch --export=ALL,WRF_GPU_ARCH=$a jobs/medbow/build_em_les.slurm      # -j 1, about 1 h; checks NVVM errors
+done
+bash jobs/medbow/check_gpu_binders.sh <output dir>                          # 2 GPUs + a quilt rank per GPU type
+bash jobs/medbow/submit_em_les_all_gpus.sh <build root> <run root>         # 1 GPU each, 4 on H100
+```
+
+Results (2026-10-22; test/em_les as shipped, 40x40x40, dt = 1 s, 10 min = 600 steps, `ideal.exe` on one rank; mean step
+after the first 10; all three history frames written, no NaN; no CPU reference). This grid is far too small to load
+any of these GPUs, so the step times are not a GPU comparison.
+
+| GPU | `WRF_GPU_ARCH` | device code | build | binder (2 GPUs + quilt rank, wrong binder refused) | em_les smoke test |
+| --- | --- | --- | --- | --- | --- |
+| H100 80 GB | `h100` | `cc90` | OK | not yet run | not yet run (4 H100) |
+| L40S 48 GB | `l40` | `cc89` | OK | not yet run | not yet run |
+| A30 24 GB | `a30` | `cc80` | OK | OK | SUCCESS, 12.1 ms/step |
+| RTX A6000 48 GB | `a6000` | `cc86` | OK | OK | SUCCESS, 9.4 ms/step |
+| RTX PRO 6000 Blackwell 96 GB | `r6000` | `cc120` | OK | OK | SUCCESS, 12.4 ms/step |
+| T4 16 GB | `t4` | `cc75` | OK | OK | SUCCESS, 12.2 ms/step |
 
 ## Where to look next
 

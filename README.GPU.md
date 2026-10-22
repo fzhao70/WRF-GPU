@@ -621,6 +621,10 @@ not fit.
 
 Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with `environment_derecho.sh` and plain `./configure` (+ GTL line), wrf.exe `d181dfdd` (job 7692360), run through `gpu_bind_a100_derecho.sh` next to production `b526870f`: 5 km on 4 A100 (1 node, 20 min) and 1 km on 8 A100 (2 nodes, 2 I/O servers, 5 min), wrfout byte identical in both (job 7692361). L40, H100 and multi-node Casper runs have not been run.
 
+Tested 2026-10-22 on MedicineBow: the A30, RTX A6000, RTX PRO 6000 Blackwell and T4 binders on 2 GPUs + a quilt rank
+(compute ranks on distinct GPUs, the quilt rank on GPU 0, a binder for another GPU model refused); L40S and H100 not yet
+(`jobs/medbow/check_gpu_binders.sh`).
+
 ## Building for AMD GPUs (NOT TESTED)
 
 **Status: this has never been built, run or validated.** Every measurement in this repository is on NVIDIA GPUs
