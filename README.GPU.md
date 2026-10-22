@@ -559,6 +559,8 @@ before `./configure`, `./compile` and every run; launch `wrf.exe` through the bi
 | `run/environment_casper.sh` | Casper, V100 / A100 / L40 / H100 | Loads `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1`; takes `WRF_GPU_ARCH` from the caller (`v100` default, `a100`, `l40`, `h100`); same build switches and run-time settings; defines `wrf_mpiexec` (Open MPI) and `wrf_quilt_setup` (one I/O server on one node, quilting off on several nodes). |
 | `run/gpu_bind_a100_derecho.sh` | Derecho, A100 | Gives each MPI rank one GPU. |
 | `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` | Casper, one per GPU type | Same binder, for that GPU type. |
+| `run/environment_squaretop.sh` | SquareTop (aarch64), GB10 / GH200 | Sources `/project/uwyo-0008/software/library/nvhpc-26.5_hpcx-ompi5/env.sh` (`nvhpc-sdk/26.5`, `nvhpc-hpcx-cuda13-openmpi5/26.5`, hdf5/netCDF/PnetCDF built with them) and puts a tcsh on `PATH` (no `/bin/csh` on the cluster); takes `WRF_GPU_ARCH` from the caller (`gb10` default, `gh200`); same build switches and run-time settings as MedicineBow; defines `wrf_mpiexec` (HPC-X Open MPI 5, `--bind-to none`) and `wrf_quilt_setup`. |
+| `run/gpu_bind_gb10_squaretop.sh`, `run/gpu_bind_gh200_squaretop.sh` | SquareTop, one per GPU type | Same binder (Open MPI only), checking for GB10 or GH200. GB10: one GPU per node, so `WRF_NGPU=1` and N GPUs = N nodes. GH200: the login node. |
 
 **Binders.** Every binder works on one node or several. On each node, local compute rank r of
 `WRF_NGPU` (GPUs per node) gets GPU r of that node; when a node runs `WRF_NGPU`+1 ranks, the last one is
