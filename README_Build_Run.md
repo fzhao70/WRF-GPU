@@ -42,6 +42,17 @@ ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o main/wrf.exe
 Batch build scripts: `real_case_multires_derecho_build/build_a100.pbs` (Derecho, PBS) and
 `jobs/medbow/build_em_les_h100.slurm` (MedicineBow, Slurm).
 
+WRF-Hydro (coupled, separate executable; A100 flags only): after step 2 and before step 3
+
+```bash
+export WRF_HYDRO=1                               # the environment files set 0; ./configure adds -DWRF_HYDRO
+# after ./configure, before ./compile:
+cp hydro/arc/macros.mpp.linux.nvhpc_openacc hydro/macros   # WRF's GPU flags for the hydro library
+cp hydro/arc/Makefile.mpp hydro/Makefile.comm
+```
+
+Batch script: `diagnostics/phase50_integration_20261021/infra/build_hydro.pbs` (production `bin_hydro/wrf_hydro.exe`).
+
 ## Run
 
 Always launch `wrf.exe` through the binder of your machine and GPU: it gives each MPI rank its own GPU.
@@ -69,6 +80,8 @@ Run-directory and namelist requirements:
 - MedicineBow: run unquilted (`nio_tasks_per_group = 0`); the PnetCDF quilt server there writes the file header
   but no records. `mpirun` uses `--bind-to none` (set `WRF_BIND=core` to pin).
 - Noah-MP `opt_runsrf = 6` (VIC) runs on the CPU.
+- WRF-Hydro `rt_option = 2` runs on the CPU (its GPU port has no valid test case yet); `HYDRO_GPU_FORCE_HOST=1` runs
+  all hydro routing on the CPU.
 
 ## Where to look next
 
@@ -80,4 +93,5 @@ Run-directory and namelist requirements:
 | binders, `wrf_mpiexec`, quilt servers, PBS templates | §4b, §4c |
 | pool threshold, PnetCDF file names | §4e, §4f |
 | correctness gates, Noah-MP options kept on the CPU | §5, §5a |
+| WRF-Hydro build | §3b |
 | how to time a change | §6 |

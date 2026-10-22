@@ -10,9 +10,10 @@ binary and every run script checks it before launching.
 | item | value |
 | --- | --- |
 | binary | `wrf.exe` `f01e2f83` (installed 2026-10-21, build job 7899456, staged by `stage_only.sh` 7900267), `real.exe` `a034f8d5`; WRF-Hydro build `bin_hydro/wrf_hydro.exe` `db84adae` |
-| what is in it | `08fc4a2a` + phase 42 PnetCDF quilt server writes io_form 2 output (repo 6cbce9c0f: `frame/module_quilt_outbuf_ops.F`, `frame/module_io_quilt_old.F`); `08fc4a2a` = `c42f4a4e` + phase 41 periodic_y edge rows of `compute_diff_metrics` on the GPU; `c42f4a4e` = `80e3ce08` + phase 39 analysis nudging on the GPU; `80e3ce08` = `54f923a7` + phase 38 C1; `54f923a7` = `b86d691f` + phase 37 CONUS scalar fix; `b86d691f` = `6432b880` + phase 33 spectral nudging on the GPU; earlier history in [README_Current_States.md](../README_Current_States.md) |
+| what is in it | `53327d25` + phase 44 (MYJ PBL + surface layer, MYNN PBL, HAILCAST) + phase 46 WRF-Solar + phase 47 WRF-Fire and open-boundary advection + phase 48 LES NBA and 3-D Smagorinsky + phase 49 WRF-Hydro (branch `phase50_integration`; `rt_option = 2` on the host); `53327d25` = `08fc4a2a` + phase 42 PnetCDF quilt server writes io_form 2 output (repo 6cbce9c0f: `frame/module_quilt_outbuf_ops.F`, `frame/module_io_quilt_old.F`); `08fc4a2a` = `c42f4a4e` + phase 41 periodic_y edge rows of `compute_diff_metrics` on the GPU; `c42f4a4e` = `80e3ce08` + phase 39 analysis nudging on the GPU; `80e3ce08` = `54f923a7` + phase 38 C1; `54f923a7` = `b86d691f` + phase 37 CONUS scalar fix; `b86d691f` = `6432b880` + phase 33 spectral nudging on the GPU; earlier history in [README_Current_States.md](../README_Current_States.md) |
 | source tree | `build/WRFV4.8.0` (per-file hashes of the last installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`, `provenance/PHASE31_INSTALL.txt`, `provenance/PHASE32_INSTALL.txt`, `provenance/PHASE34_INSTALL.txt`, `provenance/PHASE41_INSTALL.txt`, `provenance/PHASE42_INSTALL.txt`, `provenance/PHASE50_INSTALL.txt`) |
-| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `08fc4a2a`) |
+| previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `53327d25`) |
+| WRF-Hydro build | `bin_hydro/wrf_hydro.exe`: the same source built with `WRF_HYDRO=1`, `-DWRF_HYDRO` in `ENVCOMPDEFS`, `hydro/macros` = `hydro/arc/macros.mpp.linux.nvhpc_openacc` and `hydro/Makefile.comm` = `hydro/arc/Makefile.mpp` (job 7899459, script `diagnostics/phase50_integration_20261021/infra/build_hydro.pbs`); `stage_bins.sh` does not touch it |
 | install record | `diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md` (previous: `diagnostics/phase42_quilt_ioform2_20261015/INSTALL_53327d25.md`) |
 
 ## What is in this folder
@@ -21,7 +22,7 @@ Tracked in git:
 
 | file | what it does |
 | --- | --- |
-| `build_a100.pbs` | clean build on a CPU node (`./clean -a`, frozen `configure.wrf`, `compile -j 1`), then every check: no NVVM errors, `sm_80` only, PnetCDF linked, the expected MPI linked; copies the binaries to `bin/` and **runs `stage_bins.sh`** |
+| `build_a100.pbs` | clean build on a CPU node (`./clean -a`, frozen `configure.wrf`, `compile -j 1`), then every check: no NVVM errors, `sm_80` only, PnetCDF linked, the expected MPI linked (make's `Error N (ignored)` lines fail the build, except the `submodules` git line `Error 128 (ignored)` that every build logs); copies the binaries to `bin/` and **runs `stage_bins.sh`** |
 | `stage_bins.sh` | copies `bin/` into every ocean arm `real_case_<res>_derecho_<n>a100/bin/`, skipping arms that contain a `HOLD_BINARY` file |
 | `stage_only.sh` | re-runs all build checks on an already-built binary and stages it, without compiling |
 | `refresh_sources.sh` | creates `build/WRFV4.8.0` from scratch: a byte copy of the phase-13 private tree updated to the repository HEAD, with a manifest (`provenance/SOURCE_REFRESH.txt`) that every tracked source equals HEAD |

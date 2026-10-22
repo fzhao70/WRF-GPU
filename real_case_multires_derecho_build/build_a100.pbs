@@ -79,9 +79,10 @@ set +e
 compile_status=$?
 set -e
 if [[ $compile_status -ne 0 ]] || \
-   [[ -n "$(grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|Error [1-9][0-9]*([[:space:]]|$)|undefined reference|cannot find -l' "$LOG/compile.log" | grep -v '(ignored)' || true)" ]]; then
-    # (phase 50) make's "Error N (ignored)" lines are not failures: the repository Makefile's `submodules` target runs git
-    # in this build tree and logs "make[2]: [Makefile:643: submodules] Error 128 (ignored)" on every build.
+   [[ -n "$(grep -E 'NVFORTRAN-[SF]-|NVVM_ERROR|nvvmCompileProgram|Error [1-9][0-9]*([[:space:]]|$)|undefined reference|cannot find -l' "$LOG/compile.log" | grep -v 'submodules\] Error 128 (ignored)' || true)" ]]; then
+    # (phase 50) the repository Makefile's `submodules` target runs git in this build tree and logs
+    # "make[2]: [Makefile:643: submodules] Error 128 (ignored)" on every build; only that line is excused.
+    # Every other "Error N (ignored)" still fails the build (NVVM backend failures appear as "Error 2 (ignored)").
     tail -120 "$LOG/compile.log"
     echo "Build failed; inspect $LOG/compile.log" >&2
     exit 1

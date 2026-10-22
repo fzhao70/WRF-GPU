@@ -7,10 +7,11 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 
 Besides the dynamical core and the main physics, the WRF application systems are ported: **WRF-Solar** (phase 46),
 **WRF-Fire** (phase 47), **WRF-LES** NBA subfilter stresses and 3-D Smagorinsky (phase 48) and **WRF-Hydro**
-(phase 49, separate `WRF_HYDRO` build), together with MYJ, MYNN and HAILCAST (phase 44). These are on branch
-`phase50_integration` (one commit per phase), not yet in the production binary; their sections follow phase 44 below.
-The combined build of that branch passed every per-phase test with the per-phase checksums, the 5 km production-physics
-gate and the 7-day ocean/coast runs byte identical to the phase 44 build (`diagnostics/phase50_integration_20261021/RESULT.md`).
+(phase 49, separate `WRF_HYDRO` build), together with MYJ, MYNN and HAILCAST (phase 44). They are on branch `phase50_integration` (one commit per phase) and
+in production `f01e2f83` since 2026-10-21 (WRF-Hydro: separate `bin_hydro/wrf_hydro.exe`); their sections follow phase 44
+below. The combined build passed every per-phase test with the per-phase checksums, the 5 km production-physics gate and
+the 7-day ocean/coast runs byte identical to the phase 44 build (`diagnostics/phase50_integration_20261021/RESULT.md`);
+the installed binary passed the same gates (`INSTALL_f01e2f83.md` in that folder).
 The 7-day scripts' built-in references predate the phase 38 device `TH2` loop and differ from every build in `TH2` only.
 
 ## Schematics of the port
@@ -50,7 +51,9 @@ faults. (c) Halo-exchange path between GPUs, current and earlier.
 
 ## Performance of the production binary
 
-Production `6432b880` (installed 2026-10-10, build 7788821) = `d2f854ed` + phase 34 Noah-MP host-replay fix (carrier stage 13; output and speed unchanged; a host column replay no longer aborts the run; record `diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md`). `d2f854ed` (build 7779220) = `6f31f38a` + phase 32 64-bit quilt output on the compute ranks (output and speed unchanged; a 12.4 GB WUS 9 km restart no longer crashes; record `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`). `6f31f38a` (build 7775699) = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU (5 km coastal with the lake on 0.0866 -> 0.0657 s/step, -24.1%; lake-off output and speed unchanged) + phase 31 Noah-MP tiles with sea-ice columns on the GPU (WUS 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310; output without sea ice unchanged); record `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`. `0493240f` (build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
+Production `f01e2f83` (installed 2026-10-21, build 7899456) = `53327d25` + phases 44 and 46-49 (record
+`diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md`). The chain from `6432b880` to `53327d25` (phases 33, 37,
+38, 39, 41, 42) is in [README_Current_States.md](README_Current_States.md). `6432b880` (installed 2026-10-10, build 7788821) = `d2f854ed` + phase 34 Noah-MP host-replay fix (carrier stage 13; output and speed unchanged; a host column replay no longer aborts the run; record `diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md`). `d2f854ed` (build 7779220) = `6f31f38a` + phase 32 64-bit quilt output on the compute ranks (output and speed unchanged; a 12.4 GB WUS 9 km restart no longer crashes; record `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`). `6f31f38a` (build 7775699) = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU (5 km coastal with the lake on 0.0866 -> 0.0657 s/step, -24.1%; lake-off output and speed unchanged) + phase 31 Noah-MP tiles with sea-ice columns on the GPU (WUS 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310; output without sea ice unchanged); record `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`. `0493240f` (build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
 `b526870f` + Noah-MP carrier stages 10-11 (urban/glacier columns on the GPU; land driver costs; no device malloc) +
 `phys/Makefile` + `phys/module_sf_noahlsm.F`. `b526870f`: Cray MPICH 8.1.32, Noah-MP stages 01-09, ADVF2 advection,
 64-bit quilt output, phase 21 dynamics kernel fusion, RAD4 SW solver inputs, LW chunk 4096.
@@ -72,7 +75,7 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
-### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; tracks, not in production)
+### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; in production `f01e2f83`)
 
 `diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production
 `53327d25`. CONUS 6 km 7 h, 8 A100, mean s/step: YSU 0.237; MYJ (`bl_pbl_physics=2` + `sf_sfclay_physics=2`) host
@@ -96,7 +99,7 @@ only the diagnostic HAILCAST_* sizes differ (device libm; 24 h: 1 of 486 values 
 HAILCAST needs `VOLATILE :: TSm1, TSm2` in `hailstone_driver` to work around an NVHPC 25.9 -O1/-O2 device
 miscompile (stale loop-carried locals passed to a `routine seq` callee).
 
-### Phase 46: WRF-Solar on the GPU (2026-10-20/21; branch `phase50_integration`)
+### Phase 46: WRF-Solar on the GPU (2026-10-20/21; in production `f01e2f83`)
 
 `diagnostics/phase46_wrfsolar_20261020/` (PLAN.md; tracks `PORT`, `OPT`, `T2`, each with RESULT.md and notes). The RAL
 reference configuration (MYNN `bl_mynn_edmf = 0` + `bl_mynn_tkeadvect`, Deng `shcu_physics = 5`, Noah LSM,
@@ -109,7 +112,7 @@ identical to the previous build; every option arm is repeat identical; options w
 Deng, MYNN edmf 0, aerosol, cloud fraction) are gated GPU-vs-GPU. Deng: any edit to the column routine let libNVVM inline
 it and changed the FFMA fusion (not byte identical, +21 ms); the kept change leaves it out of line.
 
-### Phase 47: WRF-Fire on the GPU (2026-10-20/21; branch `phase50_integration`)
+### Phase 47: WRF-Fire on the GPU (2026-10-20/21; in production `f01e2f83`)
 
 `diagnostics/phase47_wrffire_20261020/` (tracks `PORT`, `OPT`, `OPT2`). Legacy SFIRE (`ifire = 2`): level set (all
 `fire_upwinding` values, `fire_upwind_split = 0`, `1`), ignition, fuel, heat and smoke release (incl. Truncated Gaussian
@@ -123,7 +126,7 @@ production byte identical. Rain case (fuel moisture, 60 min): FMC_G within 2 ULP
 Spotting on more than one rank hung at a history step in the original code too (the likelihood exchange reused the
 particle-exchange MPI tags); fixed with a tag offset, GPU = host byte identical on 1 and 4 GPU.
 
-### Phase 48: WRF-LES NBA and 3-D Smagorinsky on the GPU (2026-10-20/21; branch `phase50_integration`)
+### Phase 48: WRF-LES NBA and 3-D Smagorinsky on the GPU (2026-10-20/21; in production `f01e2f83`)
 
 `diagnostics/phase48_les_nba_20261020/` (tracks `PORT`, `OPT`). `sfs_opt = 1`, `2` (`dyn_em/module_sfs_nba.F`) and
 `km_opt = 3` (`smag_km`). em_les 129^2: NBA cost +78 ms -> +0.5 ms per step; 400x400x100, 4 A100: +3.4 -> +2.4 ms (FIX48:
@@ -132,12 +135,12 @@ differ from the CPU code by ~1 ULP of the field (device `powf`, FMA), gated GPU-
 kernels gains another 0.8 ms but cannot be byte identical (FMA pairing) and is not used. The LES step is now dominated by
 halo exchange (1380 of 2474 kernel launches per step are halo pack/unpack).
 
-### Phase 49: WRF-Hydro on the GPU (2026-10-20/21; branch `phase50_integration`)
+### Phase 49: WRF-Hydro on the GPU (2026-10-20/21; in production `f01e2f83` as `bin_hydro/wrf_hydro.exe`)
 
 `diagnostics/phase49_wrfhydro_20261020/` (tracks `PORT`, `OPT`, `OPTC`, `OPT2`). A separate `wrf_hydro.exe`: export
 `WRF_HYDRO=1`, add `-DWRF_HYDRO` to `ENVCOMPDEFS`, copy `hydro/arc/macros.mpp.linux.nvhpc_openacc` to `hydro/macros`
 (WRF's GPU flags for the hydro library). On the GPU: coupling copies, disaggregation/aggregation, subsurface and overland
-routing (`rt_option = 1`, `2`), gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init,
+routing (`rt_option = 1`; the `rt_option = 2` port is disabled, see below), gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init,
 grouped device-buffer halos with GPU-aware MPI, and the Noah-MP (carrier stage 15) and Noah LSM hydro exchange (both
 previously forced the whole land model onto the CPU in any `WRF_HYDRO` build). Hydro now duplicates WRF's compute
 communicator instead of `MPI_COMM_WORLD`, so quilted I/O servers work. `HYDRO_GPU_FORCE_HOST=1` runs the original host
@@ -151,7 +154,8 @@ lake outputs are gated GPU-vs-GPU (device `powf`: streamflow <= 3 ULP on the gri
 object WRF-coupled runs never initialise, so every reach-routing run crashed, also on the CPU); Muskingum GPU = host
 bitwise, Muskingum-Cunge gated (its secant solver stops on step size; the CPU code alone moves 20x more depths when FMA is
 toggled). `rt_option = 2` matches the host path bitwise except NaN payloads, but upstream produces NaN surface heads on the
-synthetic case (also all-CPU), so a valid test case is still open.
+synthetic case (also all-CPU), so a valid test case is still open; until then the installed build runs `rt_option = 2`
+on the original host code (user decision 2026-10-21, commit e47cf2c61).
 
 ### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
 
