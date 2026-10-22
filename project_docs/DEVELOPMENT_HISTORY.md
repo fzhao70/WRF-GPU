@@ -895,8 +895,8 @@ At the preceding dry step, the canopy took eleven host versus six device iterati
 
 **Result.** The committed 2.0 MB carrier had SHA256 `50f07f4c7b3920bbda6090dd89d6152ef03af9b613540947616a684085826c96` and reconstructed the port from pinned upstream `5da0b241e48ecfd9a2a1bd667ed554765856d589` plus the profiler carrier. The manifest recorded the source post-images, making the installed port reproducible through the build preparation path. This preserved the implementation and its measured gate history; it did not turn the retained numerical-envelope findings into additional verification.
 
-**Records.** `patches/noahmp_gpu_port/source_manifest.tsv`; `patches/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
-<!-- src: patches/noahmp_gpu_port/source_manifest.tsv; patches/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
+**Records.** `diagnostics/patch_history/noahmp_gpu_port/source_manifest.tsv`; `diagnostics/patch_history/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
+<!-- src: diagnostics/patch_history/noahmp_gpu_port/source_manifest.tsv; diagnostics/patch_history/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
 
 ### 2026-09-09: Track N's layout probe found no resolved transfer-geometry penalty
 
@@ -968,8 +968,8 @@ The q2 wall reductions were 1.2564% at A, unresolved within the paired span, and
 
 **Result.** The candidate and all three timed histories exactly matched SHA256 `9143cb696c5acad3d1209956038567a0176cf9749a91f268b36390e92b44bb4d`. Omitting P8W(KTS+1) in the required mutant produced SHA256 `73902d2c2fc341dd7d270c1a61529e7883e299aecd75ae43112a605fe01df850` and 64 differing variables out of 242. Candidate MD5 was `a8a9e0958f28db761346d539e94a8e1f`, SHA256 `7ad05ef97cd1a4cd865425bcc24a3bacff651dd1a9f61701fd986cfc95af7556`. Against the retained same-node baseline, input mapping changed from 0.1823589 to 0.0728409 s, removing 0.1095180 s (60.056%); WRF step time changed from 0.508040 to 0.399040 s, saving 0.109000 s (21.455%). Both exceeded combined repeat spans. The requested cross-node comparison gave 61.203% and 24.810%, but the same-node values were retained as stronger attribution. Neither baseline was rerun. The pinned casper24 driver value 0.086656 s was an individual run/minimum; the recorded median was 0.0866649 s, so it was not used as a new driver improvement. The first submission's metadata guard was corrected by reusing the exact IO object in the mutant relink; the second completed all gates and timings.
 
-**Records.** `diagnostics/noahmp_forcing_ab_20260911/README.md`; `diagnostics/noahmp_forcing_ab_20260911/RESULTS.md`; `patches/noahmp_gpu_port/README.md`.
-<!-- src: diagnostics/noahmp_forcing_ab_20260911/README.md; diagnostics/noahmp_forcing_ab_20260911/RESULTS.md; patches/noahmp_gpu_port/README.md -->
+**Records.** `diagnostics/noahmp_forcing_ab_20260911/README.md`; `diagnostics/noahmp_forcing_ab_20260911/RESULTS.md`; `diagnostics/patch_history/noahmp_gpu_port/README.md`.
+<!-- src: diagnostics/noahmp_forcing_ab_20260911/README.md; diagnostics/noahmp_forcing_ab_20260911/RESULTS.md; diagnostics/patch_history/noahmp_gpu_port/README.md -->
 
 ### 2026-09-11: M0 measured zero explicit forcing-update traffic and closed Stages B/C
 
@@ -990,8 +990,8 @@ The q2 wall reductions were 1.2564% at A, unresolved within the paired span, and
 
 **Result.** Both arms reproduced history SHA256 `9143cb696c5acad3d1209956038567a0176cf9749a91f268b36390e92b44bb4d`. A mutant adding 1 K to one mapped T_PHY element produced `76bbc098a98233939d28219aa310bf2289b91c4b9e14983010fe14b9cc58a64e` and 64 differing variables out of 242. Three interleaved repeats per arm measured input mapping 0.0730700 → 0.0606959 s, a -0.0123741 s (-16.935%) change, and max-rank WRF step 0.3986500 → 0.3836000 s, a -0.0150500 s (-3.775%) change. Both exceeded combined repeat spans. Full driver time was 0.0850749 → 0.0850870 s (+0.014%), and output-map changes were unresolved within spread. The original campaign report's isolated-only disposition was superseded by the subsequent carrier landing; unavailable driver/column/core timers remained unavailable.
 
-**Records.** `diagnostics/noahmp_inputmap_residual_20260911/ASSIGNMENTS.md`; `diagnostics/noahmp_inputmap_residual_20260911/RESULTS.md`; `patches/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
-<!-- src: diagnostics/noahmp_inputmap_residual_20260911/ASSIGNMENTS.md; diagnostics/noahmp_inputmap_residual_20260911/RESULTS.md; patches/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
+**Records.** `diagnostics/noahmp_inputmap_residual_20260911/ASSIGNMENTS.md`; `diagnostics/noahmp_inputmap_residual_20260911/RESULTS.md`; `diagnostics/patch_history/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
+<!-- src: diagnostics/noahmp_inputmap_residual_20260911/ASSIGNMENTS.md; diagnostics/noahmp_inputmap_residual_20260911/RESULTS.md; diagnostics/patch_history/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
 
 ### 2026-09-13: Phase-12 A1 moved eleven forcing copies onto the device
 
@@ -1001,8 +1001,8 @@ The q2 wall reductions were 1.2564% at A, unresolved within the paired span, and
 
 **Result.** Build job 5924411 exposed an implicit whole-array P8W3D copyin of approximately 17 MB/rank/call because the kernel used three runtime vertical indices. An explicit `copyin(P8W3D(its:ite,1:forcing_kts+1,jts:jte))` corrected it in build job 5924722. Measurement job 5925433 on casper36 ran H G G H H G; all six histories matched SHA256 `9143cb696c5acad3d1209956038567a0176cf9749a91f268b36390e92b44bb4d`. Median rank-zero step time changed from 0.387800 s to 0.315240 s (-18.711%), and the 117-step window sum from 45.3664 s to 36.8769 s (-18.713%). The 0.072560 s separation exceeded the largest 0.005070 s within-arm span. These rank-zero metrics were kept separate from the earlier max-rank mapping measurements. The build had no wrapper profiling, so the saving was not subdivided into map/driver components. Commit `b81ec066b7e349375cbfb28f742132af664a78c1` landed the exact-gated change.
 
-**Records.** `patches/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
-<!-- src: patches/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
+**Records.** `diagnostics/patch_history/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
+<!-- src: diagnostics/patch_history/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
 
 ### 2026-09-14: Phase-12 A2's resident-state mapping change was rejected
 
@@ -1012,8 +1012,8 @@ The q2 wall reductions were 1.2564% at A, unresolved within the paired span, and
 
 **Result.** All six histories remained byte-identical to SHA256 `9143cb696c5acad3d1209956038567a0176cf9749a91f268b36390e92b44bb4d`. H run medians were 0.314050, 0.311450 and 0.311300 s; G medians were 0.318420, 0.316340 and 0.314540 s. The arm medians were 0.311450 s and 0.316340 s, a +0.004890 s (+1.570%) regression against a largest within-arm span of 0.003880 s. Arm ranges did not overlap, although the magnitude was only 1.26x that span. The added mapping carried approximately 96 per-call copyin clauses; the report distinguished these host-resident state copies from the forcing fields' prior device locality. The source change was reverted to A1, all 6/6 carrier checks passed, and `A2_rejected.patch` retained the rejected implementation. The short history-identity test did not establish seven-day verification. Commit `dba6e708a` recorded the rejection, leaving the accepted A1 implementation as the phase-12 endpoint.
 
-**Records.** `diagnostics/noahmp_a2_state_map_20260914/RESULTS.md`; `patches/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
-<!-- src: diagnostics/noahmp_a2_state_map_20260914/RESULTS.md; patches/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
+**Records.** `diagnostics/noahmp_a2_state_map_20260914/RESULTS.md`; `diagnostics/patch_history/noahmp_gpu_port/README.md`; `project_docs/history_draft/E2/GIT_EVIDENCE.txt`.
+<!-- src: diagnostics/noahmp_a2_state_map_20260914/RESULTS.md; diagnostics/patch_history/noahmp_gpu_port/README.md; project_docs/history_draft/E2/GIT_EVIDENCE.txt -->
 
 ## Real-case performance phases 13 to 16 and the RRTMG/YSU device ports (2026-09-12 to 2026-09-20)
 
@@ -1021,14 +1021,14 @@ This era moved the investigation from the first YSU device implementation to con
 
 ### 2026-09-12: YSU gained a per-column device path
 
-**What.** The YSU carrier refactored `phys/physics_mmm/bl_ysu.F90` into `bl_ysu_col`, `tridi2n_col`, and `tridin_ysu_col`, preserving the vertical recurrences and replacing column-path optional-argument tests with explicit presence flags. It bounded the height search in `get_pblh`. Four `routine seq` directives made the column routines device callable, and `phys/module_bl_ysu.F` gained a horizontal gather/call/scatter kernel for non-BEP cases; the building-effect parameterization retained its host fallback. Both branches initialized the cloud and ice tendency staging arrays. The submodule edit was preserved in `patches/ysu_gpu_port/`.
+**What.** The YSU carrier refactored `phys/physics_mmm/bl_ysu.F90` into `bl_ysu_col`, `tridi2n_col`, and `tridin_ysu_col`, preserving the vertical recurrences and replacing column-path optional-argument tests with explicit presence flags. It bounded the height search in `get_pblh`. Four `routine seq` directives made the column routines device callable, and `phys/module_bl_ysu.F` gained a horizontal gather/call/scatter kernel for non-BEP cases; the building-effect parameterization retained its host fallback. Both branches initialized the cloud and ice tendency staging arrays. The submodule edit was preserved in `diagnostics/patch_history/ysu_gpu_port/`.
 
 **Why.** The row-oriented scheme and its local arrays needed a column interface before independent horizontal columns could execute on the GPU. The carrier preserved changes that the parent repository did not track inside the uninitialized physics submodule.
 
 **Result.** The host reference oracle passed four flag combinations and 26 optional/BEP profiles with zero differing elements across 21 outputs. Three scheme mutants and four wrapper mutants were detected. The wrapper's native and tracer configurations passed, and its BEP smoke case produced finite output. These carrier gates were host-only or compile-only; device execution was established by the subsequent cyclone campaign, rather than by this initial result.
 
 **Records.** [YSU port carrier README](../../../patches/ysu_gpu_port/README.md); [cyclone validation results](../../../diagnostics/ysu_tc_validation_20260912/RESULTS.md).
-<!-- src: patches/ysu_gpu_port/README.md; diagnostics/ysu_tc_validation_20260912/RESULTS.md -->
+<!-- src: diagnostics/patch_history/ysu_gpu_port/README.md; diagnostics/ysu_tc_validation_20260912/RESULTS.md -->
 
 ### 2026-09-12 to 2026-09-13: YSU passed the cyclone envelope, with timing confined to L40
 
@@ -1128,7 +1128,7 @@ The shipping 1024 remained. The B1 persistent-staging conversion, which concerne
 
 ### 2026-09-16: The reusable YSU workspace passed isolated and in-model checks
 
-**What.** P1b, the pooled-scratch physics implementation, moved 57 column locals and scalar-solver `aul` into 58 arrays owned by `phys/module_ysu_gpu_workspace.F`. `bl_ysu_col` retained its arithmetic and solver order, with the slot as the last subscript. Each GPU column zeroed its own slot before use; the serial host/BEP path used slot 1. The submodule change was installed with a carrier in `patches/ysu_gpu_workspace/`.
+**What.** P1b, the pooled-scratch physics implementation, moved 57 column locals and scalar-solver `aul` into 58 arrays owned by `phys/module_ysu_gpu_workspace.F`. `bl_ysu_col` retained its arithmetic and solver order, with the slot as the last subscript. Each GPU column zeroed its own slot before use; the serial host/BEP path used slot 1. The submodule change was installed with a carrier in `diagnostics/patch_history/ysu_gpu_workspace/`.
 
 **Why.** The fixed-size probe established a large allocation-removal benefit but did not preserve the forecast. The reusable implementation needed general bounds, unchanged numerical expressions, and direct PRE-versus-pooled checks.
 
@@ -1137,7 +1137,7 @@ The shipping 1024 remained. The B1 persistent-staging conversion, which concerne
 Build `5950094` and in-model job `5950438` compared binaries `3f7a008cd9ff44c8` and `9d65e0b40d9028e5`, both containing the other phase-13 ports and differing only in pooled YSU. Across 30 steps with the first three discarded, the mean changed 18.78396 → 1.15545 s/step, 16.26x, and the median changed 18.20630 → 0.57664 s/step, 31.57x. All 572 variable/frame pairs were bitwise identical with zero read errors. The printed `15.12319`, `1.11852`, and `13.52x` summary was rejected because its regex included output and boundary-read timers; the retained values used only `Timing for main`. Three radiation steps at ~5.78 s occupied 55.6% of the measured window, versus ordinary steps at ~0.577 s. The rewritten comparator superseded earlier false IDENTICAL verdicts that had skipped failed reads. The subsequent production-binary scan closed the carrier's stale standalone-only allocation caveat by finding zero direct and reachable YSU allocations in `wrf.exe`.
 
 **Records.** [P1b acceptance report](../../../diagnostics/ysu_p1b_20260916/REPORT.md); [in-model result and timing correction](../../../diagnostics/ysu_p1b_20260916/RESULTS_INMODEL.md); [workspace carrier](../../../patches/ysu_gpu_workspace/README.md); [production allocation audit](../../../diagnostics/STATIC_SCAN_20260916.md).
-<!-- src: diagnostics/ysu_p1b_20260916/REPORT.md; diagnostics/ysu_p1b_20260916/RESULTS_INMODEL.md; patches/ysu_gpu_workspace/README.md; diagnostics/STATIC_SCAN_20260916.md -->
+<!-- src: diagnostics/ysu_p1b_20260916/REPORT.md; diagnostics/ysu_p1b_20260916/RESULTS_INMODEL.md; diagnostics/patch_history/ysu_gpu_workspace/README.md; diagnostics/STATIC_SCAN_20260916.md -->
 
 ### 2026-09-16: Static allocation and performance-trap scans bounded the remaining problems
 
@@ -1293,7 +1293,7 @@ The inventory contained 337 distinct kernels and 3,188 launches/rank/step. Whole
 The full combination's radiation-cost change was -49.9%. Profile job `5974064` measured SW solver device time 9.376 → 2.854 s, -69.6%, over its three-call window. All 292 floating history fields were bit-identical after 40 simulated minutes, including batch-size variants. The committed source matched the measured source at hash prefix `ddf3df97`. Mapping alone regressed about +32%; the larger-batch-only arm nevertheless improved timing, so the record's assertion that no individual change won was too broad. Z14, deletion of a 14-vector zeroing loop, measured -0.10% wall within repeat spread and was not adopted or independently verified bitwise. Timing on casper25 was discarded: the same baseline radiation measurement was 11.53 s there versus 4.56 s on casper24. Later source inspection corrected the description of L39 as principally two-dimensional level vectors and rejected the example of an absent `sp_taucmc` pool; the measured benefit remained valid.
 
 **Records.** [V100 SW campaign summary](../../../diagnostics/rrtmg_v100_port_20260917/RRTMG_SW_PORT_AND_NEXT_MOVES.md); [direct experiment](../../../diagnostics/rrtmg_v100_port_20260917/candidates/DIRECT/RESULTS.md); [SW provenance patches](../../../patches/rrtmg_sw_column_port/README.md); [later source correction](../../../diagnostics/rrtmg_diagnosis_20260919/RESULTS.md).
-<!-- src: diagnostics/rrtmg_v100_port_20260917/RRTMG_SW_PORT_AND_NEXT_MOVES.md; diagnostics/rrtmg_v100_port_20260917/candidates/DIRECT/RESULTS.md; patches/rrtmg_sw_column_port/README.md; diagnostics/rrtmg_diagnosis_20260919/RESULTS.md -->
+<!-- src: diagnostics/rrtmg_v100_port_20260917/RRTMG_SW_PORT_AND_NEXT_MOVES.md; diagnostics/rrtmg_v100_port_20260917/candidates/DIRECT/RESULTS.md; diagnostics/patch_history/rrtmg_sw_column_port/README.md; diagnostics/rrtmg_diagnosis_20260919/RESULTS.md -->
 
 ### 2026-09-18: LW retained sequential stage routines and rejected lane-mapping variants
 
@@ -1306,7 +1306,7 @@ The full combination's radiation-cost change was -49.9%. Profile job `5974064` m
 Mapping, batching, and the tested transposes were bit-identical across all 292 floating fields. The accepted sequential-routine conversion was not: 60 of 292 fields differed after 40 minutes, including T/THM 0.0864 K, PBLH 45.7 m, U/V 0.0115 m/s, and W 0.00203 m/s. The source matched oracle `a009_lw_seq`, the sequential-routine comparison, at `32a6226872e7d2e2bac2453496cf0c59`; the oracle was exact under `-Mnofma -Kieee` on host and GPU. Diagnosis localized the initiating normal-flag difference to 11 flux cells at one float32 ULP, maximum 3.05e-5 W/m2. These short oracle and model results did not establish a seven-day verification result. The later source review confined the mapping rejection to the designs actually measured: only three hot staging arrays, not all eight, had been transposed.
 
 **Records.** [LW measurements and staging addendum](../../../diagnostics/rrtmg_v100_port_20260917/candidates/LW_DIRECT/RESULTS.md); [LW patch disposition and oracle identity](../../../patches/rrtmg_lw_column_port/README.md); [later diagnosis](../../../diagnostics/rrtmg_diagnosis_20260919/RESULTS.md).
-<!-- src: diagnostics/rrtmg_v100_port_20260917/candidates/LW_DIRECT/RESULTS.md; patches/rrtmg_lw_column_port/README.md; diagnostics/rrtmg_diagnosis_20260919/RESULTS.md -->
+<!-- src: diagnostics/rrtmg_v100_port_20260917/candidates/LW_DIRECT/RESULTS.md; diagnostics/patch_history/rrtmg_lw_column_port/README.md; diagnostics/rrtmg_diagnosis_20260919/RESULTS.md -->
 
 ### 2026-09-19: Phase 16 made section timing valid for asynchronous work
 
@@ -1447,7 +1447,7 @@ A0 ordinary steps ran near 0.257 s through step 45 and near 0.156 s afterward; A
 **Result.** Three interleaved repeats per arm gave incremental radiation A4 1.3915 +-0.0039 s, A5 1.2864 +-0.0054 s, and A6 1.4445 +-0.0005 s. A5 improved -7.55%; A6 regressed +3.81% and was rejected. In this job the A0 reference was 3.5934 +-0.0062 s, so A5's recorded total reduction was -64.20%, with eight-step mean 0.6054 → 0.3171 s, 1.909x. These were a separate paired measurement from the preceding ladder's 3.5954 and 1.3935 s values. Correctness job `7545801.desched1` found A4/A5 and both repeated arms bitwise equal across all 301 variables and both records. The 16384 SW cap was installed; its bit identity was relative to the already changed LW A4 arm, not to old-radiation A0.
 
 **Records.** [A5/A6 timing and correctness addendum](../../../diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md); [adopted SW batch patch](../../../patches/rrtmg_sw_column_port/README.md).
-<!-- src: diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md; patches/rrtmg_sw_column_port/README.md -->
+<!-- src: diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md; diagnostics/patch_history/rrtmg_sw_column_port/README.md -->
 
 ### 2026-09-20: The device-fill batch target lost to the installed SW cap
 
@@ -1458,7 +1458,7 @@ A0 ordinary steps ran near 0.257 s through step 45 and near 0.156 s afterward; A
 **Result.** Both arms used two launches. A5 staged 16,375 columns in 128 blocks and measured incremental radiation 2.5659 +-0.0069 s; A7 staged 27,625 columns in 216 blocks and measured 2.5993 +-0.0066 s, +1.30% worse. Three-repeat ranges did not overlap: A5 2.5611-2.5749 s and A7 2.5922-2.6055 s. A7 was rejected and the installed 16384 cap remained. The earlier device-fill interpretation was withdrawn; the observations bracketed the useful batch regime without locating a precise optimum. The source comment and carrier documentation were corrected to remove the claim that the cap needed to increase with device or domain size. No A7 whole-model bit-comparison result was reported.
 
 **Records.** [Device-fill experiment and corrected disposition](../../../diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md); [corrected SW carrier record](../../../patches/rrtmg_sw_column_port/README.md).
-<!-- src: diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md; patches/rrtmg_sw_column_port/README.md -->
+<!-- src: diagnostics/rrtmg_a100_changes_20260919/PROFILE_RESULTS.md; diagnostics/patch_history/rrtmg_sw_column_port/README.md -->
 
 ## Multi-resolution real cases and the optimization phases 17 to 21 (2026-09-20 to 2026-10-01)
 
@@ -2035,8 +2035,8 @@ The recorded four-to-eight scaling was 1.484x, or 74.2%, with a 63.7 ms/step def
 
 All outputs and repeat controls were identical. The 1 km effect was 1.6x the 0.008 s noise floor. ADVF seven-day job 7665383 matched 43/43 COMB2 files in 1376 s, and ADVF2 job 7665908 matched 43/43 in 1359 s. The corrected patch record gave the B10 wall comparator as 1414 s from a different job; no new cross-job percentage was derived. On 2026-10-01 commit `5d72a3256` applied the change to `dyn_em/module_advect_em.F`, with source hash prefix `700515b18452aa60`. The source was installed; production had not been rebuilt with ADVF2.
 
-**Records.** `patches/advf_inkernel_flux/README.md`; `diagnostics/phase20_whole_fix_20260929/RESULTS.md`; `README.GPU.md`.
-<!-- src: patches/advf_inkernel_flux/README.md; diagnostics/phase20_whole_fix_20260929/RESULTS.md; README.GPU.md -->
+**Records.** `diagnostics/patch_history/advf_inkernel_flux/README.md`; `diagnostics/phase20_whole_fix_20260929/RESULTS.md`; `README.GPU.md`.
+<!-- src: diagnostics/patch_history/advf_inkernel_flux/README.md; diagnostics/phase20_whole_fix_20260929/RESULTS.md; README.GPU.md -->
 
 ### 2026-10-01: Installing the Noah-MP option stages in production
 
@@ -2149,7 +2149,7 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 ### 2026-10-08: Phase 28 New Tiedtke cumulus port, phase 29 NVHPC lost-store audit, production `0493240f`
 
-**What.** New Tiedtke (`cu_physics = 16`; scheme `phys/physics_mmm/cu_ntiedtke.F90` in a submodule, carried as `patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) moved from the CPU side of the GPU build to the GPU: one column per thread, 26 routines `routine seq` (28 after optimization), horizontal loops removed and bodies unchanged, slot-first persistent scratch pool (176 arrays, about 22.5 KB per column), module constants on the device, 8 async kernels per batch and one wait, zero device malloc. A host harness found no result-changing row coupling (0 columns in 24 case-steps). Coupling: driver RTHFTEN/RQVFTEN loop, `phy_prep_part2` RTHFTEN decoupling and `use_theta_m` loops and `pratec` copies on the device; `t2_batch` enabled for New Tiedtke. Optimization (byte identical): early exit and partial re-zeroing in the `cutypen` departure-level loop, early return of the downdraft/flux parts for non-convecting columns, level-parallel driver gathers and run tails, and removal of the dead host zeroing of two 3-D arrays in the cumulus driver (all schemes).
+**What.** New Tiedtke (`cu_physics = 16`; scheme `phys/physics_mmm/cu_ntiedtke.F90` in a submodule, carried as `diagnostics/patch_history/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) moved from the CPU side of the GPU build to the GPU: one column per thread, 26 routines `routine seq` (28 after optimization), horizontal loops removed and bodies unchanged, slot-first persistent scratch pool (176 arrays, about 22.5 KB per column), module constants on the device, 8 async kernels per batch and one wait, zero device malloc. A host harness found no result-changing row coupling (0 columns in 24 case-steps). Coupling: driver RTHFTEN/RQVFTEN loop, `phy_prep_part2` RTHFTEN decoupling and `use_theta_m` loops and `pratec` copies on the device; `t2_batch` enabled for New Tiedtke. Optimization (byte identical): early exit and partial re-zeroing in the `cutypen` departure-level loop, early return of the downdraft/flux parts for non-convecting columns, level-parallel driver gathers and run tails, and removal of the dead host zeroing of two 3-D arrays in the cumulus driver (all schemes).
 
 **NVHPC 25.9 lost store.** The first port passed the dry gates but fired far more than the host scheme on moist inputs (611 vs 0 columns). Cause: in device `routine seq` code, a store to an array element, a call reading it by reference, and a second store in one basic block lose the first store at -O2 (`cuadjtqn`: the second `foeewm(pt(jl,kk))` saw the old temperature). Fix: the five foe* functions take their argument by VALUE. Phase 29 (`diagnostics/phase29_byref_audit_20261008/`) characterised the defect and scanned all production device code (source, IR, PTX): 0 triggering sites; Thompson, Tiedtke, KF-Eta and BMJ not affected (VALUE variants byte identical).
 
@@ -2184,7 +2184,7 @@ Each case had 3/3 byte-identical comparisons. Two-node ordinary medians changed 
 
 ### 2026-10-10: Phase 34 Noah-MP host-replay fix, production `6432b880`
 
-**What.** Noah-MP carrier stage 13 (`patches/noahmp_gpu_port/13_host_replay_output_map.patch`): after `call NoahmpDriverMain(NoahmpIO, inputs_on_device)` in `NoahmpWRFmainMod.F90`, `inputs_on_device = inputs_on_device .and. NoahmpGpuResident(NoahmpIO)`.
+**What.** Noah-MP carrier stage 13 (`diagnostics/patch_history/noahmp_gpu_port/13_host_replay_output_map.patch`): after `call NoahmpDriverMain(NoahmpIO, inputs_on_device)` in `NoahmpWRFmainMod.F90`, `inputs_on_device = inputs_on_device .and. NoahmpGpuResident(NoahmpIO)`.
 
 **Why.** The EC-Earth3 2030 6 km 30-day GPU run (job 7781832) aborted at 2030-08-29_20:43 with "data in PRESENT clause was not found on device: name=noahmpio". A glacier column melted (status 101); `NoahmpGpuRun` recomputed it on the host and `NoahmpGpuResidencyFinalize` deleted `NoahmpIO` from the device, while the output map still required it (`present(NoahmpIO) if(inputs_on_device)`). The `.not. handled` path of `NoahmpDriverMain` had the same stale flag.
 

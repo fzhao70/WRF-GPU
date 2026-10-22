@@ -385,7 +385,7 @@ one lake point in 4 of 16 frames. Lake-on runs need inputs made by real.exe with
 ### Phase 28: New Tiedtke cumulus on the GPU (2026-10-08)
 
 New Tiedtke (`cu_physics = 16`; scheme in the `phys/physics_mmm` submodule, carried as
-`patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) ran on the CPU side of the GPU build. The port runs one column
+`diagnostics/patch_history/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) ran on the CPU side of the GPU build. The port runs one column
 per GPU thread: 26 routines `routine seq` (28 after optimization), horizontal loops removed, bodies unchanged, slot-first
 persistent scratch pool (176 arrays, about 22.5 KB per column), module constants on the device, 8 async kernels per batch
 and one wait, zero device malloc. A host harness found no result-changing row coupling (0 columns in 24 case-steps), so no
@@ -678,9 +678,22 @@ to WRF).
 
 ## Submodule patch chain
 
-`phys/noahmp` and `phys/physics_mmm` are pinned at the upstream commits `5da0b241` and `550b5b49`. The patch commands
-in [README.md](README.md#the-patches-directory) were verified 2026-10-09: the result is byte identical to the
-production build sources; record `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`.
+`phys/noahmp` and `phys/physics_mmm` are pinned at the upstream commits `5da0b241` and `550b5b49`.
+
+Until 2026-10-21 the GPU changes were carried as a chain of 26 steps applied in order: 11 patches on 5 `physics_mmm`
+files (named after the phase that made them, e.g. `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`,
+`phase23_sync_reduction/`, `ysu_gpu_port/` + `ysu_gpu_workspace/` + `ysu_pool_slot_first/` + `ysu_staged_phase19/`),
+and for Noah-MP a carrier script (CRLF fix, the profiler patch from `diagnostics/noahmp_baseline/carrier/`, the 161-file
+port) followed by stages `01`-`15`. That chain was verified 2026-10-09 to give sources byte identical to the production
+build (record `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`).
+
+On 2026-10-21 the chain was collapsed into one patch per file (`patches/<scheme>/`), each a single `git diff` from the
+pinned commit to the end state of the old chain, applied with `git apply` by `patches/apply_patches.sh`. Applied to
+fresh submodules, the new patches give a `phys/` tree byte identical to the old chain's (all 171 files; the 55 Noah-MP
+sources also match the old `SHA256SUMS.txt`). The old chain, with each step's README describing what it changed, is
+kept in `diagnostics/patch_history/` (the same folder names as before under `patches/`); the reference-only
+`advf_inkernel_flux/`, `rrtmg_lw_column_port/` and `rrtmg_sw_column_port/` (already in the committed `dyn_em/` and
+`phys/` files) moved there too.
 
 ## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
 
@@ -695,8 +708,8 @@ GPU: one thread per land column, generated `Gpu*Mod` clones of the Noah-MP sourc
 forcing, input, state and output maps on the device. Otherwise the whole tile runs the unchanged host Noah-MP loop,
 so a configuration outside the envelope is slower but never wrong. `NOAHMP_GPU_FORCE_HOST=1` (environment)
 forces the host path in any build; it is the in-binary reference for the gates. `phys/noahmp` is a git
-submodule, so the port is carried as `patches/noahmp_gpu_port/` (apply stages 01-09 in order;
-`sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass).
+submodule, so the port is carried as `patches/noahmp/noahmp.patch` (applied by `patches/apply_patches.sh`); the stages
+below are the steps it was built from, kept in `diagnostics/patch_history/noahmp_gpu_port/`.
 
 **What runs where** (every WRF 4.8 namelist default is on the GPU):
 
@@ -735,13 +748,13 @@ submodule, so the port is carried as `patches/noahmp_gpu_port/` (apply stages 01
 | 09 | `opt_tksno`, `opt_btr`, `opt_inf`, `opt_stc`, `opt_gla`, `opt_rsf`, `opt_snf` (all values) | one step only (see future work) |
 
 Stages 01-03 were measured on Casper (casper29) and 04-06 on Derecho 4 x A100. Detail and gates per stage:
-`patches/noahmp_gpu_port/README.md`.
+`diagnostics/patch_history/noahmp_gpu_port/README.md`.
 
 Phase-20 stage gates:
 
 | step | change | gate | status |
 | --- | --- | --- | --- |
-| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
+| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `diagnostics/patch_history/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
 | VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run_Full.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |

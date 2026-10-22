@@ -125,8 +125,8 @@ between kernels: that creates a *second*, separate device copy and the kernel re
 ## 2. Configure
 
 Before the first configure of a fresh clone (and after any `git submodule update`), apply the GPU patches to the
-`phys/physics_mmm` and `phys/noahmp` submodules and check them: the ordered commands are in
-[README.md, "The `patches/` directory"](README.md#the-patches-directory). Without them the build compiles the upstream
+`phys/physics_mmm` and `phys/noahmp` submodules and check them with `bash patches/apply_patches.sh`
+([README.md, "The `patches/` directory"](README.md#the-patches-directory)). Without them the build compiles the upstream
 CPU versions of WSM6, YSU, the surface layer, New Tiedtke and Noah-MP.
 
 ```bash
@@ -412,7 +412,7 @@ Before the pool, exceeding the 8 MiB default device heap aborted with
 heap (CUDA-GDB shows `DEVICE FORTRAN AUTO ALLOCATION FAILED (USE NVCOMPILER_ACC_CUDA_HEAPSIZE)`).
 If a PBL kernel ever fails with error 719 again, that is the mechanism. The pool's `bl_ysu.F90`
 half lives in the `phys/physics_mmm` submodule: re-apply the submodule patches after any submodule operation
-(ordered list: README.md, "The `patches/` directory"). History and measurements: README.GPU.md.
+(`bash patches/apply_patches.sh`). History and measurements: README.GPU.md.
 
 ### 4e. `NVCOMPILER_ACC_POOL_THRESHOLD` — required at 1 km
 

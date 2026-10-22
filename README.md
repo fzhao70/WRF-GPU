@@ -168,7 +168,7 @@ verification) are in [README.GPU.md](README.GPU.md#schematics-of-the-port).
 |  | **MYNN PBL** | `bl_pbl_physics = 5` (incl. `bl_mynn_edmf = 0`, `bl_mynn_tkeadvect`) | `phys/module_bl_mynnedmf_gpu.F`, `phys/module_pbl_driver.F` |
 | **Surface layer** | Revised MM5 surface layer, **MYJ surface layer**, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`, `2`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
 | **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` (land-ice / irrigation columns run on the CPU) | `phys/` |
-|  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `sf_surface_physics = 4` | submodule `phys/noahmp` (via `patches/noahmp_gpu_port/`) |
+|  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `sf_surface_physics = 4` | submodule `phys/noahmp` (via `patches/noahmp/`) |
 | **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `WRF_HYDRO=1` build; `rt_option = 1`; `channel_option = 1`, `2`, `3` (not ported: `rt_option = 2`, reservoirs, `GWBASESWCRT = 3`, hydro file I/O) | `hydro/`, `phys/module_sf_noahdrv.F` |
 | **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1` not ported | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` | `phys/module_sf_lake.F` |
@@ -184,54 +184,26 @@ under managed memory.
 #### The `patches/` directory  ####
 
 `phys/noahmp` and `phys/physics_mmm` are git submodules pinned at upstream commits. Git does not store edits inside a
-submodule, so the GPU changes to those two submodules are kept in `patches/` and must be applied after every clone or
-`git submodule update`, **before `./configure`**. Without them the build silently compiles the upstream CPU versions of
-WSM6, YSU, the revised MM5 surface layer, New Tiedtke and Noah-MP. Everything outside the two submodules is committed
-directly. Pinned commits and how the chain is verified: [README.GPU.md](README.GPU.md#submodule-patch-chain).
-
-From the repository root:
+submodule, so their GPU versions are kept in `patches/`, one folder per scheme and one patch per source file, and must
+be applied after every clone or `git submodule update`, **before `./configure`**. Without them the build silently
+compiles the upstream CPU versions of WSM6, YSU, the revised MM5 surface layer, New Tiedtke and Noah-MP. Everything
+outside the two submodules is committed directly.
 
 ```bash
-git submodule update --init phys/physics_mmm phys/noahmp
-
-# phys/physics_mmm: 11 patches on 5 files, in this order (each patch builds on the previous one for the same file)
-patch --batch --fuzz=0 -p1 < patches/sfclayrev_gpu_physics_mmm.patch
-patch --batch --fuzz=0 -p1 < patches/phase7_wsm6_physics_mmm.patch
-patch --batch --fuzz=0 -p1 < patches/phase20_whole_fix/mp_wsm6_physics_mmm.patch
-patch --batch --fuzz=0 -p1 < patches/phase23_sync_reduction/mp_wsm6_physics_mmm.patch
-patch --batch --fuzz=0 -p1 < patches/physics_mmm_wsm6_effectRad_openacc.patch
-patch --batch --fuzz=0 -p1 < patches/phase23_sync_reduction/mp_wsm6_effectRad_physics_mmm.patch
-patch --batch --fuzz=0 -p1 < patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch
-for p in ysu_gpu_port/01_bl_ysu_percolumn_and_acc ysu_gpu_workspace/01_bl_ysu_col_pooled_scratch \
-         ysu_pool_slot_first/01_bl_ysu_pool_slot_first ysu_staged_phase19/01_bl_ysu_staged_rounded; do
-  patch --batch --fuzz=0 phys/physics_mmm/bl_ysu.F90 < patches/$p.patch   # target named explicitly: headers differ
-done
-
-# phys/noahmp: the port (prepare script), then stages 01-15 (15 is the WRF-Hydro exchange, used only by a WRF_HYDRO build).
-# NOAHMP_SCRATCH_ROOT is any writable directory for the script's work files; set it (the default is a Derecho path).
-NOAHMP_UPSTREAM=$PWD/phys/noahmp NOAHMP_SCRATCH_ROOT=/path/to/scratch \
-  bash patches/noahmp_gpu_port/prepare_noahmp_gpu_sources.sh
-for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
-  patch --batch --fuzz=0 -p0 < patches/noahmp_gpu_port/${i}_*.patch
-done
-sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt     # must print 70 OK (15 stage patches + 55 sources)
+bash patches/apply_patches.sh      # applies all six patches and checks 171 file hashes; ends with "OK: 171 patched files"
 ```
 
-Every `patch` must apply with no fuzz and no rejects; if one fails, start again from a clean
-`git submodule update --init --force`. The chain is applied once per source tree: copy the patched tree to make one
-build tree per GPU target.
+| folder | scheme | submodule file(s) |
+| --- | --- | --- |
+| `patches/sfclayrev/` | revised MM5 surface layer | `sf_sfclayrev.F90` |
+| `patches/wsm6/` | WSM6 microphysics and its effective radii | `mp_wsm6.F90`, `mp_wsm6_effectRad.F90` |
+| `patches/ntiedtke/` | New Tiedtke cumulus | `cu_ntiedtke.F90` |
+| `patches/ysu/` | YSU PBL column routine | `bl_ysu.F90` |
+| `patches/noahmp/` | Noah-MP LSM, incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange | `phys/noahmp/` (5 changed, 161 new files) |
 
-| folder / file | what it is |
-| --- | --- |
-| `sfclayrev_gpu_physics_mmm.patch` | revised MM5 surface layer (`sf_sfclayrev.F90`) |
-| `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`, `phase23_sync_reduction/`, `physics_mmm_wsm6_effectRad_openacc.patch` | WSM6 and its effective radii (`mp_wsm6.F90`, `mp_wsm6_effectRad.F90`) |
-| `phase28_ntiedtke/` | New Tiedtke cumulus (`cu_ntiedtke.F90`) |
-| `ysu_gpu_port/`, `ysu_gpu_workspace/`, `ysu_pool_slot_first/`, `ysu_staged_phase19/` | YSU PBL column routine (`bl_ysu.F90`); the `bl_ysu.F90.*` files are reference states for checking, not extra steps |
-| `noahmp_gpu_port/` | Noah-MP: `prepare_noahmp_gpu_sources.sh` + `noahmp_gpu_port.patch` (the port), stages `01`–`15`, `SHA256SUMS.txt`; each stage is described in its `README.md` |
-| `advf_inkernel_flux/`, `rrtmg_lw_column_port/`, `rrtmg_sw_column_port/` | reference only, not applied: these changes are already in the committed `dyn_em/` and `phys/` files |
-
-A new change inside a submodule is added the same way: a new patch file (for Noah-MP the next numbered stage, with
-its hashes added to `SHA256SUMS.txt` and a section in `patches/noahmp_gpu_port/README.md`).
+A patch that does not apply leaves its submodule unchanged; reset it with `git submodule update --init --force` and run
+the script again. How to change a submodule file and regenerate its patch: [patches/README.md](patches/README.md).
+Pinned commits and the earlier step-by-step patch chain: [README.GPU.md](README.GPU.md#submodule-patch-chain).
 
 ---
 

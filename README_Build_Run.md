@@ -47,7 +47,7 @@ again, `./clean -a` and `./configure`. How it works and how to set up a new mach
 
 ```bash
 # 1. once per clone (and after any submodule update): apply the GPU patches to the two submodules
-#    (commands: README.md, "The patches/ directory")
+bash patches/apply_patches.sh                   # must end with "OK: 171 patched files ..."
 
 # 2. environment (pick one)
 export WRF_GPU_ARCH=a100; source run/environment_derecho.sh      # Derecho A100, Cray MPICH
