@@ -9,11 +9,11 @@ binary and every run script checks it before launching.
 
 | item | value |
 | --- | --- |
-| binary | `wrf.exe` `53327d25` (installed 2026-10-16, build job 7836548), `real.exe` `5ac857ec` |
+| binary | `wrf.exe` `f01e2f83` (installed 2026-10-21, build job 7899456, staged by `stage_only.sh` 7900267), `real.exe` `a034f8d5`; WRF-Hydro build `bin_hydro/wrf_hydro.exe` `db84adae` |
 | what is in it | `08fc4a2a` + phase 42 PnetCDF quilt server writes io_form 2 output (repo 6cbce9c0f: `frame/module_quilt_outbuf_ops.F`, `frame/module_io_quilt_old.F`); `08fc4a2a` = `c42f4a4e` + phase 41 periodic_y edge rows of `compute_diff_metrics` on the GPU; `c42f4a4e` = `80e3ce08` + phase 39 analysis nudging on the GPU; `80e3ce08` = `54f923a7` + phase 38 C1; `54f923a7` = `b86d691f` + phase 37 CONUS scalar fix; `b86d691f` = `6432b880` + phase 33 spectral nudging on the GPU; earlier history in [README_Current_States.md](../README_Current_States.md) |
-| source tree | `build/WRFV4.8.0` (per-file hashes of the last installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`, `provenance/PHASE31_INSTALL.txt`, `provenance/PHASE32_INSTALL.txt`, `provenance/PHASE34_INSTALL.txt`, `provenance/PHASE41_INSTALL.txt`, `provenance/PHASE42_INSTALL.txt`) |
+| source tree | `build/WRFV4.8.0` (per-file hashes of the last installs: `provenance/PHASE22_INSTALL.txt`, `provenance/PHASE23_INSTALL.txt`, `provenance/PHASE24_INSTALL.txt`, `provenance/PHASE25_INSTALL.txt`, `provenance/PHASE26_INSTALL.txt`, `provenance/PHASE27_INSTALL.txt`, `provenance/PHASE28_INSTALL.txt`, `provenance/PHASE31_INSTALL.txt`, `provenance/PHASE32_INSTALL.txt`, `provenance/PHASE34_INSTALL.txt`, `provenance/PHASE41_INSTALL.txt`, `provenance/PHASE42_INSTALL.txt`, `provenance/PHASE50_INSTALL.txt`) |
 | previous builds | kept as `bin.<hash>/` and `build.<hash>/` (latest: `08fc4a2a`) |
-| install record | `diagnostics/phase42_quilt_ioform2_20261015/INSTALL_53327d25.md` |
+| install record | `diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md` (previous: `diagnostics/phase42_quilt_ioform2_20261015/INSTALL_53327d25.md`) |
 
 ## What is in this folder
 
@@ -36,7 +36,7 @@ Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash
 
 ## How a new production binary is installed
 
-The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820`, `0493240f`, `6f31f38a`, `d2f854ed`, `6432b880`, `08fc4a2a` and `53327d25`:
+The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820`, `0493240f`, `6f31f38a`, `d2f854ed`, `6432b880`, `08fc4a2a`, `53327d25` and `f01e2f83`:
 
 1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
 2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in
