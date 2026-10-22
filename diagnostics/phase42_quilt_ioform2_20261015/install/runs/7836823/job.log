@@ -1,0 +1,12 @@
+node: deg0080.hsn.de.hpc.ucar.edu   Fri Oct 16 12:43:09 AM MDT 2026
+BIN N 53327d2530352a46
+BIN base 08fc4a2a1bc68d1e
+RESULT g1 N r1 OK rc=0 wall=47.438663871 frames=1 md5set=45d3630d71ee
+RESULT g1 base r1 OK rc=0 wall=46.270832930 frames=1 md5set=45d3630d71ee
+RESULT g1 base r2 OK rc=0 wall=46.436044306 frames=1 md5set=45d3630d71ee
+RESULT g1 N r2 OK rc=0 wall=46.527774229 frames=1 md5set=45d3630d71ee
+RESULT g4 N r1 OK rc=0 wall=51.792214042 frames=1 md5set=8dc5bc507872
+RESULT g4 base r1 OK rc=0 wall=51.501187284 frames=1 md5set=8dc5bc507872
+RESULT g4 base r2 OK rc=0 wall=50.904130414 frames=1 md5set=8dc5bc507872
+RESULT g4 N r2 OK rc=0 wall=51.581878445 frames=1 md5set=8dc5bc507872
+done Fri Oct 16 12:50:01 AM MDT 2026

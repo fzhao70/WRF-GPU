@@ -122,6 +122,10 @@
     WRITE(wrf_err_message,*)'input_wrf: begin'
     CALL wrf_debug( 300 , wrf_err_message )
 
+    ! Phase 44 HAIL v5: finish the HAILCAST kernels still queued on their own async queue (they write
+    ! hailcast_dhail1..5 and hailcast_diam_*, which any stream may carry). No-op when nothing is pending.
+    CALL wrf_hailcast_wait
+
     CALL modify_io_masks ( grid%id )   ! this adjusts the I/O masks according to the users run-time specs, if any
 
     !  Initializations for error checking

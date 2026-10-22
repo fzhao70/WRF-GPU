@@ -5,6 +5,49 @@ what it measured is [project_docs/DEVELOPMENT_HISTORY.md](project_docs/DEVELOPME
 [README_Current_States.md](README_Current_States.md); configure, build, run and verify:
 [README_Build_Run.md](README_Build_Run.md); overview and GPU sizing: [README.md](README.md).
 
+Besides the dynamical core and the main physics, the WRF application systems are ported: **WRF-Solar** (phase 46),
+**WRF-Fire** (phase 47), **WRF-LES** NBA subfilter stresses and 3-D Smagorinsky (phase 48) and **WRF-Hydro**
+(phase 49, separate `WRF_HYDRO` build), together with MYJ, MYNN and HAILCAST (phase 44). These are on branch
+`phase50_integration` (one commit per phase), not yet in the production binary; their sections follow phase 44 below.
+The combined build of that branch passed every per-phase test with the per-phase checksums, the 5 km production-physics
+gate and the 7-day ocean/coast runs byte identical to the phase 44 build (`diagnostics/phase50_integration_20261021/RESULT.md`).
+The 7-day scripts' built-in references predate the phase 38 device `TH2` loop and differ from every build in `TH2` only.
+
+## Schematics of the port
+
+Schematics from the GMD manuscript in preparation (images in `project_docs/assets/schematics/`); the run
+layout on Derecho is in [README.md](README.md#run-layout).
+
+**WRF solver structure.** (a) Driver, mediation and model layers, one patch per MPI rank (one GPU), and the
+(i, k, j) array layout. (b) One `solve_em` time step: Runge–Kutta loop, acoustic substeps and halo exchanges.
+
+<p align="center"><img src="project_docs/assets/schematics/wrf_timestep.png" alt="WRF software layers, domain decomposition and the solve_em time step" width="860"></p>
+
+**Loop structures.** The six loop structures in WRF and the GPU thread layout used for each.
+
+<p align="center"><img src="project_docs/assets/schematics/loop_structures.png" alt="Six WRF loop structures and their GPU versions" width="860"></p>
+
+**Memory model and halo exchange.** (a) Page migration under CUDA managed memory. (b) Porting cycle guided by page
+faults. (c) Halo-exchange path between GPUs, current and earlier.
+
+<p align="center"><img src="project_docs/assets/schematics/memory_model.png" alt="Managed-memory page migration, fault-guided porting cycle and halo-exchange path" width="860"></p>
+
+**RRTMG radiation.** Per-column upstream call, column-first pools and the per-chunk GPU pipeline.
+
+<p align="center"><img src="project_docs/assets/schematics/rrtmg_pipeline.png" alt="RRTMG radiation restructured into a per-chunk GPU pipeline" width="860"></p>
+
+**Noah-MP.** GPU/host dispatcher and the array-of-structures to structure-of-arrays layout.
+
+<p align="center"><img src="project_docs/assets/schematics/noahmp_layout.png" alt="Noah-MP dispatcher and AoS to SoA layout" width="860"></p>
+
+**Asynchronous execution.** Synchronous vs asynchronous kernel launches and the one-stream fix.
+
+<p align="center"><img src="project_docs/assets/schematics/async_execution.png" alt="Synchronous and asynchronous kernel execution and the one-stream fix" width="860"></p>
+
+**Verification.** The acceptance gates and an FMA operand-order example.
+
+<p align="center"><img src="project_docs/assets/schematics/verification_gates.png" alt="Acceptance gates and FMA operand-order example" width="860"></p>
+
 ## Performance of the production binary
 
 Production `6432b880` (installed 2026-10-10, build 7788821) = `d2f854ed` + phase 34 Noah-MP host-replay fix (carrier stage 13; output and speed unchanged; a host column replay no longer aborts the run; record `diagnostics/phase34_noahmp_replay_20261010/INSTALL_6432b880.md`). `d2f854ed` (build 7779220) = `6f31f38a` + phase 32 64-bit quilt output on the compute ranks (output and speed unchanged; a 12.4 GB WUS 9 km restart no longer crashes; record `diagnostics/phase32_quilt_client64_20261009/INSTALL_d2f854ed.md`). `6f31f38a` (build 7775699) = `0493240f` + phase 30 CLM lake model (`sf_lake_physics=1`) on the GPU (5 km coastal with the lake on 0.0866 -> 0.0657 s/step, -24.1%; lake-off output and speed unchanged) + phase 31 Noah-MP tiles with sea-ice columns on the GPU (WUS 9 km 4 A100 2.237 -> 0.450 s/step, 45 km 2 A100 0.560 -> 0.310; output without sea ice unchanged); record `diagnostics/phase31_seaice_20261009/INSTALL_6f31f38a.md`. `0493240f` (build 7768363) = `78e0a820` + phase 28 New Tiedtke cumulus (`cu_physics=16`) on the GPU (5 km ocean with New Tiedtke 0.3343 -> 0.0663 s/step, -80.2%; KF-Eta -1.4%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase28_ntiedtke_20261008/INSTALL_0493240f.md`). `78e0a820` (build 7762573) = `87a91a8f` + phase 27 Tiedtke cumulus (`cu_physics=6`) on the GPU and the cumulus coupling fixes (5 km ocean with Tiedtke 0.2186 -> 0.0701 s/step, -67.9%; KF-Eta -8.0%; `cu_physics=0` output and speed unchanged; record `diagnostics/phase27_tiedtke_20261007/INSTALL_78e0a820.md`). `87a91a8f` (build 7755179) = `0db34dbe` + phase 26 Thompson microphysics (`mp_physics=8`) on the GPU (5 km ocean with Thompson 0.835 -> 0.0767 s/step, -90.8%; `mp_physics=6` output and speed unchanged; record `diagnostics/phase26_thompson_mp_20261007/INSTALL_87a91a8f.md`). `0db34dbe` (build 7747348) = `a51ed82d` + phase 25 Noah LSM host loops (output byte identical; Noah LSM coastal -5.5% at 5 km, -3.2% at 1 km 8 A100; production Noah-MP 1 km 8 A100 -0.5%; record `diagnostics/phase25_noahlsm_opt_20261006/INSTALL_0db34dbe.md`). `a51ed82d` (build 7737785) = `46b9c755` + phase 24: KF-Eta (`cu_physics=1`) and BMJ (`cu_physics=2`) on the GPU (5 km ocean with the scheme on: KF 0.468 -> 0.076 s/step, BMJ 0.438 -> 0.070, cumulus off 0.0646; `cu_physics=0` output and speed unchanged; record `diagnostics/phase24_convection_scheme_20261006/INSTALL_a51ed82d.md`). `46b9c755` (2026-10-04, build 7713158) = `806196dd` + phase 23 sync reduction. `806196dd` =
@@ -28,6 +71,87 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 1 km, 4 A100 | 0.38624 / 0.39915 | 0.36492 / 0.37713 | -5.5% / -5.5% | 1.09x / 1.09x |
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
+
+### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; tracks, not in production)
+
+`diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production
+`53327d25`. CONUS 6 km 7 h, 8 A100, mean s/step: YSU 0.237; MYJ (`bl_pbl_physics=2` + `sf_sfclay_physics=2`) host
+1.812 -> GPU 0.238; MYNN (`bl_pbl_physics=5`, WRF 4.8 default options; other options stay on the host) host 8.62 ->
+GPU 0.275; HAILCAST (`hailcast_opt=1`) cost +228 ms -> +5.6 ms. Old MM5 surface layer (`sf_sfclay_physics=91`) is not
+ported.
+
+**Accuracy: MYJ and MYNN are gated GPU-vs-GPU (user 2026-10-20), not by the 1-ULP rule below.** Against the host
+scheme on identical inputs (per-call oracle) both exceed 1 ULP at first order: MYJ on CONUS TKE_MYJ 4716, AKHS 7016,
+USTAR 4971 ULP; MYNN on CONUS 1.4% of 4.04e10 values differ (0.7% by >1 ULP), PBLH <=4 ULP, QKE/TSQ/EL_PBL up to
+~5e7 ULP, tendencies, COV and subgrid cloud fields up to ~2e9 ULP (near-zero values, (new-old)/dt cancellation,
+zero/non-zero cloud flips); KPBL never differs; 2 h CONUS T2 rms 0.05 K. The cause is proven, not assumed: with one
+shared math implementation for exp/log/`**` (and the other transcendentals) on both sides, FMA off and host
+vectorisation off, GPU = host bitwise (MYJ 96 calls, MYNN 0 of 4.04e10 values). The amplifiers are MYJ's 5-pass
+SFCDIF fixed point and stability-table index (`K=INT(RZ)`), and MYNN's mixing-length/TKE iterations and EDMF/cloud
+thresholds. The difference cannot be removed against the CPU reference: that is ifort -O3 with Intel libm, and the
+original MYJ on the host differs from itself by up to 32093 ULP (TKE) with only FMA toggled. Gate = output of other
+schemes byte identical to the previous build, repeat identity, the oracle attribution above, and the 7-day comparison
+against the CPU reference. HAILCAST passes the stricter rule: prognostic output byte identical to the host scheme;
+only the diagnostic HAILCAST_* sizes differ (device libm; 24 h: 1 of 486 values by 3.7%, the rest <=1e-4 relative).
+HAILCAST needs `VOLATILE :: TSm1, TSm2` in `hailstone_driver` to work around an NVHPC 25.9 -O1/-O2 device
+miscompile (stale loop-carried locals passed to a `routine seq` callee).
+
+### Phase 46: WRF-Solar on the GPU (2026-10-20/21; branch `phase50_integration`)
+
+`diagnostics/phase46_wrfsolar_20261020/` (PLAN.md; tracks `PORT`, `OPT`, `T2`, each with RESULT.md and notes). The RAL
+reference configuration (MYNN `bl_mynn_edmf = 0` + `bl_mynn_tkeadvect`, Deng `shcu_physics = 5`, Noah LSM,
+`aer_opt = 1`, `swint_opt = 2`, `solar_diagnostics = 1`, `radt = 5`, `diff_opt = 1`) runs on the GPU. CONUS 6 km, 8 A100,
+cold start: mean step 11.9 s with these options on the CPU path -> 0.629 s (PORT) -> 0.394 s (OPT: shallow-cu tendency
+loops in `phy_prep_part2` on the GPU -137 ms, Noah land-ice/irrigation columns on the CPU per column instead of the
+whole tile -111 ms, Deng zeroing pruned -2 ms). Second tier (T2): `swint_opt = 1`, `aer_opt = 2`, `3`, `icloud = 3`,
+Thompson aerosol-aware `mp_physics = 28` (3.45 -> 0.28 s per step). Production and the Noah-MP reference arm are byte
+identical to the previous build; every option arm is repeat identical; options with device transcendentals (FARMS,
+Deng, MYNN edmf 0, aerosol, cloud fraction) are gated GPU-vs-GPU. Deng: any edit to the column routine let libNVVM inline
+it and changed the FFMA fusion (not byte identical, +21 ms); the kept change leaves it out of line.
+
+### Phase 47: WRF-Fire on the GPU (2026-10-20/21; branch `phase50_integration`)
+
+`diagnostics/phase47_wrffire_20261020/` (tracks `PORT`, `OPT`, `OPT2`). Legacy SFIRE (`ifire = 2`): level set (all
+`fire_upwinding` values, `fire_upwind_split = 0`, `1`), ignition, fuel, heat and smoke release (incl. Truncated Gaussian
+`fire_sfc_flx = 1` / `fire_smk_scheme = 1`, with three upstream defects fixed: uninitialised `z_w`, `canqfx` used for
+heat, dummy bounds), fuel moisture (`fmoist_run`) and firebrand spotting (upstream UNPACK overrun and level-0 reads
+fixed). `ifire = 1` (CFBM) is CMake-only and not ported. Fire costs +101 ms -> +0.8 ms per step (hill_simple, 1 A100);
+before heat release the atmosphere is byte identical to the CPU fire, burned area and ground heat flux agree to 4
+digits. The profile found that open lateral boundaries forced all advection onto the CPU (`adv_gpu`); with the open-BC
+strips on the GPU, hill_big (403x403, fire 1612^2, 4 A100) runs 0.421 -> 0.073 s per step, output byte identical, CONUS
+production byte identical. Rain case (fuel moisture, 60 min): FMC_G within 2 ULP at first order, 0.229 -> 0.085 s/step.
+Spotting on more than one rank hung at a history step in the original code too (the likelihood exchange reused the
+particle-exchange MPI tags); fixed with a tag offset, GPU = host byte identical on 1 and 4 GPU.
+
+### Phase 48: WRF-LES NBA and 3-D Smagorinsky on the GPU (2026-10-20/21; branch `phase50_integration`)
+
+`diagnostics/phase48_les_nba_20261020/` (tracks `PORT`, `OPT`). `sfs_opt = 1`, `2` (`dyn_em/module_sfs_nba.F`) and
+`km_opt = 3` (`smag_km`). em_les 129^2: NBA cost +78 ms -> +0.5 ms per step; 400x400x100, 4 A100: +3.4 -> +2.4 ms (FIX48:
+10 kernels per step instead of 18). `sfs_opt = 0` byte identical; OPT byte identical to PORT; first-order stresses
+differ from the CPU code by ~1 ULP of the field (device `powf`, FMA), gated GPU-vs-GPU. Fusing the projection and stress
+kernels gains another 0.8 ms but cannot be byte identical (FMA pairing) and is not used. The LES step is now dominated by
+halo exchange (1380 of 2474 kernel launches per step are halo pack/unpack).
+
+### Phase 49: WRF-Hydro on the GPU (2026-10-20/21; branch `phase50_integration`)
+
+`diagnostics/phase49_wrfhydro_20261020/` (tracks `PORT`, `OPT`, `OPTC`, `OPT2`). A separate `wrf_hydro.exe`: export
+`WRF_HYDRO=1`, add `-DWRF_HYDRO` to `ENVCOMPDEFS`, copy `hydro/arc/macros.mpp.linux.nvhpc_openacc` to `hydro/macros`
+(WRF's GPU flags for the hydro library). On the GPU: coupling copies, disaggregation/aggregation, subsurface and overland
+routing (`rt_option = 1`, `2`), gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init,
+grouped device-buffer halos with GPU-aware MPI, and the Noah-MP (carrier stage 15) and Noah LSM hydro exchange (both
+previously forced the whole land model onto the CPU in any `WRF_HYDRO` build). Hydro now duplicates WRF's compute
+communicator instead of `MPI_COMM_WORLD`, so quilted I/O servers work. `HYDRO_GPU_FORCE_HOST=1` runs the original host
+code. Synthetic coastal 5 km case (1 km routing grid), 4 A100: hydro routing on the GPU is byte identical to the host
+path; mean step 0.518 s (stock `WRF_HYDRO` build, all on the CPU) -> 0.152 s (PORT) -> 0.108 s (grouped halos) -> 0.092 s
+with quilting (byte identical to unquilted). CPU: hydro file I/O (serial netCDF), persistence/RFC reservoirs, the 2-D
+groundwater model (`GWBASESWCRT = 3`). Round 3 (OPT2), same case: gridded channel routing, level-pool lakes, groundwater
+buckets, hydro init and Noah LSM on the GPU, mean step 0.085 s (0.068 s with quilting); host path unchanged; channel and
+lake outputs are gated GPU-vs-GPU (device `powf`: streamflow <= 3 ULP on the gridded network). Reach routing
+(`channel_option = 1`, `2`) needed an upstream fix (`module_NWM_io.F90`: the first CHRTOUT opened `Route_Link` through an
+object WRF-coupled runs never initialise, so every reach-routing run crashed, also on the CPU); Muskingum GPU = host
+bitwise, Muskingum-Cunge gated (its secant solver stops on step size; the CPU code alone moves 20x more depths when FMA is
+toggled). `rt_option = 2` matches the host path bitwise except NaN payloads, but upstream produces NaN surface heads on the
+synthetic case (also all-CPU), so a valid test case is still open.
 
 ### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
 
@@ -165,7 +289,7 @@ elements. Tests: MPI unit test at 2.5 GiB on every path; the 12.4 GB restart is 
 restart continuation is bitwise identical to the continuous run; all production gates byte identical, 1 km speed unchanged.
 Two traps: `frame/Makefile` never recompiles `pack_utils.o` in an incremental build (`pack_utils.o :` has no
 prerequisites; delete it); a PnetCDF restart read with `nocolons = .false.` fails to open the colon file name, so every
-run namelist now sets `nocolons = .true.` ([README_Build_Run.md §4f](README_Build_Run.md)).
+run namelist now sets `nocolons = .true.` ([README_Build_Run_Full.md §4f](README_Build_Run_Full.md#4f-pnetcdf-output-io_form--11-set-nocolons--true)).
 
 ### Phase 31: Noah-MP tiles with sea ice on the GPU (2026-10-09)
 
@@ -408,11 +532,11 @@ How to read it:
 * **Speed on A100:** aim for roughly **60,000–250,000 columns per GPU**. Below ~30,000 per GPU, extra
   GPUs add little (5 km: 1 -> 4 GPUs is about 3.0x). Across 2 nodes, 1 km scales 1.79x from 4 to 8 GPUs with
   Cray MPICH (halos over Slingshot); with Open MPI it was 1.51x because its halos between nodes go over TCP
-  ([README_Build_Run.md §1](README_Build_Run.md#1-environment)).
+  ([README_Build_Run_Full.md §1](README_Build_Run_Full.md#1-environment)).
 * **V100 (*estimate*):** about 1.7–1.8x slower per GPU than A100 (HBM2 900 vs 1,555 GB/s; an earlier
   LES comparison put 10 V100 at 5–6 A100). Aim for ~40,000–150,000 columns per GPU; one 8-way Casper
   V100 node (8 x 32 GB) holds the 1 km grid at ~125,000 columns per GPU. Build with `-gpu=cc70` and
-  CUDA 12.9 (CUDA 13 dropped Volta; [README_Build_Run.md](README_Build_Run.md)).
+  CUDA 12.9 (CUDA 13 dropped Volta; [README_Build_Run_Full.md](README_Build_Run_Full.md#1-environment)).
 * **H100 (*estimate*):** about 1.5–2x faster per GPU than A100 (HBM3 ~3.35 TB/s on SXM; less on PCIe),
   but the fixed per-step cost (~42 ms of launches and syncs at 5 km) does not shrink, so an H100 needs
   more columns per GPU to pay: aim for ~150,000–650,000. Needs a `cc90` build, and
@@ -442,6 +566,47 @@ not fit.
 
 Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with `environment_derecho.sh` and plain `./configure` (+ GTL line), wrf.exe `d181dfdd` (job 7692360), run through `gpu_bind_a100_derecho.sh` next to production `b526870f`: 5 km on 4 A100 (1 node, 20 min) and 1 km on 8 A100 (2 nodes, 2 I/O servers, 5 min), wrfout byte identical in both (job 7692361). L40, H100 and multi-node Casper runs have not been run.
 
+## Building for AMD GPUs (NOT TESTED)
+
+**Status: this has never been built, run or validated.** Every measurement in this repository is on NVIDIA GPUs
+(V100, A100, L40, H100, A30). The OpenACC directives are standard, so an AMD build should need build-system and
+small source changes, not a new port, but nothing below has been tried. Treat it as a starting point.
+
+Compiler: HPE Cray CCE (`ftn -hacc`) is the most mature Fortran OpenACC compiler for AMD GPUs (MI250X `gfx90a`,
+MI300A `gfx942`). GCC (`-fopenacc -foffload=amdgcn-amdhsa`) also supports OpenACC on AMD but has seen less use on
+codes of this size. MI300A is the most promising target, because its CPU and GPU share one physical memory and this
+port depends on managed (unified) memory.
+
+Example build on a Cray EX system with MI250X (module names as on OLCF Frontier; adjust to your site):
+
+```bash
+module load PrgEnv-cray craype-accel-amd-gfx90a rocm cray-mpich cray-netcdf cray-parallel-netcdf
+export HSA_XNACK=1                      # unified memory with page migration (needed for managed-memory code)
+export MPICH_GPU_SUPPORT_ENABLED=1      # GPU-aware Cray MPICH
+./configure                             # pick a Cray CCE (ftn/cc) dmpar option, then edit configure.wrf:
+#   ARCH_LOCAL    += -DWRF_OPENACC
+#   FCOPTIM        = -O2 -hacc                       (replaces the NVHPC -acc=gpu -gpu=... -Minfo=accel -tp=...)
+#   CFLAGS_LOCAL  += -DWRF_OPENACC
+#   LDFLAGS_LOCAL  = -L${CRAY_MPICH_ROOTDIR}/gtl/lib -lmpi_gtl_hsa     (GPU transport layer for HIP/HSA)
+./compile -j 1 em_real > compile.log 2>&1
+```
+
+The NVHPC-only pieces and what to change (CUDA -> AMD):
+
+| where | NVIDIA version | AMD change |
+| --- | --- | --- |
+| `arch/configure.defaults`, NVHPC OpenACC block | `-acc=gpu -gpu=cuda12.9,ccXX,mem:managed`, `-Minfo=accel`, `-tp=...`, `-Mfree/-Mfixed`, `-byteswapio` | Cray CCE: `-hacc`, `-f free`/`-f fixed`, `-h byteswapio`; GCC: `-fopenacc -foffload=amdgcn-amdhsa -foffload-options=-march=gfx90a` (or `gfx942`), `-ffree-form`/`-ffixed-form`, `-fconvert=big-endian`. There is no `mem:managed` flag: unified memory comes from `HSA_XNACK=1` (MI250X) or the shared memory of MI300A. |
+| `main/module_wrf_top.F` lines 187, 275, 285, 295 | `acc_init`, `acc_get_num_devices`, `acc_set_device_num` with `acc_device_nvidia` | use `acc_device_radeon` (or `acc_device_default`). |
+| `main/module_wrf_top.F` line 244 | `acc_set_cuda_stream(1, acc_get_cuda_stream(acc_async_sync))` puts async queue 1 and the synchronous queue on one CUDA stream, which the asynchronous dynamics relies on for ordering | CUDA-only call: remove it for AMD, then test whether the compiler orders the synchronous queue after queue 1 (the phase 18 SER stream-merge unit test reproduces the race). If it does not, the asynchronous code is not safe on AMD as written. |
+| `share/module_bc.F` `accq_init` | `acc_get_cuda_stream` | used only when `WRF_ACC_QUEUES` > 1: remove the check and leave `WRF_ACC_QUEUES` unset. |
+| `phys/Makefile` line 617 (Thompson) | per-file `-acc=gpu $(GPU_TARGET),maxregcount:96 -Minfo=accel` | replace with the AMD `FCOPTIM`. `dyn_em/Makefile` `-Mstack_arrays` is off unless `WRF_STACK_ARRAYS=1`; the `REGCAP_*` caps are empty outside `WRF_GPU_ARCH=h100`. |
+| `run/environment_*.sh` | `NVCOMPILER_ACC_POOL_THRESHOLD` and other `NVCOMPILER_*` variables | NVHPC-only; they do nothing under CCE or GCC. Device allocation cost must be re-measured. |
+| `run/gpu_bind_*.sh` | `nvidia-smi`, `CUDA_VISIBLE_DEVICES` | write an AMD binder with `rocm-smi` and `ROCR_VISIBLE_DEVICES` (one GPU per rank). |
+
+Verification: the byte-identity references in this repository come from NVHPC builds, so an AMD build cannot be
+expected to reproduce them (different FMA contraction and math library). Gate it with the per-call oracle against
+the CPU code and with the 7-day comparison against pristine WRF on CPUs (see the acceptance rule below).
+
 ## Acceptance rule (from 2026-09-27)
 
 A change may differ from the build before it by **at most
@@ -449,6 +614,10 @@ A change may differ from the build before it by **at most
 WRF — plus same-binary repeat identity and a 7-day PASS against the CPU reference. "Identical with
 FMA contraction off" plus a 7-day PASS is not enough: two such candidates (below) failed the
 per-call test by thousands of ULP.
+
+Exceptions gated GPU-vs-GPU by user decision (the first-order difference against the host is proven to be device
+vs host libm + FMA only): Noah-MP (2026-09-29), Thompson, the cumulus schemes (phases 24, 27, 28), and MYJ and MYNN
+(phase 44, 2026-10-20; see "Phase 44" above).
 
 **Before porting anything else, read `project_docs/reviews/UNIVERSAL_PORT_GATE.md`.** The per-call
 1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns
@@ -514,7 +683,7 @@ Phase-20 stage gates:
 | step | change | gate | status |
 | --- | --- | --- | --- |
 | runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
-| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
+| VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run_Full.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |
 | soil/snow options | `opt_tksno` 2–5, `opt_btr` 2–3, `opt_inf` 2, `opt_stc` 2–3, `opt_gla` 2, `opt_rsf` 2–4, `opt_snf` 2–5 on the GPU (the device branches, callees and inputs already existed; only the capability check excluded them); carrier stage 09, binary `d219e42b` | water byte identical to production; defaults byte identical to stage 08; 17/17 repeats byte identical; each value runs on the device at the default's one-step GPU-vs-host level (TSK 251–319 vs 251 ULP); **no 48 h test vs CPU** (see below) | in production `7f5b7c88` |

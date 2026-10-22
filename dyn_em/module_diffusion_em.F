@@ -168,8 +168,13 @@
     ktes1   = kte-1
     ktes2   = kte-2
 
+! F4ATM: dn/dnw were read on the host here; that dragged the managed page holding the 1-D grid arrays (also read
+! by calculate_N2, horizontal_pressure_gradient, ...) back to the CPU once per call and later kernels re-faulted it.
+! Same two statements, evaluated on the device and returned by value.
+!$acc serial copyout(cft1,cft2)
     cft2    = - 0.5 * dnw(ktes1) / dn(ktes1)
     cft1    = 1.0 - cft2
+!$acc end serial
 
     ktf     = MIN( kte, kde-1 )
 
@@ -1999,7 +2004,6 @@ SUBROUTINE smag_km( config_flags,xkmh,xkmv,xkhh,xkhv,BN2,                      &
    INTEGER :: i_start, i_end, j_start, j_end, ktf, i, j, k
    REAL    :: deltas, tmp, pr, mlen_h, mlen_v, c_s
 
-   REAL, DIMENSION( its:ite , kts:kte , jts:jte )                 ::     def2
 
 ! End declarations.
 !-----------------------------------------------------------------------
@@ -2025,53 +2029,70 @@ SUBROUTINE smag_km( config_flags,xkmh,xkmv,xkhh,xkhv,BN2,                      &
    pr = prandtl
    c_s = config_flags%c_s
 
+   IF (ALLOCATED(smg_def2)) THEN
+      IF (ANY(LBOUND(smg_def2) /= (/ its, kts, jts /)) .OR. &
+          ANY(UBOUND(smg_def2) /= (/ ite, kte, jte /))) THEN
+         !$acc exit data delete(smg_def2)
+         DEALLOCATE(smg_def2)
+      END IF
+   END IF
+   IF (.NOT. ALLOCATED(smg_def2)) THEN
+      ALLOCATE(smg_def2(its:ite, kts:kte, jts:jte))
+      !$acc enter data create(smg_def2)
+   END IF
+
+   !$acc parallel loop gang vector collapse(3) async(1)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
-      def2(i,k,j)=0.5*(defor11(i,k,j)*defor11(i,k,j) + &
+      smg_def2(i,k,j)=0.5*(defor11(i,k,j)*defor11(i,k,j) + &
                        defor22(i,k,j)*defor22(i,k,j) + &
                        defor33(i,k,j)*defor33(i,k,j))
    enddo
    enddo
    enddo
 
+   !$acc parallel loop gang vector collapse(3) private(tmp) async(1)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
       tmp=0.25*(defor12(i  ,k,j)+defor12(i  ,k,j+1)+ &
                 defor12(i+1,k,j)+defor12(i+1,k,j+1))
-      def2(i,k,j)=def2(i,k,j)+tmp*tmp
+      smg_def2(i,k,j)=smg_def2(i,k,j)+tmp*tmp
    enddo
    enddo
    enddo
 
+   !$acc parallel loop gang vector collapse(3) private(tmp) async(1)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
       tmp=0.25*(defor13(i  ,k+1,j)+defor13(i  ,k,j)+ &
                 defor13(i+1,k+1,j)+defor13(i+1,k,j))
-      def2(i,k,j)=def2(i,k,j)+tmp*tmp
+      smg_def2(i,k,j)=smg_def2(i,k,j)+tmp*tmp
    enddo
    enddo
    enddo
 
+   !$acc parallel loop gang vector collapse(3) private(tmp) async(1)
    do j=j_start,j_end
    do k=kts,ktf
    do i=i_start,i_end
       tmp=0.25*(defor23(i,k+1,j  )+defor23(i,k,j  )+ &
                 defor23(i,k+1,j+1)+defor23(i,k,j+1))
-      def2(i,k,j)=def2(i,k,j)+tmp*tmp
+      smg_def2(i,k,j)=smg_def2(i,k,j)+tmp*tmp
    enddo
    enddo
    enddo
 !
    IF (isotropic .EQ. 0) THEN
+      !$acc parallel loop gang vector collapse(3) private(mlen_h,mlen_v,tmp) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
          mlen_h=sqrt(dx/msftx(i,j) * dy/msfty(i,j))
          mlen_v= 1./rdzw(i,k,j)
-         tmp=max(0.,def2(i,k,j)-BN2(i,k,j)/pr)
+         tmp=max(0.,smg_def2(i,k,j)-BN2(i,k,j)/pr)
          tmp=tmp**0.5
          xkmh(i,k,j)=max(c_s*c_s*mlen_h*mlen_h*tmp, 1.0E-6*mlen_h*mlen_h )
          xkmh(i,k,j)=min(xkmh(i,k,j), mix_upper_bound * mlen_h * mlen_h / dt )
@@ -2085,11 +2106,12 @@ SUBROUTINE smag_km( config_flags,xkmh,xkmv,xkhh,xkhv,BN2,                      &
       ENDDO
       ENDDO
    ELSE
+      !$acc parallel loop gang vector collapse(3) private(deltas,tmp) async(1)
       DO j = j_start, j_end
       DO k = kts, ktf
       DO i = i_start, i_end
          deltas=(dx/msftx(i,j) * dy/msfty(i,j)/rdzw(i,k,j))**0.33333333
-         tmp=max(0.,def2(i,k,j)-BN2(i,k,j)/pr)
+         tmp=max(0.,smg_def2(i,k,j)-BN2(i,k,j)/pr)
          tmp=tmp**0.5
          xkmh(i,k,j)=max(c_s*c_s*deltas*deltas*tmp, 1.0E-6*deltas*deltas )
          xkmh(i,k,j)=min(xkmh(i,k,j), mix_upper_bound * dx/msftx(i,j) * dy/msfty(i,j) / dt )
@@ -2103,6 +2125,8 @@ SUBROUTINE smag_km( config_flags,xkmh,xkmv,xkhh,xkhv,BN2,                      &
       ENDDO
       ENDDO
    ENDIF
+
+   !$acc wait(1)
 
 END SUBROUTINE smag_km
 

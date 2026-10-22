@@ -1,0 +1,55 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+
+Currently Loaded Modules:
+  1) ncarenv/25.10 (S)   4) craype/2.7.34       7) hdf5/1.14.6
+  2) nvhpc/25.9          5) libfabric/1.22.0    8) netcdf/4.9.3
+  3) cuda/12.9.0         6) cray-mpich/8.1.32   9) parallel-netcdf/1.14.1
+
+  Where:
+   S:  Module is Sticky, requires --force to unload or purge
+
+ 
+
+dec2440
+Model name:                              AMD EPYC 7763 64-Core Processor
+
+nvfortran 25.9-0 64-bit target on x86-64 Linux -tp znver3 
+WRF_GPU_ARCH=a100  WRF_MPI=cray-mpich  PBS_JOBID=7836548.desched1
+/opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/bin/mpif90
+/opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/bin/mpicc
+nvfortran -I/opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/include -I/opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/include -L/opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/lib -lmpifort_nvidia -lmpi_nvidia -Wl,--whole-archive,-lhugetlbfs,--no-whole-archive
+multi-resolution A100 build tree
+generated  : 2026-10-02T22:10:22Z
+base tree  : real_case_multires_derecho_build/build.42fe1a2e/WRFV4.8.0   (build tree of production 42fe1a2e)
+refreshed  : repository HEAD dd258be8dace12d5d024b819b28eda4d130b09c8
+
+=== target flags actually used, read back from this build's own log ===
+  accelerator regions generated: 1225
+=== device binary is really sm_80 ===
+      1 sm_80
+=== PnetCDF really linked in ===
+  ext_pnc_ symbols: 1959
+=== MPI really linked: cray-mpich ===
+	libmpi_gtl_cuda.so.0 => /opt/cray/pe/mpich/8.1.32/gtl/lib/libmpi_gtl_cuda.so.0 (0x0000149d730ac000)
+	libmpifort_nvidia.so.12 => /opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/lib/libmpifort_nvidia.so.12 (0x0000149d72728000)
+	libmpi_nvidia.so.12 => /opt/cray/pe/mpich/8.1.32/ofi/nvidia/23.3/lib/libmpi_nvidia.so.12 (0x0000149d6ff49000)
+53327d2530352a46b00195a557be2db0371462e1b8177d6fbb1ab5e9a211e9cb  wrf.exe
+5ac857ec071444c68c3dc0679d0144d5944daf5d7e81b00381d2462e6a340a7b  real.exe
+=== stage the same binary into all six resolution/GPU-count arms ===
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_1a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_2a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_4a100/bin
+skip (no case): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_5km_derecho_8a100/bin
+skip (no case): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_1a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_2a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_4a100/bin
+skip (no case): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_2.5km_derecho_8a100/bin
+skip (no case): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_1a100/bin
+skip (no case): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_2a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_4a100/bin
+HELD (HOLD_BINARY): /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_1km_derecho_8a100/bin
+Build complete: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/real_case_multires_derecho_build/bin/wrf.exe
+JOB END: Fri Oct 16 12:24:33 AM MDT 2026

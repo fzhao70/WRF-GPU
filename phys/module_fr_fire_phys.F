@@ -9,6 +9,8 @@ PRIVATE
 ! subroutines and functions 
 PUBLIC:: init_fuel_cats,fire_ros,heat_fluxes,set_nfuel_cat,set_fire_params,write_fuels_m
 PUBLIC:: fuel_moisture,advance_moisture,read_namelist_fire
+! phase 47 GPU port
+PUBLIC:: fire_ros_pt,heat_fluxes_d,set_fire_params_d,fuel_moisture_d,advance_moisture_d
 
 ! variables
 PUBLIC:: moisture_classes
@@ -345,6 +347,28 @@ end type fire_params
                    1.5244, 1.3226, 1.2329, 1.3899, 1.8046, 1.0760, 2.1969, 1.8606, 3.1608, & ! Scott & Burgan: TL fuels (1-9)
                    3.4746, 2.8582, 2.5219, 3.1384, & ! Scott & Burgan: SB fuels (1-4)
                    zf*0.  /
+
+! phase 47 GPU port: device copies (d_*) of the fuel and moisture tables read by the device kernels
+! (set_fire_params_d, fuel_moisture_d, advance_moisture_d). They are filled at the end of init_fuel_cats
+! (after the broadcasts), the only place where the tables change. Separate allocatable copies instead of
+! !$acc declare create on the DATA-initialized SAVE tables: NVHPC 25.9 emits an invalid NVVM initializer
+! ("float 0") for declare-create of those tables.
+   real, allocatable, dimension(:), save :: d_weight,d_fgi,d_fgi_lh,d_fueldepthm,d_fueldens,d_savr, &
+                                            d_st,d_se,d_fuelmce
+   integer, allocatable, dimension(:), save :: d_ichap,d_ksb
+   real, allocatable, dimension(:,:), save :: d_fmc_gw
+   real, allocatable, dimension(:), save :: d_rain_threshold,d_saturation_moisture,d_saturation_rain, &
+                                            d_rec_wetting_lag_sec,d_rec_drying_lag_sec,d_fmc_gc_initial_value
+   integer, allocatable, dimension(:), save :: d_wetting_model,d_drying_model,d_fmc_gc_initialization
+
+! phase 47 GPU port: Anderson82 + Scott&Burgan2005 category map of set_fire_params as a constant table
+! (same values as the local ksb(1:204) that set_fire_params builds on every call)
+   integer, private :: ksb_k
+   integer, parameter, private :: nf_sb_tab = 204
+   integer, parameter, private, dimension(1:nf_sb_tab) :: ksb_tab = (/ (ksb_k,ksb_k=1,13), (14,ksb_k=14,100), &
+       (ksb_k,ksb_k=15,23), (14,ksb_k=110,120), (ksb_k,ksb_k=24,27), (14,ksb_k=125,140), &
+       (ksb_k,ksb_k=28,36), (14,ksb_k=150,160), (ksb_k,ksb_k=37,41), (14,ksb_k=166,180), &
+       (ksb_k,ksb_k=42,50), (14,ksb_k=190,200), (ksb_k,ksb_k=51,54) /)
 
 ! =========================================================================
 contains
@@ -1065,7 +1089,54 @@ endif
 IF ( wrf_dm_on_monitor() ) THEN
     call write_fuels_m(61,30.,1.)
 ENDIF
+
+! phase 47 GPU port: refresh the device copies of the tables (after the broadcasts and derived values)
+call fire_tables_to_device
 end subroutine init_fuel_cats
+
+subroutine fire_tables_to_device
+!*** purpose: phase 47 GPU port, copy the fuel and moisture tables to the device tables d_*
+implicit none
+if(.not.allocated(d_weight))then
+    allocate(d_weight(mfuelcats),d_fgi(mfuelcats),d_fgi_lh(mfuelcats),d_fueldepthm(mfuelcats), &
+             d_fueldens(mfuelcats),d_savr(mfuelcats),d_st(mfuelcats),d_se(mfuelcats),d_fuelmce(mfuelcats), &
+             d_ichap(mfuelcats),d_ksb(nf_sb_tab),d_fmc_gw(mfuelcats,max_moisture_classes), &
+             d_rain_threshold(max_moisture_classes),d_saturation_moisture(max_moisture_classes), &
+             d_saturation_rain(max_moisture_classes),d_rec_wetting_lag_sec(max_moisture_classes), &
+             d_rec_drying_lag_sec(max_moisture_classes),d_fmc_gc_initial_value(max_moisture_classes), &
+             d_wetting_model(max_moisture_classes),d_drying_model(max_moisture_classes), &
+             d_fmc_gc_initialization(max_moisture_classes))
+!$acc enter data create(d_weight,d_fgi,d_fgi_lh,d_fueldepthm,d_fueldens,d_savr,d_st,d_se,d_fuelmce, &
+!$acc&   d_ichap,d_ksb,d_fmc_gw,d_rain_threshold,d_saturation_moisture,d_saturation_rain, &
+!$acc&   d_rec_wetting_lag_sec,d_rec_drying_lag_sec,d_fmc_gc_initial_value,d_wetting_model, &
+!$acc&   d_drying_model,d_fmc_gc_initialization)
+endif
+d_weight=weight
+d_fgi=fgi
+d_fgi_lh=fgi_lh
+d_fueldepthm=fueldepthm
+d_fueldens=fueldens
+d_savr=savr
+d_st=st
+d_se=se
+d_fuelmce=fuelmce
+d_ichap=ichap
+d_ksb=ksb_tab
+d_fmc_gw=fmc_gw
+d_rain_threshold=rain_threshold
+d_saturation_moisture=saturation_moisture
+d_saturation_rain=saturation_rain
+d_rec_wetting_lag_sec=rec_wetting_lag_sec
+d_rec_drying_lag_sec=rec_drying_lag_sec
+d_fmc_gc_initial_value=fmc_gc_initial_value
+d_wetting_model=wetting_model
+d_drying_model=drying_model
+d_fmc_gc_initialization=fmc_gc_initialization
+!$acc update device(d_weight,d_fgi,d_fgi_lh,d_fueldepthm,d_fueldens,d_savr,d_st,d_se,d_fuelmce, &
+!$acc&   d_ichap,d_ksb,d_fmc_gw,d_rain_threshold,d_saturation_moisture,d_saturation_rain, &
+!$acc&   d_rec_wetting_lag_sec,d_rec_drying_lag_sec,d_fmc_gc_initial_value,d_wetting_model, &
+!$acc&   d_drying_model,d_fmc_gc_initialization)
+end subroutine fire_tables_to_device
 
 
 subroutine write_fuels_m(nsteps,maxwind,maxslope)
@@ -1542,6 +1613,31 @@ propx,propy,i,j,fp)
 
 implicit none
 
+! phase 47 GPU port: the formulas moved unchanged to fire_ros_pt (point values, routine seq);
+! this host entry keeps the fp interface for the host paths (write_fuels_m, host tend_ls).
+
+!*** arguments
+real, intent(out)::ros_base,ros_wind,ros_slope ! rate of spread contribution due to fuel, wind, and slope
+real, intent(in)::propx,propy
+integer, intent(in)::i,j         ! node mesh coordinates
+type(fire_params),intent(in)::fp
+
+call fire_ros_pt(ros_base,ros_wind,ros_slope, &
+    propx,propy,fp%vx(i,j),fp%vy(i,j),fp%dzdxf(i,j),fp%dzdyf(i,j), &
+    fp%ischap(i,j),fp%bbb(i,j),fp%betafl(i,j),fp%phiwc(i,j),fp%r_0(i,j),fire_advection)
+
+end subroutine fire_ros
+
+!
+!**********************
+!            
+
+subroutine fire_ros_pt(ros_base,ros_wind,ros_slope, &
+propx,propy,vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0,fire_advection_l)
+!$acc routine seq
+
+implicit none
+
 ! copied with the following changes ONLY: 
 !   0.5*(speed + abs(speed)) -> max(speed,0.)
 !   index l -> j 
@@ -1551,6 +1647,7 @@ implicit none
 !   return the base, wind, and slope contributions to the rate of spread separately
 !       because they may be needed to take advantage of known wind and slope vectors.
 !       They should add up to get the total rate of spread.
+! phase 47: point values of the fp arrays and the fire_advection flag are arguments (by value)
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !     ... calculates fire spread rate with McArthur formula or Rothermel
 !           using fuel type of fuel cell
@@ -1561,10 +1658,11 @@ implicit none
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
 !*** arguments
-real, intent(out)::ros_base,ros_wind,ros_slope ! rate of spread contribution due to fuel, wind, and slope
-real, intent(in)::propx,propy
-integer, intent(in)::i,j         ! node mesh coordinates
-type(fire_params),intent(in)::fp
+real, intent(inout)::ros_base                  ! inout: not set for chaparral (upstream), caller's value kept
+real, intent(out)::ros_wind,ros_slope ! rate of spread contribution due to fuel, wind, and slope
+real, value::propx,propy
+real, value::vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0 ! fp%...(i,j)
+integer, value::fire_advection_l
 
 !*** local
 real:: speed, tanphi ! windspeed and slope in the direction normal to the fireline
@@ -1572,7 +1670,6 @@ real:: umid, phis, phiw, spdms, umidm, excess
 real:: ros_back
 integer, parameter::ibeh=1
 real, parameter::ros_max=6.
-character(len=128)msg
 real::cor_wind,cor_slope,nvx,nvy,scale
 
 
@@ -1583,38 +1680,38 @@ real::cor_wind,cor_slope,nvx,nvy,scale
 scale=1.
 nvx=propx/scale
 nvy=propy/scale
-if (fire_advection.ne.0) then ! from flags in module_fr_fire_util
+if (fire_advection_l.ne.0) then ! from flags in module_fr_fire_util
     ! wind speed is total speed 
-    speed =  sqrt(fp%vx(i,j)*fp%vx(i,j)+ fp%vy(i,j)*fp%vy(i,j))+tiny(speed)
+    speed =  sqrt(vx*vx+ vy*vy)+tiny(speed)
     ! slope is total slope
-    tanphi = sqrt(fp%dzdxf(i,j)*fp%dzdxf(i,j) + fp%dzdyf(i,j)*fp%dzdyf(i,j))+tiny(tanphi)
+    tanphi = sqrt(dzdxf*dzdxf + dzdyf*dzdyf)+tiny(tanphi)
     ! cos of wind and spread, if >0
-    cor_wind =  max(0.,(fp%vx(i,j)*nvx + fp%vy(i,j)*nvy)/speed)
+    cor_wind =  max(0.,(vx*nvx + vy*nvy)/speed)
     ! cos of slope and spread, if >0
-    cor_slope = max(0., (fp%dzdxf(i,j)*nvx + fp%dzdyf(i,j)*nvy)/tanphi)
+    cor_slope = max(0., (dzdxf*nvx + dzdyf*nvy)/tanphi)
 else
     ! wind speed in spread direction
-    speed =  fp%vx(i,j)*nvx + fp%vy(i,j)*nvy
+    speed =  vx*nvx + vy*nvy
     ! slope in spread direction
-    tanphi = fp%dzdxf(i,j)*nvx + fp%dzdyf(i,j)*nvy
+    tanphi = dzdxf*nvx + dzdyf*nvy
     cor_wind=1.
     cor_slope=1.
 endif
 
-if (.not. fp%ischap(i,j) > 0.) then      ! if fuel is not chaparral, calculate rate of spread one of these ways
+if (.not. ischap > 0.) then      ! if fuel is not chaparral, calculate rate of spread one of these ways
     if (ibeh .eq. 1) then                ! use Rothermel formula
 !       ... if wind is 0 or into fireline, phiw = 0, &this reduces to backing ros.
         spdms = max(speed,0.)            ! 
         umidm = min(spdms,30.)           ! max input wind spd is 30 m/s   !param!
         umid = umidm * 196.850           ! m/s to ft/min
         !  eqn.: phiw = c * umid**bbb(i,j) * (fp%betafl(i,j)/betaop)**(-e) ! wind coef
-        phiw = umid**fp%bbb(i,j) * fp%phiwc(i,j) ! wind coef
+        phiw = umid**bbb * phiwc ! wind coef
         phis=0.
         if (tanphi .gt. 0.) then
-            phis = 5.275 *(fp%betafl(i,j))**(-0.3) *tanphi**2   ! slope factor
+            phis = 5.275 *(betafl)**(-0.3) *tanphi**2   ! slope factor
         endif
         ! rosm = fp%r_0(i,j)*(1. + phiw + phis)  * .00508 ! spread rate, m/s
-        ros_base = fp%r_0(i,j) * .00508
+        ros_base = r_0 * .00508
         ros_wind = ros_base*phiw
         ros_slope= ros_base*phis
         
@@ -1639,6 +1736,7 @@ else   ! chaparral
     ros_wind = 1.2974 * spdms**1.41       ! spread rate, m/s
     ros_wind = max(ros_wind, ros_back)
     ros_slope =0.
+    ! NOTE (upstream): ros_base is not set for chaparral; the caller's value is used
 
 endif
 ! if advection, multiply by the cosines
@@ -1656,17 +1754,645 @@ if (excess > 0.)then
     ros_slope = ros_slope - excess*ros_slope/(ros_wind+ros_slope)
 endif
 
-
-!write(msg,*)i,j,' speed=',speed,' tanphi',tanphi,' ros=',ros_base,ros_wind,ros_slope
-!call message(msg)
       return
 
-contains
-real function nrm2(u,v)
-real, intent(in)::u,v
-nrm2=sqrt(u*u+v*v)
-end function nrm2
+end subroutine fire_ros_pt 
 
-end subroutine fire_ros 
+
+!
+!*******************
+! phase 47 GPU port: device versions (OpenACC, async(1), default(present)); see module_fr_fire_util
+!*******************
+!
+
+subroutine heat_fluxes_d(dt,                      &
+        ifms,ifme,jfms,jfme,                      &  ! memory dims
+        ifts,ifte,jfts,jfte,                      &  ! tile dims
+        iffs,iffe,jffs,jffe,                      &  ! fuel_frac_burnt dims
+        fmc_g,fgip,fuel_frac_burnt,               & !in
+        grnhft,grnqft)                              !out
+implicit none
+!*** purpose: device version of heat_fluxes (fp%fmc_g passed as the array fmc_g)
+real, intent(in)::dt          ! dt  the fire time step (the fire model advances time by this)
+integer, intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,iffs,iffe,jffs,jffe   ! dimensions                   
+real, intent(in),dimension(ifms:ifme,jfms:jfme):: fmc_g,fgip
+real, intent(in),dimension(iffs:iffe,jffs:jffe):: fuel_frac_burnt
+real, intent(out),dimension(ifms:ifme,jfms:jfme):: grnhft,grnqft
+!*** local
+integer::i,j
+real:: dmass,bmst,cmbcnst_l,dt_l
+!*** executable        
+cmbcnst_l=cmbcnst
+dt_l=dt
+!$acc parallel loop gang vector collapse(2) default(present) private(dmass,bmst) async(1)
+do j=jfts,jfte
+    do i=ifts,ifte
+         dmass =                     &     ! surface fuel dry mass burnt this call (kg/m^2)
+             fgip(i,j)               &     ! init mass from fuel model no (kg/m^2) = fgi(nfuel_cat(i,j)
+             * fuel_frac_burnt(i,j)        ! fraction burned this call    (1)
+         bmst     = fmc_g(i,j)/(1.+fmc_g(i,j))        ! bmst varies by (i,j)
+         grnhft(i,j) = (dmass/dt_l)*(1.-bmst)*cmbcnst_l         ! surface fire sensible heat flux W/m^2
+         grnqft(i,j) = (bmst+(1.-bmst)*.56)*(dmass/dt_l)*xlv  ! surface fire latent heat flux W/m
+    enddo
+enddo
+end subroutine heat_fluxes_d
+
+!
+!*******************
+!
+
+subroutine set_fire_params_d( &
+                           ifds,ifde,jfds,jfde, &
+                           ifms,ifme,jfms,jfme, &
+                           ifts,ifte,jfts,jfte, &
+                           fdx,fdy,nfuel_cat0,  &
+                           nfuel_cat,fuel_time, &
+                           fgip,ischap,betafl,bbb,phiwc,r_0,iboros,fmc_g ) 
+implicit none
+!*** purpose: device version of set_fire_params (fp% arrays passed explicitly, ksb -> ksb_tab).
+! A fuel category out of bounds is flagged in the kernel; the first one in the host loop order is
+! reported after the kernel with the host message and crash.
+!*** arguments
+integer, intent(in)::ifds,ifde,jfds,jfde                        ! fire domain bounds
+integer, intent(in)::ifts,ifte,jfts,jfte                        ! fire tile bounds
+integer, intent(in)::ifms,ifme,jfms,jfme                        ! memory array bounds
+real, intent(in):: fdx,fdy                                      ! fire mesh spacing
+integer,intent(in)::nfuel_cat0                                  ! default fuel category, if nfuel_cat=0
+real, intent(in),dimension(ifms:ifme, jfms:jfme)::nfuel_cat  ! fuel data
+real, intent(out), dimension(ifms:ifme, jfms:jfme)::fuel_time   ! fire params arrays
+real, intent(inout), dimension(ifms:ifme, jfms:jfme)::fgip,ischap,betafl,bbb,phiwc,r_0,iboros,fmc_g
+!*** local
+real::  fuelload, fueldepth, rtemp1, rtemp2, &
+        qig, epsilon, rhob, wn, betaop, e, c, &
+        xifr, etas, etam, a, gammax, gamma, ratio, ir, &
+        fuelloadm,fdxinv,fdyinv
+real:: bmst
+integer:: i,j,k
+integer::nerr,nfc0,nfuelcats_l,no_fuel_cat_l,fire_fmc_read_l,ni
+integer(kind=8)::errkey,key
+real:: fuelmc_g_l,fuelmc_g_lh_l,fuelheat_l
+character(len=128)::msg
+!*** executable
+nfc0=nfuel_cat0
+nfuelcats_l=nfuelcats
+no_fuel_cat_l=no_fuel_cat
+fire_fmc_read_l=fire_fmc_read
+fuelmc_g_l=fuelmc_g
+fuelmc_g_lh_l=fuelmc_g_lh
+fuelheat_l=fuelheat
+ni=ifte-ifts+1
+nerr=0
+errkey=huge(errkey)
+!$acc parallel loop gang vector collapse(2) default(present) async(1) reduction(+:nerr) reduction(min:errkey) &
+!$acc private(k,key,fuelload,fueldepth,rtemp1,rtemp2,qig,epsilon,rhob,wn,betaop,e,c,xifr,etas,etam,a, &
+!$acc         gammax,gamma,ratio,ir,fuelloadm,bmst)
+do j=jfts,jfte
+   do i=ifts,ifte
+     ! fuel category 
+     k=d_ksb(int(nfuel_cat(i,j))) ! DME S&B05
+     if(k.eq.no_fuel_cat_l)then   ! no fuel 
+        fgip(i,j)=0.            ! no mass 
+        ischap(i,j)=0.
+        betafl(i,j)=1.          ! DME: set to 1.0 to prevent fp%betafl(i,j)**(-0.3) to be Inf in fire_ros
+        bbb(i,j)=1.             !
+        fuel_time(i,j)=7./0.85  ! does not matter, just what was there before
+        phiwc(i,j)=0.
+        r_0(i,j)=0.             ! no fuel, no spread.
+        iboros(i,j)=0.   ! DME Ib/ROS zero for no fuel
+     else
+        if(k.eq.0.and.nfc0.ge.1.and.nfc0.le.nfuelcats_l)then
+            ! replace k=0 by default
+            k=nfc0
+            nerr=nerr+1
+        endif
+   
+        if(k.lt.1.or.k.gt.nfuelcats_l)then
+            ! host: message + crash('set_fire_params: fuel category out of bounds'), reported after the kernel
+            key=int(j-jfts,8)*ni+(i-ifts)
+            errkey=min(errkey,key)
+        else
+
+        fuel_time(i,j)=d_weight(k)/0.85 ! cell based
+        
+        ! set fuel time constant: weight=1000 => 40% decrease over 10 min
+        ! fuel decreases as exp(-t/fuel_time) 
+        ! exp(-600*0.85/1000) = approx 0.6 
+
+        ischap(i,j)=d_ichap(k)
+        
+        ! DME dynamic live to dead fuel conversion and fuel load selection (start)
+        ! Use sum 1-h, 10-h, 100-h dead fuel loads for S&B classes
+        if ( fuelmc_g_lh_l .gt. 0.3 .AND. fuelmc_g_lh_l .lt. 1.2 ) then
+          fgip(i,j)=d_fgi(k)+(1.0-(fuelmc_g_lh_l-0.3)/0.9)*d_fgi_lh(k)
+        elseif ( fuelmc_g_lh_l .le. 0.3 ) then
+          fgip(i,j)=d_fgi(k)+d_fgi_lh(k)
+        else
+          fgip(i,j)=d_fgi(k)
+        endif
+
+        if(fire_fmc_read_l.eq.1)then
+           fmc_g(i,j)=fuelmc_g_l
+        endif
+
+        !     ...Settings of fire spread parameters from Rothermel follows. These
+        !        don't need to be recalculated later.
+        
+        bmst     = fmc_g(i,j) / (1.+fmc_g(i,j))
+        fuelloadm= (1.-bmst) * fgip(i,j)  !  fuelload without moisture
+        fuelload = fuelloadm * (.3048)**2 * 2.205    ! to lb/ft^2
+        fueldepth = d_fueldepthm(k)/0.3048               ! to ft
+        betafl(i,j) = fuelload/(fueldepth * d_fueldens(k))! packing ratio
+        betaop = 3.348 * d_savr(k)**(-0.8189)     ! optimum packing ratio
+        qig = 250. + 1116.*fmc_g(i,j)            ! heat of preignition, btu/lb
+        epsilon = exp(-138./d_savr(k) )    ! effective heating number
+        rhob = fuelload/fueldepth    ! ovendry bulk density, lb/ft^3
+
+        c = 7.47 * exp( -0.133 * d_savr(k)**0.55)    ! const in wind coef
+        bbb(i,j) = 0.02526 * d_savr(k)**0.54      ! const in wind coef
+        e = 0.715 * exp( -3.59e-4 * d_savr(k))       ! const in wind coef
+        phiwc(i,j) = c * (betafl(i,j)/betaop)**(-e)
+
+        rtemp2 = d_savr(k)**1.5
+        gammax = rtemp2/(495. + 0.0594*rtemp2)              ! maximum rxn vel, 1/min
+        a = 1./(4.774 * d_savr(k)**0.1 - 7.27)   ! coef for optimum rxn vel
+        ratio = betafl(i,j)/betaop
+        gamma = gammax *(ratio**a) *exp(a*(1.-ratio)) !optimum rxn vel, 1/min
+
+        wn = fuelload/(1 + d_st(k))       ! net fuel loading, lb/ft^2
+        rtemp1 = fmc_g(i,j)/d_fuelmce(k)
+        etam = 1.-2.59*rtemp1 +5.11*rtemp1**2 -3.52*rtemp1**3  !moist damp coef
+        etas = 0.174* d_se(k)**(-0.19)                ! mineral damping coef
+        ir = gamma * wn * fuelheat_l * etam * etas  !rxn intensity,btu/ft^2 min
+        ! irm = ir * 1055./( 0.3048**2 * 60.) * 1.e-6     !for mw/m^2
+        iboros(i,j) = ir * 1055./( 0.3048**2 * 60.) * 1.e-3 * (60.*12.6/d_savr(k))     ! I_R x t_r (kJ m^-2)
+
+        xifr = exp( (0.792 + 0.681*d_savr(k)**0.5) &
+            * (betafl(i,j)+0.1)) /(192. + 0.2595*d_savr(k)) ! propagating flux ratio
+
+!        ... r_0 is the spread rate for a fire on flat ground with no wind.
+        r_0(i,j) = ir*xifr/(rhob * epsilon *qig)    ! default spread rate in ft/min
+
+        endif ! category in bounds
+     endif
+  enddo
+enddo
+!$acc wait(1)
+
+if(errkey.lt.huge(errkey))then
+    ! the first bad category in the host loop order: same message and crash as set_fire_params
+    j=jfts+int(errkey/ni)
+    i=ifts+int(mod(errkey,int(ni,8)))
+    k=ksb_tab(int(nfuel_cat(i,j)))
+    if(k.eq.0.and.nfuel_cat0.ge.1.and.nfuel_cat0.le.nfuelcats)k=nfuel_cat0
+    write(msg,'(3(a,i5))')'nfuel_cat(', i ,',',j,')=',k
+    call message(msg)
+    call crash('set_fire_params: fuel category out of bounds')
+endif
+
+if(nerr.gt.1)then
+    write(msg,'(a,i6,a)')'set_fire_params: WARNING: fuel category 0 replaced in',nerr,' cells'
+    call message(msg)
+endif
+
+end subroutine set_fire_params_d
+
+!
+!*******************
+!
+
+subroutine fuel_moisture_d(                &
+    id,                                  & ! for prints and maybe file names
+    nfmc,                                &
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                     &
+    its,ite,jts,jte,                     &
+    ifds, ifde, jfds, jfde,              & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,              &
+    ifts,ifte,jfts,jfte,                 &
+    ir,jr,                               & ! atm/fire grid ratio
+    nfuel_cat,                           & ! fuel data
+    fmc_gc,                              & ! moisture contents by class on atmospheric grid
+    fmc_g                                & ! weighted fuel moisture contents on fire grid
+    )
+implicit none
+!*** purpose: device version of fuel_moisture (fmc_k, fmc_f -> persistent scratch)
+integer, intent(in)::                    &
+    id,nfmc,                             &
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                     &
+    its,ite,jts,jte,                     &
+    ifds, ifde, jfds, jfde,              & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,              &
+    ifts,ifte,jfts,jfte,                 &
+    ir,jr                                  ! atm/fire grid ratio
+real,intent(in),dimension(ifms:ifme,jfms:jfme):: nfuel_cat ! fuel data
+real,intent(inout),dimension(ims:ime,nfmc,jms:jme):: fmc_gc
+real,intent(out),dimension(ifms:ifme,jfms:jfme):: fmc_g ! fuel data
+call fire_scratch2d(fs_fmc_k,its-1,ite+1,jts-1,jte+1)
+call fire_scratch2d(fs_fmc_f,ifts-1,ifte+1,jfts-1,jfte+1)
+call fuel_moisture_dw(id,nfmc,ids,ide,jds,jde,ims,ime,jms,jme,ips,ipe,jps,jpe,its,ite,jts,jte, &
+    ifds,ifde,jfds,jfde,ifms,ifme,jfms,jfme,ifts,ifte,jfts,jfte,ir,jr,nfuel_cat,fmc_gc,fmc_g, &
+    fs_fmc_k,fs_fmc_f)
+end subroutine fuel_moisture_d
+
+subroutine fuel_moisture_dw(                &
+    id,                                  & ! for prints and maybe file names
+    nfmc,                                &
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                     &
+    its,ite,jts,jte,                     &
+    ifds, ifde, jfds, jfde,              & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,              &
+    ifts,ifte,jfts,jfte,                 &
+    ir,jr,                               & ! atm/fire grid ratio
+    nfuel_cat,                           & ! fuel data
+    fmc_gc,                              & ! moisture contents by class on atmospheric grid
+    fmc_g,                               & ! weighted fuel moisture contents on fire grid
+    fmc_k,fmc_f                          & ! scratch
+    )
+implicit none
+!**** arguments
+integer, intent(in)::                    &
+    id,nfmc,                             &
+    ids,ide, jds,jde,                    & ! atm grid dimensions
+    ims,ime, jms,jme,                    &
+    ips,ipe,jps,jpe,                     &
+    its,ite,jts,jte,                     &
+    ifds, ifde, jfds, jfde,              & ! fire grid dimensions
+    ifms, ifme, jfms, jfme,              &
+    ifts,ifte,jfts,jfte,                 &
+    ir,jr                                  ! atm/fire grid ratio
+real,intent(in),dimension(ifms:ifme,jfms:jfme):: nfuel_cat ! fuel data
+real,intent(inout),dimension(ims:ime,nfmc,jms:jme):: fmc_gc
+real,intent(out),dimension(ifms:ifme,jfms:jfme):: fmc_g ! fuel data
+real, dimension(its-1:ite+1,jts-1:jte+1), intent(inout):: fmc_k  ! copy of fmc_gc(:,k,:) 
+real, dimension(ifts-1:ifte+1,jfts-1:jfte+1), intent(inout):: fmc_f      ! interpolation of fmc_gc(:,k,:) to the fire grid 
+!**** local
+integer::i,j,k,n
+integer::ibs,ibe,jbs,jbe
+
+call check_mesh_2dim(ifts,ifte,jfts,jfte,ifds,ifde,jfds,jfde) ! check if fire tile fits into domain
+call check_mesh_2dim(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme) ! check if fire tile fits into memory
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do j=jfts,jfte
+    do i=ifts,ifte
+        fmc_g(i,j)=0.               ! initialize sum over classes
+    enddo
+enddo
+
+! one beyond the tile but not beyond the domain boundary
+ibs=max(ids,its-1)
+ibe=min(ide,ite+1)
+jbs=max(jds,jts-1)
+jbe=min(jde,jte+1)
+
+call check_mesh_2dim(ibs,ibe,jbs,jbe,ims,ime,jms,jme) ! check if tile with halo fits into memory
+
+do k=1,moisture_classes
+
+    ! copy halo beyond the tile but not beyond the domain boundary
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jbs,jbe
+        do i=ibs,ibe
+            fmc_k(i,j)=fmc_gc(i,k,j)      ! copy slice to 2d array
+        enddo
+    enddo
+
+    call print_2d_stats_d(ibs,ibe,jbs,jbe,its-1,ite+1,jts-1,jte+1,fmc_k,'fuel_moisture: fmc_k')
+
+    ! interpolate moisture contents in the class k to the fire mesh
+    call interpolate_z2fire_d(id,        & ! for debug output, <= 0 no output
+    ids,ide,jds,jde,                     & ! atm grid dimensions
+    its-1,ite+1,jts-1,jte+1,             & ! memory dimensions of fmc_k
+    ips,ipe,jps,jpe,                     &
+    its,ite,jts,jte,                     &
+    ifds, ifde, jfds, jfde,              & ! fire grid dimensions
+    ifts-1,ifte+1,jfts-1,jfte+1,         & ! memory dimensions of fmc_f
+    ifts,ifte,  jfts,jfte,               &
+    ir,jr,                               & ! atm/fire grid ratio
+    fmc_k,                               & ! atm grid arrays in
+    fmc_f,0)                                 ! fire grid arrays out
+
+    call print_2d_stats_d(ifts,ifte,jfts,jfte,ifts-1,ifte+1,jfts-1,jfte+1,fmc_f,'fuel_moisture: fmc_f')
+
+    ! add moisture contents for class k to the fuel moisture
+!$acc parallel loop gang vector collapse(2) default(present) private(n) async(1)
+    do j=jfts,jfte
+        do i=ifts,ifte
+            n = nfuel_cat(i,j)
+            if(n > 0)then
+                fmc_g(i,j)=fmc_g(i,j)+d_fmc_gw(n,k)*fmc_f(i,j)      ! add to sum over classes
+            endif
+        enddo
+    enddo
+
+    call print_2d_stats_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,fmc_g,'fuel_moisture: fmc_g')
+
+enddo
+
+end subroutine fuel_moisture_dw
+
+!
+!*******************
+!
+
+subroutine advance_moisture_d(    &
+    initialize,                 & ! initialize timestepping. true on the first call at time 0, then false
+    ims,ime,  jms,jme,          & ! memory dimensions
+    its,ite,  jts,jte,          & ! tile dimensions
+    nfmc,                       & ! dimension of moisture fields
+    moisture_dt,                & ! timestep = time step time elapsed from the last call
+    fmep_decay_tlag,            & ! moisture extended model assimilated diffs. decay time lag
+    rainc, rainnc,              & ! accumulated rain 
+    t2, q2, psfc,               & ! temperature (K), vapor contents (kg/kg), pressure (Pa) at the surface
+    rain_old,                   & ! previous value of accumulated rain
+    t2_old, q2_old, psfc_old,   & ! previous values of the atmospheric state at surface
+    rh_fire,                    & ! relative humidity at surface, for diagnostic only
+    fmc_gc,                     & ! fuel moisture by class, updated
+    fmep,                       & ! fuel moisture extended model parameters
+    fmc_equi,                   & ! fuel moisture equilibrium by class, for diagnostics only
+    fmc_lag                     & ! fuel moisture tendency by classe, for diagnostics only
+    )
+
+implicit none
+!*** purpose: device version of advance_moisture, used when fire_print_msg<3 (no prints in the loop).
+! Points (i,j) in parallel, the classes k in order inside. Crashes inside the loop become a key
+! (first in the host loop order j,k,i) and the same crash after the kernel.
+
+!*** arguments
+logical, intent(in):: initialize
+integer, intent(in)::           &
+    ims,ime,  jms,jme,          & ! memory dimensions
+    its,ite,  jts,jte,          & ! tile dimensions
+    nfmc                          ! number of moisture fields
+real, intent(in):: moisture_dt, fmep_decay_tlag
+real, intent(in), dimension(ims:ime,jms:jme):: t2, q2, psfc, rainc, rainnc
+real, intent(inout), dimension(ims:ime,jms:jme):: t2_old, q2_old, psfc_old, rain_old 
+real, intent(inout), dimension(ims:ime,nfmc,jms:jme):: fmc_gc
+real, intent(inout), dimension(ims:ime,2,jms:jme):: fmep
+real, intent(out), dimension(ims:ime,nfmc,jms:jme):: fmc_equi, fmc_lag
+real, intent(out), dimension(ims:ime,jms:jme)::rh_fire 
+
+!*** local
+integer:: i,j,k
+real::rain_int, T, P, Q, QRS, ES, RH, tend, EMC_d, EMC_w, EMC, R, rain_diff, fmc, rlag, equi, &
+    d, w, rhmax, rhmin, change, rainmax,rainmin, fmc_old, H, deltaS, deltaE
+real, parameter::tol=1e-2 ! relative change larger than that will switch to exponential ode solver 
+character(len=256)::msg
+integer::msglevel=2
+logical, parameter::check_data=.true.,check_rh=.false.
+real::epsilon,Pws,Pw
+integer::nbad,mc,ni
+integer(kind=8)::errkey,key
+real::moisture_dt_l,fuelmc_g_l,fmep_decay_tlag_l
+logical::initialize_l
+
+!*** executable
+
+if(msglevel>1)then
+    write(msg,'(a,f10.2,a,i4,a,i4)')'advance moisture dt=',moisture_dt,'s using ',moisture_classes,' classes from possible ',nfmc
+    call message(msg)
+endif
+
+if(moisture_classes > nfmc .or. moisture_classes > max_moisture_classes)then
+    write(msg,*)'advance_moisture: moisture_classes=',moisture_classes, &
+       ' > nfmc=',nfmc,' or >  max_moisture_classes=',max_moisture_classes
+    call crash(msg)
+endif
+
+call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme,t2,'T2')
+call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme,q2,'Q2')
+call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme,psfc,'PSFC')
+
+if(initialize) then 
+    call message('advance_moisture: initializing, copying surface variables to old')
+    call fire_copy2old_d(ims,ime,jms,jme,its,ite,jts,jte,rainc,rainnc,t2,q2,psfc,rain_old,t2_old,q2_old,psfc_old)
+else
+    call print_3d_stats_by_slice_d(its,ite,1,moisture_classes,jts,jte,ims,ime,1,nfmc,jms,jme,fmc_gc,'before advance fmc_gc')
+endif
+
+if(check_data)then
+    nbad=0
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nbad) async(1)
+    do j=jts,jte
+        do i=its,ite
+            if( .not.(t2(i,j)>0.0 .and. psfc(i,j)>0.0 .and. .not. q2(i,j) < 0.0 ))then
+                 nbad=nbad+1
+            endif
+        enddo
+    enddo
+!$acc wait(1)
+    if(nbad.gt.0)then
+    ! the host check, with the same message and crash at the first bad point
+    do j=jts,jte
+        do i=its,ite
+            if( .not.(t2(i,j)>0.0 .and. psfc(i,j)>0.0 .and. .not. q2(i,j) < 0.0 ))then
+                 write(msg,'(a,2i4,a,3e12.2)')'At i j',i,j,' t2 psfc q2 are ',t2(i,j),psfc(i,j),q2(i,j)
+                 call message(msg) 
+                 call crash('invalid data passed from WRF, must have t2 psfc>0, q2 >= 0')
+            endif
+        enddo
+    enddo
+    endif
+endif
+
+! one time step
+
+rhmax=-huge(rhmax)
+rhmin=huge(rhmin)
+rainmax=-huge(rainmax)
+rainmin= huge(rainmin)
+mc=moisture_classes
+ni=ite-its+1
+moisture_dt_l=moisture_dt
+fuelmc_g_l=fuelmc_g
+initialize_l=initialize
+errkey=huge(errkey)
+!$acc parallel loop gang vector collapse(2) default(present) async(1) &
+!$acc reduction(max:rhmax,rainmax) reduction(min:rhmin,rainmin,errkey) &
+!$acc private(k,key,rain_int,T,P,Q,RH,EMC_d,EMC_w,R,rain_diff,fmc,rlag,equi,d,w,change,fmc_old,H, &
+!$acc         deltaS,deltaE,epsilon,Pws,Pw)
+do j=jts,jte
+  do i=its,ite
+!$acc loop seq
+    do k=1,mc
+            ! phase 47: the host carries EMC_w, EMC_d, rlag over from the previous point when the
+            ! wetting/drying model is not 1 (undefined upstream); on the device they start at 0
+            EMC_w=0.
+            EMC_d=0.
+            rlag=0.
+            ! old fuel moisture contents
+            ! compute the rain intensity from the difference of accumulated rain
+            rain_diff = ((rainc(i,j) + rainnc(i,j)) - rain_old(i,j))
+            if(moisture_dt_l > 0.)then
+                rain_int  = 3600. * rain_diff / moisture_dt_l 
+            else
+                rain_int  = 0.
+            endif
+            rainmax = max(rainmax,rain_int)
+            rainmin = min(rainmin,rain_int)
+            R = rain_int - d_rain_threshold(k)
+
+            ! average the inputs for second order accuracy
+            T = 0.5 * (t2_old(i,j) + t2(i,j))
+            P = 0.5 * (psfc_old(i,j) + psfc(i,j))
+            Q = 0.5 * (q2_old(i,j) + q2(i,j))
+
+            ! compute the relative humidity
+            ! function rh_from_q from Adam Kochanski following Murphy and Koop, Q.J.R. Meteorol. Soc (2005) 131 1539-1565 eq. (10)
+            epsilon = 0.622 ! Molecular weight of water (18.02 g/mol) to molecular weight of dry air (28.97 g/mol)
+            ! vapor pressure [Pa]
+            Pw=q*P/(epsilon+(1-epsilon)*q); 
+            ! saturation vapor pressure [Pa]
+            Pws= exp( 54.842763 - 6763.22/T - 4.210 * log(T) + 0.000367*T + &
+                tanh(0.0415*(T - 218.8)) * (53.878 - 1331.22/T - 9.44523 * log(T) + 0.014025*T))
+            !realtive humidity [1]
+            RH = Pw/Pws
+            rh_fire(i,j)=RH
+            rhmax=max(RH,rhmax)         
+            rhmin=min(RH,rhmin)         
+
+            deltaE = fmep(i,1,j)
+            deltaS = fmep(i,2,j)
+
+            ! check_rh is .false. (parameter): host takes the first branch
+            RH = min(RH,1.0)
+
+            if (R > 0.) then
+                select case(d_wetting_model(k))
+                case(1) ! saturation_moisture=2.5 wetting_lag=14h saturation_rain=8 mm/h calibrated to VanWagner&Pickett 1985 per 24 hours
+                    EMC_w=d_saturation_moisture(k) + deltaS
+                    EMC_d=d_saturation_moisture(k) + deltaS
+                    rlag=d_rec_wetting_lag_sec(k) * (1. - exp(-R/d_saturation_rain(k)))
+                end select
+            else ! not raining
+                select case(d_drying_model(k))
+                case(1) ! Van Wagner and Pickett (1972) per Viney (1991) eq (7) (8)
+                    H = RH * 100.
+                    d=0.942*H**0.679 + 0.000499*exp(0.1*H) + 0.18*(21.1+273.15-T)*(1-exp(-0.115*H)) ! equilibrium moisture for drying
+                    w=0.618*H**0.753 + 0.000454*exp(0.1*H) + 0.18*(21.1+273.15-T)*(1-exp(-0.115*H)) ! equilibrium moisture for adsorbtion
+                    if(d.ne.d.or.w.ne.w)then
+                        ! host: crash('equilibrium moisture calculation failed, result is NaN')
+                        key=(int(j-jts,8)*mc+(k-1))*ni+(i-its)
+                        errkey=min(errkey,2*key)
+                    endif
+                    d = d*0.01
+                    w = w*0.01
+                    EMC_d = max(max(d,w)+deltaE,0.0)
+                    EMC_w = max(min(d,w)+deltaE,0.0)
+                    rlag=d_rec_drying_lag_sec(k)
+                end select
+            endif
+            !*** MODELS THAT ARE NOT OF THE EXPONENTIAL TIME LAG KIND 
+            ! ARE RESPONSIBLE FOR THEIR OWN LOGIC, THESE MODELS
+            ! SHOULD COMPUTE fmc_gc(i,k,j) DIRECTLY AND SET TLAG < 0
+            !
+            if(rlag > 0.0)then
+
+                fmc_old = 0.
+                if(.not.initialize_l .or. d_fmc_gc_initialization(k).eq.0)then ! take old from before, no initialization
+                    fmc_old = fmc_gc(i,k,j)
+                elseif(d_fmc_gc_initialization(k).eq.1)then ! from scalar fuelmc_g
+                    fmc_old = fuelmc_g_l
+                elseif(d_fmc_gc_initialization(k).eq.2)then ! from computed equilibrium
+                    fmc_old=0.5*(EMC_d+EMC_w)
+                elseif(d_fmc_gc_initialization(k).eq.3)then ! from scalar parameter
+                    fmc_old = d_fmc_gc_initial_value(k)
+                else
+                    ! host: crash('bad value of d_fmc_gc_initialization(k), must be between 0 and 2')
+                    key=(int(j-jts,8)*mc+(k-1))*ni+(i-its)
+                    errkey=min(errkey,2*key+1)
+                endif
+                equi = max(min(fmc_old, EMC_d),EMC_w) ! take lower or upper equilibrium value 
+
+                change = moisture_dt_l * rlag 
+
+                if(change  < tol)then
+                     fmc = fmc_old + (equi - fmc_old)*change*(1.0 - 0.5*change)  ! 2nd order Taylor
+                else
+                     fmc = fmc_old + (equi - fmc_old)*(1 - exp(-change))
+                endif
+                fmc_gc(i,k,j) = fmc
+
+                ! diagnostics out
+                fmc_equi(i,k,j)=equi
+                fmc_lag(i,k,j)=1.0/(3600.0*rlag)
+
+            endif
+      enddo
+   enddo
+enddo
+!$acc wait(1)
+
+if(errkey.lt.huge(errkey))then
+    if(mod(errkey,2_8).eq.0)then
+        call crash('equilibrium moisture calculation failed, result is NaN')
+    else
+        call crash('bad value of fmc_gc_initialization(k), must be between 0 and 2')
+    endif
+endif
+
+! assimilated differences decay
+fmep_decay_tlag_l=fmep_decay_tlag
+!$acc parallel loop gang vector collapse(3) default(present) private(change) async(1)
+do j=jts,jte
+  do k=1,2
+    do i=its,ite
+      change = moisture_dt_l / (fmep_decay_tlag_l * 3600.)
+      if(change < tol) then
+        fmep(i,k,j) = fmep(i,k,j)*(1.0 - change * (1.0 - 0.5 * change))
+      else
+        fmep(i,k,j) = fmep(i,k,j)*exp(-change)
+      endif
+    enddo
+  enddo
+enddo
+
+
+if(fire_print_msg.ge.2)then
+    write(msg,2)'Rain intensity    min',rainmin,  ' max',rainmax,' mm/h'
+    call message(msg) 
+    if(rainmin <0.)then
+        call message('WARNING rain accumulation must increase')
+    endif
+    write(msg,2)'Relative humidity min',100*rhmin,' max',100*rhmax,'%'
+    call message(msg) 
+    if(.not.(rhmax<=1.0 .and. rhmin>=0))then
+        call message('WARNING Relative humidity must be between 0 and 100%')
+    endif
+2   format(2(a,f10.2),a)
+endif
+
+call print_3d_stats_by_slice_d(its,ite,1,moisture_classes,jts,jte,ims,ime,1,nfmc,jms,jme,fmc_equi,'equilibrium fmc_equi')
+call print_3d_stats_by_slice_d(its,ite,1,moisture_classes,jts,jte,ims,ime,1,nfmc,jms,jme,fmc_lag,'time lag')
+call print_3d_stats_by_slice_d(its,ite,1,moisture_classes,jts,jte,ims,ime,1,nfmc,jms,jme,fmc_gc,'after advance fmc_gc')
+
+call fire_copy2old_d(ims,ime,jms,jme,its,ite,jts,jte,rainc,rainnc,t2,q2,psfc,rain_old,t2_old,q2_old,psfc_old)
+
+return
+
+end subroutine advance_moisture_d
+
+subroutine fire_copy2old_d(ims,ime,jms,jme,its,ite,jts,jte,rainc,rainnc,t2,q2,psfc,rain_old,t2_old,q2_old,psfc_old)
+!*** purpose: device version of copy2old (internal procedure of advance_moisture)
+implicit none
+integer, intent(in)::ims,ime,jms,jme,its,ite,jts,jte
+real, intent(in), dimension(ims:ime,jms:jme):: t2, q2, psfc, rainc, rainnc
+real, intent(inout), dimension(ims:ime,jms:jme):: t2_old, q2_old, psfc_old, rain_old 
+integer::i,j
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do j=jts,jte
+    do i=its,ite
+        rain_old(i,j) = rainc(i,j) + rainnc(i,j)
+        t2_old(i,j) = t2(i,j)
+        q2_old(i,j) = q2(i,j)
+        psfc_old(i,j) = psfc(i,j)
+    enddo
+enddo
+end subroutine fire_copy2old_d
 
 end module module_fr_fire_phys

@@ -6,7 +6,8 @@ module module_HYDRO_utils
   use module_mpp_land, only: global_nx, global_ny, my_id, IO_id, &
        decompose_data_real, write_io_real, MPP_LAND_COM_REAL, &
        write_io_int, mpp_land_bcast_real, global_rt_nx, global_rt_ny, &
-       decompose_rt_real, write_io_rt_real
+       decompose_rt_real, write_io_rt_real, &
+       hydro_gpu_enabled, MPP_LAND_COM_GRP_DEV, hdv_nil4, hdv_nil8, hdv_nili   ! H8INIT (phase 49)
   use MODULE_mpp_GWBUCKET, only: gw_decompose_real
 #endif
 
@@ -242,6 +243,36 @@ contains
 #endif
    end subroutine get_dxdy_mp
 
+! H8INIT (phase 49): device version of get_dxdy_mp for the routing-grid distance array (device-resident from here on).
+! One thread per cell; the nine layers of a cell are set in the original order (all -1, then the conditional sets).
+! v1 = sqrt(dx*dx+dy*dy) is computed on the host, exactly as in get_dxdy_mp (no device libm).
+   subroutine get_dxdy_mp_dev(dist,ix,jx,dx,dy)
+      implicit none
+      integer, intent(in) :: ix,jx
+      real, intent(in) :: dx,dy
+      real, dimension(ix,jx,9) :: dist
+      integer :: i,j,k
+      real :: v1
+      v1 = sqrt(dx*dx + dy*dy)
+!$acc parallel loop gang vector collapse(2) default(present)
+      do j = 1, jx
+        do i = 1, ix
+          do k = 1, 9
+            dist(i,j,k) = -1
+          end do
+          if(j .lt. jx) dist(i,j,1) = dy
+          if(j .lt. jx .and. i .lt. ix) dist(i,j,2) = v1
+          if(i .lt. ix) dist(i,j,3) = dx
+          if(j .gt. 1 .and. i .lt. ix) dist(i,j,4) = v1
+          if(j .gt. 1 ) dist(i,j,5) = dy
+          if(j .gt. 1 .and. i .gt. 1) dist(i,j,6) = v1
+          if(i .gt. 1) dist(i,j,7) = dx
+          if(j .lt. jx .and. i .gt. 1) dist(i,j,8) = v1
+          dist(i,j,9) = dx * dy
+        end do
+      end do
+   end subroutine get_dxdy_mp_dev
+
    subroutine get_dist_lsm(did)
      integer did
 #ifdef MPP_LAND
@@ -293,12 +324,26 @@ contains
         call get_rt_dxdy_ll(did)
      else
         ! mapp projected grid.
+! H8INIT (phase 49): device path (hydro_gpu_enabled(), no HYDRO_D): same per-cell statements as get_dxdy_mp, and the nine
+! per-layer halo copies as one grouped device exchange (same per-layer operations). HYDRO_GPU_FORCE_HOST=1 -> original path.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        if (hydro_gpu_enabled()) then
+         call get_dxdy_mp_dev(rt_domain(did)%overland%properties%distance_to_neighbor,rt_domain(did)%ixrt,rt_domain(did)%jxrt, &
+              nlst(did)%dxrt0,nlst(did)%dxrt0)
+         call MPP_LAND_COM_GRP_DEV(rt_domain(did)%IXRT, rt_domain(did)%JXRT, 99, &
+              9, rt_domain(did)%overland%properties%distance_to_neighbor, &
+              0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil4, 0,hdv_nil8, 0,hdv_nil8, 0,hdv_nili)
+        else
+#endif
          call get_dxdy_mp(rt_domain(did)%overland%properties%distance_to_neighbor,rt_domain(did)%ixrt,rt_domain(did)%jxrt, &
               nlst(did)%dxrt0,nlst(did)%dxrt0)
 #ifdef MPP_LAND
         do k = 1, 9
            call MPP_LAND_COM_REAL(rt_domain(did)%overland%properties%distance_to_neighbor(:,:,k),rt_domain(did)%IXRT,rt_domain(did)%JXRT,99)
         end do
+#endif
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        endif
 #endif
      endif
 

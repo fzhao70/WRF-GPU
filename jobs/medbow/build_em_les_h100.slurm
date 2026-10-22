@@ -19,7 +19,7 @@ grep -q 'WRF_GPU_ARCH' configure.wrf || { echo "configure.wrf has no GPU switch;
 date; hostname
 ./compile -j 1 em_les > compile_em_les_h100.log 2>&1
 echo "compile rc=$?"; date
-# README_Build_Run.md 3a: rc=0 is not a build check
+# README_Build_Run_Full.md 3a: rc=0 is not a build check
 echo "NVVM/ignored errors: $(grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' compile_em_les_h100.log)  (must be 0)"
 grep -E 'NVFORTRAN-(S|F)-' compile_em_les_h100.log | head -20
 ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o main/wrf.exe main/ideal.exe

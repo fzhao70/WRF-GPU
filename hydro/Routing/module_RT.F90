@@ -6,7 +6,8 @@ MODULE module_Routing
    use MODULE_mpp_ReachLS, only: ReachLS_ini, getlocalindx,  getToInd
    USE module_mpp_land, only : left_id, up_id, right_id, down_id, mpp_land_com_integer, &
                                mpp_land_bcast_int, mpp_land_bcast_int1, &
-                               updateLake_seq
+                               updateLake_seq, &
+                               hydro_gpu_enabled, MPP_LAND_COM_GRP_DEV, hdv_nil4, hdv_nil8, hdv_nili  ! H8INIT (phase 49)
    use module_mpp_GWBUCKET, only : collectSizeInd
 #else
    !yw use module_HYDRO_io, only: read_routedim, read_routing_old, read_chrouting,read_simp_gw
@@ -675,6 +676,7 @@ subroutine LandRT_ini(did)
   integer, allocatable, dimension(:) :: buf
   real, allocatable, dimension(:) :: tmpRESHT
   integer :: new_start_i, new_start_j, new_end_i, new_end_j
+  logical :: hyd_ini_gpu   ! H8INIT (phase 49)
 
 #ifdef OUTPUT_CHAN_CONN
   real :: connCalcTimeStart, connCalcTimeEnd
@@ -1089,6 +1091,33 @@ subroutine LandRT_ini(did)
      !DJG     include as a subroutine in module module_Noahlsm_wrfcode_input.F
      !DJG  Calculate terrain slopes 'SOXRT,SOYRT' from subgrid elevation 'ELRT'
 
+! H8INIT (phase 49): routing-grid terrain slopes, retention depth / roughness scaling, boundary slope copies and their halo
+! exchange on the device (same statements, per-cell; sync kernels, outputs stay device resident). HYDRO_GPU_FORCE_HOST=1,
+! no OpenACC or HYDRO_D -> the original host code below.
+     hyd_ini_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+     hyd_ini_gpu = hydro_gpu_enabled()
+#endif
+     if (hyd_ini_gpu) then
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        call hyd_ini_slopes_dev(rt_domain(did)%IXRT, rt_domain(did)%JXRT, rt_domain(did)%ELRT, &
+             rt_domain(did)%overland%properties%distance_to_neighbor, &
+             rt_domain(did)%overland%properties%surface_slope_x, rt_domain(did)%overland%properties%surface_slope_y, &
+             rt_domain(did)%overland%properties%surface_slope, rt_domain(did)%overland%properties%max_surface_slope_index, &
+             rt_domain(did)%overland%properties%retention_depth, rt_domain(did)%overland%properties%roughness, &
+             rt_domain(did)%overland%streams_and_lakes%ch_netrt, rt_domain(did)%impervfrac, &
+             rt_domain(did)%RETDEPRTFAC, rt_domain(did)%OVROUGHRTFAC, &
+             nlst(did)%RT_OPTION, nlst(did)%imperv_adj, left_id, right_id, down_id, up_id)
+        call MPP_LAND_COM_GRP_DEV(rt_domain(did)%IXRT, rt_domain(did)%JXRT, 99, &
+             1, rt_domain(did)%overland%properties%retention_depth, &
+             1, rt_domain(did)%overland%properties%roughness, &
+             1, rt_domain(did)%overland%properties%surface_slope_x, &
+             1, rt_domain(did)%overland%properties%surface_slope_y, &
+             8, rt_domain(did)%overland%properties%surface_slope, &
+             0, hdv_nil4, 0, hdv_nil8, 0, hdv_nil8, &
+             3, rt_domain(did)%overland%properties%max_surface_slope_index)
+#endif
+     else
      rt_domain(did)%overland%properties%surface_slope = -999
      Vmax = 0.0
      do j=2,rt_domain(did)%JXRT-1
@@ -1241,6 +1270,8 @@ subroutine LandRT_ini(did)
         call MPP_LAND_COM_INTEGER(rt_domain(did)%overland%properties%max_surface_slope_index(:,:,i),rt_domain(did)%IXRT,rt_domain(did)%JXRT,99)
      end do
 #endif
+
+     end if ! H8INIT host/device selector
 
   end if ! end of neither channel_only nor channelBucket_only
 
@@ -1680,6 +1711,165 @@ subroutine LandRT_ini(did)
    if(allocated(rt_domain(did)%LAKEMAXH)) deallocate(rt_domain(did)%LAKEMAXH)
 
 end subroutine LandRT_ini
+
+! H8INIT (phase 49): LandRT_ini terrain-slope block on the device. Statement-preserving copy of the host loop (module_RT
+! LandRT_ini "Calculate terrain slopes"): one thread per interior cell (i=2..IXRT-1, j=2..JXRT-1), all 8 neighbour slopes
+! and the steepest-neighbour search in the original order, then the per-element scalings and the boundary copies.
+! Differences: RT_DOMAIN%RETDEPFRAC (a write-only scalar, read nowhere) is a thread-local; Vmax is thread-local.
+! No transcendentals (subtract, divide, compare), so the results are bit identical to the host path.
+subroutine hyd_ini_slopes_dev(IXRT, JXRT, ELRT, dist, slope_x, slope_y, slope, mslope_idx, retdep, rough, &
+                              ch_netrt, impervfrac, retdeprtfac, ovroughrtfac, rt_option, imperv_adj, &
+                              lid, rid, did_, uid)
+  implicit none
+  integer, intent(in) :: IXRT, JXRT, rt_option, imperv_adj, lid, rid, did_, uid
+  real,    intent(in) :: ELRT(IXRT,JXRT), dist(IXRT,JXRT,9)
+  real,    intent(in) :: impervfrac(IXRT,JXRT), retdeprtfac(IXRT,JXRT), ovroughrtfac(IXRT,JXRT)
+  integer, intent(in) :: ch_netrt(IXRT,JXRT)
+  real :: slope_x(IXRT,JXRT), slope_y(IXRT,JXRT), slope(IXRT,JXRT,8), retdep(IXRT,JXRT), rough(IXRT,JXRT)
+  integer :: mslope_idx(IXRT,JXRT,3)
+  integer :: i, j, k
+  real :: Vmax, retdepfrac
+
+!$acc parallel loop gang vector collapse(3) default(present)
+  do k = 1, 8
+     do j = 1, JXRT
+        do i = 1, IXRT
+           slope(i,j,k) = -999
+        end do
+     end do
+  end do
+
+!$acc parallel loop gang vector collapse(2) default(present) private(Vmax, retdepfrac)
+  do j = 2, JXRT-1
+     do i = 2, IXRT-1
+        slope_x(i,j)=(ELRT(i,j)-ELRT(i+1,j))/dist(i,j,3)
+        slope_y(i,j)=(ELRT(i,j)-ELRT(i,j+1))/dist(i,j,1)
+        if (rt_option.eq.2) then
+           if (slope_x(i,j).gt.slope_y(i,j)) then
+              Vmax=slope_x(i,j)
+           else
+              Vmax=slope_y(i,j)
+           end if
+           if (Vmax.gt.0.1) then
+              retdep(i,j)=0.
+           else
+              retdepfrac=Vmax/0.1
+              retdep(i,j)=retdep(i,j)*(1.-retdepfrac)
+              if (retdep(i,j).lt.0.) retdep(i,j)=0.
+           end if
+        end if
+
+        slope(i,j,1) = (ELRT(i,j)-ELRT(i,j+1))/dist(i,j,1)
+        mslope_idx(i,j,1) = i
+        mslope_idx(i,j,2) = j + 1
+        mslope_idx(i,j,3) = 1
+        Vmax = slope(i,j,1)
+
+        slope(i,j,2) = (ELRT(i,j)-ELRT(i+1,j+1))/dist(i,j,2)
+        if(slope(i,j,2) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i + 1
+           mslope_idx(i,j,2) = j + 1
+           mslope_idx(i,j,3) = 2
+           Vmax = slope(i,j,2)
+        end if
+
+        slope(i,j,3) = (ELRT(i,j)-ELRT(i+1,j))/dist(i,j,3)
+        if(slope(i,j,3) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i + 1
+           mslope_idx(i,j,2) = j
+           mslope_idx(i,j,3) = 3
+           Vmax = slope(i,j,3)
+        end if
+
+        slope(i,j,4) = (ELRT(i,j)-ELRT(i+1,j-1))/dist(i,j,4)
+        if(slope(i,j,4) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i + 1
+           mslope_idx(i,j,2) = j - 1
+           mslope_idx(i,j,3) = 4
+           Vmax = slope(i,j,4)
+        end if
+
+        slope(i,j,5) = (ELRT(i,j)-ELRT(i,j-1))/dist(i,j,5)
+        if(slope(i,j,5) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i
+           mslope_idx(i,j,2) = j - 1
+           mslope_idx(i,j,3) = 5
+           Vmax = slope(i,j,5)
+        end if
+
+        slope(i,j,6) = (ELRT(i,j)-ELRT(i-1,j-1))/dist(i,j,6)
+        if(slope(i,j,6) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i - 1
+           mslope_idx(i,j,2) = j - 1
+           mslope_idx(i,j,3) = 6
+           Vmax = slope(i,j,6)
+        end if
+
+        slope(i,j,7) = (ELRT(i,j)-ELRT(i-1,j))/dist(i,j,7)
+        if(slope(i,j,7) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i - 1
+           mslope_idx(i,j,2) = j
+           mslope_idx(i,j,3) = 7
+           Vmax = slope(i,j,7)
+        end if
+
+        slope(i,j,8) = (ELRT(i,j)-ELRT(i-1,j+1))/dist(i,j,8)
+        if(slope(i,j,8) .gt. Vmax ) then
+           mslope_idx(i,j,1) = i - 1
+           mslope_idx(i,j,2) = j + 1
+           mslope_idx(i,j,3) = 8
+           Vmax = slope(i,j,8)
+        end if
+
+        if (rt_option.eq.1) then
+           if (Vmax.gt.0.75) then
+              retdep(i,j)=0.
+           else
+              retdepfrac=Vmax/0.75
+              retdep(i,j)=retdep(i,j)*(1.-retdepfrac)
+              if (retdep(i,j).lt.0.) retdep(i,j)=0.
+           end if
+        end if
+     end do
+  end do
+
+! element-wise scalings, same order per element as the whole-array statements of the host path
+!$acc parallel loop gang vector collapse(2) default(present)
+  do j = 1, JXRT
+     do i = 1, IXRT
+        if (imperv_adj .ne. 0) retdep(i,j) = retdep(i,j)*(1.-impervfrac(i,j))
+        retdep(i,j) = retdep(i,j) * retdeprtfac(i,j)
+        rough(i,j) = rough(i,j) * ovroughrtfac(i,j)
+        if (ch_netrt(i,j) .ge. 0) retdep(i,j) = 5.0
+     end do
+  end do
+
+! slope at the domain boundary (MPP_LAND branch of the host code: only sides without a neighbour rank)
+  if (rid .lt. 0) then
+!$acc parallel loop gang vector default(present)
+     do j = 1, JXRT
+        slope_x(IXRT,j) = slope_x(IXRT-1,j)
+     end do
+  end if
+  if (lid .lt. 0) then
+!$acc parallel loop gang vector default(present)
+     do j = 1, JXRT
+        slope_x(1,j) = slope_x(2,j)
+     end do
+  end if
+  if (uid .lt. 0) then
+!$acc parallel loop gang vector default(present)
+     do i = 1, IXRT
+        slope_y(i,JXRT) = slope_y(i,JXRT-1)
+     end do
+  end if
+  if (did_ .lt. 0) then
+!$acc parallel loop gang vector default(present)
+     do i = 1, IXRT
+        slope_y(i,1) = slope_y(i,2)
+     end do
+  end if
+end subroutine hyd_ini_slopes_dev
 
 subroutine deriveFromNode(did)
   implicit none

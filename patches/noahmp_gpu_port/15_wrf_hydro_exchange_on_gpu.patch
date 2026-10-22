@@ -1,0 +1,176 @@
+--- phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuWaterVarInTransferMod.F90
+@@ -84,6 +84,11 @@
+     water_soa%state%SoilMoistureEqui  (soa_icol_, 1:NumSoilLayer) = NoahmpIO%SMOISEQ    (I,1:NumSoilLayer,J)
+     water_soa%state%RechargeGwDeepWT(soa_icol_)                   = 0.0
+     water_soa%state%RechargeGwShallowWT(soa_icol_)                = 0.0
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): WRF-Hydro exchange, WaterVarInTransferMod.F90:84-87.
++    water_soa%state%WaterTableHydro(soa_icol_)                    = NoahmpIO%ZWATBLE2D  (I,J)
++    water_soa%state%WaterHeadSfc(soa_icol_)                       = NoahmpIO%sfcheadrt  (I,J)
++#endif
+     ! SNICAR
+ 
+ 
+--- phys/noahmp/drivers/wrf/GpuWaterVarOutTransferMod.F90
++++ phys/noahmp/drivers/wrf/GpuWaterVarOutTransferMod.F90
+@@ -153,6 +153,12 @@
+ 
+     ! wetland (Zhang2022)
+ 
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): WRF-Hydro exchange, WaterVarOutTransferMod.F90:173-177.
++    NoahmpIO%infxsrt   (I,J) = max(water_soa%flux%RunoffSurface(soa_icol_), 0.0)               ! mm, surface runoff
++    NoahmpIO%soldrain  (I,J) = max(water_soa%flux%RunoffSubsurface(soa_icol_), 0.0)            ! mm, underground runoff
++    NoahmpIO%qtiledrain(I,J) = max(water_soa%flux%TileDrain(soa_icol_), 0.0)                   ! mm, tile drainage
++#endif
+ 
+     end associate
+ 
+--- phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpGpuDriverMod.F90
+@@ -62,7 +62,10 @@
+     ! host tile calls retain upstream execution until W5 validates ownership.
+ !$  if (omp_get_num_threads() > 1) return
+ #ifdef WRF_HYDRO
+-    compiled_wrf_hydro = .true.
++    ! Phase 49 H1 (carrier stage 15): the device maps carry the WRF-Hydro exchange
++    ! (sfcheadrt/ZWATBLE2D in, infxsrt/soldrain/qtiledrain out: GpuWaterVarIn/OutTransferMod,
++    ! NoahmpWRFmainMod input map), so a WRF_HYDRO build is no longer refused below.
++    ! Tile drainage, the only WaterTableHydro reader, stays outside the envelope (IOPT_TDRN).
+ #else
+     compiled_wrf_hydro = .false.
+ #endif
+@@ -126,7 +129,9 @@
+     if (NoahmpIO%IOPT_CRS == 2) return ! control: jarvis_stomata
+     if (NoahmpIO%IOPT_FRZ == 2) return ! control: koren_supercool
+     if (NoahmpIO%SF_URBAN_PHYSICS == 1) return ! control: urban_option
++#ifndef WRF_HYDRO
+     if (compiled_wrf_hydro .eqv. .true.) return ! control: wrf_hydro
++#endif
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) == 'MODIFIED_IGBP_MODIS_NOAH') return ! control: landuse
+     if (NoahmpIO%NSOIL == 5) return ! control: soil_bound
+     if (sf_surface_physics == 2) return ! control: surface_scheme
+@@ -141,7 +146,9 @@
+     if (NoahmpIO%NUMRAD /= 2) return ! envelope: dimensions.num_radn_layers
+     if (NoahmpIO%SF_URBAN_PHYSICS /= 0) return ! envelope: wrf.sf_urban_physics
+     if (trim(adjustl(NoahmpIO%LLANDUSE)) /= 'USGS') return ! envelope: wrf.landuse_enum
++#ifndef WRF_HYDRO
+     if (compiled_wrf_hydro .neqv. .false.) return ! envelope: wrf.compiled_wrf_hydro
++#endif
+     if (NoahmpIO%IOPT_DVEG /= 4) return ! envelope: noah_mp.dveg
+     if (NoahmpIO%IOPT_CRS /= 1) return ! envelope: noah_mp.opt_crs
+     if (NoahmpIO%IOPT_BTR < 1 .or. NoahmpIO%IOPT_BTR > 3) return ! envelope: noah_mp.opt_btr
+@@ -1124,6 +1131,11 @@
+     !$acc enter data copyin(NoahmpIO%xice, NoahmpIO%xland, NoahmpIO%xlat, NoahmpIO%xsaixy)
+     !$acc enter data copyin(NoahmpIO%z0, NoahmpIO%znt, NoahmpIO%zsnsoxy, NoahmpIO%zsoil)
+     !$acc enter data copyin(NoahmpIO%zwtxy)
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc enter data copyin(NoahmpIO%infxsrt, NoahmpIO%qtiledrain, NoahmpIO%sfcheadrt, NoahmpIO%soldrain)
++    !$acc enter data copyin(NoahmpIO%zwatble2d)
++#endif
+     residency(d)%identity = identity
+     residency(d)%present = .true.
+     call NoahmpGpuSetResident(d, .true.)
+@@ -1216,6 +1228,11 @@
+     !$acc exit data delete(NoahmpIO%xice, NoahmpIO%xland, NoahmpIO%xlat, NoahmpIO%xsaixy)
+     !$acc exit data delete(NoahmpIO%z0, NoahmpIO%znt, NoahmpIO%zsnsoxy, NoahmpIO%zsoil)
+     !$acc exit data delete(NoahmpIO%zwtxy)
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc exit data delete(NoahmpIO%infxsrt, NoahmpIO%qtiledrain, NoahmpIO%sfcheadrt, NoahmpIO%soldrain)
++    !$acc exit data delete(NoahmpIO%zwatble2d)
++#endif
+     else
+       ! Normal shutdown/export: return final values before detaching components.
+     !$acc exit data copyout(NoahmpIO%acc_dwaterxy, NoahmpIO%acc_ecanxy, NoahmpIO%acc_edirxy, NoahmpIO%acc_etranixy)
+@@ -1260,6 +1277,11 @@
+     !$acc exit data copyout(NoahmpIO%tvxy, NoahmpIO%udrunoff, NoahmpIO%waxy, NoahmpIO%wgapxy)
+     !$acc exit data copyout(NoahmpIO%woodxy, NoahmpIO%wslakexy, NoahmpIO%wtxy, NoahmpIO%xsaixy)
+     !$acc exit data copyout(NoahmpIO%z0, NoahmpIO%znt, NoahmpIO%zsnsoxy, NoahmpIO%zwtxy)
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc exit data copyout(NoahmpIO%infxsrt, NoahmpIO%qtiledrain, NoahmpIO%soldrain)
++    !$acc exit data delete(NoahmpIO%sfcheadrt, NoahmpIO%zwatble2d)
++#endif
+     !$acc exit data delete(NoahmpIO%coszen, NoahmpIO%cropcat, NoahmpIO%dz8w, NoahmpIO%fifract)
+     !$acc exit data delete(NoahmpIO%glw, NoahmpIO%gvfmax, NoahmpIO%irfract, NoahmpIO%isltyp)
+     !$acc exit data delete(NoahmpIO%ivgtyp, NoahmpIO%mifract, NoahmpIO%mp_graup, NoahmpIO%mp_hail)
+@@ -2439,6 +2461,11 @@
+     !$acc update host(NoahmpIO%wslakexy(its:ite,jts:jte), NoahmpIO%wtxy(its:ite,jts:jte))
+     !$acc update host(NoahmpIO%xsaixy(its:ite,jts:jte), NoahmpIO%z0(its:ite,jts:jte), NoahmpIO%znt(its:ite,jts:jte))
+     !$acc update host(NoahmpIO%zsnsoxy(its:ite,-2:nsoil,jts:jte), NoahmpIO%zwtxy(its:ite,jts:jte))
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc update host(NoahmpIO%infxsrt(its:ite,jts:jte), NoahmpIO%qtiledrain(its:ite,jts:jte), &
++    !$acc& NoahmpIO%sfcheadrt(its:ite,jts:jte), NoahmpIO%soldrain(its:ite,jts:jte), NoahmpIO%zwatble2d(its:ite,jts:jte))
++#endif
+   end subroutine NoahmpGpuInputSectionToHost
+ 
+   subroutine NoahmpGpuUpdateChangedInputs(NoahmpIO, inputs_on_device)
+@@ -2504,6 +2531,11 @@
+     !$acc update device(NoahmpIO%wslakexy, NoahmpIO%wtxy, NoahmpIO%xice, NoahmpIO%xland)
+     !$acc update device(NoahmpIO%xlat, NoahmpIO%xsaixy, NoahmpIO%z0, NoahmpIO%znt)
+     !$acc update device(NoahmpIO%zsnsoxy, NoahmpIO%zwtxy)
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc update device(NoahmpIO%infxsrt, NoahmpIO%qtiledrain, NoahmpIO%sfcheadrt, NoahmpIO%soldrain)
++    !$acc update device(NoahmpIO%zwatble2d)
++#endif
+   end subroutine NoahmpGpuUpdateWRFInputs
+ 
+   subroutine NoahmpGpuUpdateRequiredOutputs(NoahmpIO)
+@@ -2554,6 +2586,11 @@
+     !$acc update self(NoahmpIO%udrunoff, NoahmpIO%waxy, NoahmpIO%wgapxy, NoahmpIO%woodxy)
+     !$acc update self(NoahmpIO%wslakexy, NoahmpIO%wtxy, NoahmpIO%xsaixy, NoahmpIO%z0)
+     !$acc update self(NoahmpIO%znt, NoahmpIO%zsnsoxy, NoahmpIO%zwtxy)
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    !$acc update self(NoahmpIO%infxsrt, NoahmpIO%qtiledrain, NoahmpIO%sfcheadrt, NoahmpIO%soldrain)
++    !$acc update self(NoahmpIO%zwatble2d)
++#endif
+   end subroutine NoahmpGpuUpdateRequiredOutputs
+ 
+   logical function NoahmpGpuIOAllocated(NoahmpIO)
+@@ -2761,6 +2798,14 @@
+     if (.not. allocated(NoahmpIO%zsnsoxy)) return
+     if (.not. allocated(NoahmpIO%zsoil)) return
+     if (.not. allocated(NoahmpIO%zwtxy)) return
++#ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the five WRF-Hydro exchange arrays join the residency set.
++    if (.not. allocated(NoahmpIO%infxsrt)) return
++    if (.not. allocated(NoahmpIO%qtiledrain)) return
++    if (.not. allocated(NoahmpIO%sfcheadrt)) return
++    if (.not. allocated(NoahmpIO%soldrain)) return
++    if (.not. allocated(NoahmpIO%zwatble2d)) return
++#endif
+     NoahmpGpuIOAllocated = .true.
+   end function NoahmpGpuIOAllocated
+ end module NoahmpGpuDriverMod
+--- phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
++++ phys/noahmp/drivers/wrf/NoahmpWRFmainMod.F90
+@@ -814,15 +814,22 @@
+       !$acc end parallel loop
+     endif
+ #ifdef WRF_HYDRO
++    ! Phase 49 H1 (carrier stage 15): the WRF-Hydro inputs join the device input map
++    ! (same statements; host execution when the IO is not device resident).
++    !$acc parallel loop collapse(2) gang vector present(NoahmpIO) if(inputs_on_device) &
++    !$acc& copyin(sfcheadrt(its:ite,jts:jte), INFXSRT(its:ite,jts:jte), soldrain(its:ite,jts:jte)) &
++    !$acc& copyin(qtiledrain(its:ite,jts:jte), ZWATBLE2D(its:ite,jts:jte)) &
++    !$acc& firstprivate(its, ite, jts, jte)
+     do J = jts, jte
+     do I = its, ite
+     NoahmpIO%sfcheadrt(I,J)            = sfcheadrt(I,J)
+     NoahmpIO%INFXSRT(I,J)              = INFXSRT(I,J)
+     NoahmpIO%soldrain(I,J)             = soldrain(I,J)
+     NoahmpIO%qtiledrain(I,J)           = qtiledrain(I,J)
+-    NoahmpIO%ZWATBLE2D(I,J)            = ZWATBLE2D(I,J)              
++    NoahmpIO%ZWATBLE2D(I,J)            = ZWATBLE2D(I,J)
+     enddo ! I
+     enddo ! J
++    !$acc end parallel loop
+ #endif
+     !--------- Input variable mapping end ---------
+ 

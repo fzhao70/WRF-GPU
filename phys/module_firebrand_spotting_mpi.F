@@ -46,7 +46,8 @@ MODULE module_firebrand_spotting_mpi
         fs_mpi_sendbuff_int, &
         fs_mpi_sendbuffsize, &
         fs_mpi_sendbuff1_real, &
-        fs_mpi_sendbuff1_int
+        fs_mpi_sendbuff1_int, &
+        fs_tag_lkhd
 #endif
 
     ! THESE VARIABLES ARE IN MODULE SCOPE ! Careful with reassignments - don't reassign
@@ -91,6 +92,12 @@ MODULE module_firebrand_spotting_mpi
     INTEGER, PARAMETER :: mpi_datapack_nreal = 8 ! number of real type arrays packed together: 3 (xyz) + 5 (p_properties)
     INTEGER, PARAMETER :: mpi_datapack_nint = 3  ! number of integer type arrays packed together 2 (id, src, dt)
 
+    ! upstream fix (phase 47 F2SPOT): the spotting-likelihood gather/scatter with the master (history steps) used the
+    ! same tags (1000/2000/3000 + rank) as the particle exchange of the same step, which is received only later;
+    ! MPI non-overtaking order then matched the wrong messages (wrong counts, hang on 2x2 at the first history
+    ! step where a non-master rank had landings). The likelihood messages now add fs_tag_lkhd (optional tagoff).
+    INTEGER, PARAMETER :: fs_tag_lkhd = 10000
+
     INTEGER, SAVE :: my_id, left_id, right_id, up_id, down_id
     INTEGER, SAVE :: upleft_id, upright_id, downleft_id, downright_id
     INTEGER, SAVE, DIMENSION(neighbors) :: task_id
@@ -127,12 +134,13 @@ CONTAINS
 !******************************************************************
 
 !=============================================================
-    FUNCTION fs_mpi_recvfrompatch_real(bsz, fromid) RESULT (buff)
+    FUNCTION fs_mpi_recvfrompatch_real(bsz, fromid, tagoff) RESULT (buff)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: bsz, fromid
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         REAL,    DIMENSION(bsz) :: buff ! p_x, p_y, p_z  
         INTEGER :: ierr, recvtag, ii
         INTEGER :: stat(MPI_STATUS_SIZE)
@@ -143,6 +151,7 @@ CONTAINS
 
         buff = ZERO_dp
         recvtag = 2000 + fromid ! 2000: tag real type data
+        IF (PRESENT(tagoff)) recvtag = recvtag + tagoff
         CALL mpi_recv(buff, bsz, MPI_FLOAT, fromid, recvtag, MPI_COMM_WORLD, stat, ierr)
 
     END FUNCTION fs_mpi_recvfrompatch_real
@@ -151,11 +160,12 @@ CONTAINS
 
 
 !=============================================================
-    FUNCTION fs_mpi_recvfrompatch_int(bsz, fromid) RESULT (buff)
+    FUNCTION fs_mpi_recvfrompatch_int(bsz, fromid, tagoff) RESULT (buff)
 !=============================================================
 
         IMPLICIT NONE
         INTEGER, INTENT(IN) :: bsz, fromid
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         INTEGER, DIMENSION(bsz) :: buff  
         INTEGER :: ierr, recvtag, ii
         INTEGER :: stat(MPI_STATUS_SIZE)
@@ -166,6 +176,7 @@ CONTAINS
 
         buff = 0
         recvtag = 3000 + fromid ! 3000: tag int type data
+        IF (PRESENT(tagoff)) recvtag = recvtag + tagoff
         CALL mpi_recv(buff, bsz, MPI_INTEGER, fromid, recvtag, MPI_COMM_WORLD, stat, ierr)
 
     END FUNCTION fs_mpi_recvfrompatch_int
@@ -174,12 +185,13 @@ CONTAINS
 
 
 !=============================================================
-    FUNCTION fs_mpi_recvbuffsize(fromid) RESULT(recvbuffsz)
+    FUNCTION fs_mpi_recvbuffsize(fromid, tagoff) RESULT(recvbuffsz)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: fromid
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         INTEGER :: recvbuffsz
         INTEGER :: ierr, recvtag, sz , tag
         INTEGER :: stat(MPI_STATUS_SIZE)
@@ -192,6 +204,7 @@ CONTAINS
         sz = 1  ! one value corresponding to nbr (must send a number, receive is blocking)
         tag = 1000 ! tag for communicating nbr 
         recvtag = tag + fromid
+        IF (PRESENT(tagoff)) recvtag = recvtag + tagoff
         ierr = 0
 
         !-------------------------------------------------------------------------------
@@ -487,12 +500,13 @@ CONTAINS
 
 
 !=============================================================
-    SUBROUTINE fs_mpi_nothing2send(sendto)
+    SUBROUTINE fs_mpi_nothing2send(sendto, tagoff)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: sendto 
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         INTEGER :: ierr, tag, nbr, sz
 
         !-------------------------------------------------------------------------------
@@ -502,6 +516,7 @@ CONTAINS
         sz = 1 ! one value corresponding to nbr (must send a number, receive is blocking)
         nbr = 0
         tag = 1000 + my_id ! tag for communicating nbr
+        IF (PRESENT(tagoff)) tag = tag + tagoff
 
         IF (sendto > -1) THEN             
             CALL mpi_send(nbr, sz, MPI_INTEGER, sendto, tag, MPI_COMM_WORLD, ierr)
@@ -622,12 +637,13 @@ CONTAINS
 
 
 !=============================================================
-    SUBROUTINE fs_mpi_sendbuff_real(bsz, sendto, buff)
+    SUBROUTINE fs_mpi_sendbuff_real(bsz, sendto, buff, tagoff)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: bsz, sendto 
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         REAL,    INTENT(IN), DIMENSION(bsz) :: buff ! p_x, p_y, p_z
         INTEGER :: ierr, tag
 
@@ -638,6 +654,7 @@ CONTAINS
 
         ierr = 0
         tag = 2000 + my_id ! 2000: tag real type data
+        IF (PRESENT(tagoff)) tag = tag + tagoff
         CALL mpi_send(buff, bsz, MPI_FLOAT, sendto, tag, MPI_COMM_WORLD, ierr)
 
     END SUBROUTINE fs_mpi_sendbuff_real
@@ -648,12 +665,13 @@ CONTAINS
 
 
 !=============================================================
-    SUBROUTINE fs_mpi_sendbuff_int(bsz, sendto, buff)
+    SUBROUTINE fs_mpi_sendbuff_int(bsz, sendto, buff, tagoff)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: bsz, sendto 
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         INTEGER, INTENT(IN), DIMENSION(bsz) :: buff  ! p_id, p_dt
         INTEGER :: ierr, tag
 
@@ -664,6 +682,7 @@ CONTAINS
 
         ierr = 0
         tag = 3000 + my_id ! 3000: tag int type data
+        IF (PRESENT(tagoff)) tag = tag + tagoff
         CALL mpi_send(buff, bsz, MPI_INTEGER, sendto, tag, MPI_COMM_WORLD, ierr)
 
     END SUBROUTINE fs_mpi_sendbuff_int
@@ -673,13 +692,14 @@ CONTAINS
 
 
 !=============================================================
-    SUBROUTINE fs_mpi_sendbuffsize(nbr, sendto)
+    SUBROUTINE fs_mpi_sendbuffsize(nbr, sendto, tagoff)
 !=============================================================
 
         IMPLICIT NONE
 
         INTEGER, INTENT(IN) :: nbr
         INTEGER, INTENT(IN) :: sendto 
+        INTEGER, OPTIONAL, INTENT(IN) :: tagoff ! phase 47 F2SPOT: tag offset (fs_tag_lkhd for the likelihood messages)
         INTEGER :: ierr, tag, sz
 
         !-------------------------------------------------------------------------------
@@ -692,6 +712,7 @@ CONTAINS
         ierr = 0
         sz = 1 ! one value corresponding to nbr (must send a number, receive is blocking)
         tag = 1000+my_id ! tag for communicating nbr 
+        IF (PRESENT(tagoff)) tag = tag + tagoff
 
         CALL mpi_send(nbr, sz, MPI_INTEGER, sendto, tag, MPI_COMM_WORLD, ierr)
 

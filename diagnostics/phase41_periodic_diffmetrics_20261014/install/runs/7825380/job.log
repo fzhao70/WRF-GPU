@@ -1,0 +1,12 @@
+node: deg0037.hsn.de.hpc.ucar.edu   Wed Oct 14 09:07:49 PM MDT 2026
+BIN N 08fc4a2a1bc68d1e
+BIN P1 6504eaab6404a554
+RESULT g1 N r1 OK rc=0 wall=48.048788355 frames=1 md5set=45d3630d71ee
+RESULT g1 P1 r1 OK rc=0 wall=46.201228711 frames=1 md5set=45d3630d71ee
+RESULT g1 P1 r2 OK rc=0 wall=46.420976780 frames=1 md5set=45d3630d71ee
+RESULT g1 N r2 OK rc=0 wall=46.471539976 frames=1 md5set=45d3630d71ee
+RESULT g4 N r1 OK rc=0 wall=51.512460116 frames=1 md5set=8dc5bc507872
+RESULT g4 P1 r1 OK rc=0 wall=50.967444719 frames=1 md5set=8dc5bc507872
+RESULT g4 P1 r2 OK rc=0 wall=51.370643604 frames=1 md5set=8dc5bc507872
+RESULT g4 N r2 OK rc=0 wall=51.084242295 frames=1 md5set=8dc5bc507872
+done Wed Oct 14 09:14:41 PM MDT 2026

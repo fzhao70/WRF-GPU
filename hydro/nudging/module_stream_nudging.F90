@@ -2182,6 +2182,14 @@ real :: theNudge
 !!$if(flushAll) flush(flushUnit)
 !!$#endif /* HYDRO_D */  /* un-ifdef to get timing results */
 
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+! H7OVN (phase 49 round 3): device path unless HYDRO_GPU_FORCE_HOST=1 / no OpenACC
+if (hydro_gpu_enabled()) then
+   call nudge_term_all_dev(discharge, nudgeAdj, hydroAdv)
+   return
+end if
+#endif
+
 #ifdef MPP_LAND
 !! get global discharge. This is only needed if spatial interpolation.
 !! eventually logic: if spatialNudging determines use of global_discharge
@@ -2245,6 +2253,145 @@ if(flushAll) flush(flushUnit)
 #endif /* HYDRO_D */  /* un-ifdef to get timing results */
 
 end subroutine nudge_term_all
+
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+!===================================================================================================
+! H7OVN (phase 49 round 3): device path of nudge_term_all (MPP build, no HYDRO_D).
+! The per-link loop of nudge_term_all calls nudge_term_link for every local link. For a link that is
+! neither in any obsTimeStr(tt)%allCellInds nor in obsStaticStr_SoA%obsCellInd, nudge_term_link has
+! no side effect and returns its local parameter zero (= 1.e-37): every tt is skipped at the
+! allCellInds test, weighting stays zero (< smallestWeight), and the persistence branch returns at the
+! obsCellInd test. Here:
+!  * host (unchanged code, file/obs data, character time arithmetic): global discharge gather + bcast,
+!    t0Discharge, and nudge_term_link for the marked links (union of the two index sets, local range)
+!    in ascending link order = the original call order of all calls that can have side effects
+!    (temporalPersistence lastObs shifts) -> identical nudge values;
+!  * device (async(1) kernels): nudge per link (zero, then the marked values), discharge(:,2) + nudge
+!    for every local link, nudgeAdj = discharge(:,2)-discharge(:,1), discharge(:,1)=discharge(:,2).
+! Same additions per element as the original -> bitwise identical; no transcendentals on the device.
+!===================================================================================================
+subroutine nudge_term_all_dev(discharge, nudgeAdj, hydroAdv)
+use module_RT_data,  only: rt_domain
+use MODULE_mpp_ReachLS, only: linkls_s, linkls_e, gNLinksL, ReachLS_write_io
+use module_date_utils_nudging, only: geth_newdate
+implicit none
+real, dimension(:,:), intent(inout) :: discharge !! modeled discharge (m3/s)
+real, dimension(:),   intent(out)   :: nudgeAdj  !! nudge to modeled discharge (m3/s)
+integer,              intent(in)    :: hydroAdv  !! number of seconds the channel model has advanced
+
+real, allocatable, dimension(:) :: global_discharge !! modeled discharge (m3/s)
+integer :: ll, startInd, endInd, nloc, nmk, tt, cc, v
+character(len=19) :: hydroTime
+real, parameter :: zero=1.e-37          !! = nudge_term_link's zero (its value for unmarked links)
+integer, allocatable, dimension(:), save :: ndg_mk    ! host-only mask of marked local links
+integer, allocatable, dimension(:), save :: ndg_cidx  ! marked local link indices, ascending
+real,    allocatable, dimension(:), save :: ndg_cval  ! nudge_term_link of the marked links
+real,    allocatable, dimension(:), save :: ndg_nv    ! per-link nudge (device)
+
+!! channel kernels (any queue) must be complete before the host / MPI read discharge
+!$acc wait
+
+!! get global discharge. This is only needed if spatial interpolation.
+allocate(global_discharge(gNLinksL))
+call ReachLS_write_io(discharge(:,2), global_discharge)
+call mpp_land_bcast_real_1d(global_discharge)
+!! need to transform passed index to appropriate index for image
+startInd=linkls_s(my_id+1)
+endInd  =linkls_e(my_id+1)
+
+if(.not. gotT0Discharge) then
+   allocate(t0Discharge(size(discharge(:,1))))
+   t0Discharge = discharge(:,1)
+   gotT0Discharge = .true.
+end if
+
+nloc = endInd - startInd + 1
+if (nloc .lt. 0) nloc = 0
+!! nudge_term_link starts with this call for every link (kept for its error behaviour)
+if (nloc .gt. 0) call geth_newdate(hydroTime, lsmTime, hydroAdv)
+
+if (allocated(ndg_mk)) then
+   if (size(ndg_mk) .lt. nloc) deallocate(ndg_mk, ndg_nv)
+end if
+if (.not. allocated(ndg_mk)) allocate(ndg_mk(max(nloc,1)), ndg_nv(max(nloc,1)))
+
+!! mark the links whose nudge_term_link can differ from zero
+do ll = 1, nloc
+   ndg_mk(ll) = 0
+end do
+if (allocated(obsTimeStr)) then
+   do tt = 1, size(obsTimeStr)
+      if (.not. allocated(obsTimeStr(tt)%allCellInds)) cycle
+      do cc = 1, size(obsTimeStr(tt)%allCellInds)
+         v = obsTimeStr(tt)%allCellInds(cc) - startInd + 1
+         if (v .ge. 1 .and. v .le. nloc) ndg_mk(v) = 1
+      end do
+   end do
+end if
+if (allocated(obsStaticStr_SoA%obsCellInd)) then
+   do cc = 1, size(obsStaticStr_SoA%obsCellInd)
+      v = obsStaticStr_SoA%obsCellInd(cc) - startInd + 1
+      if (v .ge. 1 .and. v .le. nloc) ndg_mk(v) = 1
+   end do
+end if
+nmk = 0
+do ll = 1, nloc
+   if (ndg_mk(ll) .ne. 0) nmk = nmk + 1
+end do
+if (allocated(ndg_cidx)) then
+   if (size(ndg_cidx) .lt. nmk) deallocate(ndg_cidx, ndg_cval)
+end if
+if (.not. allocated(ndg_cidx)) allocate(ndg_cidx(max(nmk,1)), ndg_cval(max(nmk,1)))
+
+!! the original calls, in link order, for the marked links
+nmk = 0
+do ll = 1, nloc
+   if (ndg_mk(ll) .eq. 0) cycle
+   nmk = nmk + 1
+   ndg_cidx(nmk) = ll
+   ndg_cval(nmk) = nudge_term_link(ll, hydroAdv, global_discharge)
+end do
+
+call ndg_apply_k(nloc, size(discharge,1), size(nudgeAdj), discharge, nudgeAdj, ndg_nv, &
+                 nmk, ndg_cidx, ndg_cval, zero)
+
+deallocate(global_discharge)
+
+end subroutine nudge_term_all_dev
+
+! discharge(l,2) = discharge(l,2) + theNudge (l = 1..nloc); nudgeAdj=discharge(:,2)-discharge(:,1);
+! discharge(:,1)=discharge(:,2)
+subroutine ndg_apply_k(nloc, nd, na, discharge, nudgeAdj, nv, nmk, cidx, cval, zero)
+implicit none
+integer, intent(in) :: nloc, nd, na, nmk
+real, dimension(nd,2) :: discharge
+real, dimension(na)   :: nudgeAdj
+real, dimension(max(nloc,1)) :: nv
+integer, intent(in), dimension(max(nmk,1)) :: cidx
+real,    intent(in), dimension(max(nmk,1)) :: cval
+real,    intent(in) :: zero
+integer :: ll, cc
+!$acc parallel loop gang vector default(present) async(1)
+do ll = 1, nloc
+   nv(ll) = zero
+end do
+!$acc parallel loop gang vector default(present) async(1)
+do cc = 1, nmk
+   nv(cidx(cc)) = cval(cc)
+end do
+!$acc parallel loop gang vector default(present) async(1)
+do ll = 1, nloc
+   discharge(ll,2) = discharge(ll,2) + nv(ll)
+end do
+!! the following only valid since nudge_term_all is applied after the time step.
+!$acc parallel loop gang vector default(present) async(1)
+do ll = 1, nd
+   nudgeAdj(ll)=discharge(ll,2)-discharge(ll,1)
+   discharge(ll,1)=discharge(ll,2)
+end do
+!$acc wait(1)
+end subroutine ndg_apply_k
+#endif /* MPP_LAND && !HYDRO_D */
 
 
 !===================================================================================================

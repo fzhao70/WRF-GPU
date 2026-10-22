@@ -6,7 +6,7 @@
 
 module module_fr_fire_core
 
-use module_fr_fire_phys, only: fire_params , fire_ros
+use module_fr_fire_phys, only: fire_params , fire_ros, fire_ros_pt
 use module_fr_fire_util
 
 ! The mathematical core of the fire spread model. No physical constants here.
@@ -1403,6 +1403,7 @@ call message(msg)
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_0.inc"
+!$acc wait(1)
 #endif
 
     id1 = id  ! for debug prints
@@ -1427,6 +1428,7 @@ call message(msg)
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_1.inc"
+!$acc wait(1)
 #endif
 
 !!!!!!!!!!!!!!!!!!!!!!
@@ -1454,6 +1456,7 @@ call message(msg)
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_2.inc"
+!$acc wait(1)
 #endif
 
 !!!!!!!!!!!!!!!!!!!!!!
@@ -1482,6 +1485,7 @@ call message(msg)
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_2.inc"
+!$acc wait(1)
 #endif
 
 ! CFL check
@@ -1579,6 +1583,7 @@ threshold_HLu=fire_lsm_band_ngp*dx
     enddo
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_S3.inc"
+!$acc wait(1)
 #endif
 
     call continue_at_boundary(1,1,fire_lfn_ext_up, &   !extend by extrapolation but never down 
@@ -1603,6 +1608,7 @@ do nts=1,fire_lsm_reinit_iter ! iterate to solve to steady state (1 iter each ti
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_S1.inc"
+!$acc wait(1)
 #endif
 
     call continue_at_boundary(1,1,fire_lfn_ext_up, & 
@@ -1624,6 +1630,7 @@ do nts=1,fire_lsm_reinit_iter ! iterate to solve to steady state (1 iter each ti
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_S2.inc"
+!$acc wait(1)
 #endif
 
     call continue_at_boundary(1,1,fire_lfn_ext_up, &  
@@ -1645,6 +1652,7 @@ do nts=1,fire_lsm_reinit_iter ! iterate to solve to steady state (1 iter each ti
 
 #ifdef DM_PARALLEL
 #      include "HALO_FIRE_LFN_S3.inc"
+!$acc wait(1)
 #endif
 
     call continue_at_boundary(1,1,fire_lfn_ext_up, &  
@@ -1950,6 +1958,10 @@ threshold_AV=fire_viscosity_ngp*dx
     itso,iteo,jtso,jteo, &                             ! where set now
     lfn)                                               ! field 
 
+    ! phase 47 round 3 (F1UPW), upstream fix: fire_upwinding 0, 4 and other values read diff2x/diff2y
+    ! left over from the previous point; before the first eno1 point of the tile they were undefined
+    diff2x=0.
+    diff2y=0.
     tbound=0    
     do j=jts,jte
         do i=its,ite
@@ -2129,8 +2141,9 @@ end subroutine tend_ls
 !
 
 real function select_upwind(diffLx,diffRx)
+!$acc routine seq
 implicit none
-real, intent(in):: diffLx, diffRx
+real, value:: diffLx, diffRx
 real diff2x
 
 ! upwind differences, L or R if bith same sign, otherwise zero    
@@ -2148,8 +2161,9 @@ end function select_upwind
 !
 
 real function select_godunov(diffLx,diffRx)
+!$acc routine seq
 implicit none
-real, intent(in):: diffLx, diffRx
+real, value:: diffLx, diffRx
 real diff2x,diffCx
 
 ! Godunov scheme: upwind differences, L or R or none    
@@ -2170,8 +2184,9 @@ end function select_godunov
 !
 
 real function select_eno(diffLx,diffRx)
+!$acc routine seq
 implicit none
-real, intent(in):: diffLx, diffRx
+real, value:: diffLx, diffRx
 real diff2x
 
 ! 1st order ENO scheme
@@ -2199,9 +2214,10 @@ end function select_eno
 
 
 real function select_2nd(ros,dx,lfn_i,lfn_im1,lfn_ip1)
+!$acc routine seq
 implicit none
-real, intent(in):: lfn_i, lfn_im1, lfn_ip1
-real, intent(in):: ros, dx
+real, value:: lfn_i, lfn_im1, lfn_ip1
+real, value:: ros, dx
 real:: diff2x_p, diff2x_m 
 
 ! 2nd-order advection scheme in the x,y-direction (DME)
@@ -2219,9 +2235,10 @@ end function select_2nd
 
 
 real function select_4th(dx,lfn_i,lfn_im1,lfn_im2,lfn_ip1,lfn_ip2)
+!$acc routine seq
 implicit none
-real, intent(in):: lfn_i,lfn_im1,lfn_im2,lfn_ip1,lfn_ip2
-real, intent(in):: dx
+real, value:: lfn_i,lfn_im1,lfn_im2,lfn_ip1,lfn_ip2
+real, value:: dx
 real:: diff2x_p,diff2x_m 
 
 ! 4th-order advection scheme in the x,y-direction (DME)
@@ -2239,10 +2256,11 @@ end function select_4th
 
 
 real function select_weno3(dx,lfn_it,lfn_im1t,lfn_im2t,lfn_ip1t,lfn_ip2t,uf)
+!$acc routine seq
 implicit none
-real, intent(in)::lfn_it,lfn_im1t,lfn_im2t,lfn_ip1t,lfn_ip2t,uf
+real, value::lfn_it,lfn_im1t,lfn_im2t,lfn_ip1t,lfn_ip2t,uf
 real:: lfn_i,lfn_im1,lfn_im2,lfn_ip1,lfn_ip2
-real, intent(in):: dx
+real, value:: dx
 real:: flux_p,flux_m 
 real, parameter:: gamma1=1./3.,gamma2=2./3.,tol=1e-6
 real:: w1,w2,w1t,w2t,beta1,beta2 
@@ -2299,10 +2317,11 @@ end function select_weno3
 
 
 real function select_weno5(dx,lfn_it,lfn_im1t,lfn_im2t,lfn_im3t,lfn_ip1t,lfn_ip2t,lfn_ip3t,uf)
+!$acc routine seq
 implicit none
-real, intent(in):: lfn_it,lfn_im1t,lfn_im2t,lfn_im3t,lfn_ip1t,lfn_ip2t,lfn_ip3t,uf
+real, value:: lfn_it,lfn_im1t,lfn_im2t,lfn_im3t,lfn_ip1t,lfn_ip2t,lfn_ip3t,uf
 real:: lfn_i,lfn_im1,lfn_im2,lfn_im3,lfn_ip1,lfn_ip2,lfn_ip3
-real, intent(in):: dx
+real, value:: dx
 real:: flux_p,flux_m 
 real, parameter:: gamma1=1./10.,gamma2=3./5.,gamma3=3./10.,tol=1e-6
 real:: w1,w2,w3,w1t,w2t,w3t,beta1,beta2,beta3 
@@ -2369,34 +2388,1414 @@ end function select_weno5
 !**************************
 !
 
-real function speed_func(diffCx,diffCy,dx,dy,i,j,fp)
-!*** purpose
-!    the level set method speed function
+! phase 47: unused speed_func (fp interface) deleted
+
+
+!
+!****************************************
+! phase 47 GPU port: device versions (OpenACC, async(1), default(present)); see module_fr_fire_util
+!****************************************
+!
+
+subroutine ignite_fire_d( ifds,ifde,jfds,jfde,                    & ! fire domain dims - the whole domain
+                        ifms,ifme,jfms,jfme,                      &
+                        ifts,ifte,jfts,jfte,                      &
+                        ignition_line,                            &
+                        start_ts,end_ts,                    &
+                        coord_xf,coord_yf,                &     
+                        unit_xf,unit_yf,                  &
+                        lfn,tign,ignited)
+implicit none
+!*** purpose: device version of ignite_fire, used when fire_print_msg<=1: then every message of
+! ignite_fire (level 2, and the per-node prints at level 3) is silent, so only the arithmetic remains.
+!*** arguments
+integer, intent(in):: ifds,ifde,jfds,jfde   ! fire domain bounds
+integer, intent(in):: ifts,ifte,jfts,jfte   ! fire tile bounds
+integer, intent(in):: ifms,ifme,jfms,jfme   ! array bounds
+type(ignition_line_type), intent(in):: ignition_line    ! description of the ignition line
+real, intent(in):: start_ts,end_ts          ! the time step start and end 
+real, dimension(ifms:ifme, jfms:jfme), intent(in):: & 
+    coord_xf,coord_yf                       !  node coordinates  
+real, intent(in):: unit_xf,unit_yf          !  coordinate units in m
+real, intent(inout), dimension (ifms:ifme,jfms:jfme) :: & 
+                   lfn, tign                ! level function, ignition time (state)
+integer, intent(out):: ignited              ! number of nodes newly ignited
+!*** local
+integer:: i,j,nign
+real::lfn_new,time_ign,ax,ay,rels,rele,d
+real:: sx,sy                    ! start of ignition line, from lower left corner
+real:: ex,ey                    ! end of ignition line, or zero
+real:: st,et                    ! start and end of time of the ignition line
+real::cx2,cy2
+real:: start_x,start_y          ! start of ignition line, from lower left corner
+real:: end_x,end_y              ! end of ignition line, or zero
+real:: radius                   ! all within the radius of the line will ignite
+real:: start_time,end_time      ! the ignition time for the start and the end of the line
+real:: ros,tos                  ! ignition rate and time of spread
+real:: start_ts_l,end_ts_l
+
+!*** executable
+
+! copy ignition line fields to local variables
+start_x    = ignition_line%start_x ! x coordinate of the ignition line start point (m, or long/lat)
+start_y    = ignition_line%start_y ! y coordinate of the ignition line start point
+end_x      = ignition_line%end_x   ! x coordinate of the ignition line end point
+end_y      = ignition_line%end_y   ! y coordinate of the ignition line end point
+start_time = ignition_line%start_time ! ignition time for the start point from simulation start (s)
+end_time   = ignition_line%end_time! ignition time for the end poin from simulation start (s)
+radius     = ignition_line%radius  ! all within this radius ignites immediately
+ros        = ignition_line%ros     ! rate of spread
+tos        = radius/ros            ! time of spread to the given radius
+st         = start_time            ! the start time of ignition considered in this time step
+et         = min(end_ts,end_time)  ! the end time of the ignition segment in this time step
+
+! this should be called whenever (start_ts, end_ts) \subset (start_time, end_time + tos) 
+if(start_ts>et+tos .or. end_ts<st)return   ! too late or too early, nothing to do
+if(start_time < end_time)then  ! we really want to test start_time .ne. end_time, but avoiding test of floats on equality
+        ! segment of nonzero length
+        sx = start_x
+        sy = start_y
+        rele =  (et - start_time) / (end_time - start_time)    ! relative position of et in the segment (start,end)
+	ex = start_x + rele * (end_x - start_x)
+	ey = start_y + rele * (end_y - start_y)
+else
+        ! just a point
+	sx = start_x
+	sy = start_y
+	ex = end_x
+	ey = end_y
+endif
+
+cx2=unit_xf*unit_xf
+cy2=unit_yf*unit_yf
+
+start_ts_l=start_ts
+end_ts_l=end_ts
+nign=0
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nign) &
+!$acc private(ax,ay,d,time_ign,lfn_new) async(1)
+do j=jfts,jfte   
+    do i=ifts,ifte
+        ax=coord_xf(i,j)
+        ay=coord_yf(i,j)
+
+        ! get d= distance from the nearest point on the ignition segment
+        ! and time_ign = the ignition time there
+        call nearest_d(d,time_ign,ax,ay,sx,sy,st,ex,ey,et,cx2,cy2)
+
+        lfn_new=d - min( radius, ros*(end_ts_l - time_ign) )  ! lft at end_ts
+        if(.not.lfn_new>0.) then
+            nign=nign+1   ! count
+        endif
+        if(lfn(i,j)>0. .and. .not. lfn_new > 0.) then 
+            tign(i,j)=time_ign + d/ros  ! newly ignited now
+            if(tign(i,j) < start_ts_l .or. tign(i,j) > end_ts_l )then
+                ! host: WARNING message (level 2, silent here)
+                tign(i,j) = min(max(tign(i,j),start_ts_l),end_ts_l)
+            endif
+        endif
+        lfn(i,j)=min(lfn(i,j),lfn_new)  ! update the level set function
+    enddo
+enddo
+!$acc wait(1)
+ignited=nign
+
+end subroutine ignite_fire_d
+
+SUBROUTINE nearest_d(d,t,ax,ay,sx,sy,st,ex,ey,et,cx2,cy2)
+!$acc routine seq
+        implicit none
+!***    purpose: device version of nearest (without the fire_print_msg>=3 prints)
+!***    arguments
+        real, intent(out):: d,t
+        real, value:: ax,ay,sx,sy,st,ex,ey,et,cx2,cy2
+!***    local
+        real:: mx,my,dam2,dames,am_es,cos2,dmc2,mcrel,mid_t,dif_t,des2,cx,cy
+!***    executable
+        ! midpoint m = (mx,my)
+        mx = (sx + ex)*0.5
+        my = (sy + ey)*0.5
+        dam2=(ax-mx)*(ax-mx)*cx2+(ay-my)*(ay-my)*cy2      ! |a-m|^2
+        des2 = (ex-sx)*(ex-sx)*cx2+(ey-sy)*(ey-sy)*cy2          ! des2 = |e-s|^2
+        dames = dam2*des2
+        am_es=(ax-mx)*(ex-sx)*cx2+(ay-my)*(ey-sy)*cy2       ! am_es = (a-m).(e-s)
+        if(dames>0)then
+            cos2 = (am_es*am_es)/dames                  ! cos2 = cos^2 (a-m,e-s)
+        else ! point a already is the midpoint
+            cos2 = 0.
+        endif
+        dmc2 = dam2*cos2                                ! dmc2 = |m-c|^2
+        if(4.*dmc2 < des2)then                          ! if |m-c|<=|e-s|/2
+            ! d = sqrt(max(dam2 - dmc2,0.))               ! d=|a-m|^2 - |m-c|^2, guard rounding
+            mcrel = sign(sqrt(4.*dmc2/des2),am_es)      ! relative distance of c from m 
+        elseif(am_es>0)then                             ! if cos > 0, closest is e
+            mcrel = 1.0 
+        else                                            ! closest is s
+            mcrel = -1.0
+        endif
+	cx = (ex + sx)*0.5 + mcrel*(ex - sx)*0.5     ! interpolate to c by going from m
+	cy = (ey + sy)*0.5 + mcrel*(ey - sy)*0.5     ! interpolate to c by going from m
+        d=sqrt((ax-cx)*(ax-cx)*cx2+(ay-cy)*(ay-cy)*cy2) ! |a-c|^2
+	t = (et + st)*0.5 + mcrel*(et - st)*0.5     ! interpolate to c by going from m
+END SUBROUTINE nearest_d
+
+!
+!**********************
+!            
+
+subroutine fuel_left_d(&
+    ims,ime,jms,jme, &
+    its,ite,jts,jte, &
+    ifs,ife,jfs,jfe, &
+    lfn, tign, fuel_time, time_now, fuel_frac, fire_area)
+implicit none
+!*** purpose: device version of fuel_left (fuel_left_method=1): one thread per cell, the 2x2 sub-cells
+! sequential in the host order. A crash condition inside the loops (fuel fraction > 1, inconsistent
+! sub-cell or cell) is counted on the device; then the host fuel_left reruns on the same input and
+! stops with its own message at the first bad node.
+!*** arguments
+integer, intent(in) :: its,ite,jts,jte,ims,ime,jms,jme,ifs,ife,jfs,jfe
+real, intent(in), dimension(ims:ime,jms:jme)::lfn,tign,fuel_time
+real, intent(in):: time_now
+real, intent(out), dimension(ifs:ife,jfs:jfe)::fuel_frac
+real, intent(out), dimension(ims:ime,jms:jme):: fire_area
+!*** local
+integer::i,j,ir,jr,icl,jcl,isubcl,jsubcl,i2,j2,ii,jj,nerr
+real::fmax,frat,helpsum1,helpsum2,fuel_left_ff,fire_area_ff,rx,ry,tignf(2,2)
+real::lffij,lffi1j,lffij1,lffi1j1,tifij,tifi1j,tifij1,tifi1j1,tx,ty,txx,tyy
+real::time_now_l
+character(len=128)::msg
+
+! refinement
+ir=fuel_left_irl
+jr=fuel_left_jrl
+
+if ((ir.ne.2).or.(jr.ne.2)) then 
+   call crash('fuel_left: ir.ne.2 or jr.ne.2 ')
+endif
+
+rx=1./ir 
+ry=1./jr
+
+time_now_l=time_now
+nerr=0
+!  Loop over cells in Tile 
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nerr) async(1) &
+!$acc private(helpsum1,helpsum2,isubcl,jsubcl,i2,j2,tx,ty,txx,tyy,lffij,lffi1j,lffij1,lffi1j1, &
+!$acc         tignf,tifij,tifi1j,tifij1,tifi1j1,fuel_left_ff,fire_area_ff,ii,jj)
+do icl=its,ite
+  do jcl=jts,jte
+    helpsum1=0
+    helpsum2=0
+!   Loop over subcells in cell #(icl,jcl)
+!$acc loop seq
+    do isubcl=1,ir
+!$acc loop seq
+      do jsubcl=1,jr 
+        ! (the host also computes the refined node i,j here, for its messages only)
+
+!       Direct calculation tif and lff, avoiding arrays, just for case ir=jr=2
+        if ((isubcl.eq.1).and.(jsubcl.eq.1)) then
+           i2=icl-1
+           j2=jcl-1
+           ty=0.5
+           tx=0.5
+           tyy=1.0
+           txx=1.0
+        else if ((isubcl.eq.2).and.(jsubcl.eq.1)) then
+           i2=icl
+           j2=jcl-1
+           ty=0.5
+           tx=0
+           tyy=1.0
+           txx=0.5
+        else if ((isubcl.eq.1).and.(jsubcl.eq.2)) then
+           i2=icl-1
+           j2=jcl
+           tx=0.5
+           ty=0
+           txx=1.0
+           tyy=0.5
+        else    ! ((isubcl.eq.2).and.(jsubcl.eq.2)), ir=jr=2 checked above
+           i2=icl
+           j2=jcl
+           tx=0
+           ty=0
+           txx=0.5
+           tyy=0.5
+        endif 
+
+! calculation lff and tif in 4 endpoints of subcell                    
+        lffij=                             &    
+                  (1-tx)*(1-ty)*lfn(i2,j2)      &
+             +    (1-tx)*ty  *lfn(i2,j2+1)      &
+             +     tx*(1-ty)*lfn(i2+1,j2)       &
+             +       tx*ty  *lfn(i2+1,j2+1)
+        lffi1j=                            &
+                    (1-txx)*(1-ty)*lfn(i2,j2)   &
+             +      (1-txx)*ty  *lfn(i2,j2+1)   &
+             +      (txx)*(1-ty)*lfn(i2+1,j2)   &
+             +      (txx)*ty  *lfn(i2+1,j2+1)
+        lffij1=                            &
+                    (1-tx)*(1-tyy)*lfn(i2,j2)   &
+             +      (1-tx)*(tyy)  *lfn(i2,j2+1) &
+             +      tx*(1-tyy)*lfn(i2+1,j2)     &
+             +      tx*(tyy)  *lfn(i2+1,j2+1)
+        lffi1j1 =                               &
+                      (1-txx)*(1-tyy)*lfn(i2,j2)     &
+             +      (1-txx)*(tyy)  *lfn(i2,j2+1)   &        
+             +      (txx)*(1-tyy)*lfn(i2+1,j2)     &
+             +      (txx)*(tyy)  *lfn(i2+1,j2+1)
+
+        ! get ready to fix up tign values to be interpolated
+!$acc loop seq
+        do ii=1,2
+!$acc loop seq
+          do jj=1,2
+            tignf(ii,jj)=tign(i2+ii-1,j2+jj-1)
+          enddo
+        enddo
+        tifij=                                 &
+                   (1-tx)*(1-ty)*tignf(1,1)        &
+             +     (1-tx)*ty*tignf(1,1+1)          &
+             +     tx*(1-ty)*tignf(1+1,1)          &
+             +     tx*ty*tignf(1+1,1+1)
+        tifi1j=                               &
+                   (1-txx)*(1-ty)*tignf(1,1)      &
+             +     (1-txx)*ty*tignf(1,1+1)        &
+             +     (txx)*(1-ty)*tignf(1+1,1)      &
+             +     (txx)*(ty)*tignf(1+1,1+1)            
+        tifij1=                               &
+                   (1-tx)*(1-tyy)*tignf(1,1)      &
+             +     (1-tx)*(tyy)*tignf(1,1+1)      &
+             +      tx*(1-tyy)*tignf(1+1,1)       &
+             +      tx*(tyy)*tignf(1+1,1+1)
+        tifi1j1=                               &
+                   (1-txx)*(1-tyy)*tignf(1,1)     &
+             +     (1-txx)*(tyy)*tignf(1,1+1)     &
+             +     (txx)*(1-tyy)*tignf(1+1,1)     &
+             +     (txx)*(tyy)*tignf(1+1,1+1) 
+
+        ! fuel_left_method=1 (method 2 runs the host fuel_left)
+        call fuel_left_cell_1_d( fuel_left_ff, fire_area_ff, &
+             lffij,lffij1,lffi1j,lffi1j1,&
+             tifij,tifij1,tifi1j,tifi1j1,&
+             time_now_l, fuel_time(icl,jcl))
+        ! host fuel_left_cell_1: crash('fuel_left_cell_1: fuel fraction > 1')
+        if(fuel_left_ff>1.)nerr=nerr+1
+
+        ! consistency check
+        if(fire_area_ff.lt.-1e-6 .or.  &
+          (fire_area_ff.eq.0. .and. fuel_left_ff.lt.1.-1e-6))then
+           nerr=nerr+1    ! host: message + crash
+        endif
+
+        helpsum1=helpsum1+fuel_left_ff
+        helpsum2=helpsum2+fire_area_ff
+      enddo
+    enddo
+    fuel_frac(icl,jcl)=helpsum1 
+    fire_area(icl,jcl)=helpsum2
+  enddo 
+enddo
+
+! finish the averaging
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do j=jts,jte
+    do i=its,ite        
+        fuel_frac(i,j) = fuel_frac(i,j) /(ir*jr) ! multiply by weight for averaging over coarse cell
+        fire_area(i,j) = fire_area(i,j) /(ir*jr) ! 
+    enddo
+enddo
+
+! consistency check after sum
+fmax=0
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nerr) reduction(max:fmax) &
+!$acc private(frat) async(1)
+do j=jts,jte
+    do i=its,ite        
+       if(fire_area(i,j).eq.0.)then
+           if(fuel_frac(i,j).lt.1.-1e-6)then
+               nerr=nerr+1   ! host: message + crash
+           endif
+       else
+           frat=(1-fuel_frac(i,j))/fire_area(i,j)
+           fmax=max(fmax,frat)
+       endif
+    enddo
+enddo
+!$acc wait(1)
+if(nerr.gt.0)then
+    ! rerun the host routine on the same input: it stops at the first bad node with its own message
+    call fuel_left(ims,ime,jms,jme,its,ite,jts,jte,ifs,ife,jfs,jfe, &
+                   lfn,tign,fuel_time,time_now,fuel_frac,fire_area)
+    call crash('fuel_left: inconsistent fuel fraction or fire area (device check)')
+endif
+write(msg,'(a,4i6,a,f10.7)')'fuel_left: tile',its,ite,jts,jte,' max fuel burnt/area',fmax 
+call message(msg)
+return
+
+end subroutine fuel_left_d
+
+subroutine fuel_left_cell_1_d( fuel_frac_left, fire_frac_area, &
+    lfn00,lfn01,lfn10,lfn11, &
+    tign00,tign01,tign10,tign11,&
+    time_now, fuel_time_cell)
+!$acc routine seq
+!*** purpose: device version of fuel_left_cell_1; the crash for a fuel fraction > 1 is checked by the
+! caller (fuel_frac_left > 1 is the same condition)
 implicit none
 !*** arguments
-real, intent(in)::diffCx,diffCy  ! x and y coordinates of the direction of propagation
-real, intent(in)::dx,dy  ! x and y coordinates of the direction of propagation
-integer, intent(in)::i,j         ! indices of the node to compute the speed at
-type(fire_params),intent(in)::fp
+real, intent(out):: fuel_frac_left, fire_frac_area ! 
+real, value::lfn00,lfn01,lfn10,lfn11    ! level set function at 4 corners of the cell
+real, value::tign00,tign01,tign10,tign11! ignition time at the  4 corners of the cell
+real, value::time_now                   ! the time now
+real, value::fuel_time_cell            ! time to burns off to 1/e
+!*** calls
+intrinsic tiny
 !*** local
-real::scale,nvx,nvy,r
-real::ros_base , ros_wind , ros_slope
-real, parameter:: eps=epsilon(0.0)
+real::ps,aps,area,ta,out
+real::t00,t01,t10,t11
+real,parameter::safe=tiny(aps)
+
+t00=tign00-time_now
+if(lfn00>0. .or. t00>0.)t00=0.
+t01=tign01-time_now
+if(lfn01>0. .or. t01>0.)t01=0.
+t10=tign10-time_now
+if(lfn10>0. .or. t10>0.)t10=0.
+t11=tign11-time_now
+if(lfn11>0. .or. t11>0.)t11=0.
+
+! approximate burning area, between 0 and 1   
+ps = lfn00+lfn01+lfn10+lfn11   
+aps = abs(lfn00)+abs(lfn01)+abs(lfn10)+abs(lfn11)
+aps=max(aps,safe)
+area =(-ps/aps+1.)/2.
+area = max(area,0.) ! make sure area is between 0 and 1
+area = min(area,1.)
+    
+! average negative time since ignition
+ta=0.25*(t00+t01+t10+t11)
+
+! exp decay in the burning area
+out=1.
+!if(area>0.)out=1. - area*(1. - exp(ta/fuel_time_cell))
+if(area>0)out=area*exp(ta/fuel_time_cell) + (1. - area)
+
+fuel_frac_left = out
+fire_frac_area = area
+
+end subroutine fuel_left_cell_1_d
+
+
+!
+!*****************************
+!
+
+subroutine prop_ls_rk3_d(id,               &             
+                ifds,ifde,jfds,jfde,     &                 
+                ifms,ifme,jfms,jfme,     &                    
+                ifps,ifpe,jfps,jfpe,     &            
+                ifts,ifte,jfts,jfte,     &                    
+                ts,dt,dx,dy,             &                     
+                tbound,                  &                  
+                lfn_in,                  &
+                lfn_0,lfn_1,lfn_2,       & 
+                lfn_out,tign,ros,        &           
+                vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0, &
+                grid,                    &       
+                ids,ide,jds,jde,kds,kde, & 
+                ims,ime,jms,jme,kms,kme, & 
+                ips,ipe,jps,jpe,kps,kpe  &
+                   )
+USE module_domain , only: domain
+implicit none
+!*** purpose: device version of prop_ls_rk3 (fire_upwind_split 0 or 1, every fire_upwinding);
+! tend -> persistent scratch fs_tend, fp -> explicit arrays
+type(domain) , target :: grid                     
+integer, intent(in):: ids,ide,jds,jde,kds,kde, &
+    ims,ime,jms,jme,kms,kme, &
+    ips,ipe,jps,jpe,kps,kpe
+integer,intent(in)::id,ifms,ifme,jfms,jfme,ifds,ifde,jfds,jfde,ifts,ifte,jfts,jfte,ifps,ifpe,jfps,jfpe 
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_in,tign
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_1,lfn_2,lfn_0 
+real,dimension(ifms:ifme,jfms:jfme),intent(out)::lfn_out,ros
+real,dimension(ifms:ifme,jfms:jfme),intent(in)::vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0
+real,intent(in)::dx,dy,ts,dt
+real,intent(out)::tbound
+call fire_scratch2d(fs_tend,ifms,ifme,jfms,jfme)
+call prop_ls_rk3_dw(id,ifds,ifde,jfds,jfde,ifms,ifme,jfms,jfme,ifps,ifpe,jfps,jfpe,ifts,ifte,jfts,jfte, &
+                ts,dt,dx,dy,tbound,lfn_in,lfn_0,lfn_1,lfn_2,lfn_out,tign,ros, &
+                vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0,fs_tend, &
+                grid,ids,ide,jds,jde,kds,kde,ims,ime,jms,jme,kms,kme,ips,ipe,jps,jpe,kps,kpe)
+end subroutine prop_ls_rk3_d
+
+subroutine prop_ls_rk3_dw(id,               &             
+                ifds,ifde,jfds,jfde,     &                 
+                ifms,ifme,jfms,jfme,     &                    
+                ifps,ifpe,jfps,jfpe,     &            
+                ifts,ifte,jfts,jfte,     &                    
+                ts,dt,dx,dy,             &                     
+                tbound,                  &                  
+                lfn_in,                  &
+                lfn_0,lfn_1,lfn_2,       & 
+                lfn_out,tign,ros,        &           
+                vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0, &
+                tend,                    &
+                grid,                    &       
+                ids,ide,jds,jde,kds,kde, & 
+                ims,ime,jms,jme,kms,kme, & 
+                ips,ipe,jps,jpe,kps,kpe  &
+                   )
+
+#ifdef DM_PARALLEL
+    USE module_dm        , ONLY : ntasks_x,ntasks_y,local_communicator,mytask,ntasks
+    USE module_comm_dm , ONLY : halo_fire_lfn_1_sub, halo_fire_lfn_2_sub, halo_fire_lfn_0_sub
+#endif
+USE module_domain , only: domain
+
+implicit none
+
+type(domain) , target :: grid                     
+integer, intent(in):: ids,ide,jds,jde,kds,kde, &
+    ims,ime,jms,jme,kms,kme, &
+    ips,ipe,jps,jpe,kps,kpe
+integer,intent(in)::id,ifms,ifme,jfms,jfme,ifds,ifde,jfds,jfde,ifts,ifte,jfts,jfte,ifps,ifpe,jfps,jfpe 
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_in,tign
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_1,lfn_2,lfn_0 
+real,dimension(ifms:ifme,jfms:jfme),intent(out)::lfn_out,ros
+real,dimension(ifms:ifme,jfms:jfme),intent(in)::vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::tend
+real,intent(in)::dx,dy,ts,dt
+real,intent(out)::tbound
+! scalars
+real::tbound2,tbound3,dt_l
+integer::i,j,id1
+character(len=128)::msg
+
 !*** executable
-            ! normal direction, from central differences
-            scale=sqrt(diffCx*diffCx+diffCy*diffCy+eps) 
-            nvx=diffCx/scale
-            nvy=diffCy/scale
-                      
+
+write(msg,'(a8,i5,a6,i5,3(a1,i5))')'prop_ls:',id,' tile ',ifts,':',ifte,',',jfts,':',jfte
+call message(msg)
+
+dt_l=dt
+
+!!!!!!!!!!!!!!!!!!!!!!
+! Runge-Kutta step 1 !
+!!!!!!!!!!!!!!!!!!!!!!
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte
+        do i=ifts,ifte
+            lfn_0(i,j) = lfn_in(i,j)
+        enddo
+    enddo
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_0.inc"
+#endif
+
+    id1 = id  ! for debug prints
+    if(id1.ne.0)id1=id1+1000
+    call tend_ls_d(id1,  &
+    ifds,ifde,jfds,jfde, &                       ! domain dims 
+    ifps,ifpe,jfps,jfpe, &                       ! patch dims
+    ifts,ifte,jfts,jfte, &                       ! tile dims
+    ifms,ifme,jfms,jfme, &                       ! memory dims
+    ts,dt,dx,dy,         &                       ! scalars in
+    lfn_0,               &                       ! arrays in
+    tbound,              &                       ! scalars out 
+    tend, ros,           &                       ! arrays out        
+    vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0 &  ! params
+)
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte 
+        do i=ifts,ifte 
+            lfn_1(i,j) = lfn_0(i,j) + (dt_l/3.0)*tend(i,j) 
+        enddo
+    enddo
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_1.inc"
+#endif
+
+!!!!!!!!!!!!!!!!!!!!!!
+! Runge-Kutta step 2 !
+!!!!!!!!!!!!!!!!!!!!!!
+
+    if(id1.ne.0)id1=id1+1000
+    call tend_ls_d(id1,  &
+    ifds,ifde,jfds,jfde, &                     
+    ifps,ifpe,jfps,jfpe, &                    
+    ifts,ifte,jfts,jfte, &                    
+    ifms,ifme,jfms,jfme, &               
+    ts+dt,dt,dx,dy,      &                  
+    lfn_1,               &                             
+    tbound2,             &                              
+    tend,ros,            &                           
+    vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0 &
+)
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte
+        do i=ifts,ifte
+            lfn_2(i,j) = lfn_0(i,j) + (dt_l/2.0)*tend(i,j)
+        enddo
+    enddo     
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_2.inc"
+#endif
+
+!!!!!!!!!!!!!!!!!!!!!!
+! Runge-Kutta step 3 !
+!!!!!!!!!!!!!!!!!!!!!!
+
+    if(id1.ne.0)id1=id1+1000
+    call tend_ls_d(id1,  &
+    ifds,ifde,jfds,jfde, &                      
+    ifps,ifpe,jfps,jfpe, &                     
+    ifts,ifte,jfts,jfte, &                    
+    ifms,ifme,jfms,jfme, &                 
+    ts+dt,dt,dx,dy,      &                  
+    lfn_2,               &                            
+    tbound3,             &                            
+    tend,ros,            &                           
+    vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0 &
+)
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte
+        do i=ifts,ifte
+            lfn_out(i,j) = lfn_0(i,j) + dt_l*tend(i,j)
+            lfn_2(i,j) = lfn_out(i,j) ! lfn_2=lfn_out (needed for reinitialization purposes)
+        enddo
+    enddo     
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_2.inc"
+#endif
+
+! CFL check
+
+    tbound=min(tbound,tbound2,tbound3)
+
+    write(msg,'(a,f10.2,4(a,f7.2))')'prop_ls: time',ts,' dt=',dt,' bound',min(tbound,999.99), &
+        ' dx=',dx,' dy=',dy
+    call message(msg)
+    if(dt>tbound)then
+        write(msg,'(2(a,f10.2))')'prop_ls: WARNING: time step ',dt, &
+        ' > bound =',tbound
+        call message(msg)
+    endif
+    
+end subroutine prop_ls_rk3_dw
+
+!
+!*****************************
+!
+
+subroutine reinit_ls_rk3_d(id,                       &
+                ifts,ifte,jfts,jfte,               &                     
+                ifms,ifme,jfms,jfme,               &                     
+                ifds,ifde,jfds,jfde,               &                     
+                ifps,ifpe,jfps,jfpe,               &                      
+                ts,dt,dx,dy,                       &                    
+                lfn_in,                            & 
+                lfn_2,lfn_s0,lfn_s1,lfn_s2,lfn_s3, & 
+                lfn_out,tign,                      &             
+                grid,                              &          
+                ids,ide,jds,jde,kds,kde,           &
+                ims,ime,jms,jme,kms,kme,           & 
+                ips,ipe,jps,jpe,kps,kpe            &
+                ) 
+
+#ifdef DM_PARALLEL
+    USE module_dm        , ONLY : ntasks_x,ntasks_y,local_communicator,mytask,ntasks
+    USE module_comm_dm , ONLY : halo_fire_lfn_s1_sub,halo_fire_lfn_s2_sub,halo_fire_lfn_s3_sub
+#endif
+USE module_domain , only: domain
+USE module_configure, only: grid_config_rec_type
+
+implicit none
+
+!*** purpose: device version of reinit_ls_rk3
+
+type(domain) , target :: grid
+integer, intent(in):: ids,ide,jds,jde,kds,kde, & 
+                      ims,ime,jms,jme,kms,kme, & 
+                      ips,ipe,jps,jpe,kps,kpe    
+
+integer,intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,id 
+integer,intent(in)::ifds,ifde,jfds,jfde,ifps,ifpe,jfps,jfpe  
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_in,tign
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_2,lfn_s0,lfn_s1,lfn_s2,lfn_s3
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_out
+real,intent(in)::dx,dy,ts,dt
+real::dt_s,dx_l
+integer::nts,i,j
+integer::itso,iteo,jtso,jteo
+real::threshold_HLl,threshold_HLu
+integer,parameter::bdy_eno1=10
+!*** executable
+
+threshold_HLl=-fire_lsm_band_ngp*dx 
+threshold_HLu=fire_lsm_band_ngp*dx
+dx_l=dx
+
+! Define S0 based on current lfn values
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte 
+        do i=ifts,ifte 
+            lfn_s0(i,j) = lfn_2(i,j)/sqrt(lfn_2(i,j)**2.0+dx_l**2.0) 
+            lfn_s3(i,j) = lfn_2(i,j)
+        enddo
+    enddo
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_S3.inc"
+#endif
+
+    call continue_at_boundary_d(1,1,fire_lfn_ext_up, &   !extend by extrapolation but never down 
+    ifms,ifme,jfms,jfme, &                             ! memory dims
+    ifds,ifde,jfds,jfde, &                             ! domain
+    ifps,ifpe,jfps,jfpe, &                             ! patch
+    ifts,ifte,jfts,jfte, &                             ! tile
+    itso,iteo,jtso,jteo, &                             ! where set now
+    lfn_s3) 
+
+    
+dt_s=0.01*dx
+do nts=1,fire_lsm_reinit_iter ! iterate to solve to steady state (1 iter each time step is enoguh)
+    ! Runge-Kutta step 1 !
+    
+    call advance_ls_reinit_d( &
+    ifms,ifme,jfms,jfme,    &           
+    ifds,ifde,jfds,jfde,    &           
+    ifts,ifte,jfts,jfte,    &               
+    dx,dy,dt_s,bdy_eno1,threshold_HLu, &               
+    lfn_s0,lfn_s3,lfn_s3,lfn_s1,1.0/3.0)   ! sign funcition, initial ls, current stage ls, next stage advanced ls, RK coefficient
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_S1.inc"
+#endif
+
+    call continue_at_boundary_d(1,1,fire_lfn_ext_up, & 
+    ifms,ifme,jfms,jfme, &                          
+    ifds,ifde,jfds,jfde, &                           
+    ifps,ifpe,jfps,jfpe, &                           
+    ifts,ifte,jfts,jfte, &                           
+    itso,iteo,jtso,jteo, &               
+    lfn_s1) 
+
+    ! Runge-Kutta step 2 !
+
+    call advance_ls_reinit_d( &
+    ifms,ifme,jfms,jfme,    &
+    ifds,ifde,jfds,jfde,    &
+    ifts,ifte,jfts,jfte,    &
+    dx,dy,dt_s,bdy_eno1,threshold_HLu, &
+    lfn_s0,lfn_s3,lfn_s1,lfn_s2,1.0/2.0)
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_S2.inc"
+#endif
+
+    call continue_at_boundary_d(1,1,fire_lfn_ext_up, &  
+    ifms,ifme,jfms,jfme, &              
+    ifds,ifde,jfds,jfde, &                 
+    ifps,ifpe,jfps,jfpe, &                 
+    ifts,ifte,jfts,jfte, &               
+    itso,iteo,jtso,jteo, & 
+    lfn_s2) 
+
+    ! Runge-Kutta step 3 !
+
+    call advance_ls_reinit_d( &
+    ifms,ifme,jfms,jfme,    &
+    ifds,ifde,jfds,jfde,    &
+    ifts,ifte,jfts,jfte,    &
+    dx,dy,dt_s,bdy_eno1,threshold_HLu, &
+    lfn_s0,lfn_s3,lfn_s2,lfn_s3,1.0)  
+
+#ifdef DM_PARALLEL
+#      include "HALO_FIRE_LFN_S3.inc"
+#endif
+
+    call continue_at_boundary_d(1,1,fire_lfn_ext_up, &  
+    ifms,ifme,jfms,jfme, &              
+    ifds,ifde,jfds,jfde, &                  
+    ifps,ifpe,jfps,jfpe, &                
+    ifts,ifte,jfts,jfte, &              
+    itso,iteo,jtso,jteo, &           
+    lfn_s3) 
+
+enddo ! end iterations for steady state solution of reinitialization PDE
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+    do j=jfts,jfte 
+        do i=ifts,ifte 
+          lfn_out(i,j)=lfn_s3(i,j) ! assing to lfn_out the reinitialized level-set function
+          lfn_out(i,j)=min(lfn_out(i,j),lfn_in(i,j)) ! fire area can only increase
+        enddo
+    enddo
+
+end subroutine reinit_ls_rk3_d
+
+!
+!*****************************
+!
+
+subroutine advance_ls_reinit_d(ifms,ifme,jfms,jfme, &
+                          ifds,ifde,jfds,jfde,    &
+                          ifts,ifte,jfts,jfte,    &
+                          dx,dy,dt_s,bdy_eno1,threshold_HLu, &
+                          lfn_s0,lfn_ini,lfn_curr,lfn_fin,rk_coeff)
+implicit none
+!*** purpose: device version of advance_ls_reinit (lfn_ini and lfn_fin may be the same array: each
+! point reads its own lfn_ini value before writing lfn_fin; the stencil reads only lfn_curr)
+integer,intent(in)::ifms,ifme,jfms,jfme,ifts,ifte,jfts,jfte,ifds,ifde,jfds,jfde,bdy_eno1
+real,dimension(ifms:ifme,jfms:jfme),intent(in)::lfn_s0,lfn_ini,lfn_curr
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::lfn_fin
+real,intent(in)::dx,dy,dt_s,threshold_HLu,rk_coeff
+!
+integer::i,j,upwr,beno
+real::diffLx,diffLy,diffRx,diffRy,diff2x,diff2y,grad,tend_r
+real::dx_l,dy_l,dt_s_l,thr_l,rk_l
+!
+upwr=fire_upwinding_reinit
+beno=bdy_eno1
+dx_l=dx
+dy_l=dy
+dt_s_l=dt_s
+thr_l=threshold_HLu
+rk_l=rk_coeff
+!$acc parallel loop gang vector collapse(2) default(present) async(1) &
+!$acc private(diffLx,diffLy,diffRx,diffRy,diff2x,diff2y,grad,tend_r)
+    do j=jfts,jfte 
+        do i=ifts,ifte 
+          if (i.lt.ifds+beno .OR. i.gt.ifde-beno .OR. j.lt.jfds+beno .OR. j.gt.jfde-beno) then ! 
+            diffLx=(lfn_curr(i,j)-lfn_curr(i-1,j))/dx_l
+            diffLy=(lfn_curr(i,j)-lfn_curr(i,j-1))/dy_l
+            diffRx=(lfn_curr(i+1,j)-lfn_curr(i,j))/dx_l
+            diffRy=(lfn_curr(i,j+1)-lfn_curr(i,j))/dy_l
+            diff2x=select_eno(diffLx,diffRx)
+            diff2y=select_eno(diffLy,diffRy)
+          else
+            select case(upwr)
+            case(1)
+             diff2x=select_4th(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j))
+             diff2y=select_4th(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2))
+             diff2x=select_weno3(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j),lfn_s0(i,j)*diff2x)
+             diff2y=select_weno3(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2),lfn_s0(i,j)*diff2y)
+            case(2)
+             diff2x=select_4th(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j))
+             diff2y=select_4th(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2))
+             diff2x=select_weno5(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i-3,j),lfn_curr(i+1,j),lfn_curr(i+2,j),lfn_curr(i+3,j),lfn_s0(i,j)*diff2x)
+             diff2y=select_weno5(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j-3),lfn_curr(i,j+1),lfn_curr(i,j+2),lfn_curr(i,j+3),lfn_s0(i,j)*diff2y)
+            case(3)
+             if (lfn_curr(i,j).lt.thr_l) then
+               diff2x=select_4th(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j))
+               diff2y=select_4th(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2))
+               diff2x=select_weno3(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j),lfn_s0(i,j)*diff2x)
+               diff2y=select_weno3(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2),lfn_s0(i,j)*diff2y)
+             else
+               diffLx=(lfn_curr(i,j)-lfn_curr(i-1,j))/dx_l
+               diffLy=(lfn_curr(i,j)-lfn_curr(i,j-1))/dy_l
+               diffRx=(lfn_curr(i+1,j)-lfn_curr(i,j))/dx_l
+               diffRy=(lfn_curr(i,j+1)-lfn_curr(i,j))/dy_l
+               diff2x=select_eno(diffLx,diffRx)
+               diff2y=select_eno(diffLy,diffRy)
+             endif
+            case(4)
+             if (lfn_curr(i,j).lt.thr_l) then
+               diff2x=select_4th(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j))
+               diff2y=select_4th(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2))
+               diff2x=select_weno5(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i-3,j),lfn_curr(i+1,j),lfn_curr(i+2,j),lfn_curr(i+3,j),lfn_s0(i,j)*diff2x)
+               diff2y=select_weno5(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j-3),lfn_curr(i,j+1),lfn_curr(i,j+2),lfn_curr(i,j+3),lfn_s0(i,j)*diff2y)
+             else
+               diffLx=(lfn_curr(i,j)-lfn_curr(i-1,j))/dx_l
+               diffLy=(lfn_curr(i,j)-lfn_curr(i,j-1))/dy_l
+               diffRx=(lfn_curr(i+1,j)-lfn_curr(i,j))/dx_l
+               diffRy=(lfn_curr(i,j+1)-lfn_curr(i,j))/dy_l
+               diff2x=select_eno(diffLx,diffRx)
+               diff2y=select_eno(diffLy,diffRy)
+             endif
+            case default
+             if (lfn_curr(i,j).lt.thr_l) then
+               diff2x=select_4th(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i+1,j),lfn_curr(i+2,j))
+               diff2y=select_4th(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j+1),lfn_curr(i,j+2))
+               diff2x=select_weno5(dx_l,lfn_curr(i,j),lfn_curr(i-1,j),lfn_curr(i-2,j),lfn_curr(i-3,j),lfn_curr(i+1,j),lfn_curr(i+2,j),lfn_curr(i+3,j),lfn_s0(i,j)*diff2x)
+               diff2y=select_weno5(dy_l,lfn_curr(i,j),lfn_curr(i,j-1),lfn_curr(i,j-2),lfn_curr(i,j-3),lfn_curr(i,j+1),lfn_curr(i,j+2),lfn_curr(i,j+3),lfn_s0(i,j)*diff2y)
+             else
+               diffLx=(lfn_curr(i,j)-lfn_curr(i-1,j))/dx_l
+               diffLy=(lfn_curr(i,j)-lfn_curr(i,j-1))/dy_l
+               diffRx=(lfn_curr(i+1,j)-lfn_curr(i,j))/dx_l
+               diffRy=(lfn_curr(i,j+1)-lfn_curr(i,j))/dy_l
+               diff2x=select_eno(diffLx,diffRx)
+               diff2y=select_eno(diffLy,diffRy)
+             endif
+            end select
+          endif
+            grad=sqrt(diff2x*diff2x+diff2y*diff2y)
+            tend_r=lfn_s0(i,j)*(1.0-grad)
+            lfn_fin(i,j)=lfn_ini(i,j)+(dt_s_l*rk_l)*tend_r
+        enddo
+    enddo
+
+end subroutine advance_ls_reinit_d
+
+!
+!*****************************
+!
+
+subroutine tign_update_d(ifts,ifte,jfts,jfte, &              ! tile dims
+                       ifms,ifme,jfms,jfme, &              ! memory dims
+                       ifds,jfds,ifde,jfde, &              ! domain dims         
+                       ts,dt,               &              ! scalars in
+                       lfn_in,lfn_out,tign  &              ! arrays inout          
+                      )
+implicit none
+!*** purpose: device version of tign_update. The boundary guard (boundary_guard>0) is a device count;
+! when a node is found the host loops run unchanged and stop with their messages.
+integer,intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme,ifds,jfds,ifde,jfde
+real,dimension(ifms:ifme,jfms:jfme),intent(inout)::tign
+real,dimension(ifms:ifme,jfms:jfme),intent(in)::lfn_in,lfn_out
+real,intent(in)::ts,dt
+real::time_now,ts_l,dt_l
+integer::i,j,nbad,bg
+intrinsic epsilon
+character(len=128)::msg
+!*** executable
+    
+time_now=ts+dt
+time_now = time_now + abs(time_now)*epsilon(time_now)*2.
+ts_l=ts
+dt_l=dt
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do j=jfts,jfte
+    do i=ifts,ifte
+        ! interpolate the cross-over time
+        if (.not. lfn_out(i,j)>0 .and. lfn_in(i,j)>0)then
+            tign(i,j) = ts_l + dt_l * lfn_in(i,j) / (lfn_in(i,j) - lfn_out(i,j))
+    endif
+        ! set the ignition time outside of burning region
+        if(lfn_out(i,j)>0.)tign(i,j)=time_now
+    enddo
+enddo
+! stop simulation if fire is within boundary_guard grid points from the domain boundaries 
+! (for boundary_guard<=0 no node of the fire domain 1:jfde can satisfy the host conditions)
+if(boundary_guard.gt.0)then
+  bg=boundary_guard
+  nbad=0
+!$acc parallel loop gang vector collapse(2) default(present) reduction(+:nbad) async(1)
+  do j=jfts,jfte
+    do i=ifts,ifte
+      if (j.le.bg .or. j.gt.(jfde-bg) .or. i.le.bg .or. i.gt.(ifde-bg)) then
+        if (lfn_out(i,j).lt.0.) nbad=nbad+1
+      endif
+    enddo
+  enddo
+!$acc wait(1)
+  if(nbad.gt.0)then
+do j=jfts,jfte
+  if (j.le.boundary_guard .or. j.gt.(jfde-boundary_guard)) then
+    do i=ifts,ifte
+      if (lfn_out(i,j).lt.0.) then 
+        WRITE(msg,*)'j-boundary reached'
+        CALL wrf_debug(0,msg)
+        WRITE(msg,*)'i,j,lfn_out=',i,j,lfn_out(i,j)
+        CALL wrf_debug(0,msg)
+        call crash('wrf: SUCCESS COMPLETE WRF. Fire has reached domain boundary.')
+      endif
+    enddo
+  endif
+enddo
+do i=ifts,ifte
+  if (i.le.boundary_guard .or. i.gt.(ifde-boundary_guard)) then
+    do j=jfts,jfte
+      if (lfn_out(i,j).lt.0.) then 
+        WRITE(msg,*)'i-boundary reached'
+        CALL wrf_debug(0,msg)
+        WRITE(msg,*)'i,j,lfn_out=',i,j,lfn_out(i,j)
+        CALL wrf_debug(0,msg)
+        call crash('wrf: SUCCESS COMPLETE WRF. Fire has reached domain boundary.')
+      endif
+    enddo
+  endif
+enddo
+  endif
+endif
+    
+call print_2d_stats_d(ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme, &
+               lfn_out,'prop_ls: lfn out')
+
+end subroutine tign_update_d
+
+!
+!*****************************
+!
+
+subroutine calc_flame_length_d(ifts,ifte,jfts,jfte, &
+                             ifms,ifme,jfms,jfme, &
+                             ros,iboros,flame_length,ros_fl,fire_area)
+implicit none
+!*** purpose: device version of calc_flame_length
+integer,intent(in)::ifts,ifte,jfts,jfte,ifms,ifme,jfms,jfme
+real,dimension(ifms:ifme,jfms:jfme),intent(in)::ros,iboros,fire_area
+real,dimension(ifms:ifme,jfms:jfme),intent(out)::flame_length,ros_fl
+! local
+integer::i,j
+
+!$acc parallel loop gang vector collapse(2) default(present) async(1)
+do j=jfts,jfte
+  do i=ifts,ifte
+    if (fire_area(i,j).gt.0.0 .AND. fire_area(i,j).lt.1.0) then
+      flame_length(i,j)=0.0775*(iboros(i,j)*ros(i,j))**0.46 ! flame length according to Byram (1959)
+      ros_fl(i,j)=ros(i,j)
+    else
+      flame_length(i,j)=0.0
+      ros_fl(i,j)=0.0
+    endif
+  enddo
+enddo
+
+end subroutine calc_flame_length_d
+
+!
+!*****************************
+!
+
+subroutine tend_ls_d( id, &
+    ids,ide,jds,jde,    &              ! domain - nodes where lfn defined
+    ips,ipe,jps,jpe,    &              ! patch - nodes owned by this process 
+    its,ite,jts,jte,    &              ! region - nodes where tend computed
+    ims,ime,jms,jme,    &              ! memory dims for ros 
+    t,dt,dx,dy,         &              ! scalars in
+    lfn,                &              ! arrays in
+    tbound,             &              ! scalars out 
+    tend, ros,          &              ! arrays out
+    vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0 &  ! fire params (fp% arrays)
+)
+implicit none
+! purpose
+! device version of tend_ls for fire_upwind_split=0 or 1 and every fire_upwinding value (the host
+! routine runs for fire_upwind_split 2 and other values: it crashes); max(tbound) as a reduction;
+! module flags copied to local scalars
+
+!*** arguments
+integer,intent(in)::id 
+integer,intent(in)::ims,ime,jms,jme,its,ite,jts,jte
+integer, intent(in)::ids,ide,jds,jde,ips,ipe,jps,jpe 
+real,intent(in)::t                                 ! time
+real,intent(in)::dt,dx,dy                          ! mesh step
+real,dimension(ims:ime,jms:jme),intent(inout)::lfn ! level set function 
+real,dimension(ims:ime,jms:jme),intent(out)::tend  ! tendency (rhs of the level set pde)
+real,dimension(ims:ime,jms:jme),intent(out)::ros   ! rate of spread 
+real,intent(out)::tbound                           ! max allowed time step
+real,dimension(ims:ime,jms:jme),intent(in)::vx,vy,dzdxf,dzdyf,ischap,bbb,betafl,phiwc,r_0
+
+!*** local 
+real:: te,diffLx,diffLy,diffRx,diffRy, & 
+   diffCx,diffCy,diff2x,diff2y,grad,rr, &
+   ros_base,ros_wind,ros_slope,ros_back,advx,advy,scale,nvx,nvy, &
+   speed,tanphi
+integer::i,j,itso,iteo,jtso,jteo
+character(len=128)msg
+
+! constants
+real, parameter:: eps=epsilon(0.0)
+!intrinsic epsilon
+real, parameter:: zero=0.,one=1.,tol=100*eps, &
+    safe=2.,rmin=safe*tiny(zero),rmax=huge(zero)/safe
+!
+real :: diff2xn, diff2yn
+real :: a_valor, signo_x, signo_y
+real :: threshold_HLl,threshold_HLu
+real :: threshold_AV,fire_viscosity_var
+integer,parameter :: bdy_eno1=10
+! local copies of module flags and of scalar arguments used in the kernel
+integer :: upw,fadv,fgo
+real :: fsf,fvis,fvbg,fvband,dx_l,dy_l,tbmax
+! phase 47 round 3 (F1UPW): fire_upwind_split=1, carried diff2x/diff2y for fire_upwinding 0, 4, other
+integer :: fsplit,isrc,jsrc
+logical :: lcarry
+real :: dsLx,dsRx,dsLy,dsRy
+
+! f90 intrinsic function
+
+intrinsic max,min,sqrt,nint,tiny,huge
+
+
+!*** executable
+
+threshold_HLl=-fire_lsm_band_ngp*dx 
+threshold_HLu=fire_lsm_band_ngp*dx
+threshold_AV=fire_viscosity_ngp*dx
+    
+    call continue_at_boundary_d(1,1,fire_lfn_ext_up, &   !extend by extrapolation but never down 
+    ims,ime,jms,jme, &                                 ! memory dims
+    ids,ide,jds,jde, &                                 ! domain
+    ips,ipe,jps,jpe, &                                 ! patch
+    its,ite,jts,jte, &                                 ! tile
+    itso,iteo,jtso,jteo, &                             ! where set now
+    lfn)                                               ! field 
+
+    upw=fire_upwinding
+    fadv=fire_advection
+    fgo=fire_grows_only
+    fsf=fire_slope_factor
+    fvis=fire_viscosity
+    fvbg=fire_viscosity_bg
+    fvband=fire_viscosity_band
+    dx_l=dx
+    dy_l=dy
+    fsplit=fire_upwind_split
+    lcarry=.not.(upw.eq.1 .or. upw.eq.2 .or. upw.eq.3 .or. (upw.ge.5 .and. upw.le.9))
+
+    tbmax=0    
+    if(fsplit.ne.0 .or. lcarry)then
+! phase 47 round 3 (F1UPW): fire_upwind_split=1 and/or fire_upwinding 0, 4 or any other value
+! (case default). Same statements as the host tend_ls, in the same order. For fire_upwinding 0, 4 and
+! default the interior branch does not set diff2x/diff2y: the host reads the values left over from
+! the previous point in loop order (j outer, i inner). Only eno1 boundary points set them for these
+! options, so the carried value is the one of the last eno1 point before (i,j) in host loop order
+! (proof and cases in notes/F1UPW.md); it is re-evaluated at that point with the same statements
+! (subtract, divide, select: exact, so bit identical to the host carry). No such point in the tile:
+! 0. (upstream fix, host tend_ls also starts from 0.).
+!$acc parallel loop gang vector collapse(2) default(present) async(1) reduction(max:tbmax) &
+!$acc private(rr,te,diffLx,diffLy,diffRx,diffRy,diffCx,diffCy,diff2x,diff2y,grad, &
+!$acc         ros_base,ros_wind,ros_slope,advx,advy,scale,nvx,nvy,speed,tanphi,a_valor,signo_x,signo_y, &
+!$acc         fire_viscosity_var,isrc,jsrc,dsLx,dsRx,dsLy,dsRy)
+    do j=jts,jte
+        do i=its,ite
+            rr=0.   ! only passed (unused) to select_2nd before it is set (host: previous point's value)
+            diff2x=0.   ! value at host routine entry (upstream fix)
+            diff2y=0.
+            ! one sided differences
+            diffRx = (lfn(i+1,j)-lfn(i,j))/dx_l
+            diffLx = (lfn(i,j)-lfn(i-1,j))/dx_l
+            diffRy = (lfn(i,j+1)-lfn(i,j))/dy_l
+            diffLy = (lfn(i,j)-lfn(i,j-1))/dy_l
+            diffCx = diffLx+diffRx   ! 	TWICE CENTRAL DIFFERENCE
+            diffCy = diffLy+diffRy
+
+            if (i.lt.ids+bdy_eno1 .OR. i.gt.ide-bdy_eno1 .OR. j.lt.jds+bdy_eno1 .OR. j.gt.jde-bdy_eno1) then ! DME: use eno1 near domain boundaries
+              diff2x=select_eno(diffLx,diffRx)
+              diff2y=select_eno(diffLy,diffRy)
+              grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+            else
+              if(lcarry)then
+                ! last eno1 point before (i,j) in host loop order
+                isrc=its-1
+                jsrc=jts-1
+                if(its.le.ids+bdy_eno1-1)then
+                  isrc=ids+bdy_eno1-1   ! left eno1 strip of this row
+                  jsrc=j
+                elseif(ite.ge.ide-bdy_eno1+1 .and. j-1.ge.jts)then
+                  isrc=ite              ! right eno1 strip ends row j-1
+                  jsrc=j-1
+                elseif(jds+bdy_eno1-1.ge.jts)then
+                  isrc=ite              ! last full eno1 row below
+                  jsrc=jds+bdy_eno1-1
+                endif
+                if(isrc.ge.its)then
+                  dsRx = (lfn(isrc+1,jsrc)-lfn(isrc,jsrc))/dx_l
+                  dsLx = (lfn(isrc,jsrc)-lfn(isrc-1,jsrc))/dx_l
+                  dsRy = (lfn(isrc,jsrc+1)-lfn(isrc,jsrc))/dy_l
+                  dsLy = (lfn(isrc,jsrc)-lfn(isrc,jsrc-1))/dy_l
+                  diff2x=select_eno(dsLx,dsRx)
+                  diff2y=select_eno(dsLy,dsRy)
+                endif
+              endif
+              select case(upw)
+              case(0)  ! none
+                  grad=sqrt(diffCx**2 + diffCy**2)
+              case(1) ! standard
+                  diff2x=select_upwind(diffLx,diffRx)
+                  diff2y=select_upwind(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(2) ! godunov per osher/fedkiw
+                  diff2x=select_godunov(diffLx,diffRx)
+                  diff2y=select_godunov(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(3) ! eno
+                  diff2x=select_eno(diffLx,diffRx)
+                  diff2y=select_eno(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(4) ! Sethian - twice stronger pushdown of bumps
+                  grad=sqrt(max(diffLx,0.)**2+min(diffRx,0.)**2   &
+                          + max(diffLy,0.)**2+min(diffRy,0.)**2)
+              case(5) ! 2nd order (DME)
+                  diff2x=select_2nd(rr,dx_l,lfn(i,j),lfn(i-1,j),lfn(i+1,j))
+                  diff2y=select_2nd(rr,dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j+1))
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(6) ! 3rd-order WENO (DME)
+                  a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                          select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                  signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                  signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                  diff2x=select_weno3(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j),signo_x)
+                  diff2y=select_weno3(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2),signo_y)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(7) ! 5th-order WENO (DME)
+                  a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                          select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                  signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                  signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                  diff2x=select_weno5(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i-3,j),lfn(i+1,j),lfn(i+2,j),lfn(i+3,j),signo_x)
+                  diff2y=select_weno5(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j-3),lfn(i,j+1),lfn(i,j+2),lfn(i,j+3),signo_y)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(8) ! high-order local band method WENO3/ENO1 (DME)
+                  if (abs(lfn(i,j)).lt.threshold_HLu) then
+                    a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                            select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                    signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                    signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                    diff2x=select_weno3(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j),signo_x)
+                    diff2y=select_weno3(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2),signo_y)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  else
+                    diff2x=select_eno(diffLx,diffRx)
+                    diff2y=select_eno(diffLy,diffRy)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  endif
+              case(9) ! high-order local band method WENO5/ENO1 (DME)
+                  if (abs(lfn(i,j)).lt.threshold_HLu) then
+                    a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                            select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                    signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                    signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                    diff2x=select_weno5(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i-3,j),lfn(i+1,j),lfn(i+2,j),lfn(i+3,j),signo_x)
+                    diff2y=select_weno5(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j-3),lfn(i,j+1),lfn(i,j+2),lfn(i,j+3),signo_y)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  else
+                    diff2x=select_eno(diffLx,diffRx)
+                    diff2y=select_eno(diffLy,diffRy)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  endif
+              case default
+                   grad=0.
+              end select
+            endif
+! DME use the same discretization scheme from fire_upwinding option to calculate the normals
+            scale=sqrt(grad**2.0+eps) 
+            nvx=diff2x/scale 
+            nvy=diff2y/scale 
+
+            ! wind speed in direction of spread
+            speed =  vx(i,j)*nvx + vy(i,j)*nvy
             ! get rate of spread from wind speed and slope
+            ! (ros_base is not set by fire_ros for chaparral (upstream); the host keeps the value of the
+            !  previous point, the device starts each point at 0, as in the kernel below)
+            ros_base=0.
+            call fire_ros_pt(ros_base,ros_wind,ros_slope, &
+            nvx,nvy,vx(i,j),vy(i,j),dzdxf(i,j),dzdyf(i,j),ischap(i,j),bbb(i,j),betafl(i,j),phiwc(i,j),r_0(i,j),fadv)
+            rr=ros_base + ros_wind + fsf*ros_slope
 
-            call fire_ros(ros_base,ros_wind,ros_slope, &
-            nvx,nvy,i,j,fp)
+            if(fgo.gt.0)rr=max(rr,0.)
+            ! set ros for output
+            if(i.ge.its.and.i.le.ite.and.j.ge.jts.and.j.le.jte)ros(i,j)=rr
 
-            r=ros_base + ros_wind + ros_slope
-            if(fire_grows_only.gt.0)r=max(r,0.)
-            speed_func=r
+            if(fsplit.eq.0)then
 
-end function speed_func
+                ! get rate of spread
+                te = -rr*grad   ! normal term 
+
+            else
+
+                ! normal direction backing rate only
+                te = - ros_base*grad
+
+		! advection in wind direction 
+                if (abs(speed)> eps) then
+                    advx=vx(i,j)*ros_wind/speed
+                    advy=vy(i,j)*ros_wind/speed
+                else 
+                    advx=0
+                    advy=0
+                endif
+
+                tanphi =  dzdxf(i,j)*nvx + dzdyf(i,j)*nvy
+		! advection from slope direction 
+                if(abs(tanphi)>eps) then
+                    advx=advx+dzdxf(i,j)*ros_slope/tanphi
+                    advy=advy+dzdyf(i,j)*ros_slope/tanphi
+                endif
+
+                ! fire_upwind_split=1 only (2 and other values run the host tend_ls, which crashes)
+                    ! one-sided upwinding
+                    te = te - max(advx,0.)*diffLx - min(advx,0.)*diffRy &
+                            - max(advy,0.)*diffLy - min(advy,0.)*diffRy
+
+            endif
+
+            ! cfl condition
+            if (grad > 0.) then
+                 tbmax = max(tbmax,rr*(abs(diff2x)/dx_l+abs(diff2y)/dy_l)/grad)
+            endif
+
+            ! DME: adds spatially variable artificial viscosity
+            if (abs(lfn(i,j)).lt.threshold_AV .AND. (i.gt.ids+bdy_eno1 .and. i.lt.ide-bdy_eno1) .AND. (j.gt.jds+bdy_eno1 .and. j.lt.jde-bdy_eno1)) then 
+              fire_viscosity_var=fvbg
+            elseif (abs(lfn(i,j)).ge.threshold_AV .AND. abs(lfn(i,j)).lt.threshold_AV*(1.0+fvband) .AND. (i.gt.ids+10 .and. i.lt.ide-10) .AND. (j.gt.jds+10 .and. j.lt.jde-10)) then
+              fire_viscosity_var=min(fvbg+(fvis-fvbg)*(abs(lfn(i,j))-threshold_AV)/(fvband*threshold_AV),fvis)
+            else
+              fire_viscosity_var=fvis
+            endif
+            te=te + fire_viscosity_var*abs(rr)*((diffRx-diffLx)+(diffRy-diffLy))
+            tend(i,j)=te
+        enddo
+    enddo        
+    else
+!$acc parallel loop gang vector collapse(2) default(present) async(1) reduction(max:tbmax) &
+!$acc private(rr,te,diffLx,diffLy,diffRx,diffRy,diffCx,diffCy,diff2x,diff2y,grad, &
+!$acc         ros_base,ros_wind,ros_slope,scale,nvx,nvy,speed,a_valor,signo_x,signo_y,fire_viscosity_var)
+    do j=jts,jte
+        do i=its,ite
+            rr=0.   ! only passed (unused) to select_2nd before it is set (host: previous point's value)
+            ! one sided differences
+            diffRx = (lfn(i+1,j)-lfn(i,j))/dx_l
+            diffLx = (lfn(i,j)-lfn(i-1,j))/dx_l
+            diffRy = (lfn(i,j+1)-lfn(i,j))/dy_l
+            diffLy = (lfn(i,j)-lfn(i,j-1))/dy_l
+            diffCx = diffLx+diffRx   ! 	TWICE CENTRAL DIFFERENCE
+            diffCy = diffLy+diffRy
+
+            if (i.lt.ids+bdy_eno1 .OR. i.gt.ide-bdy_eno1 .OR. j.lt.jds+bdy_eno1 .OR. j.gt.jde-bdy_eno1) then ! DME: use eno1 near domain boundaries
+              diff2x=select_eno(diffLx,diffRx)
+              diff2y=select_eno(diffLy,diffRy)
+              grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+            else
+              select case(upw)
+              ! case(0), case(4) and default read diff2x/diff2y left over from the previous point
+              ! (host loop order): they run the host tend_ls
+              case(1) ! standard
+                  diff2x=select_upwind(diffLx,diffRx)
+                  diff2y=select_upwind(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(2) ! godunov per osher/fedkiw
+                  diff2x=select_godunov(diffLx,diffRx)
+                  diff2y=select_godunov(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(3) ! eno
+                  diff2x=select_eno(diffLx,diffRx)
+                  diff2y=select_eno(diffLy,diffRy)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(5) ! 2nd order (DME)
+                  diff2x=select_2nd(rr,dx_l,lfn(i,j),lfn(i-1,j),lfn(i+1,j))
+                  diff2y=select_2nd(rr,dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j+1))
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(6) ! 3rd-order WENO (DME)
+                  a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                          select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                  signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                  signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                  diff2x=select_weno3(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j),signo_x)
+                  diff2y=select_weno3(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2),signo_y)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(7) ! 5th-order WENO (DME)
+                  a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                          select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                  signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                  signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                  diff2x=select_weno5(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i-3,j),lfn(i+1,j),lfn(i+2,j),lfn(i+3,j),signo_x)
+                  diff2y=select_weno5(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j-3),lfn(i,j+1),lfn(i,j+2),lfn(i,j+3),signo_y)
+                  grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+              case(8) ! high-order local band method WENO3/ENO1 (DME)
+                  if (abs(lfn(i,j)).lt.threshold_HLu) then
+                    a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                            select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                    signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                    signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                    diff2x=select_weno3(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j),signo_x)
+                    diff2y=select_weno3(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2),signo_y)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  else
+                    diff2x=select_eno(diffLx,diffRx)
+                    diff2y=select_eno(diffLy,diffRy)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  endif
+              case(9) ! high-order local band method WENO5/ENO1 (DME)
+                  if (abs(lfn(i,j)).lt.threshold_HLu) then
+                    a_valor=select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))*vx(i,j)+ &
+                            select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))*vy(i,j)
+                    signo_x=a_valor*select_4th(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i+1,j),lfn(i+2,j))
+                    signo_y=a_valor*select_4th(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j+1),lfn(i,j+2))
+                    diff2x=select_weno5(dx_l,lfn(i,j),lfn(i-1,j),lfn(i-2,j),lfn(i-3,j),lfn(i+1,j),lfn(i+2,j),lfn(i+3,j),signo_x)
+                    diff2y=select_weno5(dy_l,lfn(i,j),lfn(i,j-1),lfn(i,j-2),lfn(i,j-3),lfn(i,j+1),lfn(i,j+2),lfn(i,j+3),signo_y)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  else
+                    diff2x=select_eno(diffLx,diffRx)
+                    diff2y=select_eno(diffLy,diffRy)
+                    grad=sqrt(diff2x*diff2x + diff2y*diff2y)
+                  endif
+              end select
+            endif
+! DME use the same discretization scheme from fire_upwinding option to calculate the normals
+            scale=sqrt(grad**2.0+eps) 
+            nvx=diff2x/scale 
+            nvy=diff2y/scale 
+
+            ! wind speed in direction of spread
+            speed =  vx(i,j)*nvx + vy(i,j)*nvy
+            ! get rate of spread from wind speed and slope
+            ! (ros_base is not set by fire_ros for chaparral (upstream); the host keeps the value of the
+            !  previous point, the device starts each point at 0)
+            ros_base=0.
+            call fire_ros_pt(ros_base,ros_wind,ros_slope, &
+            nvx,nvy,vx(i,j),vy(i,j),dzdxf(i,j),dzdyf(i,j),ischap(i,j),bbb(i,j),betafl(i,j),phiwc(i,j),r_0(i,j),fadv)
+            rr=ros_base + ros_wind + fsf*ros_slope
+
+            if(fgo.gt.0)rr=max(rr,0.)
+            ! set ros for output
+            if(i.ge.its.and.i.le.ite.and.j.ge.jts.and.j.le.jte)ros(i,j)=rr
+
+            ! fire_upwind_split=0 (the host routine runs otherwise)
+            ! get rate of spread
+            te = -rr*grad   ! normal term 
+
+            ! cfl condition
+            if (grad > 0.) then
+                 tbmax = max(tbmax,rr*(abs(diff2x)/dx_l+abs(diff2y)/dy_l)/grad)
+            endif
+
+            ! DME: adds spatially variable artificial viscosity
+            if (abs(lfn(i,j)).lt.threshold_AV .AND. (i.gt.ids+bdy_eno1 .and. i.lt.ide-bdy_eno1) .AND. (j.gt.jds+bdy_eno1 .and. j.lt.jde-bdy_eno1)) then 
+              fire_viscosity_var=fvbg
+            elseif (abs(lfn(i,j)).ge.threshold_AV .AND. abs(lfn(i,j)).lt.threshold_AV*(1.0+fvband) .AND. (i.gt.ids+10 .and. i.lt.ide-10) .AND. (j.gt.jds+10 .and. j.lt.jde-10)) then
+              fire_viscosity_var=min(fvbg+(fvis-fvbg)*(abs(lfn(i,j))-threshold_AV)/(fvband*threshold_AV),fvis)
+            else
+              fire_viscosity_var=fvis
+            endif
+            te=te + fire_viscosity_var*abs(rr)*((diffRx-diffLx)+(diffRy-diffLy))
+            tend(i,j)=te
+        enddo
+    enddo        
+    endif
+!$acc wait(1)
+    tbound=tbmax
+
+    call print_2d_stats_d(its,ite,jts,jte,ims,ime,jms,jme, & 
+                   tend,'tend_ls: tend out')
+
+    ! the final CFL bound
+    tbound = 1/(tbound+tol)
+
+end subroutine tend_ls_d
+
+!
+!**************************
+!
+
+logical function fire_upwinding_on_device()
+!*** purpose: phase 47, .true. when prop_ls_rk3_d/tend_ls_d reproduce tend_ls
+implicit none
+! phase 47 round 3 (F1UPW): every fire_upwinding value; fire_upwind_split 0 or 1
+! (2 and other values keep the host tend_ls, which crashes as upstream)
+fire_upwinding_on_device = fire_upwind_split.eq.0 .or. fire_upwind_split.eq.1
+end function fire_upwinding_on_device
 
 end module module_fr_fire_core

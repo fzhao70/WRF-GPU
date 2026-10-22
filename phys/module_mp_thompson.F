@@ -1872,8 +1872,15 @@
          CALL wrf_debug(0, mp_debug)
       endif
 
-      thom_gpu = .not.is_aerosol_aware .and. .not.is_hail_aware .and. PRESENT(snowncv) .and. PRESENT(snownc) &
+      thom_gpu = .not.is_hail_aware .and. PRESENT(snowncv) .and. PRESENT(snownc) &
                  .and. PRESENT(graupelncv) .and. PRESENT(graupelnc)
+!..phase46 S1THOM: aerosol-aware (mp_physics=28) also on the device when every aerosol argument is present;
+!.. for is_aerosol_aware=.false. (mp=8) thom_gpu is the same as before. Hail-aware (mp=38) stays on the host.
+      IF (is_aerosol_aware) THEN
+         IF (.NOT. (PRESENT(nc) .AND. PRESENT(nwfa) .AND. PRESENT(nifa) .AND. PRESENT(nbca) .AND.          &
+                    PRESENT(nwfa2d) .AND. PRESENT(nifa2d) .AND. PRESENT(nbca2d) .AND.                       &
+                    PRESENT(aer_init_opt) .AND. PRESENT(wif_input_opt))) thom_gpu = .false.
+      ENDIF
       IF (PRESENT(diagflag) .AND. PRESENT(do_radar_ref)) THEN
          IF (diagflag .AND. do_radar_ref == 1) thom_gpu = .false.
       ENDIF
@@ -1955,6 +1962,150 @@
             ENDDO
          ENDIF
 !$acc update device(thom_perm(1:ncol))
+!..phase46 S1THOM: aerosol-aware Thompson (mp_physics=28) on the device. Statement-preserving copy of the host
+!.. i_loop body for is_aerosol_aware (gather of nc/nwfa/nifa/nbca, surface emissions, scatter); the mp=8 kernel
+!.. below is unchanged. nbca2d is a 1x1 placeholder unless wif_input_opt==2 (package use_wif_input_bc), so the
+!.. black-carbon emission + nbca scatter of the wif_input_opt==2 case run in a second kernel that alone names nbca2d.
+         IF (is_aerosol_aware) THEN
+         DO c0 = 1, ncol, THOM_NSLOT_MAX
+            nb = MIN(THOM_NSLOT_MAX, ncol-c0+1)
+!$acc parallel loop gang vector default(present) &
+!$acc& private(i, j, k, islot, lin, pptrain, pptsnow, pptgraul, pptice, &
+!$acc&         ygra1, zans1, N0_exp, lam_exp, lamg)
+            DO ic = 1, nb
+               islot = ic
+               lin = thom_perm(c0 + ic - 1)
+               j = j_start + (lin-1)/ni_
+               i = i_start + MOD(lin-1, ni_)
+         pptrain = 0.
+         pptsnow = 0.
+         pptgraul = 0.
+         pptice = 0.
+         RAINNCV(i,j) = 0.
+            SNOWNCV(i,j) = 0.
+            GRAUPELNCV(i,j) = 0.
+         SR(i,j) = 0.
+
+         do k = kts, kte
+            tw_t1d(islot,k) = th(i,k,j)*pii(i,k,j)
+            tw_p1d(islot,k) = p(i,k,j)
+            tw_w1d(islot,k) = w(i,k,j)
+            tw_dz1d(islot,k) = dz(i,k,j)
+            tw_qv1d(islot,k) = qv(i,k,j)
+            tw_qc1d(islot,k) = qc(i,k,j)
+            tw_qi1d(islot,k) = qi(i,k,j)
+            tw_qr1d(islot,k) = qr(i,k,j)
+            tw_qs1d(islot,k) = qs(i,k,j)
+            tw_qg1d(islot,k) = qg(i,k,j)
+            tw_ni1d(islot,k) = ni(i,k,j)
+            tw_nr1d(islot,k) = nr(i,k,j)
+            tw_drho(islot,k) = 0.622*tw_p1d(islot,k)/(R*tw_t1d(islot,k)*(tw_qv1d(islot,k)+0.622))
+         enddo
+            do k = kts, kte
+               tw_nc1d(islot,k) = nc(i,k,j)
+               tw_nwfa1d(islot,k) = nwfa(i,k,j)
+               tw_nifa1d(islot,k) = nifa(i,k,j)
+               if (wif_opt_d .eq. 2) then
+                  tw_nbca1d(islot,k) = nbca(i,k,j)
+               else
+                  tw_nbca1d(islot,k) = 0.0
+               endif
+            enddo
+
+!..If not the variable-density graupel-hail hybrid, then set the vol mixing
+!.. ratio to mass mixing ratio divided by constant density (500kg/m3) value.
+
+
+            do k = kte, kts, -1
+               if (tw_qg1d(islot,k).gt.R1) then
+                  ygra1 = alog10(max(1.E-9, tw_qg1d(islot,k)*tw_drho(islot,k)))
+                  zans1 = 3.0 + 2./7.*(ygra1+8.)
+                  zans1 = MAX(2., MIN(zans1, 6.))
+                  N0_exp = 10.**(zans1)
+                  lam_exp = (N0_exp*am_g(idx_bg1)*cgg(1,1)/(tw_drho(islot,k)*tw_qg1d(islot,k)))**oge1
+                  lamg = lam_exp * (cgg(3,1)*ogg2*ogg1)**obmg
+                  tw_ng1d(islot,k) = cgg(2,1)*ogg3*tw_drho(islot,k)*tw_qg1d(islot,k)*lamg**bm_g / am_g(idx_bg1)
+                  tw_ng1d(islot,k) = MAX(R2, tw_ng1d(islot,k)/tw_drho(islot,k))
+                  tw_qb1d(islot,k) = tw_qg1d(islot,k)/rho_g(idx_bg1)
+               else
+                  tw_ng1d(islot,k) = 0
+                  tw_qb1d(islot,k) = 0
+               endif
+            enddo
+         call mp_thompson(aer_opt_d, wif_opt_d, &
+                      pptrain, pptsnow, pptgraul, pptice, &
+                      kts, kte, dt, i, j, islot)
+         RAINNCV(i,j) = pptrain + pptsnow + pptgraul + pptice
+         RAINNC(i,j) = RAINNC(i,j) + pptrain + pptsnow + pptgraul + pptice
+            SNOWNCV(i,j) = pptsnow + pptice
+            SNOWNC(i,j) = SNOWNC(i,j) + pptsnow + pptice
+            GRAUPELNCV(i,j) = pptgraul
+            GRAUPELNC(i,j) = GRAUPELNC(i,j) + pptgraul
+         SR(i,j) = (pptsnow + pptgraul + pptice)/(RAINNCV(i,j)+1.e-12)
+
+!..BEGIN AEROSOL EMISSIONS (host i_loop order; the wif_input_opt==2 black-carbon part is in the next kernel)
+            tw_nwfa1d(islot,kts) = tw_nwfa1d(islot,kts) + nwfa2d(i,j)*dt_in
+            tw_nifa1d(islot,kts) = tw_nifa1d(islot,kts) + nifa2d(i,j)*dt_in
+            if (wif_opt_d .ne. 2) then
+               tw_nbca1d(islot,kts) = 0.0
+            endif
+!..END AEROSOL EMISSIONS
+            do k = kts, kte
+               nc(i,k,j) = tw_nc1d(islot,k)
+               nwfa(i,k,j) = tw_nwfa1d(islot,k)
+               nifa(i,k,j) = tw_nifa1d(islot,k)
+               if (wif_opt_d .ne. 2) then
+                  nbca(i,k,j) = 0.0
+               endif
+            enddo
+
+         do k = kts, kte
+            qv(i,k,j) = tw_qv1d(islot,k)
+            qc(i,k,j) = tw_qc1d(islot,k)
+            qi(i,k,j) = tw_qi1d(islot,k)
+            qr(i,k,j) = tw_qr1d(islot,k)
+            qs(i,k,j) = tw_qs1d(islot,k)
+            qg(i,k,j) = tw_qg1d(islot,k)
+            ni(i,k,j) = tw_ni1d(islot,k)
+            nr(i,k,j) = tw_nr1d(islot,k)
+            th(i,k,j) = tw_t1d(islot,k)/pii(i,k,j)
+            if (tw_qv1d(islot,k) .lt. 0.0) then
+             if (k.lt.kte-2 .and. k.gt.kts+1) then
+                qv(i,k,j) = MAX(1.E-7, 0.5*(qv(i,k-1,j) + qv(i,k+1,j)))
+             else
+                qv(i,k,j) = 1.E-7
+             endif
+            endif
+         enddo
+         IF (has_reqc.ne.0 .and. has_reqi.ne.0 .and. has_reqs.ne.0) THEN
+          do k = kts, kte
+             tw_re_qc1d(islot,k) = RE_QC_BG
+             tw_re_qi1d(islot,k) = RE_QI_BG
+             tw_re_qs1d(islot,k) = RE_QS_BG
+          enddo
+          call calc_effectRad (kts, kte, islot)
+          do k = kts, kte
+             re_cloud(i,k,j) = MAX(RE_QC_BG, MIN(tw_re_qc1d(islot,k), 50.E-6))
+             re_ice(i,k,j)   = MAX(RE_QI_BG, MIN(tw_re_qi1d(islot,k), 125.E-6))
+             re_snow(i,k,j)  = MAX(RE_QS_BG, MIN(tw_re_qs1d(islot,k), 999.E-6))
+          enddo
+         ENDIF
+            ENDDO
+            IF (wif_opt_d .eq. 2) THEN
+!$acc parallel loop gang vector default(present) private(i, j, k, islot, lin)
+            DO ic = 1, nb
+               islot = ic
+               lin = thom_perm(c0 + ic - 1)
+               j = j_start + (lin-1)/ni_
+               i = i_start + MOD(lin-1, ni_)
+               tw_nbca1d(islot,kts) = tw_nbca1d(islot,kts) + nbca2d(i,j)*dt_in
+               do k = kts, kte
+                  nbca(i,k,j) = tw_nbca1d(islot,k)
+               enddo
+            ENDDO
+            ENDIF
+         ENDDO
+         ELSE
          DO c0 = 1, ncol, THOM_NSLOT_MAX
             nb = MIN(THOM_NSLOT_MAX, ncol-c0+1)
 !$acc parallel loop gang vector &
@@ -2059,6 +2210,7 @@
          ENDIF
             ENDDO
          ENDDO
+         ENDIF
 #endif
       ELSE
          CALL thom_ws_alloc(kts, kte, 1)

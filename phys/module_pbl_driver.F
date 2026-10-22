@@ -220,6 +220,7 @@ CONTAINS
    USE module_bl_gbmpbl
 #if (EM_CORE==1)
    USE module_bl_mynnedmf_driver
+   USE module_bl_mynnedmf_gpu, only: mynnedmf_driver_gpu, mynn_gpu_enabled   ! phase 44: MYNN on the GPU
    USE module_bl_eeps
    USE module_bl_keps
    USE module_bl_fogdes
@@ -853,6 +854,7 @@ CONTAINS
    INTEGER :: i,J,K,NK,jj,ij,its,ite,jts,jte
    LOGICAL :: radiation
    LOGICAL :: flag_bep
+   LOGICAL :: mynn_gpu   ! phase 44: MYNN-EDMF GPU path selected for this call
    LOGICAL :: flag_myjsfc
    LOGICAL :: flag_qv, flag_qc, flag_qr, flag_qi, flag_qs, flag_qg, &
               flag_qnc,flag_qni, flag_qnwfa, flag_qnifa, flag_qnbca
@@ -1259,7 +1261,7 @@ CONTAINS
    !$OMP END PARALLEL DO
 !
   !$OMP PARALLEL DO   &
-  !$OMP PRIVATE ( ij, i,j,k, its, ite, jts, jte, z0, z1, z2, w1, w2, message, initflag )
+  !$OMP PRIVATE ( ij, i,j,k, its, ite, jts, jte, z0, z1, z2, w1, w2, message, initflag, mynn_gpu )
   DO ij = 1 , num_tiles
 
    its = i_start(ij)
@@ -1779,6 +1781,94 @@ CONTAINS
                   ims, ime, jms, jme, kms, kme, kts, kte)
               end if
 
+              ! phase 44: MYNN-EDMF on the GPU (module_bl_mynnedmf_gpu) for the WRF default MYNN options
+              ! (phase 46: also bl_mynn_tkeadvect .true./.false. and bl_mynn_edmf 0/1);
+              ! first step (initflag=1), non-default options, WRF-Chem, perturbations, RQSBLTEN present,
+              ! no snow species: the unchanged host scheme below.
+              mynn_gpu = .false.
+#if (WRF_CHEM != 1)
+              IF ( initflag == 0 .AND. kts == 1 .AND. flag_qs .AND. mynn_gpu_enabled() .AND.          &
+                   .NOT. (pert_mynn .AND. multi_perturb == 1) .AND. .NOT. PRESENT(rqsblten) .AND.     &
+                   PRESENT(qs_curr) .AND. PRESENT(qnc_curr) .AND. PRESENT(qnwfa_curr) .AND.           &
+                   PRESENT(qnifa_curr) .AND. PRESENT(qnbca_curr) .AND. PRESENT(qc_bl) .AND.           &
+                   PRESENT(qi_bl) .AND. PRESENT(cldfra_bl) .AND. PRESENT(maxwidth) .AND.              &
+                   PRESENT(maxmf) .AND. PRESENT(ztop_plume) .AND. PRESENT(excess_h) .AND.             &
+                   PRESENT(excess_q) .AND. PRESENT(maxmf_dd) .AND. PRESENT(maxwidth_dd) .AND.         &
+                   PRESENT(maxtkeprod) .AND. PRESENT(cldtop_cooling) .AND. PRESENT(ent_eff) .AND.     &
+                   PRESENT(sh3d) .AND. PRESENT(sm3d) .AND. PRESENT(spp_pbl) .AND.                     &
+                   PRESENT(bl_mynn_closure) .AND. PRESENT(bl_mynn_cloudpdf) .AND.                     &
+                   PRESENT(bl_mynn_mixlength) .AND. PRESENT(bl_mynn_edmf) .AND.                       &
+                   PRESENT(bl_mynn_edmf_dd) .AND. PRESENT(bl_mynn_edmf_mom) .AND.                     &
+                   PRESENT(bl_mynn_edmf_tke) .AND. PRESENT(bl_mynn_mixscalars) .AND.                  &
+                   PRESENT(bl_mynn_mixaerosols) .AND. PRESENT(bl_mynn_mixnumcon) .AND.                &
+                   PRESENT(bl_mynn_output) .AND. PRESENT(bl_mynn_cloudmix) .AND.                      &
+                   PRESENT(bl_mynn_mixqt) .AND. PRESENT(bl_mynn_ess) ) THEN
+                 IF ( tke_budget == 0 .AND. spp_pbl == 0 .AND.                                       &
+                      bl_mynn_closure == 2.6 .AND. bl_mynn_cloudpdf == 2 .AND.                        &
+                      bl_mynn_mixlength == 1 .AND. (bl_mynn_edmf == 0 .OR. bl_mynn_edmf == 1) .AND.    &
+                      bl_mynn_edmf_dd == 0 .AND.                                                  &
+                      bl_mynn_edmf_mom == 1 .AND. bl_mynn_edmf_tke == 0 .AND.                         &
+                      bl_mynn_mixscalars == 0 .AND. bl_mynn_mixaerosols == 1 .AND.                    &
+                      bl_mynn_mixnumcon == 0 .AND. bl_mynn_output == 0 .AND.                          &
+                      bl_mynn_cloudmix == 1 .AND. bl_mynn_mixqt == 0 .AND. bl_mynn_ess == 1 ) THEN
+                    mynn_gpu = .true.
+                 ENDIF
+              ENDIF
+#endif
+              IF ( mynn_gpu ) THEN
+              CALL mynnedmf_driver_gpu(                                  &
+                   &initflag=initflag,restart=restart,cycling=cycling,   &
+                   &delt=dtbl,dz=dz8w,dxc=dx,znt=znt,                    &
+                   &u=u_phy,v=v_phy,w=w,th=th_phy,qv=qv_curr,            &
+                   &qc=qc_curr,qi=qi_curr,qs=qs_curr,                    &
+                   &qnc=qnc_curr,qni=qni_curr,                           &
+                   &QNWFA=qnwfa_curr,QNIFA=qnifa_curr,QNBCA=qnbca_curr,  &
+                   &p=p_phy,exner=pi_phy,rho=rho,T3D=t_phy,              &
+                   &xland=xland,ts=tsk,qsfc=qsfc,ps=psfc,                &
+                   &ust=ust,ch=ch,hfx=hfx,qfx=qfx,wspd=wspd,             &
+                   &uoce=uoce,voce=voce,                                 &
+                   &Qke=qke,qke_adv=qke_adv,Sh3d=Sh3d,Sm3d=Sm3d,         &
+                   &Tsq=tsq,Qsq=qsq,Cov=cov,                             &
+                   &RUBLTEN=rublten,RVBLTEN=rvblten,RTHBLTEN=rthblten,   &
+                   &RQVBLTEN=rqvblten,RQCBLTEN=rqcblten,RQIBLTEN=rqiblten,&
+                   &RQNCBLTEN=pbl_rqncblten,RQNIBLTEN=rqniblten,         &
+                   &RQNWFABLTEN=pbl_rqnwfablten,RQNIFABLTEN=pbl_rqnifablten, &
+                   &RQNBCABLTEN=pbl_rqnbcablten,                         &
+                   &EXCH_H=exch_h,EXCH_M=exch_m,                         &
+                   &pblh=pblh,KPBL=KPBL,                                 &
+                   &el_pbl=el_pbl,                                       &
+                   &qc_bl=qc_bl,qi_bl=qi_bl,cldfra_bl=cldfra_bl,         &
+                   &maxwidth=maxwidth,maxMF=maxMF,                       &
+                   &ztop_plume=ztop_plume,maxmf_dd=maxmf_dd,             &
+                   &maxtkeprod=maxtkeprod,cldtop_cooling=cldtop_cooling, &
+                   &ent_eff=ent_eff,maxwidth_dd=maxwidth_dd,             &
+                   &excess_h=excess_h,excess_q=excess_q,                 &
+                   &RTHRATEN=RTHRATEN,                                   &
+                   &bl_mynn_tkeadvect=bl_mynn_tkeadvect,                 &
+                   &tke_budget=tke_budget,                               &
+                   &bl_mynn_cloudpdf=bl_mynn_cloudpdf,                   &
+                   &bl_mynn_mixlength=bl_mynn_mixlength,                 &
+                   &bl_mynn_edmf=bl_mynn_edmf,                           &
+                   &bl_mynn_edmf_dd=bl_mynn_edmf_dd,                     &
+                   &bl_mynn_edmf_mom=bl_mynn_edmf_mom,                   &
+                   &bl_mynn_edmf_tke=bl_mynn_edmf_tke,                   &
+                   &bl_mynn_mixscalars=bl_mynn_mixscalars,               &
+                   &bl_mynn_mixaerosols=bl_mynn_mixaerosols,             &
+                   &bl_mynn_mixnumcon=bl_mynn_mixnumcon,                 &
+                   &bl_mynn_output=bl_mynn_output,                       &
+                   &bl_mynn_cloudmix=bl_mynn_cloudmix,                   &
+                   &bl_mynn_mixqt=bl_mynn_mixqt,                         &
+                   &bl_mynn_closure=bl_mynn_closure,                     &
+                   &bl_mynn_ess=bl_mynn_ess,                             &
+                   &spp_pbl=spp_pbl,                                     &
+                   &FLAG_QC=flag_qc,FLAG_QI=flag_qi,FLAG_QS=flag_qs,     &
+                   &FLAG_QNC=flag_qnc,FLAG_QNI=flag_qni,                 &
+                   &FLAG_QNWFA=flag_qnwfa,FLAG_QNIFA=flag_qnifa,         &
+                   &FLAG_QNBCA=flag_qnbca,                               &
+                   &IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde,     &
+                   &IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme,     &
+                   &ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      )
+              ELSE
               CALL mynnedmf_driver(                                      &
                    &initflag=initflag,restart=restart,cycling=cycling,   &
                    &delt=dtbl,dz=dz8w,dxc=dx,znt=znt,                    &
@@ -1847,6 +1937,7 @@ CONTAINS
                    &IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde,     &
                    &IMS=ims,IME=ime,JMS=jms,JME=jme,KMS=kms,KME=kme,     &
                    &ITS=its,ITE=ite,JTS=jts,JTE=jte,KTS=kts,KTE=kte      )
+              ENDIF   ! mynn_gpu
 
               if (pert_mynn .and. multi_perturb == 1) then
                 call Remove_multi_perturb_pbl_perturbations (            &
@@ -1902,6 +1993,7 @@ CONTAINS
            IF (bl_mynn_mixnumcon .eq. 1) THEN
               IF (PRESENT( qni_curr ) .AND. Flag_qni) THEN
                 !print*,"Updating qni after mynn-edmf",P_QNI
+                !$acc parallel loop gang vector collapse(3)   ! phase 44
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte 
                 DO i=i_start(ij),i_end(ij)
@@ -1912,6 +2004,7 @@ CONTAINS
               ENDIF
               IF (PRESENT( qnc_curr ) .AND. Flag_qnc) THEN
                 !print*,"Updating qnc after mynn-edmf",P_QNC
+                !$acc parallel loop gang vector collapse(3)   ! phase 44
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
@@ -1924,6 +2017,7 @@ CONTAINS
            if (bl_mynn_mixaerosols .eq. 1) then
               IF (PRESENT( qnwfa_curr ) .AND. Flag_qnwfa) THEN
                 !print*,"Updating qnwfa after mynn-edmf",P_QNWFA
+                !$acc parallel loop gang vector collapse(3)   ! phase 44
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
@@ -1934,6 +2028,7 @@ CONTAINS
               ENDIF
               IF (PRESENT( qnifa_curr ) .AND. Flag_qnifa) THEN
                 !print*,"Updating qnifa after mynn-edmf",P_QNIFA
+                !$acc parallel loop gang vector collapse(3)   ! phase 44
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)
@@ -1944,6 +2039,7 @@ CONTAINS
               ENDIF
               IF (PRESENT( qnbca_curr ) .AND. Flag_qnbca) THEN
                 !print*,"Updating qnbca after mynn-edmf",P_QNBCA
+                !$acc parallel loop gang vector collapse(3)   ! phase 44
                 DO j=j_start(ij),j_end(ij)
                 DO k=kts,kte
                 DO i=i_start(ij),i_end(ij)

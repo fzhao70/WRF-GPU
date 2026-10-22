@@ -45,6 +45,7 @@ module module_HYDRO_drv
     integer :: clock_rate    = 0
 #endif
     integer :: rtout_factor  = 0
+    double precision :: hyd_touch_sink = 0.d0   ! H8INIT (phase 49): keeps the residency-touch kernels alive
 
     integer, parameter :: r4 = selected_real_kind(4)
     real,    parameter :: zeroFlt=0.0000000000000000000_r4
@@ -564,6 +565,14 @@ contains
         implicit none
         integer:: did
         integer:: rst_out
+        logical :: use_gpu
+
+! phase 49 (HYDRT): device path for the routing-grid array work unless HYDRO_GPU_FORCE_HOST=1,
+! no OpenACC, or HYDRO_D (debug prints/water balances stay on the host).
+        use_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        use_gpu = hydro_gpu_enabled()
+#endif
 
 !       call HYDRO_out(did)
 
@@ -591,14 +600,30 @@ contains
 ! step 1) disaggregate specific fields from LSM to Hydro grid
             if(nlst(did)%channel_only .eq. 0 .and. nlst(did)%channelBucket_only .eq. 0) then
 
+                if (use_gpu) then
+#ifdef MPP_LAND
+                call hyd_drv_set2_k(RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_channel, &
+                    RT_DOMAIN(did)%ixrt, RT_DOMAIN(did)%jxrt, zeroFlt)
+                call hyd_drv_copy2_k(rt_domain(did)%overland%streams_and_lakes%surface_water_to_lake, &
+                    RT_DOMAIN(did)%LAKE_INFLORT_DUM, RT_DOMAIN(did)%ixrt, RT_DOMAIN(did)%jxrt)
+#endif
+                else
                 RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_channel = zeroFlt
                 RT_DOMAIN(did)%LAKE_INFLORT_DUM = rt_domain(did)%overland%streams_and_lakes%surface_water_to_lake
+                endif
 
                 if(nlst(did)%SUBRTSWCRT .ne. 0 .or. nlst(did)%OVRTSWCRT .ne. 0) then
                     call disaggregateDomain_drv(did)
                 endif
                 if(nlst(did)%OVRTSWCRT .eq. 0) then
-                    if(nlst(did)%UDMP_OPT .eq. 1) then
+                    if(nlst(did)%UDMP_OPT .eq. 1 .and. use_gpu) then
+#ifdef MPP_LAND
+                        call RunOffDisag_dev(RT_DOMAIN(did)%INFXSRT, RT_DOMAIN(did)%landRunOff,        &
+                            rt_domain(did)%dist_lsm(:,:,9),rt_domain(did)%overland%properties%distance_to_neighbor(:,:,9), &
+                            RT_DOMAIN(did)%INFXSWGT, nlst(did)%AGGFACTRT, RT_DOMAIN(did)%ix,RT_DOMAIN(did)%jx, &
+                            RT_DOMAIN(did)%ixrt, RT_DOMAIN(did)%jxrt)
+#endif
+                    else if(nlst(did)%UDMP_OPT .eq. 1) then
                         call RunOffDisag(RT_DOMAIN(did)%INFXSRT, RT_DOMAIN(did)%landRunOff,        &
                             rt_domain(did)%dist_lsm(:,:,9),rt_domain(did)%overland%properties%distance_to_neighbor(:,:,9), &
                             RT_DOMAIN(did)%INFXSWGT, nlst(did)%AGGFACTRT, RT_DOMAIN(did)%ix,RT_DOMAIN(did)%jx)
@@ -640,6 +665,26 @@ contains
 !          landRunoff to include both infxsrt from the LSM and exfiltration (if subsfc
 !          is active) and prevents surface_water_head_routing from inadvertently being
 !          passed back to the LSM.
+                    if (use_gpu) then
+#ifdef MPP_LAND
+                    if (nlst(did)%UDMP_OPT .eq. 1) then
+                        if (nlst(did)%SUBRTSWCRT .ne. 0) then
+                            call hyd_drv_copy2_k(rt_domain(did)%overland%control%infiltration_excess, &
+                                rt_domain(did)%landRunOff, rt_domain(did)%ixrt, rt_domain(did)%jxrt)
+                        endif
+                    else
+                        if (nlst(did)%SUBRTSWCRT .ne. 0) then
+                            call RunoffAggregate_dev(rt_domain(did)%overland%control%infiltration_excess, &
+                                rt_domain(did)%INFXSRT, nlst(did)%AGGFACTRT, &
+                                rt_domain(did)%ix, rt_domain(did)%jx, rt_domain(did)%ixrt, rt_domain(did)%jxrt)
+                        endif
+                    endif
+                    call hyd_drv_set2_k(rt_domain(did)%overland%control%infiltration_excess, &
+                        rt_domain(did)%ixrt, rt_domain(did)%jxrt, 0.)
+                    call hyd_drv_set2_k(rt_domain(did)%overland%control%surface_water_head_routing, &
+                        rt_domain(did)%ixrt, rt_domain(did)%jxrt, 0.)
+#endif
+                    else
                     if (nlst(did)%UDMP_OPT .eq. 1) then
 ! If subsurface is on, we update landRunOff to include the updated term w/ exfiltration.
 ! If subsurface is off, landRunOff does not change from original value so we leave as-is.
@@ -660,6 +705,7 @@ contains
 ! water is being scraped into channel and should NOT be passed back to the LSM.
                     rt_domain(did)%overland%control%infiltration_excess = 0.
                     rt_domain(did)%overland%control%surface_water_head_routing = 0.
+                    endif
                 endif
 #ifdef HYDRO_D
                 call system_clock(count=clock_count_2, count_rate=clock_rate)
@@ -671,10 +717,19 @@ contains
 #endif
 #endif
 
+                if (use_gpu) then
+#ifdef MPP_LAND
+                call hyd_drv_ts_k(rt_domain(did)%overland%streams_and_lakes%surface_water_to_channel, &
+                    rt_domain(did)%overland%streams_and_lakes%surface_water_to_lake, RT_DOMAIN(did)%LAKE_INFLORT_DUM, &
+                    RT_DOMAIN(did)%QSTRMVOLRT_TS, RT_DOMAIN(did)%QSTRMVOLRT_ACC, RT_DOMAIN(did)%LAKE_INFLORT_TS, &
+                    RT_DOMAIN(did)%ixrt, RT_DOMAIN(did)%jxrt)
+#endif
+                else
                 RT_DOMAIN(did)%QSTRMVOLRT_TS = rt_domain(did)%overland%streams_and_lakes%surface_water_to_channel
                 RT_DOMAIN(did)%QSTRMVOLRT_ACC = RT_DOMAIN(did)%QSTRMVOLRT_ACC + RT_DOMAIN(did)%QSTRMVOLRT_TS
 
                 RT_DOMAIN(did)%LAKE_INFLORT_TS = rt_domain(did)%overland%streams_and_lakes%surface_water_to_lake-RT_DOMAIN(did)%LAKE_INFLORT_DUM
+                endif
 
 #ifdef HYDRO_D
                 call system_clock(count=clock_count_1, count_rate=clock_rate)
@@ -718,7 +773,12 @@ contains
             if(nlst(did)%channel_only .eq. 0 .and. nlst(did)%channelBucket_only .eq. 0) then
 
 ! step 6) aggregate specific fields from Hydro to LSM grid
-                if (nlst(did)%SUBRTSWCRT .ne.0  .or. nlst(did)%OVRTSWCRT .ne. 0 ) then
+                if ((nlst(did)%SUBRTSWCRT .ne.0  .or. nlst(did)%OVRTSWCRT .ne. 0) .and. &
+                    use_gpu .and. nlst(did)%NSOIL .le. 32) then
+#ifdef MPP_LAND
+                    call aggregateDomain_dev(did)
+#endif
+                else if (nlst(did)%SUBRTSWCRT .ne.0  .or. nlst(did)%OVRTSWCRT .ne. 0 ) then
                     call aggregateDomain(did)
                 endif
 
@@ -744,8 +804,17 @@ contains
 
 
 !! Under channel-only, these variables are not allocated
+        if (use_gpu) then
+#ifdef MPP_LAND
+        if(allocated(RT_DOMAIN(did)%SOLDRAIN)) call hyd_drv_set2_k(RT_DOMAIN(did)%SOLDRAIN, &
+            size(RT_DOMAIN(did)%SOLDRAIN,1), size(RT_DOMAIN(did)%SOLDRAIN,2), 0.)
+        if(allocated(rt_domain(did)%subsurface%state%qsubrt)) call hyd_drv_set2_k(RT_DOMAIN(did)%subsurface%state%qsubrt, &
+            size(RT_DOMAIN(did)%subsurface%state%qsubrt,1), size(RT_DOMAIN(did)%subsurface%state%qsubrt,2), 0.)
+#endif
+        else
         if(allocated(RT_DOMAIN(did)%SOLDRAIN)) RT_DOMAIN(did)%SOLDRAIN = 0
         if(allocated(rt_domain(did)%subsurface%state%qsubrt))   RT_DOMAIN(did)%subsurface%state%qsubrt   = 0
+        endif
 
 
 
@@ -760,6 +829,7 @@ contains
         integer, intent(in) :: did
 
         integer :: i, jj, ii
+        logical :: gw_use_gpu   ! phase 49 (H6LAKE)
 
 !------------------------------------------------------------------
 !DJG Begin GW/Baseflow Routines
@@ -803,6 +873,31 @@ contains
                         nlst(did)%channelBucket_only )
 
                 else
+! ---- phase 49 (H6LAKE) begin: device GW bucket (GWBASESWCRT 1/2/>=4, UDMP_OPT 0) unless
+!      HYDRO_GPU_FORCE_HOST=1, no OpenACC or HYDRO_D; the host call below is unchanged.
+                    gw_use_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+                    gw_use_gpu = hydro_gpu_enabled()
+#endif
+                    if (gw_use_gpu) then
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+                    call simp_gw_buck_dev(RT_DOMAIN(did)%ix,RT_DOMAIN(did)%jx,RT_DOMAIN(did)%ixrt,&
+                        RT_DOMAIN(did)%jxrt,RT_DOMAIN(did)%numbasns,RT_DOMAIN(did)%gnumbasns,&
+                        RT_DOMAIN(did)%basns_area,&
+                        RT_DOMAIN(did)%basnsInd, RT_DOMAIN(did)%gw_strm_msk_lind,             &
+                        RT_DOMAIN(did)%gwsubbasmsk, RT_DOMAIN(did)%INFXSRT, &
+                        RT_DOMAIN(did)%SOLDRAIN, &
+                        RT_DOMAIN(did)%z_gwsubbas,&
+                        RT_DOMAIN(did)%qin_gwsubbas,RT_DOMAIN(did)%qout_gwsubbas,&
+                        RT_DOMAIN(did)%qinflowbase,&
+                        RT_DOMAIN(did)%gw_strm_msk,RT_DOMAIN(did)%gwbas_pix_ct, &
+                        rt_domain(did)%overland%properties%distance_to_neighbor,nlst(did)%DT,&
+                        RT_DOMAIN(did)%gw_buck_coeff,RT_DOMAIN(did)%gw_buck_exp, &
+                        RT_DOMAIN(did)%z_max,&
+                        nlst(did)%GWBASESWCRT,nlst(did)%OVRTSWCRT)
+#endif
+                    else
+! ---- phase 49 (H6LAKE) end
                     call simp_gw_buck(RT_DOMAIN(did)%ix,RT_DOMAIN(did)%jx,RT_DOMAIN(did)%ixrt,&
                         RT_DOMAIN(did)%jxrt,RT_DOMAIN(did)%numbasns,RT_DOMAIN(did)%gnumbasns,&
                         RT_DOMAIN(did)%basns_area,&
@@ -817,6 +912,7 @@ contains
                         RT_DOMAIN(did)%gw_buck_coeff,RT_DOMAIN(did)%gw_buck_exp, &
                         RT_DOMAIN(did)%z_max,&
                         nlst(did)%GWBASESWCRT,nlst(did)%OVRTSWCRT)
+                    endif   ! phase 49 (H6LAKE): gw_use_gpu
                 endif
 
 !! JLM: There's *perhaps* a better location for this output above.
@@ -1347,6 +1443,326 @@ contains
         end do
     end subroutine RunoffAggregate
 
+#ifdef MPP_LAND
+!===================================================================================================
+! phase 49 (HYDRT): device versions used by HYDRO_exe when hydro_gpu_enabled() (no HYDRO_D).
+!===================================================================================================
+! aggregateDomain on the device: one thread per coarse (LSM) cell (collapse(2) over J,I). The RT_DOMAIN
+! scalars SFCHEADAGGRT / LSMVOL / SH2OAGGRT(:) used as accumulators by the host routine are thread-local
+! here (they are read nowhere else); each thread sums its AGGFACTRT**2 fine cells in the original
+! (AGGFACYRT, AGGFACXRT, KRT) order, so every sum is the serial one. Non-fatal prints -> counts printed on
+! the host; hydro_stop -> first bad coarse cell (serial J,I order) via reduction(min), stop on the host.
+    subroutine aggregateDomain_dev(did)
+
+        implicit none
+        integer, intent(in) :: did
+        integer :: i, j, firstbad, nnegsmc, nnegwgt, fcode
+
+        call hyd_agg_k(RT_DOMAIN(did)%IX, RT_DOMAIN(did)%JX, RT_DOMAIN(did)%IXRT, RT_DOMAIN(did)%JXRT, &
+            nlst(did)%NSOIL, nlst(did)%AGGFACTRT, left_id, down_id, &
+            rt_domain(did)%overland%control%surface_water_head_routing, &
+            rt_domain(did)%overland%properties%distance_to_neighbor, &
+            rt_domain(did)%subsurface%grid_transform%smcrt, &
+            rt_domain(did)%subsurface%grid_transform%smcmaxrt, &
+            rt_domain(did)%overland%control%surface_water_head_lsm, &
+            RT_DOMAIN(did)%SH2OX, RT_DOMAIN(did)%INFXSWGT, RT_DOMAIN(did)%SH2OWGT, &
+            firstbad, nnegsmc, nnegwgt)
+
+        if (nnegsmc .gt. 0) print*, "Error negative SMCRT (GPU path, count)", nnegsmc
+        if (nnegwgt .gt. 0) print*, "Error negative SH2OWGT (GPU path, count)", nnegwgt
+        if (firstbad .ne. huge(0)) then
+            fcode = mod(firstbad, 4)
+            j = (firstbad/4) / RT_DOMAIN(did)%IX + 1
+            i = mod(firstbad/4, RT_DOMAIN(did)%IX) + 1
+            if (fcode .eq. 1) then
+                print *, "aggregateDomain (GPU path): SMCMAX exceeded at coarse cell", i, j
+                call hydro_stop("In module_HYDRO_drv.F aggregateDomain() - "// &
+                                "SMCMAX exceeded upon aggregation.")
+            else
+                print *, "aggregateDomain (GPU path): negative SH2OX at coarse cell", i, j
+                call hydro_stop("In module_HYDRO_drv.F aggregateDomain() "// &
+                                "- Error negative SH2OX")
+            end if
+        end if
+
+        ! FIX49: INFXSWGT and all NSOIL layers of SH2OWGT in one coalesced device halo exchange
+        call MPP_LAND_COM_GRP_DEV(RT_DOMAIN(did)%IXRT, RT_DOMAIN(did)%JXRT, 99, &
+            1, RT_DOMAIN(did)%INFXSWGT, nlst(did)%NSOIL, RT_DOMAIN(did)%SH2OWGT, &
+            0, hdv_nil4, 0, hdv_nil4, 0, hdv_nil4, 0, hdv_nil4, 0, hdv_nil8, 0, hdv_nil8, 0, hdv_nili)
+
+!DJG Update SMC with SICE (unchanged) and new value of SH2O from routing...
+        call hyd_add3_k(RT_DOMAIN(did)%SMC, RT_DOMAIN(did)%SH2OX, RT_DOMAIN(did)%SICE, &
+            RT_DOMAIN(did)%IX, RT_DOMAIN(did)%JX, nlst(did)%NSOIL)
+
+    end subroutine aggregateDomain_dev
+
+    subroutine hyd_agg_k(IX, JX, IXRT, JXRT, NSOIL, AGGFACTRT, lid, dnid, swhr, dist, smcrt, smcmaxrt, &
+                         swhlsm, SH2OX, INFXSWGT, SH2OWGT, firstbad, nnegsmc, nnegwgt)
+        implicit none
+        integer, intent(in) :: IX, JX, IXRT, JXRT, NSOIL, AGGFACTRT, lid, dnid
+        real, intent(in), dimension(IXRT,JXRT) :: swhr
+        real, intent(in), dimension(IXRT,JXRT,9) :: dist
+        real, intent(in), dimension(IXRT,JXRT,NSOIL) :: smcrt, smcmaxrt
+        real, dimension(IX,JX) :: swhlsm
+        real, dimension(IX,JX,NSOIL) :: SH2OX
+        real, dimension(IXRT,JXRT) :: INFXSWGT
+        real, dimension(IXRT,JXRT,NSOIL) :: SH2OWGT
+        integer, intent(out) :: firstbad, nnegsmc, nnegwgt
+        integer, parameter :: NSOIL_MAXAGG = 32
+        integer :: i, j, krt, ixxrt, jyyrt, AGGFACYRT, AGGFACXRT, mybad
+        real :: SFCHEADAGGRT, LSMVOL
+        real :: SH2OAGGRT(NSOIL_MAXAGG)
+
+        firstbad = huge(0)
+        nnegsmc = 0
+        nnegwgt = 0
+        !$acc parallel loop gang vector collapse(2) default(present) async(1) &
+        !$acc   private(krt, ixxrt, jyyrt, AGGFACYRT, AGGFACXRT, mybad, SFCHEADAGGRT, LSMVOL, SH2OAGGRT) &
+        !$acc   reduction(+:nnegsmc) reduction(+:nnegwgt) reduction(min:firstbad)
+        do J=1,JX
+            do I=1,IX
+
+                mybad = huge(0)
+                SFCHEADAGGRT = 0.
+!DJG Subgrid weighting edit...
+                LSMVOL=0.
+                !$acc loop seq
+                do KRT=1,NSOIL
+                    SH2OAGGRT(KRT) = 0.
+                end do
+
+                !$acc loop seq
+                do AGGFACYRT=AGGFACTRT-1,0,-1
+                    !$acc loop seq
+                    do AGGFACXRT=AGGFACTRT-1,0,-1
+
+                        IXXRT=I*AGGFACTRT-AGGFACXRT
+                        JYYRT=J*AGGFACTRT-AGGFACYRT
+                        if(lid.ge.0) IXXRT=IXXRT+1
+                        if(dnid.ge.0) JYYRT=JYYRT+1
+
+!State Variables
+                        SFCHEADAGGRT = SFCHEADAGGRT &
+                            + swhr(IXXRT,JYYRT)
+!DJG Subgrid weighting edit...
+                        LSMVOL = LSMVOL &
+                            + swhr(IXXRT,JYYRT) &
+                            * dist(IXXRT,JYYRT,9)
+
+                        !$acc loop seq
+                        do KRT=1,NSOIL
+                            SH2OAGGRT(KRT) = SH2OAGGRT(KRT) &
+                                + smcrt(IXXRT,JYYRT,KRT)
+                        end do
+
+                    end do
+                end do
+
+                swhlsm(I,J) = SFCHEADAGGRT &
+                    / (AGGFACTRT**2)
+
+                !$acc loop seq
+                do KRT=1,NSOIL
+                    SH2OX(I,J,KRT) = SH2OAGGRT(KRT) &
+                        / (AGGFACTRT**2)
+                end do
+
+!DJG Calculate subgrid weighting array...
+
+                !$acc loop seq
+                do AGGFACYRT=AGGFACTRT-1,0,-1
+                    !$acc loop seq
+                    do AGGFACXRT=AGGFACTRT-1,0,-1
+                        IXXRT=I*AGGFACTRT-AGGFACXRT
+                        JYYRT=J*AGGFACTRT-AGGFACYRT
+                        if(lid.ge.0) IXXRT=IXXRT+1
+                        if(dnid.ge.0) JYYRT=JYYRT+1
+                        if (LSMVOL.gt.0.) then
+                            INFXSWGT(IXXRT,JYYRT) &
+                                = swhr(IXXRT,JYYRT) &
+                                * dist(IXXRT,JYYRT,9) &
+                                / LSMVOL
+                        else
+                            INFXSWGT(IXXRT,JYYRT) &
+                                = 1./FLOAT(AGGFACTRT**2)
+                        end if
+
+                        !$acc loop seq
+                        do KRT=1,NSOIL
+
+!!!yw added for debug (prints counted, reported on the host)
+                            if(smcrt(IXXRT,JYYRT,KRT) .lt. 0) then
+                                nnegsmc = nnegsmc + 1
+                            endif
+                            if(SH2OWGT(IXXRT,JYYRT,KRT) .lt. 0) then
+                                nnegwgt = nnegwgt + 1
+                            endif
+
+                            IF ( (smcrt(IXXRT,JYYRT,KRT) - &
+                                smcmaxrt(IXXRT,JYYRT,KRT)) .GT. 0.000001 ) THEN
+                                if (mybad .eq. huge(0)) mybad = ((J-1)*IX + (I-1))*4 + 1
+                            END IF
+                            IF(SH2OX(I,J,KRT).LT.0.) THEN
+                                if (mybad .eq. huge(0)) mybad = ((J-1)*IX + (I-1))*4 + 2
+                            END IF
+
+                            IF ( SH2OX(I,J,KRT) .gt. 0 ) THEN
+                                SH2OWGT(IXXRT,JYYRT,KRT) &
+                                    = smcrt(IXXRT,JYYRT,KRT) &
+                                    / SH2OX(I,J,KRT)
+                            ELSE
+                                SH2OWGT(IXXRT,JYYRT,KRT) = 0.0
+                            ENDIF
+!?yw
+                            SH2OWGT(IXXRT,JYYRT,KRT) = max(1.0E-05, SH2OWGT(IXXRT,JYYRT,KRT))
+                        end do
+
+                    end do
+                end do
+
+                firstbad = min(firstbad, mybad)
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine hyd_agg_k
+
+! c = a + b (LSM grid, 3-D)
+    subroutine hyd_add3_k(c, a, b, n1, n2, n3)
+        implicit none
+        integer, intent(in) :: n1, n2, n3
+        real, dimension(n1,n2,n3) :: c
+        real, intent(in), dimension(n1,n2,n3) :: a, b
+        integer :: i, j, k
+        !$acc parallel loop gang vector collapse(3) default(present) async(1)
+        do k = 1, n3
+            do j = 1, n2
+                do i = 1, n1
+                    c(i,j,k) = a(i,j,k) + b(i,j,k)
+                end do
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine hyd_add3_k
+
+! a = v (2-D)
+    subroutine hyd_drv_set2_k(a, n1, n2, v)
+        implicit none
+        integer, intent(in) :: n1, n2
+        real, dimension(n1,n2) :: a
+        real, intent(in) :: v
+        integer :: i, j
+        !$acc parallel loop gang vector collapse(2) default(present) async(1)
+        do j = 1, n2
+            do i = 1, n1
+                a(i,j) = v
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine hyd_drv_set2_k
+
+! b = a (2-D)
+    subroutine hyd_drv_copy2_k(a, b, n1, n2)
+        implicit none
+        integer, intent(in) :: n1, n2
+        real, intent(in), dimension(n1,n2) :: a
+        real, dimension(n1,n2) :: b
+        integer :: i, j
+        !$acc parallel loop gang vector collapse(2) default(present) async(1)
+        do j = 1, n2
+            do i = 1, n1
+                b(i,j) = a(i,j)
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine hyd_drv_copy2_k
+
+! QSTRMVOLRT_TS = surface_water_to_channel ; QSTRMVOLRT_ACC = QSTRMVOLRT_ACC + QSTRMVOLRT_TS ;
+! LAKE_INFLORT_TS = surface_water_to_lake - LAKE_INFLORT_DUM
+    subroutine hyd_drv_ts_k(swc, swl, dum, qts, qacc, lts, n1, n2)
+        implicit none
+        integer, intent(in) :: n1, n2
+        real, intent(in), dimension(n1,n2) :: swc, swl, dum
+        real, dimension(n1,n2) :: qts, qacc, lts
+        integer :: i, j
+        !$acc parallel loop gang vector collapse(2) default(present) async(1)
+        do j = 1, n2
+            do i = 1, n1
+                qts(i,j) = swc(i,j)
+                qacc(i,j) = qacc(i,j) + qts(i,j)
+                lts(i,j) = swl(i,j)-dum(i,j)
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine hyd_drv_ts_k
+
+! RunOffDisag on the device (one thread per coarse cell, fine cells in the original order)
+    subroutine RunOffDisag_dev(runoff1x_in, runoff1x, area_lsm,cellArea, infxswgt, AGGFACTRT, ix,jx, ixrt, jxrt)
+        implicit none
+        integer, intent(in) :: ix, jx, ixrt, jxrt, AGGFACTRT
+        real, intent(in), dimension(ix,jx) :: runoff1x_in, area_lsm
+        real, intent(in), dimension(ixrt,jxrt) :: cellArea, infxswgt
+        real, dimension(ixrt,jxrt) :: runoff1x
+        integer :: i,j,AGGFACYRT, AGGFACXRT, IXXRT, JYYRT, lid, dnid
+        lid = left_id
+        dnid = down_id
+        !$acc parallel loop gang vector collapse(2) default(present) async(1) private(AGGFACYRT, AGGFACXRT, IXXRT, JYYRT)
+        do J=1,JX
+            do I=1,IX
+                !$acc loop seq
+                do AGGFACYRT=AGGFACTRT-1,0,-1
+                    !$acc loop seq
+                    do AGGFACXRT=AGGFACTRT-1,0,-1
+                        IXXRT=I*AGGFACTRT-AGGFACXRT
+                        JYYRT=J*AGGFACTRT-AGGFACYRT
+                        if(lid.ge.0) IXXRT=IXXRT+1
+                        if(dnid.ge.0) JYYRT=JYYRT+1
+!DJG Implement subgrid weighting routine...
+                        if( (runoff1x_in(i,j) .lt. 0) .or. (runoff1x_in(i,j) .gt. 1000) ) then
+                            runoff1x(IXXRT,JYYRT) = 0
+                        else
+                            runoff1x(IXXRT,JYYRT)=runoff1x_in(i,j)*area_lsm(I,J)     &
+                                *INFXSWGT(IXXRT,JYYRT)/cellArea(IXXRT,JYYRT)
+                        endif
+                    enddo
+                enddo
+            enddo
+        enddo
+        !$acc wait(1)
+    end subroutine RunOffDisag_dev
+
+! RunoffAggregate on the device (one thread per coarse cell, sum in the original order)
+    subroutine RunoffAggregate_dev(runoff_in, runoff_out, aggfactrt, ix, jx, ixrt, jxrt)
+        implicit none
+        integer, intent(in) :: aggfactrt, ix, jx, ixrt, jxrt
+        real, intent(in), dimension(ixrt,jxrt) :: runoff_in
+        real, dimension(ix,jx) :: runoff_out
+        integer :: i, j, aggfacyrt, aggfacxrt, ixxrt, jyyrt, lid, dnid
+        real :: runoffagg
+        lid = left_id
+        dnid = down_id
+        !$acc parallel loop gang vector collapse(2) default(present) async(1) &
+        !$acc   private(aggfacyrt, aggfacxrt, ixxrt, jyyrt, runoffagg)
+        do j=1,jx
+            do i=1,ix
+                runoffagg = 0.
+                !$acc loop seq
+                do aggfacyrt=aggfactrt-1,0,-1
+                    !$acc loop seq
+                    do aggfacxrt=aggfactrt-1,0,-1
+                        ixxrt = i * aggfactrt - aggfacxrt
+                        jyyrt = j * aggfactrt - aggfacyrt
+                        if(lid.ge.0) ixxrt = ixxrt+1
+                        if(dnid.ge.0) jyyrt = jyyrt+1
+                        runoffagg = runoffagg + runoff_in(ixxrt,jyyrt)
+                    end do
+                end do
+                runoff_out(i,j) = runoffagg / (aggfactrt**2)
+            end do
+        end do
+        !$acc wait(1)
+    end subroutine RunoffAggregate_dev
+#endif
+
     subroutine HYDRO_ini(ntime, did,ix0,jx0, vegtyp,soltyp)
         implicit none
         integer ntime, did
@@ -1629,7 +2045,171 @@ contains
             if(allocated(rt_domain(did)%accBucket))       rt_domain(did)%accBucket    = zeroDbl
         end if
 
+! H8INIT (phase 49): LAST statement of init: device-resident per-step arrays (no host access follows in init).
+        call hyd_ini_resident(did)
+
     end subroutine HYDRO_ini
+
+! H8INIT (phase 49): lsm_input per-cell HYDRO.TBL lookup on the device. Statement-preserving copy of the host loop;
+! the 100-element tables (host locals / RT_DOMAIN fixed-size component) are copied in, everything else is managed.
+! Soil type / vegetation indices must be in range (as on the host: out-of-range = undefined behaviour there too).
+    subroutine hyd_ini_lsm_k(ix, jx, soltyp, vegtyp, xdum1, maxsmc, refsmc, wltsmc, ovrough, lksat, &
+                             smcmax1, smcref1, smcwlt1, ovr2d)
+        implicit none
+        integer, intent(in) :: ix, jx
+        integer, intent(in) :: soltyp(ix,jx), vegtyp(ix,jx)
+        real, intent(in) :: xdum1(100), maxsmc(100), refsmc(100), wltsmc(100), ovrough(50)
+        real :: lksat(ix,jx), smcmax1(ix,jx), smcref1(ix,jx), smcwlt1(ix,jx), ovr2d(ix,jx)
+        integer :: i, j
+!$acc parallel loop gang vector collapse(2) default(present) copyin(xdum1,maxsmc,refsmc,wltsmc,ovrough)
+        do j = 1, jx
+            do i = 1, ix
+                lksat(i,j) = xdum1(soltyp(i,j) )
+                smcmax1(i,j) = MAXSMC(soltyp(I,J))
+                smcref1(i,j) = refsmc(soltyp(I,J))
+                smcwlt1(i,j) = wltsmc(soltyp(I,J))
+                smcmax1(i,j) = min(smcmax1(i,j), 1.0)
+                smcref1(i,j) = max(min(smcref1(i,j), smcmax1(i,j) - 0.01), 0.0)
+                smcwlt1(i,j) = max(min(smcwlt1(i,j), smcref1(i,j) - 0.01), 0.0)
+                IF(vegtyp(i,j) > 0 ) THEN   ! created 2d ov_rough
+                    ovr2d(i,j) = ovrough(vegtyp(I,J))
+                endif
+            end do
+        end do
+    end subroutine hyd_ini_lsm_k
+
+! H8INIT (phase 49): device residency of the arrays the ported per-step kernels use. Called as the LAST statement of
+! HYDRO_ini (after the t=0 output and the restart read, the last host readers of these arrays). Each array is read once by a
+! device kernel (sum reduction into a module variable, so it cannot be dropped); under -gpu=mem:managed the first device
+! access migrates the pages to the GPU, so the first model step does not. The arrays are not modified. No host access to
+! these arrays follows in the init path (hyd_cpl_in_k / HYDRO_exe use them on the device).
+    subroutine hyd_ini_resident(did)
+        implicit none
+        integer, intent(in) :: did
+        logical :: on
+        double precision :: s
+        on = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        on = hydro_gpu_enabled()
+#endif
+        if (.not. on) return
+        if (nlst(did)%rtFlag .eq. 0) return
+        s = 0.d0
+        if (allocated(RT_DOMAIN(did)%STC)) call hyd_touch_r4(RT_DOMAIN(did)%STC, size(RT_DOMAIN(did)%STC), s)
+        if (allocated(RT_DOMAIN(did)%SMC)) call hyd_touch_r4(RT_DOMAIN(did)%SMC, size(RT_DOMAIN(did)%SMC), s)
+        if (allocated(RT_DOMAIN(did)%SICE)) call hyd_touch_r4(RT_DOMAIN(did)%SICE, size(RT_DOMAIN(did)%SICE), s)
+        if (allocated(RT_DOMAIN(did)%SH2OX)) call hyd_touch_r4(RT_DOMAIN(did)%SH2OX, size(RT_DOMAIN(did)%SH2OX), s)
+        if (allocated(RT_DOMAIN(did)%SH2OWGT)) call hyd_touch_r4(RT_DOMAIN(did)%SH2OWGT, size(RT_DOMAIN(did)%SH2OWGT), s)
+        if (allocated(RT_DOMAIN(did)%SMCMAX1)) call hyd_touch_r4(RT_DOMAIN(did)%SMCMAX1, size(RT_DOMAIN(did)%SMCMAX1), s)
+        if (allocated(RT_DOMAIN(did)%SMCREF1)) call hyd_touch_r4(RT_DOMAIN(did)%SMCREF1, size(RT_DOMAIN(did)%SMCREF1), s)
+        if (allocated(RT_DOMAIN(did)%SMCWLT1)) call hyd_touch_r4(RT_DOMAIN(did)%SMCWLT1, size(RT_DOMAIN(did)%SMCWLT1), s)
+        if (allocated(RT_DOMAIN(did)%NEXP)) call hyd_touch_r4(RT_DOMAIN(did)%NEXP, size(RT_DOMAIN(did)%NEXP), s)
+        if (allocated(RT_DOMAIN(did)%LKSAT)) call hyd_touch_r4(RT_DOMAIN(did)%LKSAT, size(RT_DOMAIN(did)%LKSAT), s)
+        if (allocated(RT_DOMAIN(did)%LKSATFAC)) call hyd_touch_r4(RT_DOMAIN(did)%LKSATFAC, size(RT_DOMAIN(did)%LKSATFAC), s)
+        if (allocated(RT_DOMAIN(did)%IMPERVFRAC)) call hyd_touch_r4(RT_DOMAIN(did)%IMPERVFRAC, size(RT_DOMAIN(did)%IMPERVFRAC), s)
+        if (allocated(RT_DOMAIN(did)%INFXSRT)) call hyd_touch_r4(RT_DOMAIN(did)%INFXSRT, size(RT_DOMAIN(did)%INFXSRT), s)
+        if (allocated(RT_DOMAIN(did)%SOLDRAIN)) call hyd_touch_r4(RT_DOMAIN(did)%SOLDRAIN, size(RT_DOMAIN(did)%SOLDRAIN), s)
+        if (allocated(RT_DOMAIN(did)%INFXSWGT)) call hyd_touch_r4(RT_DOMAIN(did)%INFXSWGT, size(RT_DOMAIN(did)%INFXSWGT), s)
+        if (allocated(RT_DOMAIN(did)%q_sfcflx_x)) call hyd_touch_r4(RT_DOMAIN(did)%q_sfcflx_x, size(RT_DOMAIN(did)%q_sfcflx_x), s)
+        if (allocated(RT_DOMAIN(did)%q_sfcflx_y)) call hyd_touch_r4(RT_DOMAIN(did)%q_sfcflx_y, size(RT_DOMAIN(did)%q_sfcflx_y), s)
+        if (allocated(RT_DOMAIN(did)%QSTRMVOLRT_TS)) call hyd_touch_r4(RT_DOMAIN(did)%QSTRMVOLRT_TS, size(RT_DOMAIN(did)%QSTRMVOLRT_TS), s)
+        if (allocated(RT_DOMAIN(did)%QSTRMVOLRT_ACC)) call hyd_touch_r4(RT_DOMAIN(did)%QSTRMVOLRT_ACC, size(RT_DOMAIN(did)%QSTRMVOLRT_ACC), s)
+        if (allocated(RT_DOMAIN(did)%LAKE_INFLORT_TS)) call hyd_touch_r4(RT_DOMAIN(did)%LAKE_INFLORT_TS, size(RT_DOMAIN(did)%LAKE_INFLORT_TS), s)
+        if (allocated(RT_DOMAIN(did)%LAKE_INFLORT_DUM)) call hyd_touch_r4(RT_DOMAIN(did)%LAKE_INFLORT_DUM, size(RT_DOMAIN(did)%LAKE_INFLORT_DUM), s)
+        if (allocated(RT_DOMAIN(did)%ELRT)) call hyd_touch_r4(RT_DOMAIN(did)%ELRT, size(RT_DOMAIN(did)%ELRT), s)
+        if (allocated(RT_DOMAIN(did)%dist_lsm)) call hyd_touch_r4(RT_DOMAIN(did)%dist_lsm, size(RT_DOMAIN(did)%dist_lsm), s)
+        if (allocated(RT_DOMAIN(did)%landRunOff)) call hyd_touch_r4(RT_DOMAIN(did)%landRunOff, size(RT_DOMAIN(did)%landRunOff), s)
+        if (allocated(RT_DOMAIN(did)%VEGTYP)) call hyd_touch_i4(RT_DOMAIN(did)%VEGTYP, size(RT_DOMAIN(did)%VEGTYP), s)
+        if (allocated(RT_DOMAIN(did)%soiltyp)) call hyd_touch_i4(RT_DOMAIN(did)%soiltyp, size(RT_DOMAIN(did)%soiltyp), s)
+        if (allocated(RT_DOMAIN(did)%soiltypRT)) call hyd_touch_i4(RT_DOMAIN(did)%soiltypRT, size(RT_DOMAIN(did)%soiltypRT), s)
+        ! overland
+        if (allocated(RT_DOMAIN(did)%overland%control%surface_water_head_lsm)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%control%surface_water_head_lsm, size(RT_DOMAIN(did)%overland%control%surface_water_head_lsm), s)
+        if (allocated(RT_DOMAIN(did)%overland%control%surface_water_head_routing)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%control%surface_water_head_routing, size(RT_DOMAIN(did)%overland%control%surface_water_head_routing), s)
+        if (associated(RT_DOMAIN(did)%overland%control%infiltration_excess)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%control%infiltration_excess, size(RT_DOMAIN(did)%overland%control%infiltration_excess), s)
+        if (allocated(RT_DOMAIN(did)%overland%control%dhrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%control%dhrt, size(RT_DOMAIN(did)%overland%control%dhrt), s)
+        if (allocated(RT_DOMAIN(did)%overland%control%boundary_flux)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%control%boundary_flux, size(RT_DOMAIN(did)%overland%control%boundary_flux), s)
+        if (associated(RT_DOMAIN(did)%overland%properties%surface_slope_x)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%surface_slope_x, size(RT_DOMAIN(did)%overland%properties%surface_slope_x), s)
+        if (associated(RT_DOMAIN(did)%overland%properties%surface_slope_y)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%surface_slope_y, size(RT_DOMAIN(did)%overland%properties%surface_slope_y), s)
+        if (associated(RT_DOMAIN(did)%overland%properties%surface_slope)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%surface_slope, size(RT_DOMAIN(did)%overland%properties%surface_slope), s)
+        if (allocated(RT_DOMAIN(did)%overland%properties%roughness)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%roughness, size(RT_DOMAIN(did)%overland%properties%roughness), s)
+        if (allocated(RT_DOMAIN(did)%overland%properties%retention_depth)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%retention_depth, size(RT_DOMAIN(did)%overland%properties%retention_depth), s)
+        if (associated(RT_DOMAIN(did)%overland%properties%distance_to_neighbor)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%properties%distance_to_neighbor, size(RT_DOMAIN(did)%overland%properties%distance_to_neighbor), s)
+        if (associated(RT_DOMAIN(did)%overland%properties%max_surface_slope_index)) call hyd_touch_i4( &
+            RT_DOMAIN(did)%overland%properties%max_surface_slope_index, size(RT_DOMAIN(did)%overland%properties%max_surface_slope_index), s)
+        if (allocated(RT_DOMAIN(did)%overland%streams_and_lakes%ch_netrt)) call hyd_touch_i4( &
+            RT_DOMAIN(did)%overland%streams_and_lakes%ch_netrt, size(RT_DOMAIN(did)%overland%streams_and_lakes%ch_netrt), s)
+        if (allocated(RT_DOMAIN(did)%overland%streams_and_lakes%lake_mask)) call hyd_touch_i4( &
+            RT_DOMAIN(did)%overland%streams_and_lakes%lake_mask, size(RT_DOMAIN(did)%overland%streams_and_lakes%lake_mask), s)
+        if (allocated(RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_channel)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_channel, &
+            size(RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_channel), s)
+        if (allocated(RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_lake)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_lake, &
+            size(RT_DOMAIN(did)%overland%streams_and_lakes%surface_water_to_lake), s)
+        ! subsurface
+        if (allocated(RT_DOMAIN(did)%subsurface%grid_transform%smcrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%grid_transform%smcrt, size(RT_DOMAIN(did)%subsurface%grid_transform%smcrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%grid_transform%smcmaxrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%grid_transform%smcmaxrt, size(RT_DOMAIN(did)%subsurface%grid_transform%smcmaxrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%grid_transform%smcwltrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%grid_transform%smcwltrt, size(RT_DOMAIN(did)%subsurface%grid_transform%smcwltrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%grid_transform%smcrefrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%grid_transform%smcrefrt, size(RT_DOMAIN(did)%subsurface%grid_transform%smcrefrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%properties%lksatrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%properties%lksatrt, size(RT_DOMAIN(did)%subsurface%properties%lksatrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%properties%zwattablrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%properties%zwattablrt, size(RT_DOMAIN(did)%subsurface%properties%zwattablrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%properties%soldeprt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%properties%soldeprt, size(RT_DOMAIN(did)%subsurface%properties%soldeprt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%properties%nexprt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%properties%nexprt, size(RT_DOMAIN(did)%subsurface%properties%nexprt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%state%qsubrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%state%qsubrt, size(RT_DOMAIN(did)%subsurface%state%qsubrt), s)
+        if (allocated(RT_DOMAIN(did)%subsurface%state%qsubbdryrt)) call hyd_touch_r4( &
+            RT_DOMAIN(did)%subsurface%state%qsubbdryrt, size(RT_DOMAIN(did)%subsurface%state%qsubbdryrt), s)
+        hyd_touch_sink = s
+    end subroutine hyd_ini_resident
+
+    subroutine hyd_touch_r4(a, n, s)
+        implicit none
+        integer, intent(in) :: n
+        real, intent(in) :: a(n)
+        double precision, intent(inout) :: s
+        double precision :: t
+        integer :: i
+        t = 0.d0
+!$acc parallel loop gang vector default(present) reduction(+:t)
+        do i = 1, n
+            t = t + a(i)
+        end do
+        s = s + t
+    end subroutine hyd_touch_r4
+
+    subroutine hyd_touch_i4(a, n, s)
+        implicit none
+        integer, intent(in) :: n
+        integer, intent(in) :: a(n)
+        double precision, intent(inout) :: s
+        double precision :: t
+        integer :: i
+        t = 0.d0
+!$acc parallel loop gang vector default(present) reduction(+:t)
+        do i = 1, n
+            t = t + a(i)
+        end do
+        s = s + t
+    end subroutine hyd_touch_i4
 
     subroutine lsm_input(did,ix0,jx0,vegtyp0,soltyp0)
         implicit none
@@ -1642,6 +2222,8 @@ contains
         integer :: ix0,jx0
         integer, dimension(ix0,jx0),OPTIONAL :: vegtyp0, soltyp0
         integer :: iret, istmp
+        logical :: hyd_ini_gpu   ! H8INIT (phase 49)
+        real :: soldep_v
 
 #ifdef HYDRO_D
 #ifndef NCEP_WCOSS
@@ -1691,7 +2273,18 @@ contains
         do i = 2, nlst(did)%nsoil
             rt_domain(did)%subsurface%properties%sldpth(i) = RT_DOMAIN(did)%subsurface%properties%zsoil(i-1)-RT_DOMAIN(did)%subsurface%properties%zsoil(i)
         enddo
+! H8INIT (phase 49): routing-grid fill on the device (same value: scalar -1.0*zsoil(nsoil)).
+        hyd_ini_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+        hyd_ini_gpu = hydro_gpu_enabled()
+#endif
+        if (hyd_ini_gpu) then
+            soldep_v = -1.0*RT_DOMAIN(did)%subsurface%properties%zsoil(nlst(did)%NSOIL)
+            call hyd_drv_set2_k(rt_domain(did)%subsurface%properties%soldeprt, &
+                size(rt_domain(did)%subsurface%properties%soldeprt,1), size(rt_domain(did)%subsurface%properties%soldeprt,2), soldep_v)
+        else
         rt_domain(did)%subsurface%properties%soldeprt = -1.0*RT_DOMAIN(did)%subsurface%properties%zsoil(nlst(did)%NSOIL)
+        endif
 
         ierr_flg = 99
         if(trim(nlst(did)%hydrotbl_f) == "") then
@@ -1755,6 +2348,16 @@ contains
 #endif
 
             rt_domain(did)%lksat = 0.0
+! H8INIT (phase 49): per-cell table lookup on the device (HYDRO_GPU_FORCE_HOST=1 / no OpenACC / HYDRO_D: host loop below).
+            hyd_ini_gpu = .false.
+#if defined(MPP_LAND) && !defined(HYDRO_D)
+            hyd_ini_gpu = hydro_gpu_enabled()
+#endif
+            if (hyd_ini_gpu) then
+                call hyd_ini_lsm_k(RT_DOMAIN(did)%ix, RT_DOMAIN(did)%jx, soltyp, RT_DOMAIN(did)%VEGTYP, &
+                    xdum1, MAXSMC, refsmc, wltsmc, RT_DOMAIN(did)%OV_ROUGH, rt_domain(did)%lksat, &
+                    rt_domain(did)%SMCMAX1, rt_domain(did)%SMCREF1, rt_domain(did)%SMCWLT1, rt_domain(did)%OV_ROUGH2d)
+            else
             do j = 1, RT_DOMAIN(did)%jx
                 do i = 1, RT_DOMAIN(did)%ix
 !yw rt_domain(did)%lksat(i,j) = xdum1(soltyp(i,j) ) * 1000.0
@@ -1773,6 +2376,8 @@ contains
                     endif
                 end do
             end do
+
+            endif ! H8INIT
 
             call hdtbl_out(did)
         else

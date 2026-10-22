@@ -311,6 +311,53 @@ MODULE MODULE_mpp_ReachLS
      end do
   end subroutine gbcastReal2
 
+  ! phase 49 (H5CHAN): gbcastReal2 for two link arrays at once (QLINK(:,2) and QLINK(:,1) of a reach
+  ! routing sub-step): one gather to IO_id (one message per rank, inV1 then inV2) and one MPI_Bcast of
+  ! both global arrays instead of two ReachLS_write_io + two MPI_Bcast. Pure data movement: outV1/outV2
+  ! hold exactly the values of gbcastReal2(index,size1,inV1,insize,outV1) and (..,inV2,..,outV2).
+  subroutine gbcastReal2_2col(index,size1,inV1,inV2,insize,outV1,outV2)
+     implicit none
+     integer :: size1, insize
+     integer,dimension(:) :: index
+     real, dimension(:) :: outV1, outV2
+     real, dimension(:) :: inV1, inV2
+     real, dimension(2*gnlinksl) :: gbuf
+     real, dimension(2*max(1,max_nlinksl)) :: tbuf
+     integer :: ierr, i, j, n, tag
+     outV1 = 0
+     outV2 = 0
+     gbuf = 0
+     tag = 14
+     if(my_id .eq. io_id) then
+        do i = 1, numprocs
+           n = aLinksl(i)
+           if(n .gt. 0) then
+              if(i-1 .eq. io_id) then
+                 gbuf(linkls_s(i):linkls_e(i)) = inV1(1:linkls_e(i)-linkls_s(i)+1)
+                 gbuf(gnlinksl+linkls_s(i):gnlinksl+linkls_e(i)) = inV2(1:linkls_e(i)-linkls_s(i)+1)
+              else
+                 call MPI_Recv(tbuf, 2*n, MPI_REAL, i-1, tag, HYDRO_COMM_WORLD, mpp_status, ierr)
+                 gbuf(linkls_s(i):linkls_e(i)) = tbuf(1:n)
+                 gbuf(gnlinksl+linkls_s(i):gnlinksl+linkls_e(i)) = tbuf(n+1:2*n)
+              endif
+           endif
+        end do
+     else
+        n = aLinksl(my_id+1)
+        if(n .gt. 0) then
+           tbuf(1:n) = inV1(1:n)
+           tbuf(n+1:2*n) = inV2(1:n)
+           call MPI_Send(tbuf, 2*n, MPI_REAL, io_id, tag, HYDRO_COMM_WORLD, ierr)
+        endif
+     endif
+     call MPI_Bcast(gbuf,2*gnlinksl,MPI_REAL,   &
+            IO_id,HYDRO_COMM_WORLD,ierr)
+     do j = 1, size1
+        outV1(j) = gbuf(index(j))
+        outV2(j) = gbuf(gnlinksl+index(j))
+     end do
+  end subroutine gbcastReal2_2col
+
 
 
 

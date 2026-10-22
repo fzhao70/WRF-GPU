@@ -1,0 +1,49 @@
+#!/bin/bash
+#PBS -N p41_les_N
+#PBS -A WYOM0247
+#PBS -q main
+#PBS -l job_priority=premium
+#PBS -l select=1:ncpus=64:mpiprocs=4:ngpus=4:mem=480GB
+#PBS -l walltime=02:00:00
+#PBS -j oe
+# Phase 41 install: copy of infra/run_ab.pbs; arms N (installed production, real_case_multires_derecho_build/bin) and P1 (tested track 6504eaab), order N P1 P1 N, outputs in install/runs/<jobid>. Original: Phase 41: em_les periodic_x/periodic_y on one A100 node; arms B (production c42f4a4e) and P1 (B + 4 acc directives in
+# compute_diff_metrics periodic_y edge rows). Decompositions 1 GPU (1x1) and 4 GPUs (2x2), order B P1 P1 B each,
+# unquilted (nio_tasks_per_group=0). All wrfouts kept.  qsub infra/run_ab.pbs
+set -uo pipefail
+ROOT=/glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0
+W=$ROOT/diagnostics/phase41_periodic_diffmetrics_20261014
+PB=$ROOT/real_case_multires_derecho_build
+[[ -n ${PBS_JOBID:-} ]] || { echo 'submit with qsub' >&2; exit 1; }
+J=${PBS_JOBID%%.*}; R=$W/install/runs/$J; mkdir -p "$R"
+exec > >(tee "$R/job.log") 2>&1
+echo "node: $(sort -u "$PBS_NODEFILE" | tr '\n' ' ')  $(date)"
+declare -A BIN=( [N]=$PB/bin/wrf.exe [P1]=$W/tracks/P1/bin/wrf.exe )
+[[ $(sha256sum "${BIN[P1]}" | cut -c1-8) == 6504eaab ]] || { echo "P1 is not 6504eaab" >&2; exit 1; }
+for l in N P1; do echo "BIN $l $(sha256sum "${BIN[$l]}" | cut -c1-16)"; done
+declare -A NREP
+pass () {   # NGPU NX NY LABEL
+  local ng=$1 nx=$2 ny=$3 lab=$4 d rep
+  NREP[$ng$lab]=$(( ${NREP[$ng$lab]:-0} + 1 )); rep=${NREP[$ng$lab]}
+  d=$R/g${ng}_${lab}_r$rep; mkdir -p "$d"; cd "$d" || return 1
+  ln -sfn "$W/case/wrfinput_d01" wrfinput_d01
+  sed -e "s/^ nproc_x .*/ nproc_x = $nx,/" -e "s/^ nproc_y .*/ nproc_y = $ny,/" "$W/case/namelist.input" > namelist.input
+  cp "${BIN[$lab]}" wrf.exe
+  (
+    source "$PB/environment.sh" >/dev/null 2>&1
+    export ACC_DEVICE_TYPE=nvidia NVCOMPILER_ACC_DEVICE_TYPE=NVIDIA WRF_NGPU=$ng NVCOMPILER_ACC_CUDA_HEAPSIZE=1073741824
+    export TMPDIR="$d/tmp"; mkdir -p "$TMPDIR"; export TMP="$TMPDIR" TEMP="$TMPDIR" CUDA_CACHE_PATH="$TMPDIR/cuda_cache"
+    export WRF_NRANKS=$ng WRF_RANKS_PER_NODE=$ng   # unquilted (stock nio_tasks_per_group = 0)
+    t0=$(date +%s.%N)
+    wrf_mpiexec "$WRF_NRANKS" "$WRF_RANKS_PER_NODE" "$PB/gpu_bind_pbs.sh" ./wrf.exe > wrf.log 2>&1
+    echo "rc=$? wall=$(echo "$(date +%s.%N) - $t0" | bc)" > rc.txt
+  )
+  rm -rf tmp
+  grep -q 'SUCCESS COMPLETE' rsl.error.0000 && st=OK || { st=FAIL; tail -20 rsl.error.0000; }
+  md5sum wrfout_d01_* > wrfout.md5 2>/dev/null
+  echo "RESULT g$ng $lab r$rep $st $(cat rc.txt) frames=$(ls wrfout_d01_* 2>/dev/null | wc -l) md5set=$(md5sum < wrfout.md5 | cut -c1-12)"
+}
+for spec in "1 1 1" "4 2 2"; do
+  read -r ng nx ny <<< "$spec"
+  for lab in N P1 P1 N; do pass $ng $nx $ny $lab; done
+done
+echo "done $(date)"

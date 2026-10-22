@@ -1,0 +1,18 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) ncarenv/25.10
+NODE deg0063 Fri Oct 16 01:08:28 AM MDT 2026 WRF_MPI=cray-mpich PNETCDF_QUILT=1
+BIN old 08fc4a2a1bc68d1e
+BIN new 53327d2530352a46
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 1,; nproc_y = 2,; nio_tasks_per_group = 2,; nio_groups = 1,;
+ARM new_q2srvy bin=53327d2530352a46 mode=q2srvy rc=255 wall=9 success=0 steps=0 files=
+-------------- FATAL CALLED ---------------
+FATAL CALLED FROM FILE:  <stdin>  LINE:    1912
+ quilt_pnc: wrfout_d01_2020-07-15_00_00_00: io_form             2  needs nio_tasks_per_group = 1 (or io_form 11)
+ run_seconds = 120,; history_interval_s = 40,; io_form_history = 2; time_step = 40,; nproc_x = 1,; nproc_y = 2,; nio_tasks_per_group = 2,; nio_groups = 1,;
+ARM old_q2srvy bin=08fc4a2a1bc68d1e mode=q2srvy rc=255 wall=9 success=0 steps=0 files=wrfout_d01_2020-07-15_00_00_00 
+-------------- FATAL CALLED ---------------
+FATAL CALLED FROM FILE:  <stdin>  LINE:    2053
+  wrfout_d01_2020-07-15_00_00_00 bytes=73728 Time=Time = UNLIMITED ; // (0 currently) md5=2440f949ca2f
+END Fri Oct 16 01:08:52 AM MDT 2026 outputs: /glade/derecho/scratch/fzhao/WRF-GPU/WRFV4.8.0/diagnostics/phase42_quilt_ioform2_20261015/install/ioform2/7836887

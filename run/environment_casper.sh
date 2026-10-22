@@ -24,12 +24,12 @@ export PNETCDF_QUILT=1
 export NETCDF_classic=1
 export WRFIO_NCD_LARGE_FILE_SUPPORT=1
 # $NETCDF/lib64 and $PNETCDF/lib must be on LD_LIBRARY_PATH or wrf.exe exits 127 at load with no rsl text
-# (README_Build_Run.md 4a).
+# (README_Build_Run_Full.md 4a).
 export LD_LIBRARY_PATH="$NETCDF/lib64:$NETCDF/lib:$PNETCDF/lib:${LD_LIBRARY_PATH:-}"
 export WRF_EM_CORE=1 WRF_NMM_CORE=0 WRF_DA_CORE=0 WRF_CHEM=0
 export WRF_HYDRO=0 WRF_KPP=0 WRF_PLUS_CORE=0
 export OMP_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_MAX_ACTIVE_LEVELS=1
-# NVHPC OpenACC pool threshold (% of device memory).  Value measured on A100 40 GB (README_Build_Run.md 4e);
+# NVHPC OpenACC pool threshold (% of device memory).  Value measured on A100 40 GB (README_Build_Run_Full.md 4e);
 # it is a share of device memory, so re-measure on 32 GB V100 / 48 GB L40 / 80 GB A100 and H100.
 export NVCOMPILER_ACC_POOL_THRESHOLD=100
 export NOAHMP_PROFILE=0

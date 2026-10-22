@@ -641,10 +641,13 @@ CONTAINS
       CALL wrf_debug(100,'in PSU-DENG Shallow Cu CPS')
 
 
+     ! GPU port (phase 46): the TKE/KH/mixing-length copies run on the device (queue 1, like the
+     ! Deng kernels that read them); loop nest (j,k,i) for coalescing, element-wise copies.
      IF ( bl_pbl_physics == 2 ) THEN   ! MYJ
+         !$acc parallel loop gang vector collapse(3) default(present) async(1)
          DO j=jts,jte
-         DO i=its,ite
          DO k=kts,kte
+         DO i=its,ite
             shc_tke_scr(I,K,J) = tke_pbl(I,K,J)
             shc_kth_scr(I,K,J) = exch_h(I,K,J)
             shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
@@ -652,9 +655,10 @@ CONTAINS
          ENDDO
          ENDDO
       ELSE IF ( bl_pbl_physics == 5 ) THEN   ! MYNN
+         !$acc parallel loop gang vector collapse(3) default(present) async(1)
          DO j=jts,jte
-         DO i=its,ite
          DO k=kts,kte
+         DO i=its,ite
             shc_tke_scr(I,K,J) = 0.5 * qke(I,K,J)
             shc_kth_scr(I,K,J) = exch_h(I,K,J)
             shc_bbls_scr(I,K,J) = el_pbl(I,K,J)
@@ -668,11 +672,13 @@ CONTAINS
          STOP
       ENDIF
 
-      if (pert_deng .and. multi_perturb == 1) &
+      if (pert_deng .and. multi_perturb == 1) then
+          !$acc wait(1)
           call Add_multi_perturb_shcu_perturbations (perts_qvapor, perts_qcloud, &
           perts_th, perts_w, pert_deng_qv, pert_deng_qc, pert_deng_t, pert_deng_w, &
           th, qv_curr, qc_curr, w, its, ite, jts, jte, ims, ime, jms, jme, kms, kme, &
           kts, kte)
+      endif
 
       CALL deng_shcu_driver(                                             &
             IDS=ids,IDE=ide,JDS=jds,JDE=jde,KDS=kds,KDE=kde              &

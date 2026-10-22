@@ -47,7 +47,34 @@ MODULE module_sfs_nba
 
   REAL :: c1, c2, c3, ce, cb, cs ! global model parameters           
 
+! Persistent device scratch pool for the former automatic arrays of
+! calc_mii/m12/m13/m23 (they run one after another on queue 1, so one pool
+! serves all four).  Reallocated only when the tile or vertical bounds change.
+  REAL, ALLOCATABLE, SAVE, PRIVATE :: nba_pool(:,:,:,:)
+
 CONTAINS
+
+!=============================================================================
+
+SUBROUTINE nba_ensure_pool( its, ite, jts, jte, kms, kme )
+
+  IMPLICIT NONE
+
+  INTEGER, INTENT( IN ) :: its, ite, jts, jte, kms, kme
+
+  IF ( ALLOCATED( nba_pool ) ) THEN
+     IF ( ANY( LBOUND( nba_pool ) /= (/ its-1, kms, jts-1, 1 /) ) .OR. &
+          ANY( UBOUND( nba_pool ) /= (/ ite+1, kme, jte+1, 10 /) ) ) THEN
+        !$acc exit data delete(nba_pool)
+        DEALLOCATE( nba_pool )
+     END IF
+  END IF
+  IF ( .NOT. ALLOCATED( nba_pool ) ) THEN
+     ALLOCATE( nba_pool( its-1:ite+1, kms:kme, jts-1:jte+1, 10 ) )
+     !$acc enter data create(nba_pool)
+  END IF
+
+END SUBROUTINE nba_ensure_pool
 
 !=============================================================================
 
@@ -120,7 +147,7 @@ SUBROUTINE calc_smnsmn( smnsmn,                       &
 
 ! LOCAL VARIABLES ------------------------------------------------------------
              
-  REAL :: tmp
+  REAL :: tmp, sm
 
   INTEGER :: i, j, k, i_start, i_end, j_start, j_end, ktf
 
@@ -154,6 +181,12 @@ SUBROUTINE calc_smnsmn( smnsmn,                       &
 ! Below the 0.25 factor divides the incoming WRF deformations, 
 ! which are multiplied by a factor of 2, by 2
 
+! Two kernels (PORT had four): stage 1 stores 0.25*(s11^2+s22^2+s33^2) (so the compiler
+! contracts the later adds exactly as PORT: fma(2*tmp, tmp, smnsmn)), stage 2 adds the three
+! shear terms in the original order.  A single fused kernel contracted 0.25*X + 2*tmp*tmp as
+! fma(0.25, X, round(2*tmp*tmp)): NOT byte identical to PORT.
+
+!$acc parallel loop gang vector collapse(3) async(1)
   DO j=j_start,j_end
   DO k=kts,ktf
   DO i=i_start,i_end
@@ -166,44 +199,30 @@ SUBROUTINE calc_smnsmn( smnsmn,                       &
   END DO
   END DO
 
-! Below the 0.125 factor accounts for the four-point averaging (0.25)
-! and divides the incoming WRF deformation elements by 2 (0.5) 
-
+!$acc parallel loop gang vector collapse(3) private(tmp,sm) async(1)
   DO j=j_start,j_end
   DO k=kts,ktf
   DO i=i_start,i_end
+
+    sm = smnsmn(i,k,j)
 
     tmp = 0.125*( s12(i  ,k,j) + s12(i  ,k,j+1) + &
                   s12(i+1,k,j) + s12(i+1,k,j+1) )
-    smnsmn(i,k,j) = smnsmn(i,k,j) + 2.0*tmp*tmp
-
-  END DO
-  END DO
-  END DO
-
-  DO j=j_start,j_end
-  DO k=kts,ktf
-  DO i=i_start,i_end
+    sm = sm + 2.0*tmp*tmp
 
     tmp = 0.125*( s13(i  ,k+1,j) + s13(i  ,k,j) + &
                   s13(i+1,k+1,j) + s13(i+1,k,j) )
-    smnsmn(i,k,j) = smnsmn(i,k,j) + 2.0*tmp*tmp
-
-  END DO
-  END DO
-  END DO
-
-  DO j=j_start,j_end
-  DO k=kts,ktf
-  DO i=i_start,i_end
+    sm = sm + 2.0*tmp*tmp
 
     tmp = 0.125*( s23(i,k+1,j  ) + s23(i,k,j  ) + &
                   s23(i,k+1,j+1) + s23(i,k,j+1) )
-    smnsmn(i,k,j) = smnsmn(i,k,j) + 2.0*tmp*tmp
-  
+    smnsmn(i,k,j) = sm + 2.0*tmp*tmp
+
   END DO
   END DO
   END DO
+
+!$acc wait(1)
 
   RETURN
 
@@ -262,28 +281,84 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
      ips, ipe, jps, jpe, kps, kpe, &
      its, ite, jts, jte, kts, kte
 
+! persistent device scratch pool (replaces automatic arrays)
+  CALL nba_ensure_pool( its, ite, jts, jte, kms, kme )
+
+  CALL calc_mii_k( m11, m22, m33, s11, s22, s33, &
+       s12, s13, s23, r12, r13, r23, &
+       smnsmn, tke, rdzw, dx, dy, config_flags, &
+       ids, ide, jds, jde, kds, kde, &
+       ims, ime, jms, jme, kms, kme, &
+       ips, ipe, jps, jpe, kps, kpe, &
+       its, ite, jts, jte, kts, kte, &
+                nba_pool(:,:,:,1), nba_pool(:,:,:,2), nba_pool(:,:,:,3), nba_pool(:,:,:,4), nba_pool(:,:,:,5), nba_pool(:,:,:,6), nba_pool(:,:,:,7), nba_pool(:,:,:,8), nba_pool(:,:,:,9) )
+
+  RETURN
+
+
+END SUBROUTINE calc_mii
+
+!=============================================================================
+
+SUBROUTINE calc_mii_k( m11, m22, m33,                &
+                     s11, s22, s33,                &
+                     s12, s13, s23,                &
+                     r12, r13, r23, smnsmn,        &
+                     tke, rdzw, dx, dy,            &
+                     config_flags,                 &
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+                     ips, ipe, jps, jpe, kps, kpe, &
+                     its, ite, jts, jte, kts, kte,  &
+                     ss11, ss22, ss33, ss12c, rr12c, ss13c, rr13c, ss23c, rr23c )
+
+!-----------------------------------------------------------------------------
+!
+! PURPOSE: Compute Mij for i = j
+!
+!-----------------------------------------------------------------------------
+
+  IMPLICIT NONE
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( OUT ) &
+  :: m11         & ! NBA stress element 11               (m2 s-2)
+   , m22         & ! NBA stress element 22               (m2 s-2)
+   , m33           ! NBA stress element 33               (m2 s-2)
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( IN  ) &
+  :: s11         & ! 2*deformation element 11            (s-1)
+   , s22         & ! 2*deformation element 22            (s-1)
+   , s33         & ! 2*deformation element 33            (s-1)
+   , s12         & ! 2*deformation element 12            (s-1)
+   , s13         & ! 2*deformation element 13            (s-1)
+   , s23         & ! 2*deformation element 23            (s-1)
+   , r12         & ! 2*rotation element 12               (s-1)
+   , r13         & ! 2*rotation element 13               (s-1)
+   , r23         & ! 2*rotation element 23               (s-1)
+   , smnsmn      & ! Smn*Smn                             (s-2)
+   , tke         & ! tke                                 (m2 s-2)
+   , rdzw          ! 1/dz at w-levels                    (m-1)
+
+  REAL,                                                  INTENT( IN  ) &
+  :: dx          & ! grid spacing in x                   (m)
+   , dy            ! grid spacing in y                   (m) 
+
+  TYPE (grid_config_rec_type),                           INTENT( IN  ) &
+  :: config_flags
+
+  INTEGER,                                               INTENT( IN  ) &
+  :: ids, ide, jds, jde, kds, kde, &
+     ims, ime, jms, jme, kms, kme, &
+     ips, ipe, jps, jpe, kps, kpe, &
+     its, ite, jts, jte, kts, kte
+
+
 ! LOCAL VARIABLES ------------------------------------------------------------
 
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! sij/2, rij/2
-  :: ss11        & 
-   , ss22        & 
-   , ss33        & 
-   , ss12        & 
-   , ss13        & 
-   , ss23        &          
-   , rr12        & 
-   , rr13        & 
-   , rr23  
-
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! projected to c
-  :: ss12c       & 
-   , rr12c       & 
-   , ss13c       & 
-   , rr13c       & 
-   , ss23c       & 
-   , rr23c    
+  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1  ), INTENT( INOUT ) :: ss11, ss22, ss33, ss12c, rr12c, ss13c, rr13c, ss23c, rr23c
 
   REAL :: delta, a, b
+  REAL :: lc1, lc2, lc3, lce, lcs
 
   INTEGER :: i, j, k, i_start, i_end, j_start, j_end, ktf, is_ext, js_ext
 
@@ -295,6 +370,12 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
 !-----------------------------------------------------------------------------
 
   ktf = MIN( kte, kde-1 )
+
+  lc1 = c1
+  lc2 = c2
+  lc3 = c3
+  lce = ce
+  lcs = cs
 
   i_start = its
   i_end   = ite
@@ -320,144 +401,155 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
 
 !-----------------------------------------------------------------------------
 !
-! Divide WRF deformations, which are multiplied by 2, by 2
-!
-!-----------------------------------------------------------------------------
-
-  DO j=j_start,j_end+1
-  DO k=kts,ktf
-  DO i=i_start,i_end+1
-
-    ss11(i,k,j)=s11(i,k,j)/2.0
-    ss22(i,k,j)=s22(i,k,j)/2.0
-    ss33(i,k,j)=s33(i,k,j)/2.0
-    ss12(i,k,j)=s12(i,k,j)/2.0
-    ss13(i,k,j)=s13(i,k,j)/2.0
-    ss23(i,k,j)=s23(i,k,j)/2.0
-    rr12(i,k,j)=r12(i,k,j)/2.0
-    rr13(i,k,j)=r13(i,k,j)/2.0
-    rr23(i,k,j)=r23(i,k,j)/2.0
-
-  END DO
-  END DO
-  END DO
-
-  DO j=j_start,j_end+1
-  DO i=i_start,i_end+1
-
-    ss13(i,kde,j) = 0.0
-    ss23(i,kde,j) = 0.0
-    rr13(i,kde,j) = 0.0
-    rr23(i,kde,j) = 0.0
-
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Project variables to c
-!
-!-----------------------------------------------------------------------------
-
-  DO j = j_start, j_end
-  DO k = kts, ktf
-  DO i = i_start, i_end
-
-    ss12c(i,k,j) = 0.25*( ss12(i  ,k  ,j  ) + ss12(i  ,k  ,j+1) + &
-                          ss12(i+1,k  ,j  ) + ss12(i+1,k  ,j+1) )
-
-    rr12c(i,k,j) = 0.25*( rr12(i  ,k  ,j  ) + rr12(i  ,k  ,j+1) + &
-                          rr12(i+1,k  ,j  ) + rr12(i+1,k  ,j+1) )
-
-    ss13c(i,k,j) = 0.25*( ss13(i  ,k+1,j  ) + ss13(i  ,k  ,j  ) + &
-                          ss13(i+1,k+1,j  ) + ss13(i+1,k  ,j  ) )
-
-    rr13c(i,k,j) = 0.25*( rr13(i  ,k+1,j  ) + rr13(i  ,k  ,j  ) + &
-                          rr13(i+1,k+1,j  ) + rr13(i+1,k  ,j  ) )
-
-    ss23c(i,k,j) = 0.25*( ss23(i  ,k+1,j  ) + ss23(i  ,k  ,j  ) + &
-                          ss23(i  ,k+1,j+1) + ss23(i  ,k  ,j+1) )
-
-    rr23c(i,k,j) = 0.25*( rr23(i  ,k+1,j  ) + rr23(i  ,k  ,j  ) + &
-                          rr23(i  ,k+1,j+1) + rr23(i  ,k  ,j+1) )
-
-  ENDDO
-  ENDDO
-  ENDDO
-
-!-----------------------------------------------------------------------------
-!
-! Calculate M11, M22 and M33
-!
-!-----------------------------------------------------------------------------
 
   IF ( config_flags%sfs_opt .EQ. 1 ) THEN !Do not use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss11,ss22,ss33,ss12c,rr12c,ss13c,rr13c,ss23c,rr23c) async(1)
     DO j=j_start,j_end
     DO k=kts,ktf
     DO i=i_start,i_end
 
+      ss11(i,k,j) = s11(i,k,j)/2.0
+      ss22(i,k,j) = s22(i,k,j)/2.0
+      ss33(i,k,j) = s33(i,k,j)/2.0
+      ss12c(i,k,j) = 0.25*( ( s12(i,k,j)/2.0 + &
+                  s12(i,k,j+1)/2.0 ) + &
+                  ( s12(i+1,k,j)/2.0 + &
+                  s12(i+1,k,j+1)/2.0 ) )
+      rr12c(i,k,j) = 0.25*( ( r12(i,k,j)/2.0 + &
+                  r12(i,k,j+1)/2.0 ) + &
+                  ( r12(i+1,k,j)/2.0 + &
+                  r12(i+1,k,j+1)/2.0 ) )
+      ss13c(i,k,j) = 0.25*( ( merge( 0.0, s13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s13(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, s13(i+1,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s13(i+1,k,j)/2.0 ) )
+      rr13c(i,k,j) = 0.25*( ( merge( 0.0, r13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r13(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, r13(i+1,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r13(i+1,k,j)/2.0 ) )
+      ss23c(i,k,j) = 0.25*( ( merge( 0.0, s23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s23(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, s23(i,k+1,j+1)/2.0, k+1.EQ.kde ) + &
+                  s23(i,k,j+1)/2.0 ) )
+      rr23c(i,k,j) = 0.25*( ( merge( 0.0, r23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r23(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, r23(i,k+1,j+1)/2.0, k+1.EQ.kde ) + &
+                  r23(i,k,j+1)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss11,ss22,ss33,ss12c,rr12c,ss13c,rr13c,ss23c,rr23c) private(delta,a) async(1)
+    DO j=j_start,j_end
+    DO k=kts,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*( cs*delta )**2
+      a = -1.0*( lcs*delta )**2
 
       m11(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmn(i,k,j) )*ss11(i,k,j) &
-                       + c1*(   ss11(i,k,j) *ss11(i,k,j)           &
+                       + lc1*(   ss11(i,k,j) *ss11(i,k,j)           &
                               + ss12c(i,k,j)*ss12c(i,k,j)          &
                               + ss13c(i,k,j)*ss13c(i,k,j)          &
                               - smnsmn(i,k,j)/3.0                  &
                             )                                      &
-                       + c2*( -2.0*(   ss12c(i,k,j)*rr12c(i,k,j)   &
+                       + lc2*( -2.0*(   ss12c(i,k,j)*rr12c(i,k,j)   &
                                      + ss13c(i,k,j)*rr13c(i,k,j)   &
                                    )                               &
                             )                                      &
                      )
 
       m22(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmn(i,k,j) )*ss22(i,k,j) &
-                       + c1*(   ss22(i,k,j) *ss22(i,k,j)           &
+                       + lc1*(   ss22(i,k,j) *ss22(i,k,j)           &
                               + ss12c(i,k,j)*ss12c(i,k,j)          &
                               + ss23c(i,k,j)*ss23c(i,k,j)          &
                               - smnsmn(i,k,j)/3.0                  &
                             )                                      &
-                       + c2*(  2.0*(   ss12c(i,k,j)*rr12c(i,k,j)   &
+                       + lc2*(  2.0*(   ss12c(i,k,j)*rr12c(i,k,j)   &
                                      - ss23c(i,k,j)*rr23c(i,k,j)   &
                                    )                               &
                             )                                      &
                      )
 
       m33(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmn(i,k,j) )*ss33(i,k,j) &
-                       + c1*(   ss33(i,k,j) *ss33(i,k,j)            &
+                       + lc1*(   ss33(i,k,j) *ss33(i,k,j)            &
                               + ss13c(i,k,j)*ss13c(i,k,j)          &
                               + ss23c(i,k,j)*ss23c(i,k,j)          &
                               - smnsmn(i,k,j)/3.0                  &
                             )                                      &
-                       + c2*(  2.0*(   ss13c(i,k,j)*rr13c(i,k,j)   &
+                       + lc2*(  2.0*(   ss13c(i,k,j)*rr13c(i,k,j)   &
                                      + ss23c(i,k,j)*rr23c(i,k,j)   &
                                    )                               &
                             )                                      &
                      )
 
+
     ENDDO
     ENDDO
     ENDDO
- 
+
   ELSE !(config_flags%sfs_opt .EQ. 2) Use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss11,ss22,ss33,ss12c,rr12c,ss13c,rr13c,ss23c,rr23c) async(1)
     DO j=j_start,j_end
     DO k=kts,ktf
     DO i=i_start,i_end
 
+      ss11(i,k,j) = s11(i,k,j)/2.0
+      ss22(i,k,j) = s22(i,k,j)/2.0
+      ss33(i,k,j) = s33(i,k,j)/2.0
+      ss12c(i,k,j) = 0.25*( ( s12(i,k,j)/2.0 + &
+                  s12(i,k,j+1)/2.0 ) + &
+                  ( s12(i+1,k,j)/2.0 + &
+                  s12(i+1,k,j+1)/2.0 ) )
+      rr12c(i,k,j) = 0.25*( ( r12(i,k,j)/2.0 + &
+                  r12(i,k,j+1)/2.0 ) + &
+                  ( r12(i+1,k,j)/2.0 + &
+                  r12(i+1,k,j+1)/2.0 ) )
+      ss13c(i,k,j) = 0.25*( ( merge( 0.0, s13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s13(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, s13(i+1,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s13(i+1,k,j)/2.0 ) )
+      rr13c(i,k,j) = 0.25*( ( merge( 0.0, r13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r13(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, r13(i+1,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r13(i+1,k,j)/2.0 ) )
+      ss23c(i,k,j) = 0.25*( ( merge( 0.0, s23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  s23(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, s23(i,k+1,j+1)/2.0, k+1.EQ.kde ) + &
+                  s23(i,k,j+1)/2.0 ) )
+      rr23c(i,k,j) = 0.25*( ( merge( 0.0, r23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  r23(i,k,j)/2.0 ) + &
+                  ( merge( 0.0, r23(i,k+1,j+1)/2.0, k+1.EQ.kde ) + &
+                  r23(i,k,j+1)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss11,ss22,ss33,ss12c,rr12c,ss13c,rr13c,ss23c,rr23c) private(delta,a,b) async(1)
+    DO j=j_start,j_end
+    DO k=kts,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*ce*delta
-      b = c3*delta
+      a = -1.0*lce*delta
+      b = lc3*delta
 
       m11(i,k,j) = a*(   2.0*sqrt( tke(i,k,j) )*ss11(i,k,j)            &
                        + b*(                                           &
-                               c1*(   ss11(i,k,j) *ss11(i,k,j)         &
+                               lc1*(   ss11(i,k,j) *ss11(i,k,j)         &
                                     + ss12c(i,k,j)*ss12c(i,k,j)        &
                                     + ss13c(i,k,j)*ss13c(i,k,j)        &
                                     - smnsmn(i,k,j)/3.0                &
                                           )                            &
-                             + c2*( -2.0*(   ss12c(i,k,j)*rr12c(i,k,j) &
+                             + lc2*( -2.0*(   ss12c(i,k,j)*rr12c(i,k,j) &
                                            + ss13c(i,k,j)*rr13c(i,k,j) &
                                          )                             &
                                   )                                    &
@@ -466,12 +558,12 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
 
       m22(i,k,j) = a*(   2.0*sqrt( tke(i,k,j) )*ss22(i,k,j)            &
                        + b*(                                           &
-                               c1*(   ss22(i,k,j) *ss22(i,k,j)         &
+                               lc1*(   ss22(i,k,j) *ss22(i,k,j)         &
                                     + ss12c(i,k,j)*ss12c(i,k,j)        &
                                     + ss23c(i,k,j)*ss23c(i,k,j)        &
                                     - smnsmn(i,k,j)/3.0                &
                                             )                          &
-                             + c2*(  2.0*(   ss12c(i,k,j)*rr12c(i,k,j) &
+                             + lc2*(  2.0*(   ss12c(i,k,j)*rr12c(i,k,j) &
                                            - ss23c(i,k,j)*rr23c(i,k,j) &
                                          )                             &
                                   )                                    &
@@ -480,18 +572,19 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
 
       m33(i,k,j) = a*(   2.0*sqrt( tke(i,k,j) )*ss33(i,k,j)            &
                        + b*(                                           &
-                               c1*(   ss33(i,k,j) *ss33(i,k,j)         &
+                               lc1*(   ss33(i,k,j) *ss33(i,k,j)         &
                                     + ss13c(i,k,j)*ss13c(i,k,j)        &
                                     + ss23c(i,k,j)*ss23c(i,k,j)        &
                                     - smnsmn(i,k,j)/3.0                &
                                   )                                    &
-                             + c2*(  2.0*(   ss13c(i,k,j)*rr13c(i,k,j) &
+                             + lc2*(  2.0*(   ss13c(i,k,j)*rr13c(i,k,j) &
                                            + ss23c(i,k,j)*rr23c(i,k,j) &
                                          )                             &
                                   )                                    &
                            )                                           &
                      )
  
+
 
     ENDDO
     ENDDO
@@ -501,7 +594,7 @@ SUBROUTINE calc_mii( m11, m22, m33,                &
 
   RETURN
 
-END SUBROUTINE calc_mii
+END SUBROUTINE calc_mii_k
 
 !=============================================================================
 
@@ -553,30 +646,81 @@ SUBROUTINE calc_m12( m12,                          &
      ips, ipe, jps, jpe, kps, kpe, &
      its, ite, jts, jte, kts, kte
 
+! persistent device scratch pool (replaces automatic arrays)
+  CALL nba_ensure_pool( its, ite, jts, jte, kms, kme )
+
+  CALL calc_m12_k( m12, s11, s22, s12, s13, s23, &
+       r12, r13, r23, smnsmn, tke, rdzw, &
+       dx, dy, config_flags, ids, ide, jds, &
+       jde, kds, kde, ims, ime, jms, &
+       jme, kms, kme, ips, ipe, jps, &
+       jpe, kps, kpe, its, ite, jts, &
+       jte, kts, kte, &
+                nba_pool(:,:,:,1), nba_pool(:,:,:,2), nba_pool(:,:,:,3), nba_pool(:,:,:,4), nba_pool(:,:,:,5), nba_pool(:,:,:,6), nba_pool(:,:,:,7), nba_pool(:,:,:,8), nba_pool(:,:,:,9), nba_pool(:,:,:,10) )
+
+  RETURN
+
+
+END SUBROUTINE calc_m12
+
+!=============================================================================
+
+SUBROUTINE calc_m12_k( m12,                          &
+                     s11, s22,                     &
+                     s12, s13, s23,                &
+                     r12, r13, r23, smnsmn,        &
+                     tke, rdzw, dx, dy,            &
+                     config_flags,                 &
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+                     ips, ipe, jps, jpe, kps, kpe, &
+                     its, ite, jts, jte, kts, kte,  &
+                     ss12, rr12, tked, smnsmnd, ss11d, ss22d, ss13d, ss23d, rr13d, rr23d )
+
+!-----------------------------------------------------------------------------
+!
+! PURPOSE: Compute M12
+!
+!-----------------------------------------------------------------------------
+
+  IMPLICIT NONE
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( OUT ) &
+  :: m12           ! NBA stress element 12               (m2 s-2)
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( IN  ) &
+  :: s11         & ! 2*deformation element 11            (s-1)
+   , s22         & ! 2*deformation element 22            (s-1)   
+   , s12         & ! 2*deformation element 12            (s-1)
+   , s13         & ! 2*deformation element 13            (s-1)
+   , s23         & ! 2*deformation element 23            (s-1)
+   , r12         & ! 2*rotation element 12               (s-1)
+   , r13         & ! 2*rotation element 13               (s-1)
+   , r23         & ! 2*rotation element 23               (s-1)
+   , smnsmn      & ! Smn*Smn                             (s-2)
+   , tke         & ! tke                                 (m2 s-2)
+   , rdzw          ! 1/dz at w-levels                    (m-1)
+
+  REAL,                                                  INTENT( IN  ) &
+  :: dx          & ! grid spacing in x                   (m)
+   , dy            ! grid spacing in y                   (m)
+
+  TYPE (grid_config_rec_type),                           INTENT( IN  ) &
+  :: config_flags
+
+  INTEGER,                                               INTENT( IN  ) &
+  :: ids, ide, jds, jde, kds, kde, &
+     ims, ime, jms, jme, kms, kme, &
+     ips, ipe, jps, jpe, kps, kpe, &
+     its, ite, jts, jte, kts, kte
+
+
 ! LOCAL VARIABLES ------------------------------------------------------------
 
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! sij/2, rij/2
-  :: ss11        & 
-   , ss22        &  
-   , ss12        &  
-   , ss13        & 
-   , ss23        & 
-   , rr12        & 
-   , rr13        & 
-   , rr23  
-
-
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! projected to d
-  :: tked        & 
-   , ss11d       & 
-   , ss22d       & 
-   , ss13d       & 
-   , ss23d       & 
-   , rr13d       & 
-   , rr23d       &          
-   , smnsmnd    
+  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1  ), INTENT( INOUT ) :: ss12, rr12, tked, smnsmnd, ss11d, ss22d, ss13d, ss23d, rr13d, rr23d
 
   REAL :: delta, a, b
+  REAL :: lc1, lc2, lc3, lce, lcs
 
   INTEGER :: i, j, k, i_start, i_end, j_start, j_end, ktf, je_ext, ie_ext
 
@@ -588,6 +732,12 @@ SUBROUTINE calc_m12( m12,                          &
 !-----------------------------------------------------------------------------
 
   ktf = MIN( kte, kde-1 )
+
+  lc1 = c1
+  lc2 = c2
+  lc3 = c3
+  lce = ce
+  lcs = cs
 
 ! Needs one more point in the x and y directions.
 
@@ -615,102 +765,71 @@ SUBROUTINE calc_m12( m12,                          &
 
 !-----------------------------------------------------------------------------
 !
-! Divide WRF deformations, which are multiplied by 2, by 2
-!
-!-----------------------------------------------------------------------------
-
-  DO j=j_start-1,j_end
-  DO k=kts,ktf
-  DO i=i_start-1,i_end
-
-    ss11(i,k,j)=s11(i,k,j)/2.0
-    ss22(i,k,j)=s22(i,k,j)/2.0
-    ss12(i,k,j)=s12(i,k,j)/2.0
-    ss13(i,k,j)=s13(i,k,j)/2.0
-    ss23(i,k,j)=s23(i,k,j)/2.0
-    rr12(i,k,j)=r12(i,k,j)/2.0
-    rr13(i,k,j)=r13(i,k,j)/2.0
-    rr23(i,k,j)=r23(i,k,j)/2.0
-
-  END DO
-  END DO
-  END DO
-
-  DO j=j_start-1,j_end
-  DO i=i_start-1,i_end
-
-    ss13(i,kde,j) = 0.0
-    ss23(i,kde,j) = 0.0
-    rr13(i,kde,j) = 0.0
-    rr23(i,kde,j) = 0.0
-
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Project variables to d
-!
-!-----------------------------------------------------------------------------
-
-  DO j = j_start, j_end
-  DO k = kts, ktf
-  DO i = i_start, i_end
-
-    tked(i,k,j) = 0.25*( tke(i-1,k  ,j  ) + tke(i  ,k  ,j  ) + &
-                         tke(i-1,k  ,j-1) + tke(i  ,k  ,j-1) )
-
-    smnsmnd(i,k,j) = 0.25*( smnsmn(i-1,k  ,j  ) + smnsmn(i  ,k  ,j  ) + &
-                            smnsmn(i-1,k  ,j-1) + smnsmn(i  ,k  ,j-1) )
-
-    ss11d(i,k,j) = 0.25*( ss11(i-1,k  ,j  ) + ss11(i  ,k  ,j  ) + &
-                          ss11(i-1,k  ,j-1) + ss11(i  ,k  ,j-1) )
-
-    ss22d(i,k,j) = 0.25*( ss22(i-1,k  ,j  ) + ss22(i  ,k  ,j  ) + &
-                          ss22(i-1,k  ,j-1) + ss22(i  ,k  ,j-1) )
-
-    ss13d(i,k,j) = 0.25*( ss13(i  ,k+1,j  ) + ss13(i  ,k+1,j-1) + &
-                          ss13(i  ,k  ,j  ) + ss13(i  ,k  ,j-1) )
-
-    rr13d(i,k,j) = 0.25*( rr13(i  ,k+1,j  ) + rr13(i  ,k+1,j-1) + &
-                          rr13(i  ,k  ,j  ) + rr13(i  ,k  ,j-1) )
-
-    ss23d(i,k,j) = 0.25*( ss23(i  ,k+1,j  ) + ss23(i-1,k+1,j  ) + &
-                          ss23(i  ,k  ,j  ) + ss23(i-1,k  ,j  ) )
-
-    rr23d(i,k,j) = 0.25*( rr23(i  ,k+1,j  ) + rr23(i-1,k+1,j  ) + &
-                          rr23(i  ,k  ,j  ) + rr23(i-1,k  ,j  ) )
-
-  END DO
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Calculate M12
-!
-!-----------------------------------------------------------------------------
 
   IF ( config_flags%sfs_opt .EQ. 1 ) THEN !Do not use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss12,rr12,smnsmnd,ss11d,ss22d,ss13d,ss23d,rr13d,rr23d) async(1)
     DO j=j_start,j_end
     DO k=kts,ktf
     DO i=i_start,i_end
 
+      ss12(i,k,j) = s12(i,k,j)/2.0
+      rr12(i,k,j) = r12(i,k,j)/2.0
+      smnsmnd(i,k,j) = 0.25*( ( smnsmn(i-1,k,j) + &
+                    smnsmn(i,k,j) ) + &
+                    ( smnsmn(i-1,k,j-1) + &
+                    smnsmn(i,k,j-1) ) )
+      ss11d(i,k,j) = 0.25*( ( s11(i-1,k,j)/2.0 + &
+                  s11(i,k,j)/2.0 ) + &
+                  ( s11(i-1,k,j-1)/2.0 + &
+                  s11(i,k,j-1)/2.0 ) )
+      ss22d(i,k,j) = 0.25*( ( s22(i-1,k,j)/2.0 + &
+                  s22(i,k,j)/2.0 ) + &
+                  ( s22(i-1,k,j-1)/2.0 + &
+                  s22(i,k,j-1)/2.0 ) )
+      ss13d(i,k,j) = 0.25*( ( merge( 0.0, s13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, s13(i,k+1,j-1)/2.0, k+1.EQ.kde ) ) + &
+                  ( s13(i,k,j)/2.0 + &
+                  s13(i,k,j-1)/2.0 ) )
+      rr13d(i,k,j) = 0.25*( ( merge( 0.0, r13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, r13(i,k+1,j-1)/2.0, k+1.EQ.kde ) ) + &
+                  ( r13(i,k,j)/2.0 + &
+                  r13(i,k,j-1)/2.0 ) )
+      ss23d(i,k,j) = 0.25*( ( merge( 0.0, s23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, s23(i-1,k+1,j)/2.0, k+1.EQ.kde ) ) + &
+                  ( s23(i,k,j)/2.0 + &
+                  s23(i-1,k,j)/2.0 ) )
+      rr23d(i,k,j) = 0.25*( ( merge( 0.0, r23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, r23(i-1,k+1,j)/2.0, k+1.EQ.kde ) ) + &
+                  ( r23(i,k,j)/2.0 + &
+                  r23(i-1,k,j)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss12,rr12,smnsmnd,ss11d,ss22d,ss13d,ss23d,rr13d,rr23d) private(delta,a) async(1)
+    DO j=j_start,j_end
+    DO k=kts,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*( cs*delta )**2
+      a = -1.0*( lcs*delta )**2
 
       m12(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmnd(i,k,j) )*ss12(i,k,j) &
-                       + c1*(   ss11d(i,k,j)*ss12(i,k,j)            &
+                       + lc1*(   ss11d(i,k,j)*ss12(i,k,j)            &
                               + ss22d(i,k,j)*ss12(i,k,j)            &
                               + ss13d(i,k,j)*ss23d(i,k,j)           &
                             )                                       &
-                       + c2*(   ss11d(i,k,j)*rr12(i,k,j)            &
+                       + lc2*(   ss11d(i,k,j)*rr12(i,k,j)            &
                               - ss13d(i,k,j)*rr23d(i,k,j)           & 
                               - ss22d(i,k,j)*rr12(i,k,j)            &
                               - ss23d(i,k,j)*rr13d(i,k,j)           &
                             )                                       &
                       )
+
 
     ENDDO
     ENDDO
@@ -718,27 +837,75 @@ SUBROUTINE calc_m12( m12,                          &
 
   ELSE !(config_flags%sfs_opt .EQ. 2) Use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss12,rr12,tked,smnsmnd,ss11d,ss22d,ss13d,ss23d,rr13d,rr23d) async(1)
     DO j=j_start,j_end
     DO k=kts,ktf
-    DO i=i_start,i_end 
+    DO i=i_start,i_end
+
+      ss12(i,k,j) = s12(i,k,j)/2.0
+      rr12(i,k,j) = r12(i,k,j)/2.0
+      tked(i,k,j) = 0.25*( ( tke(i-1,k,j) + &
+                 tke(i,k,j) ) + &
+                 ( tke(i-1,k,j-1) + &
+                 tke(i,k,j-1) ) )
+      smnsmnd(i,k,j) = 0.25*( ( smnsmn(i-1,k,j) + &
+                    smnsmn(i,k,j) ) + &
+                    ( smnsmn(i-1,k,j-1) + &
+                    smnsmn(i,k,j-1) ) )
+      ss11d(i,k,j) = 0.25*( ( s11(i-1,k,j)/2.0 + &
+                  s11(i,k,j)/2.0 ) + &
+                  ( s11(i-1,k,j-1)/2.0 + &
+                  s11(i,k,j-1)/2.0 ) )
+      ss22d(i,k,j) = 0.25*( ( s22(i-1,k,j)/2.0 + &
+                  s22(i,k,j)/2.0 ) + &
+                  ( s22(i-1,k,j-1)/2.0 + &
+                  s22(i,k,j-1)/2.0 ) )
+      ss13d(i,k,j) = 0.25*( ( merge( 0.0, s13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, s13(i,k+1,j-1)/2.0, k+1.EQ.kde ) ) + &
+                  ( s13(i,k,j)/2.0 + &
+                  s13(i,k,j-1)/2.0 ) )
+      rr13d(i,k,j) = 0.25*( ( merge( 0.0, r13(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, r13(i,k+1,j-1)/2.0, k+1.EQ.kde ) ) + &
+                  ( r13(i,k,j)/2.0 + &
+                  r13(i,k,j-1)/2.0 ) )
+      ss23d(i,k,j) = 0.25*( ( merge( 0.0, s23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, s23(i-1,k+1,j)/2.0, k+1.EQ.kde ) ) + &
+                  ( s23(i,k,j)/2.0 + &
+                  s23(i-1,k,j)/2.0 ) )
+      rr23d(i,k,j) = 0.25*( ( merge( 0.0, r23(i,k+1,j)/2.0, k+1.EQ.kde ) + &
+                  merge( 0.0, r23(i-1,k+1,j)/2.0, k+1.EQ.kde ) ) + &
+                  ( r23(i,k,j)/2.0 + &
+                  r23(i-1,k,j)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss12,rr12,tked,smnsmnd,ss11d,ss22d,ss13d,ss23d,rr13d,rr23d) private(delta,a,b) async(1)
+    DO j=j_start,j_end
+    DO k=kts,ktf
+    DO i=i_start,i_end
+
 
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*ce*delta
-      b = c3*delta
+      a = -1.0*lce*delta
+      b = lc3*delta
 
       m12(i,k,j) = a*(   2.0*sqrt( tked(i,k,j) )*s12(i,k,j)     &
                        + b*(                                    &
-                               c1*(   ss11d(i,k,j)*ss12(i,k,j)  &
+                               lc1*(   ss11d(i,k,j)*ss12(i,k,j)  &
                                     + ss22d(i,k,j)*ss12(i,k,j)  &
                                     + ss13d(i,k,j)*ss23d(i,k,j) &
                                   )                             &
-                             + c2*(   ss11d(i,k,j)*rr12(i,k,j)  &
+                             + lc2*(   ss11d(i,k,j)*rr12(i,k,j)  &
                                     - ss13d(i,k,j)*rr23d(i,k,j) &
                                     - ss22d(i,k,j)*rr12(i,k,j)  &
                                     - ss23d(i,k,j)*rr13d(i,k,j) &
                                   )                             &
                            )                                    &
                      )
+
     ENDDO
     ENDDO
     ENDDO
@@ -747,7 +914,7 @@ SUBROUTINE calc_m12( m12,                          &
 
   RETURN
 
-END SUBROUTINE calc_m12
+END SUBROUTINE calc_m12_k
 
 !=============================================================================
 
@@ -804,29 +971,86 @@ SUBROUTINE calc_m13( m13,                          &
      ips, ipe, jps, jpe, kps, kpe, &
      its, ite, jts, jte, kts, kte
 
+! persistent device scratch pool (replaces automatic arrays)
+  CALL nba_ensure_pool( its, ite, jts, jte, kms, kme )
+
+  CALL calc_m13_k( m13, s11, s33, s12, s13, s23, &
+       r12, r13, r23, smnsmn, tke, rdzw, &
+       dx, dy, fnm, fnp, config_flags, ids, &
+       ide, jds, jde, kds, kde, ims, &
+       ime, jms, jme, kms, kme, ips, &
+       ipe, jps, jpe, kps, kpe, its, &
+       ite, jts, jte, kts, kte, &
+                nba_pool(:,:,:,1), nba_pool(:,:,:,2), nba_pool(:,:,:,3), nba_pool(:,:,:,4), nba_pool(:,:,:,5), nba_pool(:,:,:,6), nba_pool(:,:,:,7), nba_pool(:,:,:,8), nba_pool(:,:,:,9), nba_pool(:,:,:,10) )
+
+  RETURN
+
+
+END SUBROUTINE calc_m13
+
+!=============================================================================
+
+SUBROUTINE calc_m13_k( m13,                          &
+                     s11, s33,                     &
+                     s12, s13, s23,                &
+                     r12, r13, r23, smnsmn,        &
+                     tke, rdzw, dx, dy,            &
+                     fnm, fnp,                     &
+                     config_flags,                 &
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+                     ips, ipe, jps, jpe, kps, kpe, &
+                     its, ite, jts, jte, kts, kte,  &
+                     ss13, rr13, tkee, smnsmne, ss11e, ss33e, ss12e, ss23e, rr12e, rr23e )
+
+!-----------------------------------------------------------------------------
+!
+! PURPOSE: Compute M13
+!
+!-----------------------------------------------------------------------------
+
+  IMPLICIT NONE
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( OUT ) &
+  :: m13           !                                     (m2 s-2)
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( IN  ) &
+  :: s11         & ! 2*deformation element 11            (s-1)
+   , s33         & ! 2*deformation element 33            (s-1)
+   , s12         & ! 2*deformation element 12            (s-1)
+   , s13         & ! 2*deformation element 13            (s-1)
+   , s23         & ! 2*deformation element 23            (s-1)
+   , r12         & ! 2*rotation element 12               (s-1)
+   , r13         & ! 2*rotation element 13               (s-1)
+   , r23         & ! 2*rotation element 23               (s-1)
+   , smnsmn      & ! Smn*Smn                             (s-2)
+   , tke         & ! tke                                 (m2 s-2)
+   , rdzw          ! 1/dz at w-levels                    (m-1)
+
+  REAL,                                                  INTENT( IN  ) &
+  :: dx          & ! grid spacing in x                   (m)
+   , dy            ! grid spacing in y                   (m)
+
+  REAL, DIMENSION( kms:kme ),                            INTENT( IN  ) &
+  :: fnm         & ! vertical interpolation coefficients
+   , fnp           !
+
+  TYPE (grid_config_rec_type),                           INTENT( IN  ) &
+  :: config_flags
+
+  INTEGER,                                               INTENT( IN  ) &
+  :: ids, ide, jds, jde, kds, kde, &
+     ims, ime, jms, jme, kms, kme, &
+     ips, ipe, jps, jpe, kps, kpe, &
+     its, ite, jts, jte, kts, kte
+
+
 ! LOCAL VARIABLES ------------------------------------------------------------
 
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! sij/2, rij/2
-  :: ss11        & 
-   , ss33        &  
-   , ss12        &  
-   , ss13        & 
-   , ss23        & 
-   , rr12        & 
-   , rr13        & 
-   , rr23  
-
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! projected to e
-  :: tkee        & 
-   , ss11e       & 
-   , ss33e       & 
-   , ss12e       & 
-   , ss23e       & 
-   , rr12e       & 
-   , rr23e       &          
-   , smnsmne 
+  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1  ), INTENT( INOUT ) :: ss13, rr13, tkee, smnsmne, ss11e, ss33e, ss12e, ss23e, rr12e, rr23e
 
   REAL :: delta, a, b
+  REAL :: lc1, lc2, lc3, lce, lcs
 
   INTEGER :: i, j, k, i_start, i_end, j_start, j_end, ktf, ie_ext
 
@@ -838,6 +1062,12 @@ SUBROUTINE calc_m13( m13,                          &
 !-----------------------------------------------------------------------------
 
   ktf = MIN( kte, kde-1 )
+
+  lc1 = c1
+  lc2 = c2
+  lc3 = c3
+  lce = ce
+  lcs = cs
 
 ! Find ide-1 and jde-1 for averaging to p point.
 
@@ -862,92 +1092,61 @@ SUBROUTINE calc_m13( m13,                          &
 
 !-----------------------------------------------------------------------------
 !
-! Divide WRF deformations, which are multiplied by 2, by 2
-!
-!-----------------------------------------------------------------------------
-
-  DO j=j_start,j_end+1
-  DO k=kts,ktf
-  DO i=i_start-1,i_end
-
-    ss11(i,k,j)=s11(i,k,j)/2.0
-    ss33(i,k,j)=s33(i,k,j)/2.0
-    ss12(i,k,j)=s12(i,k,j)/2.0
-    ss13(i,k,j)=s13(i,k,j)/2.0
-    ss23(i,k,j)=s23(i,k,j)/2.0
-    rr12(i,k,j)=r12(i,k,j)/2.0
-    rr13(i,k,j)=r13(i,k,j)/2.0
-    rr23(i,k,j)=r23(i,k,j)/2.0
-
-  END DO
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Project variables to e
-!
-!-----------------------------------------------------------------------------
-
-  DO j = j_start, j_end
-  DO k = kts+1, ktf
-  DO i = i_start, i_end
-
-    tkee(i,k,j) = 0.5*( fnm(k)*( tke(i,k  ,j) + tke(i-1,k  ,j) ) + &
-                        fnp(k)*( tke(i,k-1,j) + tke(i-1,k-1,j) ) )
-
-    smnsmne(i,k,j) = 0.5*( fnm(k)*( smnsmn(i,k  ,j) + smnsmn(i-1,k  ,j) ) + &
-                           fnp(k)*( smnsmn(i,k-1,j) + smnsmn(i-1,k-1,j) ) )
-
-    ss11e(i,k,j) = 0.5*( fnm(k)*( ss11(i  ,k  ,j  ) + ss11(i-1,k  ,j  ) ) + &
-                         fnp(k)*( ss11(i  ,k-1,j  ) + ss11(i-1,k-1,j  ) ) )
-
-    ss33e(i,k,j) = 0.5*( fnm(k)*( ss33(i  ,k  ,j  ) + ss33(i-1,k  ,j  ) ) + &
-                         fnp(k)*( ss33(i  ,k-1,j  ) + ss33(i-1,k-1,j  ) ) )
- 
-    ss12e(i,k,j) = 0.5*( fnm(k)*( ss12(i  ,k  ,j  ) + ss12(i  ,k  ,j+1) ) + &
-                         fnp(k)*( ss12(i  ,k-1,j  ) + ss12(i  ,k-1,j+1) ) )
-
-    rr12e(i,k,j) = 0.5*( fnm(k)*( rr12(i  ,k  ,j  ) + rr12(i  ,k  ,j+1) ) + &
-                         fnp(k)*( rr12(i  ,k-1,j  ) + rr12(i  ,k-1,j+1) ) )
-
-    ss23e(i,k,j) = 0.25*( ss23(i  ,k  ,j) + ss23(i  ,k  ,j+1) + &
-                          ss23(i-1,k  ,j) + ss23(i-1,k  ,j+1) )
-
-    rr23e(i,k,j) = 0.25*( rr23(i  ,k  ,j) + rr23(i  ,k  ,j+1) + &
-                          rr23(i-1,k  ,j) + rr23(i-1,k  ,j+1) )
-
-  END DO
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Calculate M_13
-!
-!-----------------------------------------------------------------------------
-
 
   IF ( config_flags%sfs_opt .EQ. 1 ) THEN !Do not use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss13,rr13,smnsmne,ss11e,ss33e,ss12e,ss23e,rr12e,rr23e) async(1)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
 
+      ss13(i,k,j) = s13(i,k,j)/2.0
+      rr13(i,k,j) = r13(i,k,j)/2.0
+      smnsmne(i,k,j) = 0.5*( fnm(k)*( smnsmn(i,k,j) + smnsmn(i-1,k,j) ) + &
+                    fnp(k)*( smnsmn(i,k-1,j) + smnsmn(i-1,k-1,j) ) )
+      ss11e(i,k,j) = 0.5*( fnm(k)*( s11(i,k,j)/2.0 + s11(i-1,k,j)/2.0 ) + &
+                  fnp(k)*( s11(i,k-1,j)/2.0 + s11(i-1,k-1,j)/2.0 ) )
+      ss33e(i,k,j) = 0.5*( fnm(k)*( s33(i,k,j)/2.0 + s33(i-1,k,j)/2.0 ) + &
+                  fnp(k)*( s33(i,k-1,j)/2.0 + s33(i-1,k-1,j)/2.0 ) )
+      ss12e(i,k,j) = 0.5*( fnm(k)*( s12(i,k,j)/2.0 + s12(i,k,j+1)/2.0 ) + &
+                  fnp(k)*( s12(i,k-1,j)/2.0 + s12(i,k-1,j+1)/2.0 ) )
+      rr12e(i,k,j) = 0.5*( fnm(k)*( r12(i,k,j)/2.0 + r12(i,k,j+1)/2.0 ) + &
+                  fnp(k)*( r12(i,k-1,j)/2.0 + r12(i,k-1,j+1)/2.0 ) )
+      ss23e(i,k,j) = 0.25*( ( s23(i,k,j)/2.0 + &
+                  s23(i,k,j+1)/2.0 ) + &
+                  ( s23(i-1,k,j)/2.0 + &
+                  s23(i-1,k,j+1)/2.0 ) )
+      rr23e(i,k,j) = 0.25*( ( r23(i,k,j)/2.0 + &
+                  r23(i,k,j+1)/2.0 ) + &
+                  ( r23(i-1,k,j)/2.0 + &
+                  r23(i-1,k,j+1)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss13,rr13,smnsmne,ss11e,ss33e,ss12e,ss23e,rr12e,rr23e) private(delta,a) async(1)
+    DO j=j_start,j_end
+    DO k=kts+1,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*( cs*delta )**2
+      a = -1.0*( lcs*delta )**2
 
       m13(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmne(i,k,j) )*ss13(i,k,j) &
-                       + c1*(   ss11e(i,k,j)*ss13(i,k,j)            &
+                       + lc1*(   ss11e(i,k,j)*ss13(i,k,j)            &
                               + ss12e(i,k,j)*ss23e(i,k,j)           &
                               + ss13(i,k,j)*ss33e(i,k,j)            &
                             )                                       &
-                       + c2*(   ss11e(i,k,j)*rr13(i,k,j)            &
+                       + lc2*(   ss11e(i,k,j)*rr13(i,k,j)            &
                               + ss12e(i,k,j)*rr23e(i,k,j)           &
                               - ss23e(i,k,j)*rr12e(i,k,j)           &
                               - ss33e(i,k,j)*rr13(i,k,j)            &
                             )                                       &
                      )
+
 
     ENDDO
     ENDDO
@@ -955,27 +1154,63 @@ SUBROUTINE calc_m13( m13,                          &
 
   ELSE !(config_flags%sfs_opt .EQ. 2) Use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss13,rr13,tkee,smnsmne,ss11e,ss33e,ss12e,ss23e,rr12e,rr23e) async(1)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
 
+      ss13(i,k,j) = s13(i,k,j)/2.0
+      rr13(i,k,j) = r13(i,k,j)/2.0
+      tkee(i,k,j) = 0.5*( fnm(k)*( tke(i,k,j) + tke(i-1,k,j) ) + &
+                 fnp(k)*( tke(i,k-1,j) + tke(i-1,k-1,j) ) )
+      smnsmne(i,k,j) = 0.5*( fnm(k)*( smnsmn(i,k,j) + smnsmn(i-1,k,j) ) + &
+                    fnp(k)*( smnsmn(i,k-1,j) + smnsmn(i-1,k-1,j) ) )
+      ss11e(i,k,j) = 0.5*( fnm(k)*( s11(i,k,j)/2.0 + s11(i-1,k,j)/2.0 ) + &
+                  fnp(k)*( s11(i,k-1,j)/2.0 + s11(i-1,k-1,j)/2.0 ) )
+      ss33e(i,k,j) = 0.5*( fnm(k)*( s33(i,k,j)/2.0 + s33(i-1,k,j)/2.0 ) + &
+                  fnp(k)*( s33(i,k-1,j)/2.0 + s33(i-1,k-1,j)/2.0 ) )
+      ss12e(i,k,j) = 0.5*( fnm(k)*( s12(i,k,j)/2.0 + s12(i,k,j+1)/2.0 ) + &
+                  fnp(k)*( s12(i,k-1,j)/2.0 + s12(i,k-1,j+1)/2.0 ) )
+      rr12e(i,k,j) = 0.5*( fnm(k)*( r12(i,k,j)/2.0 + r12(i,k,j+1)/2.0 ) + &
+                  fnp(k)*( r12(i,k-1,j)/2.0 + r12(i,k-1,j+1)/2.0 ) )
+      ss23e(i,k,j) = 0.25*( ( s23(i,k,j)/2.0 + &
+                  s23(i,k,j+1)/2.0 ) + &
+                  ( s23(i-1,k,j)/2.0 + &
+                  s23(i-1,k,j+1)/2.0 ) )
+      rr23e(i,k,j) = 0.25*( ( r23(i,k,j)/2.0 + &
+                  r23(i,k,j+1)/2.0 ) + &
+                  ( r23(i-1,k,j)/2.0 + &
+                  r23(i-1,k,j+1)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss13,rr13,tkee,smnsmne,ss11e,ss33e,ss12e,ss23e,rr12e,rr23e) private(delta,a,b) async(1)
+    DO j=j_start,j_end
+    DO k=kts+1,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*ce*delta
-      b = c3*delta
+      a = -1.0*lce*delta
+      b = lc3*delta
 
       m13(i,k,j) = a*(   2.0*sqrt( tkee(i,k,j) )*ss13(i,k,j)    &
                        + b*(                                    &
-                               c1*(   ss11e(i,k,j)*ss13(i,k,j)  &
+                               lc1*(   ss11e(i,k,j)*ss13(i,k,j)  &
                                     + ss12e(i,k,j)*ss23e(i,k,j) &
                                     + ss13(i,k,j)*ss33e(i,k,j)  &
                                   )                             &
-                             + c2*(   ss11e(i,k,j)*rr13(i,k,j)  &
+                             + lc2*(   ss11e(i,k,j)*rr13(i,k,j)  &
                                     + ss12e(i,k,j)*rr23e(i,k,j) &
                                     - ss23e(i,k,j)*rr12e(i,k,j) &
                                     - ss33e(i,k,j)*rr13(i,k,j)  &
                                   )                             &
                            )                                    &
                      )
+
 
     ENDDO
     ENDDO
@@ -985,7 +1220,7 @@ SUBROUTINE calc_m13( m13,                          &
 
   RETURN
 
-END SUBROUTINE calc_m13
+END SUBROUTINE calc_m13_k
 
 !=============================================================================
 
@@ -1042,29 +1277,86 @@ SUBROUTINE calc_m23( m23,                          &
      ips, ipe, jps, jpe, kps, kpe, &
      its, ite, jts, jte, kts, kte
 
+! persistent device scratch pool (replaces automatic arrays)
+  CALL nba_ensure_pool( its, ite, jts, jte, kms, kme )
+
+  CALL calc_m23_k( m23, s22, s33, s12, s13, s23, &
+       r12, r13, r23, smnsmn, tke, rdzw, &
+       dx, dy, fnm, fnp, config_flags, ids, &
+       ide, jds, jde, kds, kde, ims, &
+       ime, jms, jme, kms, kme, ips, &
+       ipe, jps, jpe, kps, kpe, its, &
+       ite, jts, jte, kts, kte, &
+                nba_pool(:,:,:,1), nba_pool(:,:,:,2), nba_pool(:,:,:,3), nba_pool(:,:,:,4), nba_pool(:,:,:,5), nba_pool(:,:,:,6), nba_pool(:,:,:,7), nba_pool(:,:,:,8), nba_pool(:,:,:,9), nba_pool(:,:,:,10) )
+
+  RETURN
+
+
+END SUBROUTINE calc_m23
+
+!=============================================================================
+
+SUBROUTINE calc_m23_k( m23,                          &
+                     s22, s33,                     &
+                     s12, s13, s23,                &
+                     r12, r13, r23, smnsmn,        &
+                     tke, rdzw, dx, dy,            &
+                     fnm, fnp,                     &
+                     config_flags,                 &
+                     ids, ide, jds, jde, kds, kde, &
+                     ims, ime, jms, jme, kms, kme, &
+                     ips, ipe, jps, jpe, kps, kpe, &
+                     its, ite, jts, jte, kts, kte,  &
+                     ss23, rr23, tkef, smnsmnf, ss22f, ss33f, ss12f, ss13f, rr12f, rr13f )
+
+!-----------------------------------------------------------------------------
+!
+! PURPOSE: Compute M23
+!
+!-----------------------------------------------------------------------------
+
+  IMPLICIT NONE
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT( OUT ) &
+  :: m23           !                                     (m2 s-2)
+
+  REAL, DIMENSION( ims:ime, kms:kme, jms:jme ),          INTENT(  IN ) &
+  :: s22         & ! 2*deformation element 22            (s-1)
+   , s33         & ! 2*deformation element 33            (s-1)
+   , s12         & ! 2*deformation element 12            (s-1)
+   , s13         & ! 2*deformation element 13            (s-1)
+   , s23         & ! 2*deformation element 23            (s-1)
+   , r12         & ! 2*rotation element 12               (s-1)
+   , r13         & ! 2*rotation element 13               (s-1)
+   , r23         & ! 2*rotation element 23               (s-1)
+   , smnsmn      & ! Smn*Smn                             (s-2)
+   , tke         & ! tke                                 (m2 s-2)
+   , rdzw          ! 1/dz at w-levels                    (m-1)
+
+  REAL,                                                  INTENT( IN  ) &
+  :: dx          & ! grid spacing in x                   (m)
+   , dy            ! grid spacing in y                   (m)
+
+  REAL, DIMENSION( kms:kme ),                            INTENT( IN  ) &
+  :: fnm         & ! vertical interpolation coefficients
+   , fnp           !
+
+  TYPE (grid_config_rec_type),                           INTENT( IN  ) &
+  :: config_flags
+
+  INTEGER,                                               INTENT( IN  ) &
+  :: ids, ide, jds, jde, kds, kde, &
+     ims, ime, jms, jme, kms, kme, &
+     ips, ipe, jps, jpe, kps, kpe, &
+     its, ite, jts, jte, kts, kte
+
+
 ! LOCAL VARIABLES ------------------------------------------------------------
 
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! sij/2, rij/2
-  :: ss22        & 
-   , ss33        &  
-   , ss12        &  
-   , ss13        & 
-   , ss23        & 
-   , rr12        & 
-   , rr13        & 
-   , rr23  
-
-  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1 ) & ! projected to f
-  :: tkef        & 
-   , ss22f       & 
-   , ss33f       & 
-   , ss12f       & 
-   , ss13f       & 
-   , rr12f       & 
-   , rr13f       &          
-   , smnsmnf    
+  REAL, DIMENSION( its-1:ite+1, kms:kme, jts-1:jte+1  ), INTENT( INOUT ) :: ss23, rr23, tkef, smnsmnf, ss22f, ss33f, ss12f, ss13f, rr12f, rr13f
 
   REAL :: delta, a, b
+  REAL :: lc1, lc2, lc3, lce, lcs
 
   INTEGER :: i, j, k, i_start, i_end, j_start, j_end, ktf, je_ext
 
@@ -1076,6 +1368,12 @@ SUBROUTINE calc_m23( m23,                          &
 !-----------------------------------------------------------------------------
 
   ktf = MIN( kte, kde-1 )
+
+  lc1 = c1
+  lc2 = c2
+  lc3 = c3
+  lce = ce
+  lcs = cs
 
 ! Find ide-1 and jde-1 for averaging to p point.
 
@@ -1100,91 +1398,61 @@ SUBROUTINE calc_m23( m23,                          &
 
 !-----------------------------------------------------------------------------
 !
-! Divide WRF deformations, which are multiplied by 2, by 2
-!
-!-----------------------------------------------------------------------------
-
-  DO j=j_start-1,j_end
-  DO k=kts,ktf
-  DO i=i_start,i_end+1
-
-    ss22(i,k,j)=s22(i,k,j)/2.0
-    ss33(i,k,j)=s33(i,k,j)/2.0
-    ss12(i,k,j)=s12(i,k,j)/2.0
-    ss13(i,k,j)=s13(i,k,j)/2.0
-    ss23(i,k,j)=s23(i,k,j)/2.0
-    rr12(i,k,j)=r12(i,k,j)/2.0
-    rr13(i,k,j)=r13(i,k,j)/2.0
-    rr23(i,k,j)=r23(i,k,j)/2.0
-
-  END DO
-  END DO
-  END DO
-
-!-----------------------------------------------------------------------------
-!
-! Project variables to f
-!
-!-----------------------------------------------------------------------------
-
-  DO j = j_start, j_end
-  DO k = kts+1, ktf
-  DO i = i_start, i_end
-
-    tkef(i,k,j) = 0.5*( fnm(k)*( tke(i  ,k  ,j  ) + tke(i  ,k  ,j-1) ) + &
-                        fnp(k)*( tke(i  ,k-1,j  ) + tke(i  ,k-1,j-1) ) )
-
-    smnsmnf(i,k,j) = 0.5*( fnm(k)*( smnsmn(i  ,k  ,j  ) + smnsmn(i  ,k  ,j-1) ) + &
-                           fnp(k)*( smnsmn(i  ,k-1,j  ) + smnsmn(i  ,k-1,j-1) ) )
-
-    ss22f(i,k,j) = 0.5*( fnm(k)*( ss22(i  ,k  ,j  ) + ss22(i  ,k  ,j-1) ) + &
-                         fnp(k)*( ss22(i  ,k-1,j  ) + ss22(i  ,k-1,j-1) ) )
-
-    ss33f(i,k,j) = 0.5*( fnm(k)*( ss33(i  ,k  ,j  ) + ss33(i  ,k  ,j-1) ) + &
-                         fnp(k)*( ss33(i  ,k-1,j  ) + ss33(i  ,k-1,j-1) ) )
-
-    ss12f(i,k,j) = 0.5*( fnm(k)*( ss12(i  ,k  ,j  ) + ss12(i+1,k  ,j  ) ) + &
-                         fnp(k)*( ss12(i  ,k-1,j  ) + ss12(i+1,k-1,j  ) ) )
-
-    rr12f(i,k,j) = 0.5*( fnm(k)*( rr12(i  ,k  ,j  ) + rr12(i+1,k  ,j  ) ) + &
-                         fnp(k)*( rr12(i  ,k-1,j  ) + rr12(i+1,k-1,j  ) ) )
-
-    ss13f(i,k,j) = 0.25*( ss13(i  ,k  ,j  ) + ss13(i  ,k  ,j-1) + &
-                          ss13(i+1,k  ,j-1) + ss13(i+1,k  ,j  ) )
-
-    rr13f(i,k,j) = 0.25*( rr13(i  ,k  ,j  ) + rr13(i  ,k  ,j-1) + &
-                          rr13(i+1,k  ,j-1) + rr13(i+1,k  ,j  ) )
-
-  END DO
-  END DO
-  END DO
- 
-!-----------------------------------------------------------------------------
-!
-! Calculate M23
-!
-!-----------------------------------------------------------------------------
 
   IF ( config_flags%sfs_opt .EQ. 1 ) THEN !Do not use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss23,rr23,smnsmnf,ss22f,ss33f,ss12f,ss13f,rr12f,rr13f) async(1)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
 
+      ss23(i,k,j) = s23(i,k,j)/2.0
+      rr23(i,k,j) = r23(i,k,j)/2.0
+      smnsmnf(i,k,j) = 0.5*( fnm(k)*( smnsmn(i,k,j) + smnsmn(i,k,j-1) ) + &
+                    fnp(k)*( smnsmn(i,k-1,j) + smnsmn(i,k-1,j-1) ) )
+      ss22f(i,k,j) = 0.5*( fnm(k)*( s22(i,k,j)/2.0 + s22(i,k,j-1)/2.0 ) + &
+                  fnp(k)*( s22(i,k-1,j)/2.0 + s22(i,k-1,j-1)/2.0 ) )
+      ss33f(i,k,j) = 0.5*( fnm(k)*( s33(i,k,j)/2.0 + s33(i,k,j-1)/2.0 ) + &
+                  fnp(k)*( s33(i,k-1,j)/2.0 + s33(i,k-1,j-1)/2.0 ) )
+      ss12f(i,k,j) = 0.5*( fnm(k)*( s12(i,k,j)/2.0 + s12(i+1,k,j)/2.0 ) + &
+                  fnp(k)*( s12(i,k-1,j)/2.0 + s12(i+1,k-1,j)/2.0 ) )
+      rr12f(i,k,j) = 0.5*( fnm(k)*( r12(i,k,j)/2.0 + r12(i+1,k,j)/2.0 ) + &
+                  fnp(k)*( r12(i,k-1,j)/2.0 + r12(i+1,k-1,j)/2.0 ) )
+      ss13f(i,k,j) = 0.25*( ( s13(i,k,j)/2.0 + &
+                  s13(i,k,j-1)/2.0 ) + &
+                  ( s13(i+1,k,j-1)/2.0 + &
+                  s13(i+1,k,j)/2.0 ) )
+      rr13f(i,k,j) = 0.25*( ( r13(i,k,j)/2.0 + &
+                  r13(i,k,j-1)/2.0 ) + &
+                  ( r13(i+1,k,j-1)/2.0 + &
+                  r13(i+1,k,j)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss23,rr23,smnsmnf,ss22f,ss33f,ss12f,ss13f,rr12f,rr13f) private(delta,a) async(1)
+    DO j=j_start,j_end
+    DO k=kts+1,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*( cs*delta )**2
+      a = -1.0*( lcs*delta )**2
 
       m23(i,k,j) = a*(   2.0*sqrt( 2.0*smnsmnf(i,k,j) )*ss23(i,k,j) &
-                       + c1*(   ss12f(i,k,j)*ss13f(i,k,j)           &
+                       + lc1*(   ss12f(i,k,j)*ss13f(i,k,j)           &
                               + ss22f(i,k,j)*ss23(i,k,j)            &
                               + ss23(i,k,j) *ss33f(i,k,j)           &
                              )                                      &
-                       + c2*(   ss12f(i,k,j)*rr13f(i,k,j)           &
+                       + lc2*(   ss12f(i,k,j)*rr13f(i,k,j)           &
                               + ss22f(i,k,j)*rr23(i,k,j)            &
                               + ss13f(i,k,j)*rr12f(i,k,j)           &
                               - ss33f(i,k,j)*rr23(i,k,j)            &
                             )                                       &
                      )
+
 
     ENDDO
     ENDDO
@@ -1192,21 +1460,56 @@ SUBROUTINE calc_m23( m23,                          &
 
   ELSE !(config_flags%sfs_opt .EQ. 2) Use TKE
 
+! project (inline halving) to the staggered location, stored: PORT contraction preserved
+!$acc parallel loop gang vector collapse(3) present(ss23,rr23,tkef,smnsmnf,ss22f,ss33f,ss12f,ss13f,rr12f,rr13f) async(1)
     DO j=j_start,j_end
     DO k=kts+1,ktf
     DO i=i_start,i_end
 
+      ss23(i,k,j) = s23(i,k,j)/2.0
+      rr23(i,k,j) = r23(i,k,j)/2.0
+      tkef(i,k,j) = 0.5*( fnm(k)*( tke(i,k,j) + tke(i,k,j-1) ) + &
+                 fnp(k)*( tke(i,k-1,j) + tke(i,k-1,j-1) ) )
+      smnsmnf(i,k,j) = 0.5*( fnm(k)*( smnsmn(i,k,j) + smnsmn(i,k,j-1) ) + &
+                    fnp(k)*( smnsmn(i,k-1,j) + smnsmn(i,k-1,j-1) ) )
+      ss22f(i,k,j) = 0.5*( fnm(k)*( s22(i,k,j)/2.0 + s22(i,k,j-1)/2.0 ) + &
+                  fnp(k)*( s22(i,k-1,j)/2.0 + s22(i,k-1,j-1)/2.0 ) )
+      ss33f(i,k,j) = 0.5*( fnm(k)*( s33(i,k,j)/2.0 + s33(i,k,j-1)/2.0 ) + &
+                  fnp(k)*( s33(i,k-1,j)/2.0 + s33(i,k-1,j-1)/2.0 ) )
+      ss12f(i,k,j) = 0.5*( fnm(k)*( s12(i,k,j)/2.0 + s12(i+1,k,j)/2.0 ) + &
+                  fnp(k)*( s12(i,k-1,j)/2.0 + s12(i+1,k-1,j)/2.0 ) )
+      rr12f(i,k,j) = 0.5*( fnm(k)*( r12(i,k,j)/2.0 + r12(i+1,k,j)/2.0 ) + &
+                  fnp(k)*( r12(i,k-1,j)/2.0 + r12(i+1,k-1,j)/2.0 ) )
+      ss13f(i,k,j) = 0.25*( ( s13(i,k,j)/2.0 + &
+                  s13(i,k,j-1)/2.0 ) + &
+                  ( s13(i+1,k,j-1)/2.0 + &
+                  s13(i+1,k,j)/2.0 ) )
+      rr13f(i,k,j) = 0.25*( ( r13(i,k,j)/2.0 + &
+                  r13(i,k,j-1)/2.0 ) + &
+                  ( r13(i+1,k,j-1)/2.0 + &
+                  r13(i+1,k,j)/2.0 ) )
+
+    ENDDO
+    ENDDO
+    ENDDO
+
+!$acc parallel loop gang vector collapse(3) present(ss23,rr23,tkef,smnsmnf,ss22f,ss33f,ss12f,ss13f,rr12f,rr13f) private(delta,a,b) async(1)
+    DO j=j_start,j_end
+    DO k=kts+1,ktf
+    DO i=i_start,i_end
+
+
       delta = ( dx * dy / rdzw(i,k,j) )**0.33333333
-      a = -1.0*ce*delta
-      b = c3*delta
+      a = -1.0*lce*delta
+      b = lc3*delta
 
       m23(i,k,j) = a*(   2.0*sqrt( tkef(i,k,j) )*ss23(i,k,j)    &
                        + b*(                                    &
-                               c1*(   ss12f(i,k,j)*ss13f(i,k,j) &
+                               lc1*(   ss12f(i,k,j)*ss13f(i,k,j) &
                                     + ss22f(i,k,j)*ss23(i,k,j)  &
                                     + ss23(i,k,j) *ss33f(i,k,j) &
                                   )                             &
-                             + c2*(   ss12f(i,k,j)*rr13f(i,k,j) &
+                             + lc2*(   ss12f(i,k,j)*rr13f(i,k,j) &
                                     + ss22f(i,k,j)*rr23(i,k,j)  &
                                     + ss13f(i,k,j)*rr12f(i,k,j) &
                                     - ss33f(i,k,j)*rr23(i,k,j)  &
@@ -1214,15 +1517,18 @@ SUBROUTINE calc_m23( m23,                          &
                            )                                    &
                      )
 
+
     ENDDO
     ENDDO
     ENDDO
 
   ENDIF
 
+!$acc wait(1)
+
   RETURN
 
-END SUBROUTINE calc_m23
+END SUBROUTINE calc_m23_k
 
 !=============================================================================
 

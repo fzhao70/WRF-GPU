@@ -1,0 +1,8 @@
+nodes: deg0027.hsn.de.hpc.ucar.edu deg0076.hsn.de.hpc.ucar.edu   Fri Oct 16 02:07:26 AM MDT 2026
+BIN base 08fc4a2a1bc68d1e
+BIN N 53327d2530352a46
+RESULT ocean           N     r1 steps  147 mean 0.19409 ord_median 0.17050 ord_mean 0.17068 rad_mean 1.3178 (3) wrfout_md5set 10454a000a81 gpumem_peak 22361/40960 MiB
+RESULT ocean           N     r2 steps  147 mean 0.19451 ord_median 0.17083 ord_mean 0.17106 rad_mean 1.3200 (3) wrfout_md5set 10454a000a81 gpumem_peak 22361/40960 MiB
+RESULT coast           N     r1 steps  147 mean 0.20179 ord_median 0.17814 ord_mean 0.17831 rad_mean 1.3290 (3) wrfout_md5set fa3c828dd933 gpumem_peak 22661/40960 MiB
+RESULT coast           N     r2 steps  147 mean 0.20156 ord_median 0.17783 ord_mean 0.17813 rad_mean 1.3265 (3) wrfout_md5set fa3c828dd933 gpumem_peak 22661/40960 MiB
+JOB END Fri Oct 16 02:15:29 AM MDT 2026
