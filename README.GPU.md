@@ -75,6 +75,53 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 | 2.5 km, 4 A100 | 0.14155 / 0.14617 | 0.13049 / 0.13517 | -7.8% / -7.5% | 3.32x / 3.24x |
 | 5 km, 4 A100 | 0.07185 / 0.07541 | 0.06393 / 0.06659 | -11.0% / -11.7% | 3.35x / 3.22x |
 
+### Measurement setup and history of the README numbers
+
+Provenance of the performance tables and notes in [README.md](README.md#performance-gpu-vs-cpu).
+
+**A100 rows (GPU vs CPU table).** Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
+record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging
+(`grid_fdda = 1`) on the GPU to `80e3ce08` (phase 38); output and speed without it are unchanged.
+
+**H100 and A30 rows (MedicineBow).** These rows were measured on MedicineBow (UWyo ARCC) with a setup that differs from the A100 rows, so do not
+read the A100/H100/A30 differences as pure hardware differences, and there is no CPU reference for these rows. The
+MedicineBow runs start from `ideal.exe` (em_les, same grid and physics: WSM6, RRTMG with `radt = 5`, YSU, revised MM5
+surface layer, Noah-MP, no cumulus; ocean `ideal_xland = 2`, coastal `= 3`). They use a fixed `dt = 8 s`, run for 30 min
+(225 steps, 6 radiation calls), report the mean of steps 11 onward, and are unquilted. The A100 rows use real-data input,
+adaptive dt, a 20-min window and `steps[3:]`. Other MedicineBow settings: NVHPC 25.7, HPC-X Open MPI 4.1.7, `mpirun --bind-to none`.
+* 4 H100: job 24659573 (`mbh100-006`), branch `medbow_h100_quilt_fix` at `04c6929e` (RRTMG LW caps
+  16384/16384 from `run/environment_medbow.sh`). Ocean is the mean of two passes (0.2686 / 0.2656 s), coastal is one
+  pass. Ordinary step 0.221–0.224 s, radiation step 1.82–1.84 s, peak 64–66 GB per GPU.
+* 16 A30: job 24640076 (`mba30-[007-008]`, 8 per node, 62,500 columns per GPU), built at `11922f33`. One pass per case.
+  Ordinary step 0.217 s (ocean) / 0.228 s (coastal), radiation step 1.28 / 1.30 s.
+* 1 H100, 2.5 km: job 24640077 (`mbh100-002`, ocean, one pass), built at `6cbce9c0` (before the RRTMG cap change).
+  Ordinary step 0.2035 s, radiation step 1.92 s. With the same binary on 4 H100 at 1 km (job 24623394), at the same
+  250,000 columns per GPU, the ordinary step is 0.2233 s, so MPI halos cost about 9%.
+
+**Regional applications.** The CONUS case went from 3.25x (`6432b880`) to 3.71x (phase 37, `54f923a7`) to 4.49x (phase 38, `80e3ce08`: Thompson
+kernel, the device-resident radiation path for Thompson, small per-step CPU-fault fixes, the Noah-MP `TH2` loop on the GPU).
+The same changes made the WUS cases 18–26% faster (45 km 3190 -> 2606 s, nudged 4351 -> 3520 s, 9 km 4153 -> 3076 s).
+Every variable except `TH2` is bit identical to the previous binaries; `TH2` (diagnostic only) differs by at most 2 ULP
+(GPU vs host `powf`). Records: `case_comparision/PERFORMANCE_APPLICATION_CASES.md`,
+`diagnostics/phase38_conus_followup_20261012/`, `diagnostics/phase40_paper_retiming_20261013/`.
+
+**Grid nudging memory and speed** (README "Grid nudging (FDDA) needs more GPU"): record
+`diagnostics/phase33_fdda_port_20261010/README.md`.
+
+**"What is ported" table.** The components ported in phase 44 and phases 46-49 (MYJ, MYNN, HAILCAST, WRF-Solar,
+WRF-Fire, WRF-LES, WRF-Hydro) are in production `f01e2f83` since 2026-10-21 (branch `phase50_integration`, one
+commit per phase; records in `diagnostics/phase4*_*/tracks/*/RESULT.md`, install record
+`diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md`); WRF-Hydro is the separate
+`real_case_multires_derecho_build/bin_hydro/wrf_hydro.exe`. Options whose GPU results
+differ from their CPU code beyond 1 ULP (device `exp`/`log`/`pow`, FMA) are gated GPU-vs-GPU: repeat identity, the
+output of every other option byte identical, and a shared-libm oracle or a CPU comparison (user decision 2026-10-21).
+
+**Options that ran their CPU code before being ported.** Before phase 33, spectral nudging made the 6 km step about 22x slower (7.37 vs 0.336 s, 6 h mean) and was
+not reproducible run to run. Before phase 24, KF-Eta and BMJ on that path made the
+5 km step about 7x slower (0.46 vs 0.065 s); before phase 26, Thompson made it about 13x slower (0.81 vs 0.063 s with WSM6); before phase 27, Tiedtke made it
+about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
+sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
+
 ### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; in production `f01e2f83`)
 
 `diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production
@@ -338,7 +385,7 @@ one lake point in 4 of 16 frames. Lake-on runs need inputs made by real.exe with
 ### Phase 28: New Tiedtke cumulus on the GPU (2026-10-08)
 
 New Tiedtke (`cu_physics = 16`; scheme in the `phys/physics_mmm` submodule, carried as
-`patches/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) ran on the CPU side of the GPU build. The port runs one column
+`diagnostics/patch_history/phase28_ntiedtke/cu_ntiedtke_physics_mmm.patch`) ran on the CPU side of the GPU build. The port runs one column
 per GPU thread: 26 routines `routine seq` (28 after optimization), horizontal loops removed, bodies unchanged, slot-first
 persistent scratch pool (176 arrays, about 22.5 KB per column), module constants on the device, 8 async kernels per batch
 and one wait, zero device malloc. A host harness found no result-changing row coupling (0 columns in 24 case-steps), so no
@@ -559,6 +606,8 @@ before `./configure`, `./compile` and every run; launch `wrf.exe` through the bi
 | `run/environment_casper.sh` | Casper, V100 / A100 / L40 / H100 | Loads `ncarenv/25.10 nvhpc/25.9 openmpi/5.0.8 netcdf/4.9.3 parallel-netcdf/1.14.1`; takes `WRF_GPU_ARCH` from the caller (`v100` default, `a100`, `l40`, `h100`); same build switches and run-time settings; defines `wrf_mpiexec` (Open MPI) and `wrf_quilt_setup` (one I/O server on one node, quilting off on several nodes). |
 | `run/gpu_bind_a100_derecho.sh` | Derecho, A100 | Gives each MPI rank one GPU. |
 | `run/gpu_bind_v100_casper.sh`, `run/gpu_bind_a100_casper.sh`, `run/gpu_bind_l40_casper.sh`, `run/gpu_bind_h100_casper.sh` | Casper, one per GPU type | Same binder, for that GPU type. |
+| `run/environment_medbow.sh` | MedicineBow (UWyo ARCC), H100 / L40S / A30 / RTX A6000 / RTX PRO 6000 Blackwell / T4 | Sources `/project/cowy-3exascend/library/env.sh` (`nvhpc-sdk/25.7` + HPC-X Open MPI 4.1.7, CUDA 12.9; netCDF 4.9.3 / PnetCDF 1.14.1 / HDF5 built with them); takes `WRF_GPU_ARCH` from the caller (`h100` default, `l40`, `a30`, `a6000`, `r6000`, `t4`) and sets `WRF_GPU_TP=znver4` on the AMD hosts (not `t4`); `h100` also sets the RRTMG LW batch caps 16384/16384. `wrf_mpiexec` runs `mpirun --bind-to none` (`WRF_BIND=core` pins). |
+| `run/gpu_bind_h100_medbow.sh`, `run/gpu_bind_l40_medbow.sh`, `run/gpu_bind_a30_medbow.sh`, `run/gpu_bind_a6000_medbow.sh`, `run/gpu_bind_r6000_medbow.sh`, `run/gpu_bind_t4_medbow.sh` | MedicineBow, one per GPU type | Same binder (Open MPI only), checking for that GPU model; GPUs from Slurm's `CUDA_VISIBLE_DEVICES`. |
 | `run/environment_squaretop.sh` | SquareTop (aarch64), GB10 / GH200 | Sources `/project/uwyo-0008/software/library/nvhpc-26.5_hpcx-ompi5/env.sh` (`nvhpc-sdk/26.5`, `nvhpc-hpcx-cuda13-openmpi5/26.5`, hdf5/netCDF/PnetCDF built with them) and puts a tcsh on `PATH` (no `/bin/csh` on the cluster); takes `WRF_GPU_ARCH` from the caller (`gb10` default, `gh200`); same build switches and run-time settings as MedicineBow; defines `wrf_mpiexec` (HPC-X Open MPI 5, `--bind-to none`) and `wrf_quilt_setup`. |
 | `run/gpu_bind_gb10_squaretop.sh`, `run/gpu_bind_gh200_squaretop.sh` | SquareTop, one per GPU type | Same binder (Open MPI only), checking for GB10 or GH200. GB10: one GPU per node, so `WRF_NGPU=1` and N GPUs = N nodes. GH200: the login node. |
 
@@ -571,6 +620,10 @@ jobs). A binder stops with an error when the node's GPU is not its type, or the 
 not fit.
 
 Tested 2026-10-02: binders on 2 Derecho nodes (10 ranks, 8 distinct A100 + one I/O rank per node on GPU 0, job 7691769) and on a shared Casper V100 node (4 distinct GPUs from the job's PBS set, job 6122902); Casper V100 build with `environment_casper.sh` and plain `./configure` plus a 5 km run on 4 V100 through `gpu_bind_v100_casper.sh` (SUCCESS, 30 steps, jobs 6122957/6122963). Derecho build with `environment_derecho.sh` and plain `./configure` (+ GTL line), wrf.exe `d181dfdd` (job 7692360), run through `gpu_bind_a100_derecho.sh` next to production `b526870f`: 5 km on 4 A100 (1 node, 20 min) and 1 km on 8 A100 (2 nodes, 2 I/O servers, 5 min), wrfout byte identical in both (job 7692361). L40, H100 and multi-node Casper runs have not been run.
+
+Tested 2026-10-22 on MedicineBow: the A30, RTX A6000, RTX PRO 6000 Blackwell and T4 binders on 2 GPUs + a quilt rank
+(compute ranks on distinct GPUs, the quilt rank on GPU 0, a binder for another GPU model refused); L40S and H100 not yet
+(`jobs/medbow/check_gpu_binders.sh`).
 
 ## Building for AMD GPUs (NOT TESTED)
 
@@ -629,6 +682,25 @@ vs host libm + FMA only): Noah-MP (2026-09-29), Thompson, the cumulus schemes (p
 1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns
 to WRF).
 
+## Submodule patch chain
+
+`phys/noahmp` and `phys/physics_mmm` are pinned at the upstream commits `5da0b241` and `550b5b49`.
+
+Until 2026-10-21 the GPU changes were carried as a chain of 26 steps applied in order: 11 patches on 5 `physics_mmm`
+files (named after the phase that made them, e.g. `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`,
+`phase23_sync_reduction/`, `ysu_gpu_port/` + `ysu_gpu_workspace/` + `ysu_pool_slot_first/` + `ysu_staged_phase19/`),
+and for Noah-MP a carrier script (CRLF fix, the profiler patch from `diagnostics/noahmp_baseline/carrier/`, the 161-file
+port) followed by stages `01`-`15`. That chain was verified 2026-10-09 to give sources byte identical to the production
+build (record `diagnostics/phase31_seaice_20261009/install/PATCH_CHAIN.md`).
+
+On 2026-10-21 the chain was collapsed into one patch per file (`patches/<scheme>/`), each a single `git diff` from the
+pinned commit to the end state of the old chain, applied with `git apply` by `patches/apply_patches.sh`. Applied to
+fresh submodules, the new patches give a `phys/` tree byte identical to the old chain's (all 171 files; the 55 Noah-MP
+sources also match the old `SHA256SUMS.txt`). The old chain, with each step's README describing what it changed, is
+kept in `diagnostics/patch_history/` (the same folder names as before under `patches/`); the reference-only
+`advf_inkernel_flux/`, `rrtmg_lw_column_port/` and `rrtmg_sw_column_port/` (already in the committed `dyn_em/` and
+`phys/` files) moved there too.
+
 ## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
 
 The Noah-MP port is finished. Production `7f5b7c88` (B10 `65f32017` + Noah-MP carrier stages 07-09) carries
@@ -642,8 +714,8 @@ GPU: one thread per land column, generated `Gpu*Mod` clones of the Noah-MP sourc
 forcing, input, state and output maps on the device. Otherwise the whole tile runs the unchanged host Noah-MP loop,
 so a configuration outside the envelope is slower but never wrong. `NOAHMP_GPU_FORCE_HOST=1` (environment)
 forces the host path in any build; it is the in-binary reference for the gates. `phys/noahmp` is a git
-submodule, so the port is carried as `patches/noahmp_gpu_port/` (apply stages 01-09 in order;
-`sha256sum -c patches/noahmp_gpu_port/SHA256SUMS.txt` must pass).
+submodule, so the port is carried as `patches/noahmp/noahmp.patch` (applied by `patches/apply_patches.sh`); the stages
+below are the steps it was built from, kept in `diagnostics/patch_history/noahmp_gpu_port/`.
 
 **What runs where** (every WRF 4.8 namelist default is on the GPU):
 
@@ -682,13 +754,13 @@ submodule, so the port is carried as `patches/noahmp_gpu_port/` (apply stages 01
 | 09 | `opt_tksno`, `opt_btr`, `opt_inf`, `opt_stc`, `opt_gla`, `opt_rsf`, `opt_snf` (all values) | one step only (see future work) |
 
 Stages 01-03 were measured on Casper (casper29) and 04-06 on Derecho 4 x A100. Detail and gates per stage:
-`patches/noahmp_gpu_port/README.md`.
+`diagnostics/patch_history/noahmp_gpu_port/README.md`.
 
 Phase-20 stage gates:
 
 | step | change | gate | status |
 | --- | --- | --- | --- |
-| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `patches/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
+| runoff options | Noah-MP `opt_runsrf` / `opt_runsub` 1, 2, 4, 5, 7, 8 (`opt_infdv` 0–3) on the GPU; before, only 3/3 was, everything else ran host Noah-MP. Carrier `diagnostics/patch_history/noahmp_gpu_port/07_runoff_options.patch` + `phys/Makefile` | water 5 km byte identical to production; 3/3 on land byte identical; 48 h vs CPU within 1.26x of the chaos floor | in production `7f5b7c88` |
 | VIC excluded | `opt_runsrf = 6` stays on the CPU path: the upstream fp32 formula cancels ~1e6-fold, so the 1-ULP CUDA/host `powf` difference becomes a 10–100% runoff difference (README_Build_Run_Full.md §5a) | one step: 33% of the option's effect; 48 h UDROFF 2.27x floor | CPU only |
 | STEPWTD | upstream fix: restarted MMF (`opt_runsub = 5`) runs divided by zero (`STEPWTD` set only on cold start) | restart runs complete | committed |
 | opt_rad 1, 2 | canopy radiation `opt_rad` 1 and 2 on the GPU (the device branches already existed; only the capability check excluded them); carrier stage 08 | water byte identical; opt_rad 3 byte identical to stage 07; repeats byte identical; one-step GPU-vs-CPU at the opt_rad 3 level; 48 h vs CPU: all atmosphere/flux fields pass, worst soil/groundwater field 1.38x (opt_rad 1) and 1.47x (with MMF) the chaos floor | in production `7f5b7c88` |

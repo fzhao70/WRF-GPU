@@ -144,8 +144,8 @@ phase13_real_case_1_l40/
 # The YSU submodule carrier is an exception to the *.F90.* build-artifact rule above: these
 # are the durable copies of an edit inside the UNINITIALISED phys/physics_mmm submodule, which
 # git cannot see. Losing them loses the edit.
-!patches/**/*.F90.preport
-!patches/**/*.F90.ported
+!diagnostics/patch_history/**/*.F90.preport
+!diagnostics/patch_history/**/*.F90.ported
 
 # Derecho A100 case trees.  The phase-13 arms were renamed
 # phase13_real_case_1_derecho_*a100 -> real_case_5km_derecho_*a100 when phase 17 added the
