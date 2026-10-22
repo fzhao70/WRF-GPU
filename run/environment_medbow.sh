@@ -1,14 +1,22 @@
 #!/bin/bash
 # MedicineBow (UWyo ARCC) build and run environment.  Source it from the Slurm scripts.
-# Select the GPU before sourcing (default h100):
-#   export WRF_GPU_ARCH=h100 | l40 | a100      (Slurm partitions mb-h100 / mb-l40s; a100 is not on MedicineBow)
+# Select the GPU before sourcing (default h100).  Every GPU type on MedicineBow has a target and a binder:
+#   WRF_GPU_ARCH  GPU (Slurm gres)                          partition(s)                      device  host -tp set here
+#   h100          H100 SXM 80 GB   (gpu:h100:1-8)           mb-h100                           cc90    znver4
+#   l40           L40S 48 GB       (gpu:l40s:1-8)           mb-l40s, non-investor-gpu         cc89    znver4
+#   a30           A30 24 GB        (gpu:a30:1-8)            mb-a30, non-investor-gpu          cc80    znver4
+#                                  (gpu:a30:1-2)            beartooth-gpu (Intel Ice Lake)            -> export WRF_GPU_TP=x86-64-v3
+#   a6000         RTX A6000 48 GB  (gpu:a6000:1-4)          mb-a6000                          cc86    znver4
+#   r6000         RTX PRO 6000 Blackwell Server 96 GB (gpu:r6000:1-4)  mb-r6000               cc120   znver4 (Zen 5 host)
+#   t4            T4 16 GB         (gpu:t4:1-3)             teton-gpu, non-investor (Intel)   cc75    x86-64-v3 (configure default)
 # Each architecture needs its own clean build (arch/configure.defaults picks -gpu=ccXX and -tp from WRF_GPU_ARCH).
-# Launch:  export WRF_NGPU=<GPUs per node>; wrf_mpiexec <total ranks> <ranks per node> run/gpu_bind_${WRF_GPU_ARCH}_casper.sh ./wrf.exe
-#   (the Casper binders work unchanged: HPC-X mpirun is Open MPI and sets OMPI_COMM_WORLD_LOCAL_RANK/SIZE)
+# Launch:  export WRF_NGPU=<GPUs per node>; wrf_mpiexec <total ranks> <ranks per node> run/gpu_bind_${WRF_GPU_ARCH}_medbow.sh ./wrf.exe
+#   (jobs/medbow/run_em_les.slurm is the smoke test for every GPU type)
 #
 # Library stack: /project/cowy-3exascend/library/env.sh = nvhpc-sdk/25.7 + its HPC-X (Open MPI 4.1.7, CUDA 12.9)
 # and netcdf 4.9.3 / pnetcdf 1.14.1 / hdf5 1.14.6 built with that compiler.
-# MedicineBow hosts (mb, mb-h100, mb-l40s) are AMD EPYC Zen 4, so the host target is znver4.
+# MedicineBow GPU hosts are AMD EPYC Zen 4 (mb-h100, mb-l40s, mb-a30, mb-a6000) or Zen 5 (mb-r6000), so the host
+# target is znver4; the T4 and beartooth-gpu A30 nodes are Intel and use x86-64-v3.
 module purge
 source /project/cowy-3exascend/library/env.sh
 WRF_MPI=openmpi
@@ -21,8 +29,9 @@ case $WRF_GPU_ARCH in
     # peak GPU memory at 250,000 columns per GPU (job 24652103). Not for smaller GPUs.
     h100) export WRF_GPU_TP=${WRF_GPU_TP:-znver4}      # host -tp written into configure.wrf (default x86-64-v3)
           export RRTMG_LW_COLMAX=${RRTMG_LW_COLMAX:-16384} RRTMG_LW_CHUNK_MAX=${RRTMG_LW_CHUNK_MAX:-16384} ;;
-    l40|a100) ;;
-    *) echo "environment_medbow.sh: WRF_GPU_ARCH must be h100, l40 or a100 (got '$WRF_GPU_ARCH')" >&2; return 1 2>/dev/null || exit 1 ;;
+    l40|a30|a6000|r6000) export WRF_GPU_TP=${WRF_GPU_TP:-znver4} ;;
+    t4) ;;
+    *) echo "environment_medbow.sh: WRF_GPU_ARCH must be h100, l40, a30, a6000, r6000 or t4 (got '$WRF_GPU_ARCH')" >&2; return 1 2>/dev/null || exit 1 ;;
 esac
 # Same build switches as Derecho (see environment_derecho.sh): PnetCDF quilt writer, classic netCDF, large files.
 export PNETCDF_QUILT=1

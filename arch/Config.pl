@@ -669,8 +669,8 @@ while ( <CONFIGURE_DEFAULTS> )
     # configure.wrf as literal text from the environment (run/environment_<machine>.sh).
     if ( /CONFIGURE_WRF_GPU_ARCH/ ) {
       $wrf_gpu_arch = $ENV{WRF_GPU_ARCH} ;
-      if ( $wrf_gpu_arch !~ /^(a100|v100|l40|h100|gh200|gb10|portable)$/ ) {
-        printf STDERR "\n*** The OpenACC GPU option needs WRF_GPU_ARCH = a100, v100, l40, h100, gh200, gb10 or portable (got '%s').\n", $wrf_gpu_arch ;
+      if ( $wrf_gpu_arch !~ /^(a100|a30|v100|l40|a6000|r6000|t4|h100|gh200|gb10|portable)$/ ) {
+        printf STDERR "\n*** The OpenACC GPU option needs WRF_GPU_ARCH = a100, a30, v100, l40, a6000, r6000, t4, h100, gh200, gb10 or portable (got '%s').\n", $wrf_gpu_arch ;
         printf STDERR "*** Source run/environment_<machine>.sh (or export WRF_GPU_ARCH) and run ./configure again.\n\n" ;
         unlink "configure.wrf" ;   # never leave an older configure.wrf behind
         exit 1 ;

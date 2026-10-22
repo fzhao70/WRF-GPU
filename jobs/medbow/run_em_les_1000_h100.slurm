@@ -19,7 +19,7 @@ WRF_BIN=${WRF_BIN:-$WRF_SRC/main}
 export WRF_GPU_ARCH=h100
 source $WRF_SRC/run/environment_medbow.sh
 export WRF_NGPU=$NGPU
-BIND=$WRF_SRC/run/gpu_bind_h100_casper.sh
+BIND=$WRF_SRC/run/gpu_bind_h100_medbow.sh
 # sbatch --chdir puts the job in the run directory; SLURM_SUBMIT_DIR is where sbatch was typed
 [[ -f namelist.input && -f input_sounding ]] || { echo "$PWD has no namelist.input/input_sounding; submit with --chdir=<run dir>" >&2; exit 1; }
 echo "job $SLURM_JOB_ID on $(hostname)  CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-}"; date
