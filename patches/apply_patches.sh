@@ -4,7 +4,7 @@
 # Each patch is one `git diff` from the pinned upstream commit to the GPU version of that file (Noah-MP: of the
 # whole submodule, 5 changed + 161 new files).  A patch that is already applied is skipped; one that does not
 # apply stops the script with nothing changed in that submodule (git apply is atomic).  At the end every patched
-# file is checked against SHA256SUMS.txt.
+# file is checked against SHA256SUMS.txt and against its full copy in patches/external/.
 set -euo pipefail
 top=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$top"
@@ -27,4 +27,7 @@ apply phys/physics_mmm ysu/bl_ysu.patch
 apply phys/noahmp      noahmp/noahmp.patch
 
 sha256sum --quiet -c patches/SHA256SUMS.txt || { echo "patched sources do not match patches/SHA256SUMS.txt" >&2; exit 1; }
-echo "OK: $(wc -l < patches/SHA256SUMS.txt) patched files match patches/SHA256SUMS.txt"
+while read -r _ f; do
+    cmp -s "$f" "patches/external/${f#phys/}" || { echo "$f differs from patches/external/${f#phys/}; run patches/update_patches.sh" >&2; exit 1; }
+done < patches/SHA256SUMS.txt
+echo "OK: $(wc -l < patches/SHA256SUMS.txt) patched files match patches/SHA256SUMS.txt and patches/external/"
