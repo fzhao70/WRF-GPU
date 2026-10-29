@@ -2,9 +2,9 @@
   <title id="t">WRF-GPU</title>
   <desc id="d">WRF-GPU banner: the WRF globe emblem set in a GPU package with pins, in brown and gold, on a transparent background, for the dark theme.</desc>
   <style>
-    .title { fill: #FFC425; }
-    .sub { fill: #F5E6C8; }
-    .ribbon { fill: #FFC425; fill-opacity: 0.35; }
+    .title { fill: #B5835A; }
+    .sub { fill: #A47551; }
+    .ribbon { fill: #B5835A; fill-opacity: 0.35; }
   </style>
   <defs>
     <clipPath id="globe">
