@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="project_docs/assets/wrf_gpu_banner.svg" alt="WRF-GPU: Weather Research and Forecasting model on GPUs using OpenACC" width="860">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="project_docs/assets/wrf_gpu_banner_dark.svg">
+    <img src="project_docs/assets/wrf_gpu_banner.svg" alt="WRF-GPU: Weather Research and Forecasting model on GPUs using OpenACC" width="860">
+  </picture>
 </p>
 
 <p align="center">
