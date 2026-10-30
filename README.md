@@ -214,6 +214,10 @@ Pinned commits and the earlier step-by-step patch chain: [README.GPU.md](README.
 
 ---
 
+#### License  ####
+
+**Draft, pending approval by the University of Wyoming and UCAR.** WRF-GPU is to be dual licensed: [RPL-1.5](LICENSE-RPL-1.5.txt) for the research community and for commercial users who accept its terms, and a separate commercial license from the University of Wyoming and UCAR for closed-source use. Upstream WRF stays under its public-domain notice ([LICENSE.txt](LICENSE.txt)), and the submodules (Noah-MP, MMM physics, WRF-Fire, TEMPO and others) keep their own licenses. Details: [LICENSING.md](LICENSING.md).
+
 ### Upstream WRF-ARW Modeling System  ###
 
 We request that all new users of WRF please register. This allows us to better determine how to support and develop the model. Please register using this form:[https://www2.mmm.ucar.edu/wrf/users/download/wrf-regist.php](https://www2.mmm.ucar.edu/wrf/users/download/wrf-regist.php).
