@@ -1,20 +1,12 @@
 # Licensing of WRF-GPU
 
-> **Draft, pending approval by the University of Wyoming and UCAR.** This file describes the intended licensing model.
-> It is not in force until both institutions approve it.
+WRF-GPU is the OpenACC GPU port of the Weather Research and Forecasting model (WRF) v4.8.0. It is licensed under the Reciprocal Public License 1.5 (RPL-1.5); the full text is in [LICENSE-RPL-1.5.txt](LICENSE-RPL-1.5.txt).
 
-WRF-GPU is the OpenACC GPU port of the Weather Research and Forecasting model (WRF) v4.8.0. It is offered under two licenses.
+Under RPL-1.5 anyone may use, modify and redistribute the software. Modifications and extensions that are *Deployed* must be made available in source form under RPL-1.5. RPL-1.5 Sect. 1.2 defines Deploy to include internal use, except internal research use and personal use.
 
-| License | For | Terms |
-| --- | --- | --- |
-| Reciprocal Public License 1.5 (RPL-1.5), [LICENSE-RPL-1.5.txt](LICENSE-RPL-1.5.txt) | the research community, institutions and companies that accept the RPL terms | free use, modification and redistribution. Modifications and extensions that are *Deployed* (RPL-1.5 Sect. 1.2, which includes internal use other than research and personal use) must be made available in source form under RPL-1.5. |
-| Commercial license | organizations that need to keep modifications proprietary, include the software in closed-source products, or avoid the RPL-1.5 source-disclosure obligations | negotiated separately with the University of Wyoming and UCAR, the copyright holders |
+## What the license covers
 
-Commercial licensing contact: *to be designated by the University of Wyoming and UCAR.*
-
-## What the two licenses cover
-
-The dual license applies to the GPU port: the source changes and new files written for WRF-GPU by its authors at the University of Wyoming and UCAR. Parts of this repository come from other sources and keep their own terms. Neither license replaces those terms.
+RPL-1.5 applies to the GPU port: the source changes and new files written for WRF-GPU by its authors. Parts of this repository come from other sources and keep their own terms. RPL-1.5 does not replace those terms.
 
 | Component | Location | Terms |
 | --- | --- | --- |
