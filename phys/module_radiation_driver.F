@@ -1410,9 +1410,13 @@ CONTAINS
 ! PHASE 46 S2RAD: also mp_physics = 28 (Thompson aerosol-aware; re_* from the Thompson kernel as for 8),
 ! icloud = 3, swint_opt = 1, aer_opt = 2 (Ruiz-Arias) and aer_opt = 3 (gt_aod). Configurations that were
 ! resident before keep the same value; the new ones need the aerosol 2-D fields (below).
+! PHASE 52: also WSM5 (mp_physics = 4) and WSM7 (mp_physics = 24). Both are GPU ports with the WSM6 structure
+! (F_QC/F_QI/F_QS, cal_cldfra1 on the device); their re_cloud/re_ice/re_snow are written by the device
+! effective-radius kernels (effectRad_wsm5_flat / effectRad_wsm7_flat) before the end-of-scheme wait.
    residency_supported = lw_physics == RRTMG_LWSCHEME .and. &
                          sw_physics == RRTMG_SWSCHEME .and. &
-                         (mp_physics == 6 .or. mp_physics == 8 .or. mp_physics == 28) .and. &
+                         (mp_physics == 4 .or. mp_physics == 6 .or. mp_physics == 8 .or. &
+                          mp_physics == 24 .or. mp_physics == 28) .and. &
                          (icloud == 1 .or. icloud == 3) .and. &
                          (swint_opt == 0 .or. swint_opt == 1 .or. swint_opt == 2) .and. &
                          (solar_opt_local == 0 .or. solar_opt_local == 1) .and. &
