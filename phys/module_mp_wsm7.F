@@ -6,6 +6,10 @@
 #  define VSQRT vsqrt
 #endif
 
+#ifndef WSM7_NCK_TARGET
+#  define WSM7_NCK_TARGET 1000000
+#endif
+
 MODULE module_mp_wsm7
 !
    USE module_mp_radar
@@ -69,6 +73,29 @@ MODULE module_mp_wsm7
              rsloperbmax,rslopesbmax,rslopegbmax,rslopehbmax, &
              rsloper2max,rslopes2max,rslopeg2max,rslopeh2max, &
              rsloper3max,rslopes3max,rslopeg3max,rslopeh3max
+! GPU port: these values are initialized once by wsm7init and read by every
+! microphysics/effective-radius kernel.
+!$acc declare create(qc0,qck1,pidnc,bvtr1,bvtr2,bvtr3,bvtr4,g1pbr,          &
+!$acc                g3pbr,g4pbr,g5pbro2,pvtr,eacrr,pacrr,bvtr6,g6pbr,      &
+!$acc                precr1,precr2,roqimax,bvts1,bvts2,bvts3,bvts4,         &
+!$acc                g1pbs,g3pbs,g4pbs,g5pbso2,pvts,pacrs,precs1,precs2,    &
+!$acc                pidn0r,pidn0s,xlv1,pacrc,pi,bvtg1,bvtg2,bvtg3,bvtg4,  &
+!$acc                g1pbg,g3pbg,g4pbg,g5pbgo2,g6pbgh,pvtg,pacrg,           &
+!$acc                precg1,precg2,precg3,pidn0g,bvth2,bvth3,bvth4,         &
+!$acc                g3pbh,g4pbh,g5pbho2,pvth,pacrh,prech1,prech2,prech3,   &
+!$acc                pidn0h,rslopermax,rslopesmax,rslopegmax,rslopehmax,    &
+!$acc                rsloperbmax,rslopesbmax,rslopegbmax,rslopehbmax,       &
+!$acc                rsloper2max,rslopes2max,rslopeg2max,rslopeh2max,       &
+!$acc                rsloper3max,rslopes3max,rslopeg3max,rslopeh3max)
+! Persistent core scratch is owned by wsm72D_flat.  Contiguous sections are
+! explicit-shape arguments of wsm72D_flat_body; queue 1 orders all reuse.
+  REAL, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scr3d3(:,:,:,:)
+  REAL, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scr3d4(:,:,:,:)
+  REAL, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scr2d(:,:,:)
+  REAL, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scr1d(:,:)
+  INTEGER, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scri1d(:,:)
+  LOGICAL, ALLOCATABLE, SAVE, PRIVATE :: wsm7_scrl1d(:)
+
 CONTAINS
 !===================================================================
 !
@@ -84,42 +111,300 @@ CONTAINS
                  ,refl_10cm, diagflag, do_radar_ref                &
                  ,graupel, graupelncv                              &
                  ,hail, hailncv                                    &
-                 ,has_reqc, has_reqi, has_reqs                     &  ! for radiation
-                 ,re_cloud, re_ice,   re_snow                      &  ! for radiation   
+                 ,has_reqc, has_reqi, has_reqs                     &
+                 ,re_cloud, re_ice, re_snow                        &
                  ,ids,ide, jds,jde, kds,kde                        &
                  ,ims,ime, jms,jme, kms,kme                        &
                  ,its,ite, jts,jte, kts,kte                        &
                                                                    )
-!-------------------------------------------------------------------
   IMPLICIT NONE
-!-------------------------------------------------------------------
-  INTEGER,      INTENT(IN   )    ::   ids,ide, jds,jde, kds,kde , &
-                                      ims,ime, jms,jme, kms,kme , &
-                                      its,ite, jts,jte, kts,kte
-  REAL, DIMENSION( ims:ime , kms:kme , jms:jme ),                 &
+  INTEGER, INTENT(IN) :: ids,ide,jds,jde,kds,kde,                  &
+                         ims,ime,jms,jme,kms,kme,                  &
+                         its,ite,jts,jte,kts,kte
+  REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(INOUT) ::       &
+       th,q,qc,qi,qr,qs,qg,qh
+  REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(IN) ::          &
+       den,pii,p,delz
+  REAL, INTENT(IN) :: delt,g,rd,rv,t0c,den0,cpd,cpv,ep1,ep2,       &
+                      qmin,XLS,XLV0,XLF0,cliq,cice,psat,denr
+  REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: rain,rainncv,sr
+  INTEGER, INTENT(IN) :: has_reqc,has_reqi,has_reqs
+  REAL, DIMENSION(ims:ime,kms:kme,jms:jme), INTENT(INOUT) ::       &
+       re_cloud,re_ice,re_snow,refl_10cm
+  REAL, DIMENSION(ims:ime,jms:jme), OPTIONAL, INTENT(INOUT) ::     &
+       snow,snowncv,graupel,graupelncv,hail,hailncv
+  LOGICAL, OPTIONAL, INTENT(IN) :: diagflag
+  INTEGER, OPTIONAL, INTENT(IN) :: do_radar_ref
+
+  INTEGER, PARAMETER :: nck_target = WSM7_NCK_TARGET
+  INTEGER :: i,j,k,ic,ni,nk,nj,nchunk,njchunk,jstart,jend,ncol,ncolc
+  LOGICAL :: l_snow,l_graupel,l_hail,do_radar,do_microp_re
+  REAL, DIMENSION(kts:kte) :: qv1d,t1d,p1d,qr1d,qs1d,qg1d,dBZ
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:) :: rain_hv,rainncv_hv,sr_hv
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:) :: snow_hv,snowncv_hv
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:) :: graupel_hv,graupelncv_hv,hail_hv,hailncv_hv
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:,:) :: t_hv,t_rad_hv,qv_hv,den_hv,p_hv,delz_hv
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:,:,:) :: qci_hv,qrs_hv
+  REAL, ALLOCATABLE, SAVE, DIMENSION(:,:) :: re_qc_hv,re_qi_hv,re_qs_hv
+
+
+! Resolve optional arguments on the host before any device launch.
+  l_snow=present(snow) .and. present(snowncv)
+  l_graupel=present(graupel) .and. present(graupelncv)
+  l_hail=present(hail) .and. present(hailncv)
+  do_radar=.false.
+  if(present(diagflag)) then
+     if(present(do_radar_ref)) do_radar=diagflag .and. do_radar_ref==1
+  endif
+  do_microp_re=has_reqc/=0 .and. has_reqi/=0 .and. has_reqs/=0
+
+
+! Balanced fixed-size chunks; queue 1 orders reuse of all managed buffers.
+  ni=ite-its+1
+  nk=kte-kts+1
+  nj=jte-jts+1
+  njchunk=max(1,nck_target/max(ni*nk,1))
+  njchunk=min(njchunk,nj)
+  nchunk=(nj+njchunk-1)/njchunk
+  njchunk=(nj+nchunk-1)/nchunk
+  ncolc=ni*njchunk
+
+  IF (ALLOCATED(t_hv)) THEN
+    IF (SIZE(t_hv,1) /= ncolc .OR. LBOUND(t_hv,2) /= kts .OR. UBOUND(t_hv,2) /= kte) THEN
+!$acc wait(1)
+      DEALLOCATE(rain_hv,rainncv_hv,sr_hv,snow_hv,snowncv_hv)
+      DEALLOCATE(graupel_hv,graupelncv_hv,hail_hv,hailncv_hv)
+      DEALLOCATE(t_hv,qv_hv,den_hv,p_hv,delz_hv,qci_hv,qrs_hv)
+      IF (ALLOCATED(t_rad_hv)) DEALLOCATE(t_rad_hv,re_qc_hv,re_qi_hv,re_qs_hv)
+    ENDIF
+  ENDIF
+  IF (.NOT. ALLOCATED(t_hv)) THEN
+    ALLOCATE(rain_hv(ncolc),rainncv_hv(ncolc),sr_hv(ncolc))
+    ALLOCATE(snow_hv(ncolc),snowncv_hv(ncolc))
+    ALLOCATE(graupel_hv(ncolc),graupelncv_hv(ncolc),hail_hv(ncolc),hailncv_hv(ncolc))
+    ALLOCATE(t_hv(ncolc,kts:kte),qv_hv(ncolc,kts:kte))
+    ALLOCATE(qci_hv(ncolc,kts:kte,2),qrs_hv(ncolc,kts:kte,4))
+    ALLOCATE(den_hv(ncolc,kts:kte),p_hv(ncolc,kts:kte),delz_hv(ncolc,kts:kte))
+  ENDIF
+  IF (do_microp_re .AND. .NOT. ALLOCATED(t_rad_hv)) THEN
+    ALLOCATE(t_rad_hv(ncolc,kts:kte))
+    ALLOCATE(re_qc_hv(ncolc,kts:kte),re_qi_hv(ncolc,kts:kte),re_qs_hv(ncolc,kts:kte))
+  ENDIF
+
+  j_chunk_loop: do jstart=jts,jte,njchunk
+     jend=min(jstart+njchunk-1,jte)
+     ncol=ni*(jend-jstart+1)
+
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
+     do j=jstart,jend
+       do k=kts,kte
+         do i=its,ite
+           ic=(j-jstart)*ni+(i-its+1)
+           t_hv(ic,k)=th(i,k,j)*pii(i,k,j)
+           qv_hv(ic,k)=q(i,k,j)
+           qci_hv(ic,k,1)=qc(i,k,j)
+           qci_hv(ic,k,2)=qi(i,k,j)
+           qrs_hv(ic,k,1)=qr(i,k,j)
+           qrs_hv(ic,k,2)=qs(i,k,j)
+           qrs_hv(ic,k,3)=qg(i,k,j)
+           qrs_hv(ic,k,4)=qh(i,k,j)
+           den_hv(ic,k)=den(i,k,j)
+           p_hv(ic,k)=p(i,k,j)
+           delz_hv(ic,k)=delz(i,k,j)
+         enddo
+       enddo
+     enddo
+!$acc parallel loop gang vector collapse(2) private(ic) async(1)
+     do j=jstart,jend
+       do i=its,ite
+         ic=(j-jstart)*ni+(i-its+1)
+         rain_hv(ic)=rain(i,j)
+         rainncv_hv(ic)=0.
+         sr_hv(ic)=sr(i,j)
+         snow_hv(ic)=0.; snowncv_hv(ic)=0.
+         graupel_hv(ic)=0.; graupelncv_hv(ic)=0.
+         hail_hv(ic)=0.; hailncv_hv(ic)=0.
+         if(l_snow) snow_hv(ic)=snow(i,j)
+         if(l_graupel) graupel_hv(ic)=graupel(i,j)
+         if(l_hail) hail_hv(ic)=hail(i,j)
+       enddo
+     enddo
+
+! Duplicate the last active column for every input read by the core.
+!$acc parallel loop gang vector collapse(2) async(1)
+     do k=kts,kte
+       do ic = ncol+1,ncolc
+         t_hv(ic,k)=t_hv(ncol,k)
+         qv_hv(ic,k)=qv_hv(ncol,k)
+         qci_hv(ic,k,1)=qci_hv(ncol,k,1)
+         qci_hv(ic,k,2)=qci_hv(ncol,k,2)
+         qrs_hv(ic,k,1)=qrs_hv(ncol,k,1)
+         qrs_hv(ic,k,2)=qrs_hv(ncol,k,2)
+         qrs_hv(ic,k,3)=qrs_hv(ncol,k,3)
+         qrs_hv(ic,k,4)=qrs_hv(ncol,k,4)
+         den_hv(ic,k)=den_hv(ncol,k)
+         p_hv(ic,k)=p_hv(ncol,k)
+         delz_hv(ic,k)=delz_hv(ncol,k)
+       enddo
+     enddo
+!$acc parallel loop gang vector async(1)
+     do ic = ncol+1,ncolc
+       rain_hv(ic)=rain_hv(ncol)
+       rainncv_hv(ic)=rainncv_hv(ncol)
+       sr_hv(ic)=sr_hv(ncol)
+       snow_hv(ic)=snow_hv(ncol)
+       snowncv_hv(ic)=snowncv_hv(ncol)
+       graupel_hv(ic)=graupel_hv(ncol)
+       graupelncv_hv(ic)=graupelncv_hv(ncol)
+       hail_hv(ic)=hail_hv(ncol)
+       hailncv_hv(ic)=hailncv_hv(ncol)
+     enddo
+
+     call wsm72D_flat(t_hv,qv_hv,qci_hv,qrs_hv,den_hv,p_hv,delz_hv, &
+                     delt,g,cpd,cpv,rd,rv,t0c,ep1,ep2,qmin,         &
+                     XLS,XLV0,XLF0,den0,denr,cliq,cice,psat,        &
+                     rain_hv,rainncv_hv,sr_hv,1,ncolc,kts,kte,      &
+                     l_snow,snow_hv,snowncv_hv,                    &
+                     l_graupel,graupel_hv,graupelncv_hv,            &
+                     l_hail,hail_hv,hailncv_hv)
+
+! Store potential temperature before reconstructing radius temperature in a
+! separate kernel.  Both REAL materializations match the pristine wrapper.
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
+     do j=jstart,jend
+       do k=kts,kte
+         do i=its,ite
+           ic=(j-jstart)*ni+(i-its+1)
+           th(i,k,j)=t_hv(ic,k)/pii(i,k,j)
+           q(i,k,j)=qv_hv(ic,k)
+           qc(i,k,j)=qci_hv(ic,k,1)
+           qi(i,k,j)=qci_hv(ic,k,2)
+           qr(i,k,j)=qrs_hv(ic,k,1)
+           qs(i,k,j)=qrs_hv(ic,k,2)
+           qg(i,k,j)=qrs_hv(ic,k,3)
+           qh(i,k,j)=qrs_hv(ic,k,4)
+         enddo
+       enddo
+     enddo
+     if(do_microp_re) then
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
+       do j=jstart,jend
+         do k=kts,kte
+           do i=its,ite
+             ic=(j-jstart)*ni+(i-its+1)
+             t_rad_hv(ic,k)=th(i,k,j)*pii(i,k,j)
+           enddo
+         enddo
+       enddo
+!$acc parallel loop gang vector collapse(2) async(1)
+       do k=kts,kte
+         do ic = ncol+1,ncolc
+           t_rad_hv(ic,k)=t_rad_hv(ncol,k)
+         enddo
+       enddo
+
+       call effectRad_wsm7_flat(t_rad_hv,qci_hv,qrs_hv,den_hv,qmin,t0c, &
+                                re_qc_hv,re_qi_hv,re_qs_hv,1,ncolc,kts,kte)
+
+!$acc parallel loop gang vector collapse(3) private(ic) async(1)
+       do j=jstart,jend
+         do k=kts,kte
+           do i=its,ite
+             ic=(j-jstart)*ni+(i-its+1)
+             re_cloud(i,k,j)=MAX(RE_QC_BG,MIN(re_qc_hv(ic,k),50.E-6))
+             re_ice(i,k,j)=MAX(RE_QI_BG,MIN(re_qi_hv(ic,k),125.E-6))
+             re_snow(i,k,j)=MAX(RE_QS_BG,MIN(re_qs_hv(ic,k),999.E-6))
+           enddo
+         enddo
+       enddo
+     endif
+
+!$acc parallel loop gang vector collapse(2) private(ic) async(1)
+     do j=jstart,jend
+       do i=its,ite
+         ic=(j-jstart)*ni+(i-its+1)
+         rain(i,j)=rain_hv(ic)
+         rainncv(i,j)=rainncv_hv(ic)
+         sr(i,j)=sr_hv(ic)
+         if(l_snow) then
+           snow(i,j)=snow_hv(ic); snowncv(i,j)=snowncv_hv(ic)
+         endif
+         if(l_graupel) then
+           graupel(i,j)=graupel_hv(ic)
+           graupelncv(i,j)=graupelncv_hv(ic)
+         endif
+         if(l_hail) then
+           hail(i,j)=hail_hv(ic); hailncv(i,j)=hailncv_hv(ic)
+         endif
+       enddo
+     enddo
+
+  enddo j_chunk_loop
+
+! WSM_END_WAIT: finish every chunk and effective radius before host radar.
+!$acc wait(1)
+
+  if(do_radar) then
+    do j=jts,jte
+      do i=its,ite
+        do k=kts,kte
+          t1d(k)=th(i,k,j)*pii(i,k,j); p1d(k)=p(i,k,j)
+          qv1d(k)=q(i,k,j); qr1d(k)=qr(i,k,j)
+          qs1d(k)=qs(i,k,j); qg1d(k)=qg(i,k,j)
+        enddo
+        call refl10cm_wsm7(qv1d,qr1d,qs1d,qg1d,t1d,p1d,dBZ,kts,kte,i,j)
+        do k=kts,kte
+          refl_10cm(i,k,j)=max(-35.,dBZ(k))
+        enddo
+      enddo
+    enddo
+  endif
+
+  END SUBROUTINE wsm7
+!===================================================================
+!
+  SUBROUTINE wsm72D_flat(t, q                                          &   
+                   ,qci, qrs, den, p, delz                        &
+                   ,delt,g, cpd, cpv, rd, rv, t0c                 &
+                   ,ep1, ep2, qmin                                &
+                   ,XLS, XLV0, XLF0, den0, denr                   &
+                   ,cliq,cice,psat                                &
+                   ,rain,rainncv                                  &
+                   ,sr                                            &
+                   ,its,ite,kts,kte                     &
+                   ,l_snow,snow,snowncv                                  &
+                   ,l_graupel,graupel,graupelncv                            &
+                   ,l_hail,hail,hailncv                                  &
+                                                                  )
+! Own persistent scratch; all physics statements are in the body below.
+  IMPLICIT NONE
+  INTEGER,      INTENT(IN   )    ::   its,ite,kts,kte
+  LOGICAL,      INTENT(IN   )    ::   l_snow,l_graupel,l_hail
+  REAL, DIMENSION( its:ite , kts:kte ),                           &
         INTENT(INOUT) ::                                          &
-                                                             th,  &
-                                                              q,  &
-                                                              qc, &
-                                                              qi, &
-                                                              qr, &
-                                                              qs, &
-                                                              qg, &
-                                                              qh
-  REAL, DIMENSION( ims:ime , kms:kme , jms:jme ),                 &
+                                                               t
+  REAL, DIMENSION( its:ite , kts:kte, 2 ),                        &
+        INTENT(INOUT) ::                                          &
+                                                             qci
+  REAL, DIMENSION( its:ite , kts:kte, 4 ),                        &
+        INTENT(INOUT) ::                                          &
+                                                             qrs
+  REAL, DIMENSION( its:ite , kts:kte ),                           &
+        INTENT(INOUT) ::                                          &
+                                                               q
+  REAL, DIMENSION( its:ite , kts:kte ),                           &
         INTENT(IN   ) ::                                          &
                                                              den, &
-                                                             pii, &
                                                                p, &
                                                             delz
   REAL, INTENT(IN   ) ::                                    delt, &
                                                                g, &
-                                                              rd, &
-                                                              rv, &
-                                                             t0c, &
-                                                            den0, &
                                                              cpd, &
                                                              cpv, &
+                                                             t0c, &
+                                                            den0, &
+                                                              rd, &
+                                                              rv, &
                                                              ep1, &
                                                              ep2, &
                                                             qmin, &
@@ -130,165 +415,114 @@ CONTAINS
                                                             cice, &
                                                             psat, &
                                                             denr
-  REAL, DIMENSION( ims:ime , jms:jme ),                           &
+  REAL, DIMENSION( its:ite ),                                     &
         INTENT(INOUT) ::                                    rain, &
                                                          rainncv, &
                                                               sr
-!
-! for radiation connecting
-!
-  INTEGER, INTENT(IN)::                                           &
-                                                        has_reqc, &
-                                                        has_reqi, &
-                                                        has_reqs
-  REAL, DIMENSION(ims:ime, kms:kme, jms:jme),                     &
-        INTENT(INOUT)::                                           &
-                                                        re_cloud, &
-                                                          re_ice, &
-                                                         re_snow
-!+---+-----------------------------------------------------------------+
-  REAL, DIMENSION(ims:ime, kms:kme, jms:jme), INTENT(INOUT)::     &  ! GT
-                                                       refl_10cm
-!+---+-----------------------------------------------------------------+
-
-  REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL,                 &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                    snow, &
                                                          snowncv
-  REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL,                 &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                 graupel, &
                                                       graupelncv
-  REAL, DIMENSION( ims:ime , jms:jme ), OPTIONAL,                 &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                    hail, &
                                                          hailncv
-!
-! local variables
-!
-  REAL, DIMENSION( its:ite , kts:kte ) ::   t
-  REAL, DIMENSION( its:ite , kts:kte, 2 ) ::   qci
-  REAL, DIMENSION( its:ite , kts:kte, 4 ) ::   qrs
-  INTEGER ::               i,j,k
 
-!+---+-----------------------------------------------------------------+
-      REAL, DIMENSION(kts:kte):: qv1d, t1d, p1d, qr1d, qs1d, qg1d, dBZ
-      LOGICAL, OPTIONAL, INTENT(IN) :: diagflag
-      INTEGER, OPTIONAL, INTENT(IN) :: do_radar_ref
-!
-! to calculate effective radius for radiation
-!
-  REAL, DIMENSION( kts:kte ) :: den1d
-  REAL, DIMENSION( kts:kte ) :: qc1d
-  REAL, DIMENSION( kts:kte ) :: qi1d
-  REAL, DIMENSION( kts:kte ) :: re_qc, re_qi, re_qs
-!------------------------------------------------------------------------------
-      DO j=jts,jte
-         DO k=kts,kte
-         DO i=its,ite
-            t(i,k)=th(i,k,j)*pii(i,k,j)
-            qci(i,k,1) = qc(i,k,j)
-            qci(i,k,2) = qi(i,k,j)
-            qrs(i,k,1) = qr(i,k,j)
-            qrs(i,k,2) = qs(i,k,j)
-            qrs(i,k,3) = qg(i,k,j)
-            qrs(i,k,4) = qh(i,k,j)
-         ENDDO
-         ENDDO
-         !  Sending array starting locations of optional variables may cause
-         !  troubles, so we explicitly change the call.
-         CALL wsm72D(t, q(ims,kms,j), qci, qrs                     &
-                    ,den(ims,kms,j)                                &
-                    ,p(ims,kms,j), delz(ims,kms,j)                 &
-                    ,delt,g, cpd, cpv, rd, rv, t0c                 &
-                    ,ep1, ep2, qmin                                &
-                    ,XLS, XLV0, XLF0, den0, denr                   &
-                    ,cliq,cice,psat                                &
-                    ,j                                             &
-                    ,rain(ims,j),rainncv(ims,j)                    &
-                    ,sr(ims,j)                                     &
-                    ,ids,ide, jds,jde, kds,kde                     &
-                    ,ims,ime, jms,jme, kms,kme                     &
-                    ,its,ite, jts,jte, kts,kte                     &
-                    ,snow,snowncv                                  &
-                    ,graupel,graupelncv                            &
-                    ,hail,hailncv                                  &
-                                                                   )
-         DO K=kts,kte
-         DO I=its,ite
-            th(i,k,j)=t(i,k)/pii(i,k,j)
-            qc(i,k,j) = qci(i,k,1)
-            qi(i,k,j) = qci(i,k,2)
-            qr(i,k,j) = qrs(i,k,1)
-            qs(i,k,j) = qrs(i,k,2)
-            qg(i,k,j) = qrs(i,k,3)
-            qh(i,k,j) = qrs(i,k,4)
-         ENDDO
-         ENDDO
-!------------------------------------------------------------------------------
-         IF ( PRESENT (diagflag) ) THEN
-         if (diagflag .and. do_radar_ref == 1) then
-            DO I=its,ite
-               DO K=kts,kte
-                  t1d(k)=th(i,k,j)*pii(i,k,j)
-                  p1d(k)=p(i,k,j)
-                  qv1d(k)=q(i,k,j)
-                  qr1d(k)=qr(i,k,j)
-                  qs1d(k)=qs(i,k,j)
-                  qg1d(k)=qg(i,k,j)
-               ENDDO
-               call refl10cm_wsm7 (qv1d, qr1d, qs1d, qg1d,              &
-                       t1d, p1d, dBZ, kts, kte, i, j)
-               do k = kts, kte
-                  refl_10cm(i,k,j) = MAX(-35., dBZ(k))
-               enddo
-            ENDDO
-         endif
-         ENDIF
-!
-        if (has_reqc.ne.0 .and. has_reqi.ne.0 .and. has_reqs.ne.0) then
-          do i=its,ite
-            do k=kts,kte
-              re_qc(k) = RE_QC_BG
-              re_qi(k) = RE_QI_BG
-              re_qs(k) = RE_QS_BG
-!
-              t1d(k)  = th(i,k,j)*pii(i,k,j)
-              den1d(k)= den(i,k,j)
-              qc1d(k) = qc(i,k,j)
-              qi1d(k) = qi(i,k,j)
-              qs1d(k) = qs(i,k,j)
-            enddo
-!
-            call effectRad_wsm7(t1d, qc1d, qi1d, qs1d, den1d,           &
-                                qmin, t0c, re_qc, re_qi, re_qs,         &
-                                kts, kte, i, j)
-!
-            do k=kts,kte
-              re_cloud(i,k,j) = MAX(RE_QC_BG, MIN(re_qc(k),  50.E-6))
-              re_ice(i,k,j)   = MAX(RE_QI_BG, MIN(re_qi(k), 125.E-6))
-              re_snow(i,k,j)  = MAX(RE_QS_BG, MIN(re_qs(k), 999.E-6))
-            enddo 
-          enddo   
-        endif     ! if has_reqc ne 0 end
-!
-      ENDDO
-  END SUBROUTINE wsm7
-!===================================================================
-!
-  SUBROUTINE wsm72D(t, q                                          &   
+  IF (ALLOCATED(wsm7_scr2d)) THEN
+    IF (LBOUND(wsm7_scr2d,1) /= its .OR. UBOUND(wsm7_scr2d,1) /= ite .OR. &
+        LBOUND(wsm7_scr2d,2) /= kts .OR. UBOUND(wsm7_scr2d,2) /= kte) THEN
+!$acc wait(1)
+!$acc exit data delete(wsm7_scr3d3,wsm7_scr3d4,wsm7_scr2d,wsm7_scr1d,wsm7_scri1d,wsm7_scrl1d)
+      DEALLOCATE(wsm7_scr3d3,wsm7_scr3d4,wsm7_scr2d,wsm7_scr1d,wsm7_scri1d,wsm7_scrl1d)
+    ENDIF
+  ENDIF
+  IF (.NOT. ALLOCATED(wsm7_scr2d)) THEN
+    ALLOCATE(wsm7_scr3d3(its:ite,kts:kte,3,2), &
+             wsm7_scr3d4(its:ite,kts:kte,4,8), &
+             wsm7_scr2d(its:ite,kts:kte,66), &
+             wsm7_scr1d(its:ite,9), &
+             wsm7_scri1d(its:ite,2), &
+             wsm7_scrl1d(its:ite))
+!$acc enter data create(wsm7_scr3d3,wsm7_scr3d4,wsm7_scr2d,wsm7_scr1d,wsm7_scri1d,wsm7_scrl1d)
+  ENDIF
+
+  CALL wsm72D_flat_body(t,q,qci,qrs,den,p,delz,delt,g,cpd,cpv,rd,rv,t0c, &
+                       ep1,ep2,qmin,XLS,XLV0,XLF0,den0,denr,cliq,cice,psat, &
+                       rain,rainncv,sr,its,ite,kts,kte,l_snow,snow,snowncv, &
+                       l_graupel,graupel,graupelncv,l_hail,hail,hailncv, &
+                       rh=wsm7_scr3d3(:,:,:,1),qs=wsm7_scr3d3(:,:,:,2), &
+                       rslope=wsm7_scr3d4(:,:,:,1),rslope2=wsm7_scr3d4(:,:,:,2), &
+                       rslope3=wsm7_scr3d4(:,:,:,3),rslopeb=wsm7_scr3d4(:,:,:,4), &
+                       qrs_tmp=wsm7_scr3d4(:,:,:,5),falk=wsm7_scr3d4(:,:,:,6), &
+                       fall=wsm7_scr3d4(:,:,:,7),work1=wsm7_scr3d4(:,:,:,8), &
+                       fallc=wsm7_scr2d(:,:,1),falkc=wsm7_scr2d(:,:,2), &
+                       work1c=wsm7_scr2d(:,:,3),work2c=wsm7_scr2d(:,:,4), &
+                       workr=wsm7_scr2d(:,:,5),workh=wsm7_scr2d(:,:,6), &
+                       worka=wsm7_scr2d(:,:,7),den_tmp=wsm7_scr2d(:,:,8), &
+                       delz_tmp=wsm7_scr2d(:,:,9),pigen=wsm7_scr2d(:,:,10), &
+                       pidep=wsm7_scr2d(:,:,11),pcond=wsm7_scr2d(:,:,12), &
+                       prevp=wsm7_scr2d(:,:,13),psevp=wsm7_scr2d(:,:,14), &
+                       pgevp=wsm7_scr2d(:,:,15),phevp=wsm7_scr2d(:,:,16), &
+                       psdep=wsm7_scr2d(:,:,17),pgdep=wsm7_scr2d(:,:,18), &
+                       pvapg=wsm7_scr2d(:,:,19),pvaph=wsm7_scr2d(:,:,20), &
+                       phdep=wsm7_scr2d(:,:,21),praut=wsm7_scr2d(:,:,22), &
+                       psaut=wsm7_scr2d(:,:,23),pgaut=wsm7_scr2d(:,:,24), &
+                       phaut=wsm7_scr2d(:,:,25),piacr=wsm7_scr2d(:,:,26), &
+                       pracw=wsm7_scr2d(:,:,27),praci=wsm7_scr2d(:,:,28), &
+                       pracs=wsm7_scr2d(:,:,29),pracg=wsm7_scr2d(:,:,30), &
+                       psacw=wsm7_scr2d(:,:,31),psaci=wsm7_scr2d(:,:,32), &
+                       psacr=wsm7_scr2d(:,:,33),pgacw=wsm7_scr2d(:,:,34), &
+                       pgaci=wsm7_scr2d(:,:,35),pgacr=wsm7_scr2d(:,:,36), &
+                       pgacs=wsm7_scr2d(:,:,37),paacw=wsm7_scr2d(:,:,38), &
+                       phacw=wsm7_scr2d(:,:,39),phaci=wsm7_scr2d(:,:,40), &
+                       phacr=wsm7_scr2d(:,:,41),phacs=wsm7_scr2d(:,:,42), &
+                       phacg=wsm7_scr2d(:,:,43),pgwet=wsm7_scr2d(:,:,44), &
+                       phwet=wsm7_scr2d(:,:,45),primh=wsm7_scr2d(:,:,46), &
+                       psmlt=wsm7_scr2d(:,:,47),pgmlt=wsm7_scr2d(:,:,48), &
+                       phmlt=wsm7_scr2d(:,:,49),pseml=wsm7_scr2d(:,:,50), &
+                       pgeml=wsm7_scr2d(:,:,51),pheml=wsm7_scr2d(:,:,52), &
+                       pgaci_w=wsm7_scr2d(:,:,53),phaci_w=wsm7_scr2d(:,:,54), &
+                       qsum=wsm7_scr2d(:,:,55),xl=wsm7_scr2d(:,:,56), &
+                       cpm=wsm7_scr2d(:,:,57),work2=wsm7_scr2d(:,:,58), &
+                       denfac=wsm7_scr2d(:,:,59),xni=wsm7_scr2d(:,:,60), &
+                       denqrs1=wsm7_scr2d(:,:,61),denqrs2=wsm7_scr2d(:,:,62), &
+                       denqrs3=wsm7_scr2d(:,:,63),denqrs4=wsm7_scr2d(:,:,64), &
+                       denqci=wsm7_scr2d(:,:,65),n0sfac=wsm7_scr2d(:,:,66), &
+                       delqrs1=wsm7_scr1d(:,1),delqrs2=wsm7_scr1d(:,2), &
+                       delqrs3=wsm7_scr1d(:,3),delqrs4=wsm7_scr1d(:,4), &
+                       delqi=wsm7_scr1d(:,5),tstepsnow=wsm7_scr1d(:,6), &
+                       tstepgraup=wsm7_scr1d(:,7),tstephail=wsm7_scr1d(:,8), &
+                       tvec1=wsm7_scr1d(:,9),mstep=wsm7_scri1d(:,1), &
+                       numdt=wsm7_scri1d(:,2),flgcld=wsm7_scrl1d)
+  END SUBROUTINE wsm72D_flat
+
+  SUBROUTINE wsm72D_flat_body(t, q                                          &   
                    ,qci, qrs, den, p, delz                        &
                    ,delt,g, cpd, cpv, rd, rv, t0c                 &
                    ,ep1, ep2, qmin                                &
                    ,XLS, XLV0, XLF0, den0, denr                   &
                    ,cliq,cice,psat                                &
-                   ,lat                                           &
                    ,rain,rainncv                                  &
                    ,sr                                            &
-                   ,ids,ide, jds,jde, kds,kde                     &
-                   ,ims,ime, jms,jme, kms,kme                     &
-                   ,its,ite, jts,jte, kts,kte                     &
-                   ,snow,snowncv                                  &
-                   ,graupel,graupelncv                            &
-                   ,hail,hailncv                                  &
-                                                                  )
+                   ,its,ite,kts,kte                     &
+                   ,l_snow,snow,snowncv                                  &
+                   ,l_graupel,graupel,graupelncv                            &
+                   ,l_hail,hail,hailncv                                  &
+                   ,rh,qs,rslope,rslope2,rslope3,rslopeb,qrs_tmp &
+                   ,falk,fall,work1,fallc,falkc,work1c,work2c &
+                   ,workr,workh,worka,den_tmp,delz_tmp,pigen,pidep &
+                   ,pcond,prevp,psevp,pgevp,phevp,psdep,pgdep &
+                   ,pvapg,pvaph,phdep,praut,psaut,pgaut,phaut &
+                   ,piacr,pracw,praci,pracs,pracg,psacw,psaci &
+                   ,psacr,pgacw,pgaci,pgacr,pgacs,paacw,phacw &
+                   ,phaci,phacr,phacs,phacg,pgwet,phwet,primh &
+                   ,psmlt,pgmlt,phmlt,pseml,pgeml,pheml,pgaci_w &
+                   ,phaci_w,qsum,xl,cpm,work2,denfac,xni &
+                   ,denqrs1,denqrs2,denqrs3,denqrs4,denqci,n0sfac,delqrs1 &
+                   ,delqrs2,delqrs3,delqrs4,delqi,tstepsnow,tstepgraup,tstephail &
+                   ,mstep,numdt,flgcld,tvec1 &
+                   )
 !-------------------------------------------------------------------
   IMPLICIT NONE
 !-------------------------------------------------------------------
@@ -329,10 +563,8 @@ CONTAINS
 !        Rutledge, Hobbs (RH84, 1984) J. Atmos. Sci.
 !        Juang and Hong (JH, 2010) Mon. Wea. Rev.
 !
-  INTEGER,      INTENT(IN   )    ::   ids,ide, jds,jde, kds,kde , &
-                                      ims,ime, jms,jme, kms,kme , &
-                                      its,ite, jts,jte, kts,kte,  &
-                                      lat
+  INTEGER,      INTENT(IN   )    ::   its,ite,kts,kte
+  LOGICAL,      INTENT(IN   )    ::   l_snow,l_graupel,l_hail
   REAL, DIMENSION( its:ite , kts:kte ),                           &
         INTENT(INOUT) ::                                          &
                                                                t
@@ -342,10 +574,10 @@ CONTAINS
   REAL, DIMENSION( its:ite , kts:kte, 4 ),                        &
         INTENT(INOUT) ::                                          &
                                                              qrs
-  REAL, DIMENSION( ims:ime , kms:kme ),                           &
+  REAL, DIMENSION( its:ite , kts:kte ),                           &
         INTENT(INOUT) ::                                          &
                                                                q
-  REAL, DIMENSION( ims:ime , kms:kme ),                           &
+  REAL, DIMENSION( its:ite , kts:kte ),                           &
         INTENT(IN   ) ::                                          &
                                                              den, &
                                                                p, &
@@ -368,21 +600,21 @@ CONTAINS
                                                             cice, &
                                                             psat, &
                                                             denr
-  REAL, DIMENSION( ims:ime ),                                     &
+  REAL, DIMENSION( its:ite ),                                     &
         INTENT(INOUT) ::                                    rain, &
                                                          rainncv, &
                                                               sr
-  REAL, DIMENSION( ims:ime, jms:jme ), OPTIONAL,                  &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                    snow, &
                                                          snowncv
-  REAL, DIMENSION( ims:ime, jms:jme ), OPTIONAL,                  &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                 graupel, &
                                                       graupelncv
-  REAL, DIMENSION( ims:ime, jms:jme ), OPTIONAL,                  &
+  REAL, DIMENSION( its:ite ),                            &
         INTENT(INOUT) ::                                    hail, &
                                                          hailncv
 ! 
-! local variables
+! Persistent scratch arguments (original names and explicit shapes)
 !
   REAL, DIMENSION( its:ite , kts:kte , 3) ::                      &
                                                               rh, &
@@ -528,6 +760,7 @@ CONTAINS
 !
 ! paddint 0 for negative values generated by dynamics
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qci(i,k,1) = max(qci(i,k,1),0.0)
@@ -543,6 +776,7 @@ CONTAINS
 ! changes during microphysical process calculation
 ! emanuel(1994)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           cpm(i,k) = cpmcal(q(i,k))
@@ -550,6 +784,7 @@ CONTAINS
         enddo
       enddo
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           delz_tmp(i,k) = delz(i,k)
@@ -559,11 +794,12 @@ CONTAINS
 !
 ! initialize the surface rain, snow, graupel, hail
 !
+!$acc parallel loop gang vector async(1)
       do i = its, ite
         rainncv(i) = 0.
-        if(PRESENT (snowncv) .AND. PRESENT (snow)) snowncv(i,lat) = 0.
-        if(PRESENT (graupelncv) .AND. PRESENT (graupel)) graupelncv(i,lat) = 0.
-        if(PRESENT (hailncv) .AND. PRESENT (hail)) hailncv(i,lat) = 0.
+        if(l_snow) snowncv(i) = 0.
+        if(l_graupel) graupelncv(i) = 0.
+        if(l_hail) hailncv(i) = 0.
         sr(i) = 0.
 !
 ! new local array to catch step snow, graupel, and hail
@@ -583,6 +819,7 @@ CONTAINS
 !
 ! initialize the large scale variables
 !
+!$acc parallel loop gang vector async(1)
       do i = its, ite
         mstep(i) = 1
         flgcld(i) = .true.
@@ -593,12 +830,12 @@ CONTAINS
 !         denfac(i,k) = sqrt(den0/den(i,k))
 !       enddo
 !     enddo
+! Preserve VREC, multiply, VSQRT operation order in a device-legal expression.
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
-        CALL VREC( tvec1(its), den(its,k), ite-its+1)
         do i = its, ite
-          tvec1(i) = tvec1(i)*den0
+          denfac(i,k)=sqrt((1.0/den(i,k))*den0)
         enddo
-        CALL VSQRT( denfac(its,k), tvec1(its), ite-its+1)
       enddo
 !
 ! Inline expansion for fpvs
@@ -614,6 +851,7 @@ CONTAINS
       dldti=cvap-cice
       xai=-dldti/rv
       xbi=xai+hsub/(rv*ttp)
+!$acc parallel loop gang vector collapse(2) private(tr) async(1)
       do k = kts, kte
         do i = its, ite
           tr=ttp/t(i,k)
@@ -637,6 +875,7 @@ CONTAINS
 !
 ! initialize the variables for microphysical physics
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           prevp(i,k) = 0.
@@ -700,6 +939,7 @@ CONTAINS
 !
 ! Ni: ice crystal number concentraiton   [HDC 5c]
 !
+!$acc parallel loop gang vector collapse(2) private(temp) async(1)
       do k = kts, kte
         do i = its, ite
           temp = (den(i,k)*max(qci(i,k,2),qmin))
@@ -711,6 +951,7 @@ CONTAINS
 ! compute the fallout term:
 ! first, vertical terminal velosity for minor loops
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qrs_tmp(i,k,1) = qrs(i,k,1)
@@ -723,6 +964,7 @@ CONTAINS
       call slope_wsm7(qrs_tmp,den_tmp,denfac,t,rslope,rslopeb,rslope2,rslope3, & 
                       work1,its,ite,kts,kte)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kte, kts, -1
         do i = its, ite
           workr(i,k) = work1(i,k,1)
@@ -752,6 +994,7 @@ CONTAINS
       call nislfv_rain_plm(idim,kdim,den_tmp,denfac,t,delz_tmp,workh,denqrs4,  &
                            delqrs4,dtcld,2,1)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qrs(i,k,1) = max(denqrs1(i,k)/den(i,k),0.)
@@ -765,6 +1008,7 @@ CONTAINS
         enddo
       enddo
 !
+!$acc parallel loop gang vector async(1)
       do i = its, ite
         fall(i,1,1) = delqrs1(i)/delz(i,1)/dtcld
         fall(i,1,2) = delqrs2(i)/delz(i,1)/dtcld
@@ -772,6 +1016,7 @@ CONTAINS
         fall(i,1,4) = delqrs4(i)/delz(i,1)/dtcld
       enddo
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qrs_tmp(i,k,1) = qrs(i,k,1)
@@ -782,8 +1027,9 @@ CONTAINS
       enddo
 !
       call slope_wsm7(qrs_tmp,den_tmp,denfac,t,rslope,rslopeb,rslope2,rslope3, &
-                     work1,its,ite,kts,kte)
+                      work1,its,ite,kts,kte)
 !
+!$acc parallel loop gang vector collapse(2) private(supcol,xlf,coeres) async(1)
       do k = kte, kts, -1 
         do i = its, ite
           supcol = t0c-t(i,k)
@@ -842,6 +1088,7 @@ CONTAINS
 !
 ! Vice [ms-1] : fallout of ice crystal [HDC 5a]
 !
+!$acc parallel loop gang vector collapse(2) private(xmi,diameter) async(1)
       do k = kte,kts,-1
         do i = its, ite
           if(qci(i,k,2).le.0.) then
@@ -856,6 +1103,7 @@ CONTAINS
 !
 !  forward semi-laglangian scheme (JH), PCM (piecewise constant),  (linear)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kte, kts, -1
         do i = its, ite
           denqci(i,k) = den(i,k)*qci(i,k,2)
@@ -865,18 +1113,21 @@ CONTAINS
       call nislfv_rain_plm(idim,kdim,den_tmp,denfac,t,delz_tmp,work1c,denqci,  &
                            delqi,dtcld,1,0)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qci(i,k,2) = max(denqci(i,k)/den(i,k),0.)
         enddo
       enddo
 !
+!$acc parallel loop gang vector async(1)
       do i = its, ite
         fallc(i,1) = delqi(i)/delz(i,1)/dtcld
       enddo
 !
 ! rain (unit is mm/sec;kgm-2s-1: /1000*delt ===> m)==> mm for wrf
 !
+!$acc parallel loop gang vector private(fallsum,fallsum_qsi,fallsum_qg,fallsum_qh) async(1)
       do i = its, ite
         fallsum = fall(i,kts,1)+fall(i,kts,2)+fall(i,kts,3)+fall(i,kts,4)+     &
                   fallc(i,kts)
@@ -891,30 +1142,30 @@ CONTAINS
         if(fallsum_qsi.gt.0.) then
           tstepsnow(i)   = fallsum_qsi*delz(i,kts)/denr*dtcld*1000.            &
                            +tstepsnow(i)
-          if ( PRESENT (snowncv) .AND. PRESENT (snow)) THEN
-            snowncv(i,lat) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000.          & 
-                             +snowncv(i,lat)
-            snow(i,lat) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000. + snow(i,lat)
+          if (l_snow) THEN
+            snowncv(i) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000.          & 
+                             +snowncv(i)
+            snow(i) = fallsum_qsi*delz(i,kts)/denr*dtcld*1000. + snow(i)
           endif
         endif
 !
         if(fallsum_qg.gt.0.) then
           tstepgraup(i)  = fallsum_qg*delz(i,kts)/denr*dtcld*1000.            &
                            +tstepgraup(i)
-          if ( PRESENT (graupelncv) .AND. PRESENT (graupel)) THEN
-            graupelncv(i,lat) = fallsum_qg*delz(i,kts)/denr*dtcld*1000.       &   
-                                + graupelncv(i,lat)
-            graupel(i,lat) = fallsum_qg*delz(i,kts)/denr*dtcld*1000. + graupel(i,lat)
+          if (l_graupel) THEN
+            graupelncv(i) = fallsum_qg*delz(i,kts)/denr*dtcld*1000.       &   
+                                + graupelncv(i)
+            graupel(i) = fallsum_qg*delz(i,kts)/denr*dtcld*1000. + graupel(i)
           endif
         endif
 !
         if(fallsum_qh.gt.0.) then
           tstephail(i)  = fallsum_qh*delz(i,kts)/denr*dtcld*1000.            &
                            +tstephail(i)
-          if ( PRESENT (hailncv) .AND. PRESENT (hail)) THEN
-            hailncv(i,lat) = fallsum_qh*delz(i,kts)/denr*dtcld*1000.          &
-                                + hailncv(i,lat)
-            hail(i,lat) = fallsum_qh*delz(i,kts)/denr*dtcld*1000. + hail(i,lat)
+          if (l_hail) THEN
+            hailncv(i) = fallsum_qh*delz(i,kts)/denr*dtcld*1000.          &
+                                + hailncv(i)
+            hail(i) = fallsum_qh*delz(i,kts)/denr*dtcld*1000. + hail(i)
           endif
         endif
 !
@@ -925,6 +1176,7 @@ CONTAINS
 ! pimlt: instantaneous melting of cloud ice [HL A47] [RH83 A28]
 !       (T>T0: I->C)
 !
+!$acc parallel loop gang vector collapse(2) private(supcol,xlf,supcolt,pfrzdtc,pfrzdtr,temp) async(1)
       do k = kts, kte
         do i = its, ite
           supcol = t0c-t(i,k)
@@ -976,6 +1228,7 @@ CONTAINS
 !
 ! update the slope parameters for microphysics computation
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           qrs_tmp(i,k,1) = qrs(i,k,1)
@@ -993,6 +1246,7 @@ CONTAINS
 !         (ry88, y93, h85)
 ! work2: parameter associated with the ventilation effects(y93)
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           work1(i,k,1) = diffac(xl(i,k),p(i,k),t(i,k),den(i,k),qs(i,k,1))
@@ -1009,6 +1263,7 @@ CONTAINS
 !
 !===============================================================
 !
+!$acc parallel loop gang vector collapse(2) private(supsat,satdt,coeres) async(1)
       do k = kts, kte
         do i = its, ite
           supsat = max(q(i,k),qmin)-qs(i,k,1)
@@ -1060,6 +1315,11 @@ CONTAINS
 !
 !===============================================================
 !
+!$acc parallel loop gang vector collapse(2) async(1) &
+!$acc private(supcol,supsat,satdt,ifsat,temp,eacrs,xmi,diameter,         &
+!$acc         vt2i,vt2r,vt2s,vt2g,vt2h,vt2ave,acrfac,egi,ehi,xlf,       &
+!$acc         supice,xni0,roqi0,qimax,alpha2,coeres,rs0,ghw1,ghw2,      &
+!$acc         ghw3,ghw4)
       do k = kts, kte
         do i = its, ite
           supcol = t0c-t(i,k)
@@ -1503,6 +1763,8 @@ CONTAINS
 ! check mass conservation of generation terms and feedback to the
 ! large scale
 !
+!$acc parallel loop gang vector collapse(2) async(1) &
+!$acc private(delta2,delta3,value,source,factor,xlf,xlwork2)
       do k = kts, kte
         do i = its, ite
 !
@@ -1776,6 +2038,7 @@ CONTAINS
       dldti=cvap-cice
       xai=-dldti/rv
       xbi=xai+hsub/(rv*ttp)
+!$acc parallel loop gang vector collapse(2) private(tr) async(1)
       do k = kts, kte
         do i = its, ite
           tr=ttp/t(i,k)
@@ -1799,6 +2062,7 @@ CONTAINS
 !     if there exists additional water vapor condensated/if
 !     evaporation of cloud water is not enough to remove subsaturation
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           work1(i,k,1) = conden(t(i,k),q(i,k),qs(i,k,1),xl(i,k),cpm(i,k))
@@ -1814,6 +2078,7 @@ CONTAINS
 !
 ! padding for small values
 !
+!$acc parallel loop gang vector collapse(2) async(1)
       do k = kts, kte
         do i = its, ite
           if(qci(i,k,1).le.qmin) qci(i,k,1) = 0.0
@@ -1821,7 +2086,7 @@ CONTAINS
         enddo
       enddo
       enddo                  ! big loops
-  END SUBROUTINE wsm72d
+  END SUBROUTINE wsm72D_flat_body
 ! ...................................................................
       REAL FUNCTION rgmma(x)
 !-------------------------------------------------------------------
@@ -1981,6 +2246,20 @@ CONTAINS
    call radar_init
 !+---+-----------------------------------------------------------------+
 
+! Publish the initialized SAVE constants to their device shadows.
+!$acc update device(qc0,qck1,pidnc,bvtr1,bvtr2,bvtr3,bvtr4,g1pbr,           &
+!$acc               g3pbr,g4pbr,g5pbro2,pvtr,eacrr,pacrr,bvtr6,g6pbr,       &
+!$acc               precr1,precr2,roqimax,bvts1,bvts2,bvts3,bvts4,          &
+!$acc               g1pbs,g3pbs,g4pbs,g5pbso2,pvts,pacrs,precs1,precs2,     &
+!$acc               pidn0r,pidn0s,xlv1,pacrc,pi,bvtg1,bvtg2,bvtg3,bvtg4,   &
+!$acc               g1pbg,g3pbg,g4pbg,g5pbgo2,g6pbgh,pvtg,pacrg,            &
+!$acc               precg1,precg2,precg3,pidn0g,bvth2,bvth3,bvth4,          &
+!$acc               g3pbh,g4pbh,g5pbho2,pvth,pacrh,prech1,prech2,prech3,    &
+!$acc               pidn0h,rslopermax,rslopesmax,rslopegmax,rslopehmax,     &
+!$acc               rsloperbmax,rslopesbmax,rslopegbmax,rslopehbmax,        &
+!$acc               rsloper2max,rslopes2max,rslopeg2max,rslopeh2max,        &
+!$acc               rsloper3max,rslopes3max,rslopeg3max,rslopeh3max)
+
 !
   END SUBROUTINE wsm7init
 !------------------------------------------------------------------------------
@@ -2002,9 +2281,7 @@ CONTAINS
                                                                        denfac, &
                                                                             t
   REAL, PARAMETER  :: t0c = 273.15
-  REAL, DIMENSION( its:ite , kts:kte ) ::                                      &
-                                                                       n0sfac
-  REAL       ::  lamdar, lamdas, lamdag, lamdah, x, y, z, supcol
+  REAL       ::  lamdar, lamdas, lamdag, lamdah, x, y, z, supcol, n0sfac_l
   integer :: i, j, k
 !-------------------------------------------------------------------------------
 !     size distributions: (x=mixing ratio, y=air density):
@@ -2014,13 +2291,14 @@ CONTAINS
       lamdag(x,y)=   sqrt(sqrt(pidn0g/(x*y)))      ! (pidn0g/(x*y))**.25
       lamdah(x,y)=   sqrt(sqrt(pidn0h/(x*y)))      ! (pidn0h/(x*y))**.25
 !
+!$acc parallel loop gang vector collapse(2) private(supcol,n0sfac_l) async(1)
       do k = kts, kte
         do i = its, ite
           supcol = t0c-t(i,k)
 !
 ! n0s: Intercept parameter for snow [m-4] [HDC 6]
 !
-          n0sfac(i,k) = max(min(exp(alpha*supcol),n0smax/n0s),1.)
+          n0sfac_l = max(min(exp(alpha*supcol),n0smax/n0s),1.)
           if(qrs(i,k,1).le.qcrmin)then
             rslope(i,k,1) = rslopermax
             rslopeb(i,k,1) = rsloperbmax
@@ -2038,7 +2316,7 @@ CONTAINS
             rslope2(i,k,2) = rslopes2max
             rslope3(i,k,2) = rslopes3max
           else
-            rslope(i,k,2) = 1./lamdas(qrs(i,k,2),den(i,k),n0sfac(i,k))
+            rslope(i,k,2) = 1./lamdas(qrs(i,k,2),den(i,k),n0sfac_l)
             rslopeb(i,k,2) = rslope(i,k,2)**bvts
             rslope2(i,k,2) = rslope(i,k,2)*rslope(i,k,2)
             rslope3(i,k,2) = rslope2(i,k,2)*rslope(i,k,2)
@@ -2079,178 +2357,15 @@ CONTAINS
 !------------------------------------------------------------------------------
 !
 !-----------------------------------------------------------------------------
-      subroutine slope_rain(qrs,den,denfac,rslope,rslopeb,rslope2,rslope3,     & 
-                            vt,its,ite,kts,kte)
-  IMPLICIT NONE
-  INTEGER       ::               its,ite, jts,jte, kts,kte
-  REAL, DIMENSION( its:ite , kts:kte) ::                                       &
-                                                                          qrs, &
-                                                                       rslope, &
-                                                                      rslopeb, &
-                                                                      rslope2, &
-                                                                      rslope3, &
-                                                                           vt, &      
-                                                                          den, &
-                                                                       denfac
-  REAL       ::  lamdar, x, y
-  integer :: i, j, k
-!------------------------------------------------------------------------------
-!     size distributions: (x=mixing ratio, y=air density):
-!     valid for mixing ratio > 1.e-9 kg/kg.
-      lamdar(x,y)=   sqrt(sqrt(pidn0r/(x*y)))      ! (pidn0r/(x*y))**.25
-!
-      do k = kts, kte
-        do i = its, ite
-          if(qrs(i,k).le.qcrmin)then
-            rslope(i,k) = rslopermax
-            rslopeb(i,k) = rsloperbmax
-            rslope2(i,k) = rsloper2max
-            rslope3(i,k) = rsloper3max
-          else
-            rslope(i,k) = 1./lamdar(qrs(i,k),den(i,k))
-            rslopeb(i,k) = rslope(i,k)**bvtr
-            rslope2(i,k) = rslope(i,k)*rslope(i,k)
-            rslope3(i,k) = rslope2(i,k)*rslope(i,k)
-          endif
-          vt(i,k) = pvtr*rslopeb(i,k)*denfac(i,k)
-          if(qrs(i,k).le.0.0) vt(i,k) = 0.0
-        enddo
-      enddo
-  END subroutine slope_rain
 !------------------------------------------------------------------------------
 !
 !------------------------------------------------------------------------------
-      subroutine slope_snow(qrs,den,denfac,t,rslope,rslopeb,rslope2,rslope3,   &
-                            vt,its,ite,kts,kte)
-  IMPLICIT NONE
-  INTEGER       ::               its,ite, jts,jte, kts,kte
-  REAL, DIMENSION( its:ite , kts:kte) ::                                       &
-                                                                          qrs, &
-                                                                       rslope, &
-                                                                      rslopeb, &
-                                                                      rslope2, &
-                                                                      rslope3, &
-                                                                           vt, &  
-                                                                          den, &
-                                                                       denfac, &
-                                                                            t
-  REAL, PARAMETER  :: t0c = 273.15
-  REAL, DIMENSION( its:ite , kts:kte ) ::                                      &
-                                                                       n0sfac
-  REAL       ::  lamdas, x, y, z, supcol
-  integer :: i, j, k
-!------------------------------------------------------------------------------
-!     size distributions: (x=mixing ratio, y=air density):
-!     valid for mixing ratio > 1.e-9 kg/kg.
-      lamdas(x,y,z)= sqrt(sqrt(pidn0s*z/(x*y)))    ! (pidn0s*z/(x*y))**.25
-!
-      do k = kts, kte
-        do i = its, ite
-          supcol = t0c-t(i,k)
-!
-! n0s: Intercept parameter for snow [m-4] [HDC 6]
-!
-          n0sfac(i,k) = max(min(exp(alpha*supcol),n0smax/n0s),1.)
-          if(qrs(i,k).le.qcrmin)then
-            rslope(i,k) = rslopesmax
-            rslopeb(i,k) = rslopesbmax
-            rslope2(i,k) = rslopes2max
-            rslope3(i,k) = rslopes3max
-          else
-            rslope(i,k) = 1./lamdas(qrs(i,k),den(i,k),n0sfac(i,k))
-            rslopeb(i,k) = rslope(i,k)**bvts
-            rslope2(i,k) = rslope(i,k)*rslope(i,k)
-            rslope3(i,k) = rslope2(i,k)*rslope(i,k)
-          endif
-          vt(i,k) = pvts*rslopeb(i,k)*denfac(i,k)
-          if(qrs(i,k).le.0.0) vt(i,k) = 0.0
-        enddo
-      enddo
-  END subroutine slope_snow
 !----------------------------------------------------------------------------------
 !
 !----------------------------------------------------------------------------------
-      subroutine slope_graup(qrs,den,denfac,rslope,rslopeb,rslope2,rslope3,    &
-                            vt,its,ite,kts,kte)
-  IMPLICIT NONE
-  INTEGER       ::               its,ite, jts,jte, kts,kte
-  REAL, DIMENSION( its:ite , kts:kte) ::                                       &
-                                                                          qrs, &
-                                                                       rslope, &
-                                                                      rslopeb, &
-                                                                      rslope2, &
-                                                                      rslope3, &
-                                                                           vt, &  
-                                                                          den, &
-                                                                       denfac
-                                                                            
-  REAL       ::  lamdag, x, y
-  integer :: i, j, k
-!------------------------------------------------------------------------------
-!     size distributions: (x=mixing ratio, y=air density):
-!     valid for mixing ratio > 1.e-9 kg/kg.
-      lamdag(x,y)=   sqrt(sqrt(pidn0g/(x*y)))      ! (pidn0g/(x*y))**.25
-!
-      do k = kts, kte
-        do i = its, ite
-          if(qrs(i,k).le.qcrmin)then
-            rslope(i,k) = rslopegmax
-            rslopeb(i,k) = rslopegbmax
-            rslope2(i,k) = rslopeg2max
-            rslope3(i,k) = rslopeg3max
-          else
-            rslope(i,k) = 1./lamdag(qrs(i,k),den(i,k))
-            rslopeb(i,k) = rslope(i,k)**bvtg
-            rslope2(i,k) = rslope(i,k)*rslope(i,k)
-            rslope3(i,k) = rslope2(i,k)*rslope(i,k)
-          endif
-          vt(i,k) = pvtg*rslopeb(i,k)*denfac(i,k)
-          if(qrs(i,k).le.0.0) vt(i,k) = 0.0
-        enddo
-      enddo
-  END subroutine slope_graup
 !---------------------------------------------------------------------------------
 !
 !-----------------------------------------------------------------------------
-      subroutine slope_hail(qrs,den,denfac,rslope,rslopeb,rslope2,rslope3,     &
-                            vt,its,ite,kts,kte)
-  IMPLICIT NONE
-  INTEGER       ::               its,ite, jts,jte, kts,kte
-  REAL, DIMENSION( its:ite , kts:kte) ::                                       &
-                                                                          qrs, &
-                                                                       rslope, &
-                                                                      rslopeb, &
-                                                                      rslope2, &
-                                                                      rslope3, &
-                                                                           vt, &
-                                                                          den, &
-                                                                       denfac
-                                                                            
-  REAL       ::  lamdah, x, y
-  integer :: i, j, k
-!------------------------------------------------------------------------------
-!     size distributions: (x=mixing ratio, y=air density):
-!     valid for mixing ratio > 1.e-9 kg/kg.
-      lamdah(x,y)=   sqrt(sqrt(pidn0h/(x*y)))      ! (pidn0h/(x*y))**.25
-!
-      do k = kts, kte
-        do i = its, ite
-          if(qrs(i,k).le.qcrmin)then
-            rslope(i,k) = rslopehmax
-            rslopeb(i,k) = rslopehbmax
-            rslope2(i,k) = rslopeh2max
-            rslope3(i,k) = rslopeh3max
-          else
-            rslope(i,k) = 1./lamdah(qrs(i,k),den(i,k))
-            rslopeb(i,k) = rslope(i,k)**bvth
-            rslope2(i,k) = rslope(i,k)*rslope(i,k)
-            rslope3(i,k) = rslope2(i,k)*rslope(i,k)
-          endif
-          vt(i,k) = pvth*rslopeb(i,k)*denfac(i,k)
-          if(qrs(i,k).le.0.0) vt(i,k) = 0.0
-        enddo
-      enddo
-  END subroutine slope_hail
 !------------------------------------------------------------------------------
 !
 !------------------------------------------------------------------------------
@@ -2295,16 +2410,34 @@ CONTAINS
       real  qn(km), qr(km),tmp(km),tmp1(km),tmp2(km),tmp3(km)
       real  dza(km+1), qa(km+1), qmi(km+1), qpi(km+1)
 !------------------------------------------------------------------------------
-      precip(:) = 0.0
 !
+! One GPU thread owns one complete sedimenting column.  The vertical PLM
+! recurrences and the bounded velocity refinement stay sequential per thread.
+!$acc parallel loop gang vector async(1) &
+!$acc private(dz,ww,qq,wd,wa,was,den,denfac,tk,wi,zi,za,qn,qr,tmp,tmp1,tmp2,     &
+!$acc         tmp3,dza,qa,qmi,qpi,k,n,m,kk,kb,kt,tl,tl2,qql,dql,qqd,th,th2,      &
+!$acc         qqh,dqh,zsum,qsum,dim,dip,con1,fa1,fa2,allold,decfl)
       i_loop : do i=1,im
+      precip(i) = 0.0
 ! -----------------------------------
-      dz(:) = dzl(i,:)
-      qq(:) = rql(i,:)
-      ww(:) = wwl(i,:)
-      den(:) = denl(i,:)
-      denfac(:) = denfacl(i,:)
-      tk(:) = tkl(i,:)
+      do k=1,km
+        dz(k) = dzl(i,k)
+      enddo
+      do k=1,km
+        qq(k) = rql(i,k)
+      enddo
+      do k=1,km
+        ww(k) = wwl(i,k)
+      enddo
+      do k=1,km
+        den(k) = denl(i,k)
+      enddo
+      do k=1,km
+        denfac(k) = denfacl(i,k)
+      enddo
+      do k=1,km
+        tk(k) = tkl(i,k)
+      enddo
 !
 ! skip for no precipitation for all layers
 !
@@ -2312,9 +2445,7 @@ CONTAINS
       do k=1,km
         allold = allold + qq(k)
       enddo
-      if(allold.le.0.0) then
-        cycle i_loop
-      endif
+      active_column: if(.not.(allold.le.0.0)) then
 !
 ! compute interface values
 !
@@ -2325,9 +2456,10 @@ CONTAINS
 !
 ! save departure wind
 !
-      wd(:) = ww(:)
-      n=1
- 100  continue
+      do k=1,km
+        wd(k) = ww(k)
+      enddo
+      vel_iter: do n=1,iter+1
 !
 ! 3rd order interpolation to get wi
 !
@@ -2380,13 +2512,47 @@ CONTAINS
 ! compute arrival terminal velocity, and estimate mean terminal velocity
 ! then back to use mean terminal velocity
 !
-      if( n.le.iter ) then
+      if( n.gt.iter ) exit vel_iter
         if( id.eq.1 ) then
-          call slope_rain(qr,den,denfac,tmp,tmp1,tmp2,tmp3,wa,1,1,1,km)
+! Inline pristine slope_rain; preserve all four slope expressions.
+        do k = 1, km
+          if(qr(k).le.qcrmin)then
+            tmp(k) = rslopermax
+            tmp1(k) = rsloperbmax
+            tmp2(k) = rsloper2max
+            tmp3(k) = rsloper3max
+          else
+            tmp(k) = 1./sqrt(sqrt(pidn0r/(qr(k)*den(k))))
+            tmp1(k) = tmp(k)**bvtr
+            tmp2(k) = tmp(k)*tmp(k)
+            tmp3(k) = tmp2(k)*tmp(k)
+          endif
+          wa(k) = pvtr*tmp1(k)*denfac(k)
+          if(qr(k).le.0.0) wa(k) = 0.0
+      enddo
         else if(id.eq.2) then
-          call slope_hail(qr,den,denfac,tmp,tmp1,tmp2,tmp3,wa,1,1,1,km)
+! Inline pristine slope_hail; preserve all four slope expressions.
+        do k = 1, km
+          if(qr(k).le.qcrmin)then
+            tmp(k) = rslopehmax
+            tmp1(k) = rslopehbmax
+            tmp2(k) = rslopeh2max
+            tmp3(k) = rslopeh3max
+          else
+            tmp(k) = 1./sqrt(sqrt(pidn0h/(qr(k)*den(k))))
+            tmp1(k) = tmp(k)**bvth
+            tmp2(k) = tmp(k)*tmp(k)
+            tmp3(k) = tmp2(k)*tmp(k)
+          endif
+          wa(k) = pvth*tmp1(k)*denfac(k)
+          if(qr(k).le.0.0) wa(k) = 0.0
+      enddo
         endif
-        if( n.ge.2 ) wa(1:km)=0.5*(wa(1:km)+was(1:km))
+        if( n.ge.2 ) then
+          do k=1,km
+            wa(k)=0.5*(wa(k)+was(k))
+          enddo
+        endif
         do k=1,km
 !#ifdef DEBUG
 !        print*,' slope_wsm3 ',qr(k)*1000.,den(k),denfac(k),tk(k),tmp(k),tmp1(k),tmp2(k),ww(k),wa(k)
@@ -2394,10 +2560,10 @@ CONTAINS
 ! mean wind is average of departure and new arrival winds
           ww(k) = 0.5* ( wd(k)+wa(k) )
         enddo
-        was(:) = wa(:)
-        n=n+1
-        go to 100
-      endif
+        do k=1,km
+          was(k) = wa(k)
+        enddo
+      enddo vel_iter
 !
 ! estimate values at arrival cell interface with monotone
 !
@@ -2423,7 +2589,9 @@ CONTAINS
 !
 ! interpolation to regular point
 !
-      qn = 0.0
+      do k=1,km
+        qn(k) = 0.0
+      enddo
       kb=1
       kt=1
       intp : do k=1,km
@@ -2506,9 +2674,12 @@ CONTAINS
 !
 ! replace the new values
 !
-      rql(i,:) = qn(:)
+      do k=1,km
+        rql(i,k) = qn(k)
+      enddo
 !
 ! ----------------------------------
+      endif active_column
       enddo i_loop
 !
   END SUBROUTINE nislfv_rain_plm
@@ -2545,10 +2716,12 @@ CONTAINS
       real  dt
       real  dzl(im,km),wwl(im,km)
       real  rql(im,km),rql2(im,km)
-      real  precip(im),precip1(im),precip2(im)
+      real  precip_l,precip1(im),precip2(im)
       real  denl(im,km),denfacl(im,km),tkl(im,km)
 !
       integer  i,k,n,m,kk,kb,kt,iter,ist
+      real, parameter :: t0c = 273.15
+      real  supcol_l,n0sfac_l
       real  tl,tl2,qql,dql,qqd
       real  th,th2,qqh,dqh
       real  zsum,qsum,dim,dip,c1,con1,fa1,fa2
@@ -2560,27 +2733,45 @@ CONTAINS
       real  qn(km), qr(km),qr2(km),tmp(km),tmp1(km),tmp2(km),tmp3(km)
       real  dza(km+1), qa(km+1), qa2(km+1),qmi(km+1), qpi(km+1)
 !
-      precip(:) = 0.0
-      precip1(:) = 0.0
-      precip2(:) = 0.0
 !
+! Same column ownership for the coupled snow/graupel PLM reconstruction.
+!$acc parallel loop gang vector async(1) &
+!$acc private(dz,ww,qq,qq2,wd,wa,wa2,was,den,denfac,tk,wi,zi,za,qn,qr,qr2,      &
+!$acc         tmp,tmp1,tmp2,tmp3,dza,qa,qa2,qmi,qpi,precip_l,k,n,m,kk,kb,kt,ist,  &
+!$acc         tl,tl2,qql,dql,qqd,th,th2,qqh,dqh,zsum,qsum,dim,dip,con1,fa1,     &
+!$acc         fa2,allold,decfl,supcol_l,n0sfac_l)
       i_loop : do i=1,im
+      precip_l = 0.0
+      precip1(i) = 0.0
+      precip2(i) = 0.0
 ! -----------------------------------
-      dz(:) = dzl(i,:)
-      qq(:) = rql(i,:)
-      qq2(:) = rql2(i,:)
-      ww(:) = wwl(i,:)
-      den(:) = denl(i,:)
-      denfac(:) = denfacl(i,:)
-      tk(:) = tkl(i,:)
+      do k=1,km
+        dz(k) = dzl(i,k)
+      enddo
+      do k=1,km
+        qq(k) = rql(i,k)
+      enddo
+      do k=1,km
+        qq2(k) = rql2(i,k)
+      enddo
+      do k=1,km
+        ww(k) = wwl(i,k)
+      enddo
+      do k=1,km
+        den(k) = denl(i,k)
+      enddo
+      do k=1,km
+        denfac(k) = denfacl(i,k)
+      enddo
+      do k=1,km
+        tk(k) = tkl(i,k)
+      enddo
 ! skip for no precipitation for all layers
       allold = 0.0
       do k=1,km
         allold = allold + qq(k) + qq2(k)
       enddo
-      if(allold.le.0.0) then
-        cycle i_loop
-      endif
+      active_column: if(.not.(allold.le.0.0)) then
 !
 ! compute interface values
       zi(1)=0.0
@@ -2589,9 +2780,10 @@ CONTAINS
       enddo
 !
 ! save departure wind
-      wd(:) = ww(:)
-      n=1
- 100  continue
+      do k=1,km
+        wd(k) = ww(k)
+      enddo
+      vel_iter: do n=1,iter+1
 ! 3rd order interpolation to get wi
       fa1 = 9./16.
       fa2 = 1./16.
@@ -2639,9 +2831,44 @@ CONTAINS
 !
 ! compute arrival terminal velocity, and estimate mean terminal velocity
 ! then back to use mean terminal velocity
-      if( n.le.iter ) then
-        call slope_snow(qr,den,denfac,tk,tmp,tmp1,tmp2,tmp3,wa,1,1,1,km)
-        call slope_graup(qr2,den,denfac,tmp,tmp1,tmp2,tmp3,wa2,1,1,1,km)
+      if( n.gt.iter ) exit vel_iter
+! Inline pristine slope_snow; preserve all four slope expressions.
+        do k = 1, km
+          supcol_l = t0c-tk(k)
+!
+! n0s: Intercept parameter for snow [m-4] [HDC 6]
+!
+          n0sfac_l = max(min(exp(alpha*supcol_l),n0smax/n0s),1.)
+          if(qr(k).le.qcrmin)then
+            tmp(k) = rslopesmax
+            tmp1(k) = rslopesbmax
+            tmp2(k) = rslopes2max
+            tmp3(k) = rslopes3max
+          else
+            tmp(k) = 1./sqrt(sqrt(pidn0s*n0sfac_l/(qr(k)*den(k))))
+            tmp1(k) = tmp(k)**bvts
+            tmp2(k) = tmp(k)*tmp(k)
+            tmp3(k) = tmp2(k)*tmp(k)
+          endif
+          wa(k) = pvts*tmp1(k)*denfac(k)
+          if(qr(k).le.0.0) wa(k) = 0.0
+      enddo
+! Inline pristine slope_graup; preserve all four slope expressions.
+        do k = 1, km
+          if(qr2(k).le.qcrmin)then
+            tmp(k) = rslopegmax
+            tmp1(k) = rslopegbmax
+            tmp2(k) = rslopeg2max
+            tmp3(k) = rslopeg3max
+          else
+            tmp(k) = 1./sqrt(sqrt(pidn0g/(qr2(k)*den(k))))
+            tmp1(k) = tmp(k)**bvtg
+            tmp2(k) = tmp(k)*tmp(k)
+            tmp3(k) = tmp2(k)*tmp(k)
+          endif
+          wa2(k) = pvtg*tmp1(k)*denfac(k)
+          if(qr2(k).le.0.0) wa2(k) = 0.0
+      enddo
         do k = 1, km
           tmp(k) = max((qr(k)+qr2(k)), 1.E-15)
           IF ( tmp(k) .gt. 1.e-15 ) THEN
@@ -2650,7 +2877,11 @@ CONTAINS
             wa(k) = 0.
           ENDIF
         enddo
-        if( n.ge.2 ) wa(1:km)=0.5*(wa(1:km)+was(1:km))
+        if( n.ge.2 ) then
+          do k=1,km
+            wa(k)=0.5*(wa(k)+was(k))
+          enddo
+        endif
         do k=1,km
 !#ifdef DEBUG
 !        print*,' slope_wsm3 ',qr(k)*1000.,den(k),denfac(k),tk(k),tmp(k),tmp1(k),tmp2(k), &
@@ -2659,16 +2890,18 @@ CONTAINS
 ! mean wind is average of departure and new arrival winds
           ww(k) = 0.5* ( wd(k)+wa(k) )
         enddo
-        was(:) = wa(:)
-        n=n+1
-        go to 100
-      endif
+        do k=1,km
+          was(k) = wa(k)
+        enddo
+      enddo vel_iter
       ist_loop : do ist = 1, 2
       if (ist.eq.2) then
-       qa(:) = qa2(:)
+       do k=1,km+1
+         qa(k) = qa2(k)
+       enddo
       endif
 !
-      precip(i) = 0.
+      precip_l = 0.
 !
 ! estimate values at arrival cell interface with monotone
       do k=2,km
@@ -2692,7 +2925,9 @@ CONTAINS
       qpi(km+1)=qa(km+1)
 !
 ! interpolation to regular point
-      qn = 0.0
+      do k=1,km
+        qn(k) = 0.0
+      enddo
       kb=1
       kt=1
       intp : do k=1,km
@@ -2759,10 +2994,10 @@ CONTAINS
 ! rain out
       sum_precip: do k=1,km
                     if( za(k).lt.0.0 .and. za(k+1).lt.0.0 ) then
-                      precip(i) = precip(i) + qa(k)*dza(k)
+                      precip_l = precip_l + qa(k)*dza(k)
                       cycle sum_precip
                     else if ( za(k).lt.0.0 .and. za(k+1).ge.0.0 ) then
-                      precip(i) = precip(i) + qa(k)*(0.0-za(k))
+                      precip_l = precip_l + qa(k)*(0.0-za(k))
                       exit sum_precip
                     endif
                     exit sum_precip
@@ -2770,15 +3005,20 @@ CONTAINS
 !
 ! replace the new values
       if(ist.eq.1) then
-        rql(i,:) = qn(:)
-        precip1(i) = precip(i)
+        do k=1,km
+          rql(i,k) = qn(k)
+        enddo
+        precip1(i) = precip_l
       else
-        rql2(i,:) = qn(:)
-        precip2(i) = precip(i)
+        do k=1,km
+          rql2(i,k) = qn(k)
+        enddo
+        precip2(i) = precip_l
       endif
       enddo ist_loop
 !
 ! ----------------------------------
+      endif active_column
       enddo i_loop
 !
   END SUBROUTINE nislfv_rain_plm6
@@ -3063,5 +3303,55 @@ CONTAINS
 
       end subroutine effectRad_wsm7
 !-----------------------------------------------------------------------
+
+
+! Point guards replace the pristine column flags without changing expressions.
+  SUBROUTINE effectRad_wsm7_flat(t,qci,qrs,rho,qmin,t0c,re_qc,re_qi,re_qs,its,ite,kts,kte)
+  IMPLICIT NONE
+  INTEGER, INTENT(IN) :: its,ite,kts,kte
+  REAL, INTENT(IN) :: t(its:ite,kts:kte),rho(its:ite,kts:kte),qmin,t0c
+  REAL, INTENT(IN) :: qci(its:ite,kts:kte,2),qrs(its:ite,kts:kte,4)
+  REAL, INTENT(OUT) :: re_qc(its:ite,kts:kte),re_qi(its:ite,kts:kte),re_qs(its:ite,kts:kte)
+  INTEGER :: i,k
+  REAL :: rqc_l,rqi_l,rqs_l,rni_l,ni_l,temp_l,lamdac_l,lamdas_l
+  REAL :: diai_l,supcol_l,n0sfac_l,re_qc_l,re_qi_l,re_qs_l
+  REAL, PARAMETER :: R1=1.E-12,R2=1.E-6,bm_r=3.0
+  REAL, PARAMETER :: obmr=1.0/bm_r,nc0=3.E8
+!$acc parallel loop gang vector collapse(2) async(1) &
+!$acc private(rqc_l,rqi_l,rqs_l,rni_l,ni_l,temp_l,lamdac_l,              &
+!$acc         lamdas_l,diai_l,supcol_l,n0sfac_l,re_qc_l,re_qi_l,re_qs_l)
+  do k=kts,kte
+    do i=its,ite
+          re_qc_l=RE_QC_BG; re_qi_l=RE_QI_BG; re_qs_l=RE_QS_BG
+          rqc_l=max(R1,qci(i,k,1)*rho(i,k))
+          if(rqc_l>R1) then
+            lamdac_l=(pidnc*nc0/rqc_l)**obmr
+            re_qc_l=max(2.51E-6,min(1.5*(1.0/lamdac_l),50.E-6))
+          endif
+          rqi_l=max(R1,qci(i,k,2)*rho(i,k))
+          temp_l=rho(i,k)*max(qci(i,k,2),qmin)
+          temp_l=sqrt(sqrt(temp_l*temp_l*temp_l))
+          ni_l=min(max(5.38e7*temp_l,1.e3),1.e6)
+          rni_l=max(R2,ni_l*rho(i,k))
+          if(rqi_l>R1 .and. rni_l>R2) then
+            diai_l=11.9*sqrt(rqi_l/ni_l)
+            re_qi_l=max(10.01E-6,min(0.75*0.163*diai_l,125.E-6))
+          endif
+          rqs_l=max(R1,qrs(i,k,2)*rho(i,k))
+          if(rqs_l>R1) then
+            temp_l=t(i,k)
+            supcol_l=t0c-temp_l
+            n0sfac_l=max(min(exp(alpha*supcol_l),n0smax/n0s),1.)
+            lamdas_l=sqrt(sqrt(pidn0s*n0sfac_l/rqs_l))
+            re_qs_l=max(25.E-6,min(0.5*(1./lamdas_l),999.E-6))
+          endif
+          re_qc(i,k)=re_qc_l
+          re_qi(i,k)=re_qi_l
+          re_qs(i,k)=re_qs_l
+    enddo
+  enddo
+  END SUBROUTINE effectRad_wsm7_flat
+
+
 
 END MODULE module_mp_wsm7
