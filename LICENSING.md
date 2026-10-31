@@ -2,6 +2,8 @@
 
 WRF-GPU is the OpenACC GPU port of the Weather Research and Forecasting model (WRF) v4.8.0. It is licensed under the Reciprocal Public License 1.5 (RPL-1.5); the full text is in [LICENSE-RPL-1.5.txt](LICENSE-RPL-1.5.txt).
 
+Copyright © 2026 University of Wyoming and University Corporation for Atmospheric Research (UCAR). The University of Wyoming and UCAR jointly own the GPU port and release it under RPL-1.5 as the Licensors.
+
 Under RPL-1.5 anyone may use, modify and redistribute the software. Modifications and extensions that are *Deployed* must be made available in source form under RPL-1.5. RPL-1.5 Sect. 1.2 defines Deploy to include internal use, except internal research use and personal use.
 
 ## What the license covers
