@@ -983,7 +983,8 @@ module NoahmpGpuDriverMod
   use NoahmpGpuParameterPackMod, only : NoahmpGpuPackParameters, noahmp_c4_parameter_payload_type, &
     NoahmpC4PayloadEqual, NOAHMP_C4_PACK_OK, kind_noahmp, undefined_real
   use NoahmpGpuVarType, only : noahmp_type
-  use NoahmpGpuStatusMod, only : noahmp_status_type, NOAHMP_STATUS_OK, NOAHMP_STAGE_NONE
+  use NoahmpGpuStatusMod, only : noahmp_status_type, NOAHMP_STATUS_OK, NOAHMP_STAGE_NONE, &
+    NOAHMP_STATUS_WARNING, NOAHMP_WARN_GLACIER_MELTED
   use NoahmpGpuSoaAllocMod, only : SoaAllocateAll, SoaDeallocateAll
   use NoahmpGpuConfigSoaVarType, only : config_soa
   use NoahmpGpuForcingSoaVarType, only : forcing_soa
@@ -1038,6 +1039,8 @@ module NoahmpGpuDriverMod
   ! 8 column-list mask check on the device, 16 skip the second zeroing of the ten accumulators
   ! (NoahmpDriverPrepare already zeroed them when SOIL_UPDATE_STEPS == 1).
   integer, save :: p22_opt = -1
+  ! Phase 54: glacier-melted points already reported (tile bounds; upstream prints every step).
+  logical, allocatable, save :: melt_reported(:,:)
 
   abstract interface
     subroutine HostMaskInterface(NoahmpIO)
@@ -2014,9 +2017,9 @@ contains
     real(kind=kind_noahmp) :: geometry(7)
     integer :: pack_status, c, I, J, its, ite, jts, jte, nsoil
     integer :: physics_options(7)
-    logical :: replayed, device_inputs
+    logical :: replayed, device_inputs, need_host
     logical :: cache_dev, status_dev
-    integer :: nchanged, nbad
+    integer :: nchanged, nbad, nmelt
 
     device_inputs = .false.
     if (present(inputs_on_device)) device_inputs = inputs_on_device
@@ -2157,29 +2160,40 @@ contains
     end do
     !$acc end parallel loop
     nbad = 1
+    nmelt = 1
     if (status_dev) then
       nbad = 0
-      !$acc parallel loop gang vector reduction(+:nbad) present(status)
+      nmelt = 0
+      !$acc parallel loop gang vector reduction(+:nbad, nmelt) present(status)
       do c = 1, ncol
-        if (status(c)%code /= NOAHMP_STATUS_OK .or. status(c)%severity /= NOAHMP_STATUS_OK) nbad = nbad + 1
+        if (NoahmpGpuStatusReplay(status(c))) then
+          nbad = nbad + 1
+        else if (status(c)%code /= NOAHMP_STATUS_OK) then
+          nmelt = nmelt + 1
+        end if
       end do
     end if
-    if (nbad > 0) then
+    if (nbad > 0 .or. nmelt > 0) then
       !$acc update self(status)
     end if
     if (.not. (device_inputs .and. iand(NoahmpGpuP22Opt(), 1) /= 0)) call NoahmpGpuUpdateRequiredOutputs(NoahmpIO)
 
     config_valid = .true.
+    if (nmelt > 0) call NoahmpGpuReportGlacierMelted(NoahmpIO)
     ! A clean device scan (nbad == 0) is the host test below with no failed column: nothing to replay.
     if (nbad == 0) return
     ! Exceptional boundary: CPU ForcingVarInTransferMod:66-67 reads this state.
-    if (any(status%code /= NOAHMP_STATUS_OK) .or. any(status%severity /= NOAHMP_STATUS_OK)) then
+    need_host = .false.
+    do c = 1, ncol
+      if (NoahmpGpuStatusReplay(status(c))) need_host = .true.
+    end do
+    if (need_host) then
       call NoahmpGpuInputsToHost(NoahmpIO, device_inputs)
       !$acc update self(NoahmpIO%radswdirfrac, NoahmpIO%radswvisfrac)
     end if
     replayed = .false.
     do c = 1, ncol
-      if (status(c)%code == NOAHMP_STATUS_OK .and. status(c)%severity == NOAHMP_STATUS_OK) cycle
+      if (.not. NoahmpGpuStatusReplay(status(c))) cycle
       call NoahmpGpuReportStatus(status(c), ColumnList(1,c), ColumnList(2,c))
       call HostColumn(NoahmpIO, ColumnList(1,c), ColumnList(2,c))
       replayed = .true.
@@ -2329,10 +2343,11 @@ contains
       config_soa%domain%IndicatorIceSfc(noahmp%config%domain%ColumnIndex) = 0
       call NoahmpMain(noahmp, column_status)
     endif
-    ! Every non-clean status, including a warning, replays upstream on the host.
+    ! Every non-clean status replays upstream on the host, except the glacier-melted warning, which
+    ! upstream only prints (phase 54); that column keeps its GPU result.
     ! Input transfers and physics only mutate private GPU state. No IO write
     ! occurs before this check, so failed columns need no numerical rollback.
-    if (column_status%code /= NOAHMP_STATUS_OK .or. column_status%severity /= NOAHMP_STATUS_OK) return
+    if (NoahmpGpuStatusReplay(column_status)) return
     call ConfigVarOutTransfer(noahmp, NoahmpIO)
     call ForcingVarOutTransfer(noahmp, NoahmpIO)
     call EnergyVarOutTransfer(noahmp, NoahmpIO)
@@ -2350,6 +2365,43 @@ contains
       ' stage=', column_status%stage, ' i=', grid_i, ' j=', grid_j, ' values=', &
       column_status%value1, column_status%value2
   end subroutine NoahmpGpuReportStatus
+
+  logical function NoahmpGpuStatusReplay(column_status)
+    !$acc routine seq
+    type(noahmp_status_type), intent(in) :: column_status
+    ! Phase 54: upstream WaterMainGlacierMod only prints "GLACIER HAS MELTED" and changes no state, so that
+    ! warning keeps the GPU result. A replay detaches NoahmpIO from the device, and a melted glacier point
+    ! warns every step (2013-09 WUS 9 km: 23 points, ordinary step 0.22 -> 0.55 s on 4 A100).
+    ! Every other non-clean status still replays upstream on the host.
+    NoahmpGpuStatusReplay = (column_status%code /= NOAHMP_STATUS_OK .or. &
+                             column_status%severity /= NOAHMP_STATUS_OK) .and. &
+                            .not. (column_status%code == NOAHMP_WARN_GLACIER_MELTED .and. &
+                                   column_status%severity == NOAHMP_STATUS_WARNING)
+  end function NoahmpGpuStatusReplay
+
+  subroutine NoahmpGpuReportGlacierMelted(NoahmpIO)
+    type(NoahmpIO_type), intent(in) :: NoahmpIO
+    integer :: c, I, J
+    ! Upstream's message, once per point and run (upstream repeats it every step).
+    if (allocated(melt_reported)) then
+      if (lbound(melt_reported,1) /= NoahmpIO%ITS .or. ubound(melt_reported,1) /= NoahmpIO%ITE .or. &
+          lbound(melt_reported,2) /= NoahmpIO%JTS .or. ubound(melt_reported,2) /= NoahmpIO%JTE) &
+        deallocate(melt_reported)
+    end if
+    if (.not. allocated(melt_reported)) then
+      allocate(melt_reported(NoahmpIO%ITS:NoahmpIO%ITE, NoahmpIO%JTS:NoahmpIO%JTE))
+      melt_reported = .false.
+    end if
+    do c = 1, ncol
+      if (status(c)%code /= NOAHMP_WARN_GLACIER_MELTED .or. NoahmpGpuStatusReplay(status(c))) cycle
+      I = ColumnList(1,c)
+      J = ColumnList(2,c)
+      if (melt_reported(I,J)) cycle
+      melt_reported(I,J) = .true.
+      write(*,*) "GLACIER HAS MELTED AT: ", I, J, " ARE YOU SURE THIS SHOULD BE A GLACIER POINT?", &
+                 " (GPU result kept; reported once per point)"
+    end do
+  end subroutine NoahmpGpuReportGlacierMelted
 
   subroutine NoahmpGpuUpdateParentScalars(NoahmpIO)
     type(NoahmpIO_type), intent(in) :: NoahmpIO
