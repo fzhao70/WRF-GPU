@@ -29,23 +29,13 @@
 **First time here?** [README_Run_From_Release.md](README_Run_From_Release.md) goes from getting a release to a
 finished demo run on one GPU.
 
-This is WRF v4.8.1 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
-with specified lateral boundaries at 5, 2.5 and 1 km. The WRF application systems are on the GPU as well:
-**WRF-Solar** (FARMS, solar diagnostics, the aerosol options, Deng shallow cumulus, Thompson aerosol-aware),
-**WRF-Hydro** (coupled terrain, channel and lake routing in a `WRF_HYDRO` build), **WRF-Fire** (SFIRE level set,
-fuel moisture, firebrand spotting) and **WRF-LES** (periodic ideal LES with NBA subfilter stresses and 3-D
-Smagorinsky); see [What is ported](#what-is-ported). It is built and developed on the NCAR supercomputing systems
-(Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
-only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km; at 1 km, two GPU
-nodes are 2.04x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
-two GPU nodes are 4.49x faster than four CPU nodes ([README_Performance.md](README_Performance.md)). The upstream WRF
-readme is at the bottom of this file.
-
-**WRF version.** This tree is the GPU port on WRF v4.8.1 (upstream tag `v4.8.1` merged 2026-11-25; Noah-MP and the MMM
-physics at the commits WRF 4.8.1 pins). The port was developed on WRF v4.8.0: all performance and verification
-numbers in these pages were measured with the 4.8.0 port (release `wrf-gpu-v4.8.0.1`) against pristine CPU WRF 4.8.0.
-On 4.8.1 the A100 build and the em_les demo have been run (output identical to the 4.8.0 port), and the WRF 4.8.1
-fixes in Noah-MP, HAILCAST and SFIRE are in the GPU versions of those routines; the real-case gates are not finished.
+This is WRF v4.8.1 with the dynamical core and the main physics ported to GPUs with OpenACC, including WRF-Solar,
+WRF-Hydro, WRF-Fire and WRF-LES ([What is ported](#what-is-ported)). It runs real cases with specified lateral
+boundaries at 5, 2.5 and 1 km. One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km, and two GPU nodes
+are 4.49x faster than four CPU nodes in a CONUS 6 km application ([README_Performance.md](README_Performance.md)).
+These numbers, and the check that the results differ from CPU WRF only by round-off growth over 7-day runs, come from
+the port on WRF v4.8.0 (release `wrf-gpu-v4.8.0.1`); on 4.8.1 the build and the em_les demo have been run and the
+real-case gates are not finished. The upstream WRF readme is at the bottom of this file.
 
 | read this | for |
 | --- | --- |
