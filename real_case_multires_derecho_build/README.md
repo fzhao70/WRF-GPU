@@ -40,8 +40,7 @@ Not tracked: `build/`, `bin/`, `logs/`, the archived `bin.<hash>/`, `build.<hash
 The procedure used for `806196dd`, `46b9c755`, `a51ed82d`, `0db34dbe`, `87a91a8f`, `78e0a820`, `0493240f`, `6f31f38a`, `d2f854ed`, `6432b880`, `08fc4a2a`, `53327d25` and `f01e2f83`:
 
 1. Keep the current production: `cp -a build build.<old hash>; cp -a bin bin.<old hash>`.
-2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository; files in
-   the `phys/noahmp` and `phys/physics_mmm` submodules go in as patches under `patches/`). Write their before/after
+2. Copy the changed source files into `build/WRFV4.8.0` (the same files are committed in the repository). Write their before/after
    hashes to `provenance/PHASE<n>_INSTALL.txt`.
 3. Put a `HOLD_BINARY` file into every ocean arm, because `build_a100.pbs` stages automatically when it succeeds.
 4. `qsub build_a100.pbs` (about 1.5 h, single core, `develop` queue).

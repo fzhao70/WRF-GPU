@@ -684,7 +684,8 @@ to WRF).
 
 ## Submodule patch chain
 
-`phys/noahmp` and `phys/physics_mmm` are pinned at the upstream commits `5da0b241` and `550b5b49`.
+`phys/noahmp` and `phys/physics_mmm` started from the upstream commits `5da0b241` and `550b5b49` and were git
+submodules pinned at those commits until 2026-11-25.
 
 Until 2026-10-21 the GPU changes were carried as a chain of 26 steps applied in order: 11 patches on 5 `physics_mmm`
 files (named after the phase that made them, e.g. `phase7_wsm6_physics_mmm.patch`, `phase20_whole_fix/`,
@@ -701,6 +702,11 @@ kept in `diagnostics/patch_history/` (the same folder names as before under `pat
 `advf_inkernel_flux/`, `rrtmg_lw_column_port/` and `rrtmg_sw_column_port/` (already in the committed `dyn_em/` and
 `phys/` files) moved there too.
 
+On 2026-11-25 the two submodules became ordinary directories of this repository with the GPU changes committed in
+them, and `patches/` was removed: no patch step is left. The committed tree is the pinned upstream commit plus the six
+patches of release `wrf-gpu-v4.8.0.1`: 254 files identical to upstream (same git blob), 171 files identical to that
+release's `patches/SHA256SUMS.txt`. A `git diff` against the upstream commit gives the GPU changes of either directory.
+
 ## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
 
 The Noah-MP port is finished. Production `7f5b7c88` (B10 `65f32017` + Noah-MP carrier stages 07-09) carries
@@ -713,9 +719,8 @@ once per call for each MPI rank's tile. If the tile and the namelist are inside 
 GPU: one thread per land column, generated `Gpu*Mod` clones of the Noah-MP source in SoA layout, and the
 forcing, input, state and output maps on the device. Otherwise the whole tile runs the unchanged host Noah-MP loop,
 so a configuration outside the envelope is slower but never wrong. `NOAHMP_GPU_FORCE_HOST=1` (environment)
-forces the host path in any build; it is the in-binary reference for the gates. `phys/noahmp` is a git
-submodule, so the port is carried as `patches/noahmp/noahmp.patch` (applied by `patches/apply_patches.sh`); the stages
-below are the steps it was built from, kept in `diagnostics/patch_history/noahmp_gpu_port/`.
+forces the host path in any build; it is the in-binary reference for the gates. The port is committed in
+`phys/noahmp`; the stages below are the steps it was built from, kept in `diagnostics/patch_history/noahmp_gpu_port/`.
 
 **What runs where** (every WRF 4.8 namelist default is on the GPU):
 

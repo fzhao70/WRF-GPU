@@ -13,8 +13,8 @@ RPL-1.5 applies to the GPU port: the source changes and new files written for WR
 | Component | Location | Terms |
 | --- | --- | --- |
 | WRF v4.8.0 as released by NCAR/UCAR | the whole source tree | UCAR considers WRF to be in the public domain; its notice must accompany every copy: [LICENSE.txt](LICENSE.txt). WRF® is a registered trademark of UCAR. |
-| Noah-MP land-surface model, including its GPU version | `phys/noahmp` (submodule) and `patches/noahmp/` | UCAR Noah-MP license, `phys/noahmp/LICENSE.txt`. It forbids selling, licensing or transferring for a fee the software "or any work that in any manner contains the Software". |
-| MMM physics (WSM6, YSU, revised MM5 surface layer, New Tiedtke) and their GPU versions | `phys/physics_mmm` (submodule), `patches/` | BSD 3-Clause, `phys/physics_mmm/LICENSE` |
+| Noah-MP land-surface model, including its GPU version | `phys/noahmp` | UCAR Noah-MP license, `phys/noahmp/LICENSE.txt`. It forbids selling, licensing or transferring for a fee the software "or any work that in any manner contains the Software". |
+| MMM physics (WSM6, YSU, revised MM5 surface layer, New Tiedtke) and their GPU versions | `phys/physics_mmm` | BSD 3-Clause, `phys/physics_mmm/LICENSE` |
 | WRF-Fire (fire_behavior) | `phys/fire_behavior` (submodule) | Apache License 2.0 |
 | TEMPO microphysics | `phys/TEMPO` (submodule) | Apache License 2.0 |
 | Fraunhofer IWES code | see `doc/licenses/fraunhofer_license.txt` | MIT |
