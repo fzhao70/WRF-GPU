@@ -54,23 +54,20 @@ again, `./clean -a` and `./configure`. How it works and how to set up a new mach
 ## Build
 
 ```bash
-# 1. once per clone (and after any submodule update): apply the GPU patches to the two submodules
-bash patches/apply_patches.sh                   # must end with "OK: 171 patched files ..."
-
-# 2. environment (pick one)
+# 1. environment (pick one)
 export WRF_GPU_ARCH=a100; source run/environment_derecho.sh      # Derecho A100, Cray MPICH
 export WRF_GPU_ARCH=v100; source run/environment_casper.sh       # Casper (v100 | a100 | l40 | h100)
 export WRF_GPU_ARCH=h100; source run/environment_medbow.sh       # MedicineBow (h100 | l40 | a30 | a6000 | r6000 | t4)
 export WRF_GPU_ARCH=gb10; source run/environment_squaretop.sh    # SquareTop GB10 | gh200 (aarch64)
 
-# 3. configure: option 86 (NVHPC OpenACC GPU, dmpar; option 23 on aarch64), nesting 1
+# 2. configure: option 86 (NVHPC OpenACC GPU, dmpar; option 23 on aarch64), nesting 1
 ./configure                     # writes the GPU target and MPI link flags of the environment into configure.wrf
 grep -E '^(WRF_GPU_ARCH|WRF_GPU_TP|LDFLAGS_LOCAL) ' configure.wrf   # check them
 
-# 4. compile (-j 1 is required: the WRF build races on .mod files)
+# 3. compile (-j 1 is required: the WRF build races on .mod files)
 ./compile -j 1 em_real > compile.log 2>&1        # em_les for the idealized cases; SquareTop has no /bin/csh: csh ./compile ...
 
-# 5. check the build (rc=0 is not enough)
+# 4. check the build (rc=0 is not enough)
 grep -cE 'NVVM|nvvmCompileProgram|Error 2 \(ignored\)' compile.log   # must be 0
 ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o main/wrf.exe
 ```
@@ -78,7 +75,7 @@ ls -l phys/module_ra_rrtmg_sw.o phys/module_ra_rrtmg_lw.o main/wrf.exe
 Batch build scripts: `real_case_multires_derecho_build/build_a100.pbs` (Derecho, PBS) and
 `jobs/medbow/build_em_les.slurm` (MedicineBow, Slurm, any `WRF_GPU_ARCH`; build on a CPU node), `jobs/squaretop/build_em_les.slurm` (SquareTop, Slurm, both targets).
 
-WRF-Hydro (coupled, separate executable; A100 flags only): after step 2 and before step 3
+WRF-Hydro (coupled, separate executable; A100 flags only): after step 1 and before step 2
 
 ```bash
 export WRF_HYDRO=1                               # the environment files set 0; ./configure adds -DWRF_HYDRO
@@ -123,11 +120,11 @@ Run-directory and namelist requirements:
 
 ### MedicineBow: every GPU type
 
-One patched source tree, one build tree per GPU (the `-gpu`/`-tp` flags are compile-time only, so all six build on CPU
+One source tree, one build tree per GPU (the `-gpu`/`-tp` flags are compile-time only, so all six build on CPU
 nodes), then the binder check and the em_les smoke test on each GPU type:
 
 ```bash
-# source tree: clone, patches (bash patches/apply_patches.sh); then per GPU a copy, configured and built
+# source tree: clone; then per GPU a copy, configured and built
 for a in h100 l40 a30 a6000 r6000 t4; do
     cp -a <src> <build root>/$a && cd <build root>/$a
     (export WRF_GPU_ARCH=$a; source run/environment_medbow.sh && printf '86\n1\n' | ./configure)
