@@ -6,13 +6,14 @@
 </p>
 
 <p align="center">
-  <img alt="WRF v4.8.0" src="https://img.shields.io/badge/WRF-v4.8.0-492F24?style=for-the-badge&labelColor=2B1B14">
+  <img alt="WRF v4.8.1" src="https://img.shields.io/badge/WRF-v4.8.1-492F24?style=for-the-badge&labelColor=2B1B14">
   <img alt="OpenACC" src="https://img.shields.io/badge/OpenACC-NVHPC%2025.9-FFC425?style=for-the-badge&labelColor=492F24">
   <img alt="GPUs" src="https://img.shields.io/badge/GPU-A100%20%7C%20V100%20%7C%20H100-FFC425?style=for-the-badge&labelColor=492F24">
 </p>
 
 <p align="center">
   <a href="README_Build_Run.md"><b>Build &amp; run</b></a> ·
+  <a href="README_Run_From_Release.md"><b>Run a release</b></a> ·
   <a href="README_Current_States.md"><b>Current state</b></a> ·
   <a href="#performance-gpu-vs-cpu"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
@@ -25,7 +26,7 @@
 
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
 
-This is WRF v4.8.0 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
+This is WRF v4.8.1 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
 with specified lateral boundaries at 5, 2.5 and 1 km. The WRF application systems are on the GPU as well:
 **WRF-Solar** (FARMS, solar diagnostics, the aerosol options, Deng shallow cumulus, Thompson aerosol-aware),
 **WRF-Hydro** (coupled terrain, channel and lake routing in a `WRF_HYDRO` build), **WRF-Fire** (SFIRE level set,
@@ -35,6 +36,13 @@ Smagorinsky); see [What is ported](#what-is-ported). It is built and developed o
 only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km; at 1 km, two GPU
 nodes are 2.04x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
 two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is at the bottom of this file.
+
+**WRF version.** This tree is the GPU port on WRF v4.8.1 (upstream tag `v4.8.1` merged 2026-11-25; Noah-MP and the MMM
+physics at the commits WRF 4.8.1 pins). The port was developed on WRF v4.8.0: all performance and verification
+numbers in this file were measured with the 4.8.0 port (release `wrf-gpu-v4.8.0.1`) against pristine CPU WRF 4.8.0.
+On 4.8.1 the A100 build and the em_les demo have been run (output identical to the 4.8.0 port); the real-case gates
+have not, and the WRF 4.8.1 fixes in Noah-MP, HAILCAST and SFIRE are not yet in the GPU versions of those routines.
+First run from a release: [README_Run_From_Release.md](README_Run_From_Release.md).
 
 | read this | for |
 | --- | --- |
