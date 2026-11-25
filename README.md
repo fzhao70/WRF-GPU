@@ -128,7 +128,7 @@ under managed memory.
 
 #### License  ####
 
-WRF-GPU is licensed under the [Reciprocal Public License 1.5](LICENSE-RPL-1.5.txt) (RPL-1.5). Copyright © 2026 University of Wyoming and UCAR, who jointly own the GPU port. Upstream WRF stays under its public-domain notice ([LICENSE.txt](LICENSE.txt)), and the submodules (Noah-MP, MMM physics, WRF-Fire, TEMPO and others) keep their own licenses. Details: [LICENSING.md](LICENSING.md).
+WRF-GPU is licensed under the [GNU General Public License, version 3](LICENSE-GPL-3.0.txt) (`GPL-3.0-only`). Copyright © 2026 University of Wyoming and UCAR, who jointly own the GPU port. Upstream WRF stays under its public-domain notice ([LICENSE.txt](LICENSE.txt)); Noah-MP, the MMM physics, WRF-Fire, TEMPO and other third-party parts keep their own licenses. Details: [LICENSING.md](LICENSING.md).
 
 ### Upstream WRF-ARW Modeling System  ###
 
