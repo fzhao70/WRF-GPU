@@ -80,6 +80,26 @@ configure.wrf.backup
 *.F.*
 *.F90.*
 *.backup.*
+
+# Out-of-source build locations
+_build*
+wrf_config.cmake
+
+# Executables when not featuring .exe suffix
+ndown
+real
+tc
+ideal
+wrf
+!wrf/
+
+# Model inputs/outputs
+wrfbdy_d*
+wrfinput_d*
+wrfout_d*
+*.nc
+rsl.out.*
+rsl.error.*
 *.log
 
 # Build-generated sources and tools (produced by ./compile from .F / registry)
