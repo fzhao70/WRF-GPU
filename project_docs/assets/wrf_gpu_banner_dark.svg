@@ -4,7 +4,6 @@
   <style>
     .title { fill: #B5835A; }
     .sub { fill: #A47551; }
-    .ribbon { fill: #B5835A; fill-opacity: 0.35; }
   </style>
   <defs>
     <clipPath id="globe">
@@ -89,8 +88,4 @@
   <!-- title -->
   <text x="270" y="114" font-family="Helvetica, Arial, sans-serif" font-size="64" font-weight="bold" class="title">WRF-GPU</text>
   <text x="272" y="154" font-family="Helvetica, Arial, sans-serif" font-size="21" class="sub">Weather Research and Forecasting model on GPUs using OpenACC</text>
-
-  <!-- decorative streamlines (filled ribbons), top right -->
-  <path d="M640 36 C 720 18, 800 58, 930 30 L 930 34 C 800 62, 720 22, 640 40 Z" class="ribbon"/>
-  <path d="M600 62 C 700 42, 800 88, 930 58 L 930 62 C 800 92, 700 46, 600 66 Z" class="ribbon"/>
 </svg>

@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
+  <a href="README_Run_From_Release.md"><b>Run a case from a release</b></a> ·
   <a href="README_Build_Run.md"><b>Build &amp; run</b></a> ·
-  <a href="README_Run_From_Release.md"><b>Run a release</b></a> ·
   <a href="README_Current_States.md"><b>Current state</b></a> ·
   <a href="#performance-gpu-vs-cpu"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
@@ -25,6 +25,9 @@
 </p>
 
 ### WRF-ARW Modeling System — OpenACC GPU fork  ###
+
+**First time here?** [README_Run_From_Release.md](README_Run_From_Release.md) goes from getting a release to a
+finished demo run on one GPU.
 
 This is WRF v4.8.1 with the dynamical core and the main physics ported to GPUs with OpenACC. It runs real cases
 with specified lateral boundaries at 5, 2.5 and 1 km. The WRF application systems are on the GPU as well:
@@ -42,7 +45,6 @@ physics at the commits WRF 4.8.1 pins). The port was developed on WRF v4.8.0: al
 numbers in this file were measured with the 4.8.0 port (release `wrf-gpu-v4.8.0.1`) against pristine CPU WRF 4.8.0.
 On 4.8.1 the A100 build and the em_les demo have been run (output identical to the 4.8.0 port); the real-case gates
 have not, and the WRF 4.8.1 fixes in Noah-MP, HAILCAST and SFIRE are not yet in the GPU versions of those routines.
-First run from a release: [README_Run_From_Release.md](README_Run_From_Release.md).
 
 | read this | for |
 | --- | --- |
