@@ -77,7 +77,7 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 
 ### Measurement setup and history of the README numbers
 
-Provenance of the performance tables and notes in [README.md](README.md#performance-gpu-vs-cpu).
+Provenance of the performance tables and notes in [README_Performance.md](README_Performance.md).
 
 **A100 rows (GPU vs CPU table).** Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
 record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging

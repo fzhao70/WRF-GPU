@@ -15,7 +15,7 @@
   <a href="README_Run_From_Release.md"><b>Run a case from a release</b></a> ·
   <a href="README_Build_Run.md"><b>Build &amp; run</b></a> ·
   <a href="README_Current_States.md"><b>Current state</b></a> ·
-  <a href="#performance-gpu-vs-cpu"><b>Performance</b></a> ·
+  <a href="README_Performance.md"><b>Performance</b></a> ·
   <a href="#choosing-gpus-for-a-grid"><b>Choosing GPUs</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#run-layout"><b>Run layout</b></a> ·
@@ -38,50 +38,22 @@ Smagorinsky); see [What is ported](#what-is-ported). It is built and developed o
 (Derecho and Casper) at the NSF NCAR-Wyoming Supercomputing Center. Against pristine CPU WRF 4.8.0 its results differ
 only by round-off growth (checked over 7-day runs). One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km; at 1 km, two GPU
 nodes are 2.04x faster than eight CPU nodes. In a regional application (CONUS 6 km, moist, Thompson microphysics),
-two GPU nodes are 4.49x faster than four CPU nodes. The upstream WRF readme is at the bottom of this file.
+two GPU nodes are 4.49x faster than four CPU nodes ([README_Performance.md](README_Performance.md)). The upstream WRF
+readme is at the bottom of this file.
 
 **WRF version.** This tree is the GPU port on WRF v4.8.1 (upstream tag `v4.8.1` merged 2026-11-25; Noah-MP and the MMM
 physics at the commits WRF 4.8.1 pins). The port was developed on WRF v4.8.0: all performance and verification
-numbers in this file were measured with the 4.8.0 port (release `wrf-gpu-v4.8.0.1`) against pristine CPU WRF 4.8.0.
-On 4.8.1 the A100 build and the em_les demo have been run (output identical to the 4.8.0 port); the real-case gates
-have not, and the WRF 4.8.1 fixes in Noah-MP, HAILCAST and SFIRE are not yet in the GPU versions of those routines.
+numbers in these pages were measured with the 4.8.0 port (release `wrf-gpu-v4.8.0.1`) against pristine CPU WRF 4.8.0.
+On 4.8.1 the A100 build and the em_les demo have been run (output identical to the 4.8.0 port), and the WRF 4.8.1
+fixes in Noah-MP, HAILCAST and SFIRE are in the GPU versions of those routines; the real-case gates are not finished.
 
 | read this | for |
 | --- | --- |
 | [README_Build_Run.md](README_Build_Run.md) | build and run, short version (H100 and A30 on MedicineBow included); full version with the traps, correctness checks and timing protocol: [README_Build_Run_Full.md](README_Build_Run_Full.md) |
+| [README_Run_From_Release.md](README_Run_From_Release.md) | first run from a release: get the source, build, run the demo case on one GPU |
+| [README_Performance.md](README_Performance.md) | performance: GPU vs CPU step times and speed-ups, controlled cases and regional applications |
 | [README_Current_States.md](README_Current_States.md) | the production binary today: what is in it, how fast it is, how it was verified, open items |
 | [README.GPU.md](README.GPU.md) | the details behind this page: measurements, GPU sizing data, porting rules, Noah-MP options |
-
-#### Performance: GPU vs CPU  ####
-
-Mean time per model step, radiation on, 20-minute window. A100 rows: GPU nodes
-have 4 A100 40 GB each (Derecho); the CPU reference is pristine WRF 4.8.0 (ifort) on Derecho CPU nodes (128 cores each).
-Two cases on the same grids: all ocean, and a half-land coastal case (Louisiana coast).
-
-| grid | GPUs | compared with | ocean case: GPU step, speed-up | coastal case: GPU step, speed-up |
-| --- | --- | --- | --- | --- |
-| 5 km, 250 × 250 × 60 | 4 A100 (1 node) | 1 CPU node | 0.0613 s, **3.49x** | 0.0639 s, **3.36x** |
-| 2.5 km, 500 × 500 × 60 | 4 A100 (1 node) | 2 CPU nodes | 0.1250 s, **3.46x** | 0.1293 s, **3.39x** |
-| 1 km, 1000 × 1000 × 60 | 4 A100 (1 node) | 8 CPU nodes | 0.3563 s, 1.11x | 0.3694 s, 1.11x |
-| 1 km, 1000 × 1000 × 60 | 8 A100 (2 nodes) | 8 CPU nodes | 0.1941 s, **2.04x** | 0.2016 s, **2.04x** |
-| 2.5 km, 500 × 500 × 60 | 1 H100 80 GB (MedicineBow) | not measured | 0.2513 s | not run |
-| 1 km, 1000 × 1000 × 60 | 4 H100 80 GB (1 node, MedicineBow) | not measured | 0.2671 s | 0.2761 s |
-| 1 km, 1000 × 1000 × 60 | 16 A30 24 GB (2 nodes, MedicineBow) | not measured | 0.2462 s | 0.2576 s |
-
-The H100 and A30 rows were measured on MedicineBow (UWyo ARCC) with idealized input and a fixed time step, not the
-A100 setup, and have no CPU reference, so do not read the differences between GPU types as pure hardware differences.
-Measurement setup, job IDs, CPU timings and the history of these numbers:
-[README.GPU.md](README.GPU.md#measurement-setup-and-history-of-the-readme-numbers).
-
-Regional applications: total of the WRF main-loop timers (history output and boundary reads included) over the
-common simulated period; per node = speed-up x CPU nodes / GPU nodes. The CPU reference is pristine WRF 4.8.0 (ifort).
-
-| case | period | GPU | compared with | GPU time | speed-up | per node | GPU binary |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| WUS 45 km, 300 × 240 × 60 | 30 days | 2 A100 | 1 CPU node | 2606 s | 1.88x | 3.8 | `c42f4a4e` |
-| WUS 45 km with spectral nudging | 30 days | 2 A100 | 1 CPU node | 3520 s | 1.95x | 3.9 | `c42f4a4e` |
-| WUS 9 km, 651 × 701 × 60 | 7 days | 4 A100 | 1 CPU node | 3076 s | 6.14x | 6.1 | `c42f4a4e` |
-| CONUS 6 km, 1130 × 800 × 51 | 7 days | 8 A100 | 4 CPU nodes | 5298 s | **4.49x** | **9.0** | `80e3ce08` |
 
 #### Quick start  ####
 
