@@ -20,7 +20,7 @@
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#run-layout"><b>Run layout</b></a> ·
   <a href="#what-is-ported"><b>What is ported</b></a> ·
-  <a href="#noah-mp-and-mmm-physics-sources"><b>Noah-MP and MMM physics</b></a> ·
+  <a href="README.GPU.md#noah-mp-and-mmm-physics-sources"><b>Noah-MP and MMM physics</b></a> ·
   <a href="README.GPU.md"><b>Development record</b></a>
 </p>
 
@@ -88,51 +88,41 @@ verification) are in [README.GPU.md](README.GPU.md#schematics-of-the-port).
 
 #### What is ported  ####
 
-| section | component | namelist option | where the code lives |
-| --- | --- | --- | --- |
-| **Dynamics** | EM dycore, periodic, specified and open lateral boundaries, 2-D Smagorinsky, horizontal diffusion, `advect_scalar_pd` | `periodic_x`/`periodic_y`, `specified = .true.` or `open_xs`/`open_xe`/`open_ys`/`open_ye`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` | `dyn_em/`, `share/` |
-|  | Asynchronous dycore and halo unpack | none (always on) | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
-| **WRF-LES** | 1.5-order TKE and **3-D Smagorinsky**, **NBA subfilter stresses** | `diff_opt = 2`, `km_opt = 2` or `3`; `sfs_opt = 1`, `2` | `dyn_em/module_diffusion_em.F`, `dyn_em/module_sfs_nba.F` |
-| **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` | `phys/`; WSM6 in `phys/physics_mmm` |
-|  | **Thompson**, aerosol-aware Thompson | `mp_physics = 8`, `28` (not `38`; `do_radar_ref = 1` steps stay on the CPU) | `phys/module_mp_thompson.F`, `phys/module_radiation_driver.F` |
-|  | **HAILCAST** | `hailcast_opt = 1` | `phys/module_diag_hailcast.F`, `share/{input,output}_wrf.F`, `share/mediation_wrfmain.F` |
-| **Radiation** | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` | `phys/` |
-| **WRF-Solar** | FARMS, SW interpolation, solar diagnostics, Tegen / Ruiz-Arias / Thompson aerosol, Thompson cloud fraction | `swint_opt = 1`, `2` (+ `couple_farms`); `solar_diagnostics = 1`; `aer_opt = 1`, `2`, `3`; `icloud = 3` | `phys/module_radiation_driver.F`, `phys/module_ra_farms.F`, `phys/module_diag_solar.F`, `phys/module_ra_aerosol.F` |
-| **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
-|  | **Tiedtke** | `cu_physics = 6` | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
-|  | **Deng shallow cumulus** | `shcu_physics = 5` (with MYJ or MYNN) | `phys/module_shcu_deng.F`, `phys/module_shallowcu_driver.F`, `dyn_em/module_big_step_utilities_em.F` |
-|  | **New Tiedtke** | `cu_physics = 16` | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; `phys/physics_mmm/cu_ntiedtke.F90` |
-| **Boundary layer** | **YSU PBL** | `bl_pbl_physics = 1` | wrapper in `phys/`; column routine `phys/physics_mmm/bl_ysu.F90` |
-|  | **MYJ PBL** | `bl_pbl_physics = 2` | `phys/module_bl_myjpbl.F`, `phys/module_pbl_driver.F` |
-|  | **MYNN PBL** | `bl_pbl_physics = 5` (incl. `bl_mynn_edmf = 0`, `bl_mynn_tkeadvect`) | `phys/module_bl_mynnedmf_gpu.F`, `phys/module_pbl_driver.F` |
-| **Surface layer** | Revised MM5 surface layer, **MYJ surface layer**, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`, `2`; `sst_skin = 1`; `sst_update = 1` | `phys/` |
-| **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` (land-ice / irrigation columns run on the CPU) | `phys/` |
-|  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `sf_surface_physics = 4` | `phys/noahmp` |
-| **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `WRF_HYDRO=1` build; `rt_option = 1`; `channel_option = 1`, `2`, `3` (not ported: `rt_option = 2`, reservoirs, `GWBASESWCRT = 3`, hydro file I/O) | `hydro/`, `phys/module_sf_noahdrv.F` |
-| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1` not ported | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
-| **Lake** | **CLM lake model** | `sf_lake_physics = 1` | `phys/module_sf_lake.F` |
-| **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
-|  | **Analysis (grid) nudging** | `grid_fdda = 1` (not surface nudging `grid_sfdda >= 1`) | `phys/module_fdda_psufddagd.F`, `phys/module_fddagd_driver.F` |
+| section | component | namelist option |
+| --- | --- | --- |
+| **Dynamics** | EM dycore, periodic, specified and open lateral boundaries, 2-D Smagorinsky, horizontal diffusion, `advect_scalar_pd` | `periodic_x`/`periodic_y`, `specified = .true.` or `open_xs`/`open_xe`/`open_ys`/`open_ye`; `km_opt = 4` (`diff_opt = 1` or `2`); `moist_adv_opt = 1`, `scalar_adv_opt = 1` |
+|  | Asynchronous dycore and halo unpack | none (always on) |
+| **WRF-LES** | 1.5-order TKE and **3-D Smagorinsky**, **NBA subfilter stresses** | `diff_opt = 2`, `km_opt = 2` or `3`; `sfs_opt = 1`, `2` |
+| **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `mp_physics = 1`, `4`, `6`, `24` |
+|  | **Thompson**, aerosol-aware Thompson | `mp_physics = 8`, `28` (not `38`; `do_radar_ref = 1` steps stay on the CPU) |
+|  | **HAILCAST** | `hailcast_opt = 1` |
+| **Radiation** | RRTMG longwave + shortwave, full chain | `ra_lw_physics = 4`, `ra_sw_physics = 4` |
+| **WRF-Solar** | FARMS, SW interpolation, solar diagnostics, Tegen / Ruiz-Arias / Thompson aerosol, Thompson cloud fraction | `swint_opt = 1`, `2` (+ `couple_farms`); `solar_diagnostics = 1`; `aer_opt = 1`, `2`, `3`; `icloud = 3` |
+| **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `cu_physics = 1`, `2` |
+|  | **Tiedtke** | `cu_physics = 6` |
+|  | **Deng shallow cumulus** | `shcu_physics = 5` (with MYJ or MYNN) |
+|  | **New Tiedtke** | `cu_physics = 16` |
+| **Boundary layer** | **YSU PBL** | `bl_pbl_physics = 1` |
+|  | **MYJ PBL** | `bl_pbl_physics = 2` |
+|  | **MYNN PBL** | `bl_pbl_physics = 5` (incl. `bl_mynn_edmf = 0`, `bl_mynn_tkeadvect`) |
+| **Surface layer** | Revised MM5 surface layer, **MYJ surface layer**, `sst_skin`, `sst_update`, surface driver | `sf_sfclay_physics = 1`, `2`; `sst_skin = 1`; `sst_update = 1` |
+| **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` (land-ice / irrigation columns run on the CPU) |
+|  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `sf_surface_physics = 4` |
+| **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `WRF_HYDRO=1` build; `rt_option = 1`; `channel_option = 1`, `2`, `3` (not ported: `rt_option = 2`, reservoirs, `GWBASESWCRT = 3`, hydro file I/O) |
+| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1` not ported |
+| **Lake** | **CLM lake model** | `sf_lake_physics = 1` |
+| **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` |
+|  | **Analysis (grid) nudging** | `grid_fdda = 1` (not surface nudging `grid_sfdda >= 1`) |
+
+Source files of each component: [README.GPU.md](README.GPU.md#where-the-ported-code-lives). Noah-MP and the MMM
+physics are in the tree (`phys/noahmp`, `phys/physics_mmm`) with their GPU versions, so there is no patch step:
+[README.GPU.md](README.GPU.md#noah-mp-and-mmm-physics-sources).
 
 WRF-Hydro runs as a separate executable, `wrf_hydro.exe`, from a `WRF_HYDRO=1` build.
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes, and observation nudging `obs_nudge_opt = 1`); they run their CPU code
 under managed memory.
-
-#### Noah-MP and MMM physics sources  ####
-
-`phys/noahmp` and `phys/physics_mmm` are ordinary directories of this repository and hold the GPU versions of Noah-MP,
-WSM6, YSU, the revised MM5 surface layer and New Tiedtke. There is no patch step: a clone builds as it is. Each
-directory started from the upstream commit below; every file not counted in the last column is unchanged from upstream.
-
-| directory | upstream | commit | GPU changes |
-| --- | --- | --- | --- |
-| `phys/physics_mmm` | [NCAR/MMM-physics](https://github.com/NCAR/MMM-physics) | `550b5b49` | 5 changed files: `sf_sfclayrev.F90`, `mp_wsm6.F90`, `mp_wsm6_effectRad.F90`, `cu_ntiedtke.F90`, `bl_ysu.F90` |
-| `phys/noahmp` | [NCAR/noahmp](https://github.com/NCAR/noahmp) | `5da0b241` | 5 changed, 161 new files (incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange) |
-
-`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are unchanged upstream code and
-remain git submodules. History of the two directories: [README.GPU.md](README.GPU.md#submodule-patch-chain).
 
 ---
 
