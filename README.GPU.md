@@ -539,7 +539,7 @@ build, job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7
 
 ### GPU sizing measurements
 
-The data behind "Choosing GPUs for a grid" in [README.md](README.md#choosing-gpus-for-a-grid). Step times below are
+The data behind [README_Choosing_GPUs.md](README_Choosing_GPUs.md). Step times below are
 from `b526870f` (2026-10-02; production `46b9c755` is 5.5-11% faster; its memory use was not re-measured).
 
 **Measured on A100 40 GB** (Derecho, 4 per node), 60 levels, radiation on, whole-step mean. Memory is

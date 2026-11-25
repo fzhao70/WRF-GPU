@@ -119,7 +119,7 @@ wall time 8 s. The grid is far too small to load the GPU, so this step time says
    - `nocolons = .true.` in `&time_control` when writing with PnetCDF (`io_form = 11`);
    - use schemes that are on the GPU ([README.md, "What is ported"](README.md#what-is-ported)); a scheme that is
      not ported runs on the CPU inside the same executable, much slower.
-4. Choose the number of GPUs for the grid: [README.md, "Choosing GPUs for a grid"](README.md#choosing-gpus-for-a-grid).
+4. Choose the number of GPUs for the grid: [README_Choosing_GPUs.md](README_Choosing_GPUs.md).
 5. Launch, always through the binder (2 Derecho nodes x 4 A100 shown):
 
 ```bash

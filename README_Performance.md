@@ -3,7 +3,7 @@
 Step times and speed-ups of the GPU port against CPU WRF. Overview: [README.md](README.md). How the numbers were
 measured, job IDs, CPU timings and their history:
 [README.GPU.md](README.GPU.md#measurement-setup-and-history-of-the-readme-numbers). Which GPU count fits a grid:
-[README.md, "Choosing GPUs for a grid"](README.md#choosing-gpus-for-a-grid).
+[README_Choosing_GPUs.md](README_Choosing_GPUs.md).
 
 All numbers on this page were measured with the port on WRF v4.8.0 (release `wrf-gpu-v4.8.0.1`) against pristine CPU
 WRF 4.8.0; they have not been re-measured on WRF v4.8.1.
