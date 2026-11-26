@@ -30,7 +30,7 @@ code; `set_physical_bc2d`, now called unconditionally in `couple_or_uncouple_em`
 | 10 production-physics arms (ocean, coast, glacier, Thompson, Noah, MYJ, MYNN, MYNN+MYJ) on `d43a6752` | 10/10 SUCCESS, no host-tile message |
 | repeat (coast) | 279/279 variables bit identical |
 | GPU Noah-MP vs host Noah-MP in the same binary (`NOAHMP_GPU_FORCE_HOST=1`), coast and glacier | 40 variables differ, the same 40 as in production 4.8.0 `aa14e7e7` with the same largest ULP per land variable (TSLB 1, SMOIS 5, ALBEDO 8, LAI 1, UDROFF 10, TSK 2431, TG 154, TV 4031); numbers of differing points within 2% except TSLB (252 vs 268) |
-| em_les demo (40 x 40 x 40, 10 min, 1 A100; job 8308558, binary of `1bac51f9d`) | SUCCESS, 600 steps, 0.0124 s/step; 160/160 history variables identical to production 4.8.0 |
+| em_les demo (40 x 40 x 40, 10 min, 1 A100; job 8314452, `wrf.exe` `2ee1b77a` of `0ff0f6d99`) | SUCCESS, 600 steps, 0.0124 s/step; 160/160 history variables identical to production 4.8.0 (same result with the binary of `1bac51f9d`, job 8308558) |
 
 4.8.1 vs production 4.8.0 after 3 steps: most prognostic variables differ in all three cases, as expected from the
 new boundary relaxation of mu (`mu_relax_tend`).
