@@ -250,7 +250,7 @@ contains
 
     ! sanity check for snow layer
     if (-NumSnowLayerMax /= NumSnowLayerNeg) then
-       SnowRadius(soa_icol_, -NumSnowLayerMax:NumSnowLayerNeg) = 0.0
+       SnowRadius(soa_icol_, -NumSnowLayerMax+1:NumSnowLayerNeg) = 0.0
     endif
 
     if (NumSnowLayerNeg == 0) then

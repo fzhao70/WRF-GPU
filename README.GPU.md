@@ -49,6 +49,37 @@ faults. (c) Halo-exchange path between GPUs, current and earlier.
 
 <p align="center"><img src="project_docs/assets/schematics/verification_gates.png" alt="Acceptance gates and FMA operand-order example" width="860"></p>
 
+## Where the ported code lives
+
+The source files of each component in the "What is ported" table of [README.md](README.md#what-is-ported); the
+namelist options are listed there.
+
+| section | component | where the code lives |
+| --- | --- | --- |
+| **Dynamics** | EM dycore, periodic, specified and open lateral boundaries, 2-D Smagorinsky, horizontal diffusion, `advect_scalar_pd` | `dyn_em/`, `share/` |
+|  | Asynchronous dycore and halo unpack | `dyn_em/`, `share/`, `external/RSL_LITE/`, `main/module_wrf_top.F` |
+| **WRF-LES** | 1.5-order TKE and **3-D Smagorinsky**, **NBA subfilter stresses** | `dyn_em/module_diffusion_em.F`, `dyn_em/module_sfs_nba.F` |
+| **Microphysics** | Kessler, WSM5, WSM6, WSM7 | `phys/`; WSM6 in `phys/physics_mmm` |
+|  | **Thompson**, aerosol-aware Thompson | `phys/module_mp_thompson.F`, `phys/module_radiation_driver.F` |
+|  | **HAILCAST** | `phys/module_diag_hailcast.F`, `share/{input,output}_wrf.F`, `share/mediation_wrfmain.F` |
+| **Radiation** | RRTMG longwave + shortwave, full chain | `phys/` |
+| **WRF-Solar** | FARMS, SW interpolation, solar diagnostics, Tegen / Ruiz-Arias / Thompson aerosol, Thompson cloud fraction | `phys/module_radiation_driver.F`, `phys/module_ra_farms.F`, `phys/module_diag_solar.F`, `phys/module_ra_aerosol.F` |
+| **Cumulus** | **Kain-Fritsch Eta, Betts-Miller-Janjic** | `phys/module_cu_kfeta.F`, `phys/module_cu_bmj.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+|  | **Tiedtke** | `phys/module_cu_tiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F` |
+|  | **Deng shallow cumulus** | `phys/module_shcu_deng.F`, `phys/module_shallowcu_driver.F`, `dyn_em/module_big_step_utilities_em.F` |
+|  | **New Tiedtke** | `phys/module_cu_ntiedtke.F`, `phys/module_cumulus_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/solve_em.F`; `phys/physics_mmm/cu_ntiedtke.F90` |
+| **Boundary layer** | **YSU PBL** | wrapper in `phys/`; column routine `phys/physics_mmm/bl_ysu.F90` |
+|  | **MYJ PBL** | `phys/module_bl_myjpbl.F`, `phys/module_pbl_driver.F` |
+|  | **MYNN PBL** | `phys/module_bl_mynnedmf_gpu.F`, `phys/module_pbl_driver.F` |
+| **Surface layer** | Revised MM5 surface layer, **MYJ surface layer**, `sst_skin`, `sst_update`, surface driver | `phys/` |
+| **Land surface** | Slab and Noah LSM | `phys/` |
+|  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `phys/noahmp` |
+| **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `hydro/`, `phys/module_sf_noahdrv.F` |
+| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
+| **Lake** | **CLM lake model** | `phys/module_sf_lake.F` |
+| **Nudging (FDDA)** | **Spectral nudging** | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
+|  | **Analysis (grid) nudging** | `phys/module_fdda_psufddagd.F`, `phys/module_fddagd_driver.F` |
+
 ## Performance of the production binary
 
 Production `f01e2f83` (installed 2026-10-21, build 7899456) = `53327d25` + phases 44 and 46-49 (record
@@ -77,7 +108,7 @@ references: ocean 0.2143 / 0.43278 / 0.39676 s, coastal 0.21466 / 0.43847 / 0.41
 
 ### Measurement setup and history of the README numbers
 
-Provenance of the performance tables and notes in [README.md](README.md#performance-gpu-vs-cpu).
+Provenance of the performance tables and notes in [README_Performance.md](README_Performance.md).
 
 **A100 rows (GPU vs CPU table).** Measured with production `c42f4a4e` (2026-10-13; it is 2.3–4.4% faster than the phase 23 binary `46b9c755` on the same nodes;
 record `diagnostics/phase40_paper_retiming_20261013/controlled/RESULTS.md`). `c42f4a4e` (phase 39) adds analysis nudging
@@ -539,7 +570,7 @@ build, job 7711659). Timings on the byte-identical tested build d87a3cd0, jobs 7
 
 ### GPU sizing measurements
 
-The data behind "Choosing GPUs for a grid" in [README.md](README.md#choosing-gpus-for-a-grid). Step times below are
+The data behind [README_Choosing_GPUs.md](README_Choosing_GPUs.md). Step times below are
 from `b526870f` (2026-10-02; production `46b9c755` is 5.5-11% faster; its memory use was not re-measured).
 
 **Measured on A100 40 GB** (Derecho, 4 per node), 60 levels, radiation on, whole-step mean. Memory is
@@ -682,6 +713,21 @@ vs host libm + FMA only): Noah-MP (2026-09-29), Thompson, the cumulus schemes (p
 1-ULP test is measured with a double-call oracle (same inputs, one call, every output the call returns
 to WRF).
 
+## Noah-MP and MMM physics sources
+
+`phys/noahmp` and `phys/physics_mmm` are ordinary directories of this repository and hold the GPU versions of Noah-MP,
+WSM6, YSU, the revised MM5 surface layer and New Tiedtke. There is no patch step: a clone builds as it is. Each
+directory is the upstream commit below (the one WRF v4.8.1 pins) plus the GPU changes; every file not counted in the
+last column is unchanged from upstream.
+
+| directory | upstream | commit | GPU changes |
+| --- | --- | --- | --- |
+| `phys/physics_mmm` | [NCAR/MMM-physics](https://github.com/NCAR/MMM-physics) | `d524bc9b` | 5 changed files: `sf_sfclayrev.F90`, `mp_wsm6.F90`, `mp_wsm6_effectRad.F90`, `cu_ntiedtke.F90`, `bl_ysu.F90` |
+| `phys/noahmp` | [NCAR/noahmp](https://github.com/NCAR/noahmp) | `e7b26ca4` | 5 changed, 161 new files (incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange) |
+
+`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are unchanged upstream code and
+remain git submodules. How the two directories got here: the next section.
+
 ## Submodule patch chain
 
 `phys/noahmp` and `phys/physics_mmm` started from the upstream commits `5da0b241` and `550b5b49` and were git
@@ -706,6 +752,11 @@ On 2026-11-25 the two submodules became ordinary directories of this repository 
 them, and `patches/` was removed: no patch step is left. The committed tree is the pinned upstream commit plus the six
 patches of release `wrf-gpu-v4.8.0.1`: 254 files identical to upstream (same git blob), 171 files identical to that
 release's `patches/SHA256SUMS.txt`. A `git diff` against the upstream commit gives the GPU changes of either directory.
+
+With the merge of WRF v4.8.1 (2026-11-25) upstream's changes between the old and the new pins were applied to the two
+directories as diffs: Noah-MP `5da0b241` -> `e7b26ca4`, MMM physics `550b5b49` -> `d524bc9b`. All upstream files equal
+the new pins except the 5 + 5 files changed for the GPU, and the upstream fixes were repeated in the GPU clones of the
+Noah-MP routines they touch.
 
 ## Noah-MP on the GPU (port finished 2026-10-01, production `7f5b7c88`)
 

@@ -7,12 +7,12 @@ the correctness gates and the timing protocol are in [README_Build_Run_Full.md](
 
 | machine | GPU | environment | binder | status |
 | --- | --- | --- | --- | --- |
-| Derecho (NCAR) | A100 40 GB | `run/environment_derecho.sh` | `run/gpu_bind_a100_derecho.sh` | production; all A100 numbers in [README.md](README.md#performance-gpu-vs-cpu) |
+| Derecho (NCAR) | A100 40 GB | `run/environment_derecho.sh` | `run/gpu_bind_a100_derecho.sh` | production; all A100 numbers in [README_Performance.md](README_Performance.md) |
 | Casper (NCAR) | V100 32 GB | `run/environment_casper.sh`, `WRF_GPU_ARCH=v100` | `run/gpu_bind_v100_casper.sh` | development machine of the port |
 | Casper (NCAR) | A100, L40, H100 | `run/environment_casper.sh`, `WRF_GPU_ARCH=a100\|l40\|h100` | `run/gpu_bind_{a100,l40,h100}_casper.sh` | L40 and H100 not run on Casper |
-| MedicineBow (UWyo ARCC) | H100 80 GB (`mb-h100`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_medbow.sh` | run: 1 and 4 H100 ([README.md](README.md#performance-gpu-vs-cpu)); em_les smoke test on 4 H100 not yet run |
+| MedicineBow (UWyo ARCC) | H100 80 GB (`mb-h100`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=h100` | `run/gpu_bind_h100_medbow.sh` | run: 1 and 4 H100 ([README_Performance.md](README_Performance.md)); em_les smoke test on 4 H100 not yet run |
 | MedicineBow (UWyo ARCC) | L40S 48 GB (`mb-l40s`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=l40` | `run/gpu_bind_l40_medbow.sh` | builds; em_les smoke test not yet run ([below](#medicinebow-every-gpu-type)) |
-| MedicineBow (UWyo ARCC) | A30 24 GB (`mb-a30`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a30` | `run/gpu_bind_a30_medbow.sh` | run: 16 A30 on 2 nodes ([README.md](README.md#performance-gpu-vs-cpu)); em_les smoke test, 1 GPU: SUCCESS, 12.1 ms/step ([below](#medicinebow-every-gpu-type)) |
+| MedicineBow (UWyo ARCC) | A30 24 GB (`mb-a30`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a30` | `run/gpu_bind_a30_medbow.sh` | run: 16 A30 on 2 nodes ([README_Performance.md](README_Performance.md)); em_les smoke test, 1 GPU: SUCCESS, 12.1 ms/step ([below](#medicinebow-every-gpu-type)) |
 | MedicineBow (UWyo ARCC) | RTX A6000 48 GB (`mb-a6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=a6000` | `run/gpu_bind_a6000_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 9.4 ms/step ([below](#medicinebow-every-gpu-type)) |
 | MedicineBow (UWyo ARCC) | RTX PRO 6000 Blackwell 96 GB (`mb-r6000`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=r6000` | `run/gpu_bind_r6000_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 12.4 ms/step ([below](#medicinebow-every-gpu-type)) |
 | MedicineBow (UWyo ARCC) | T4 16 GB (`teton-gpu`) | `run/environment_medbow.sh`, `WRF_GPU_ARCH=t4` | `run/gpu_bind_t4_medbow.sh` | em_les smoke test, 1 GPU: SUCCESS, 12.2 ms/step ([below](#medicinebow-every-gpu-type)) |

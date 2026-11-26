@@ -1,18 +1,20 @@
 # Licensing of WRF-GPU
 
-WRF-GPU is the OpenACC GPU port of the Weather Research and Forecasting model (WRF) v4.8.0. It is licensed under the Reciprocal Public License 1.5 (RPL-1.5); the full text is in [LICENSE-RPL-1.5.txt](LICENSE-RPL-1.5.txt).
+WRF-GPU is the OpenACC GPU port of the Weather Research and Forecasting model (WRF) v4.8.1. It is licensed under the GNU General Public License, version 3 (SPDX: `GPL-3.0-only`); the full text is in [LICENSE-GPL-3.0.txt](LICENSE-GPL-3.0.txt).
 
-Copyright © 2026 University of Wyoming and University Corporation for Atmospheric Research (UCAR). The University of Wyoming and UCAR jointly own the GPU port and release it under RPL-1.5 as the Licensors.
+Copyright © 2026 University of Wyoming and University Corporation for Atmospheric Research (UCAR). The University of Wyoming and UCAR jointly own the GPU port and release it under the GNU General Public License, version 3.
 
-Under RPL-1.5 anyone may use, modify and redistribute the software. Modifications and extensions that are *Deployed* must be made available in source form under RPL-1.5. RPL-1.5 Sect. 1.2 defines Deploy to include internal use, except internal research use and personal use.
+Under the GPL anyone may use, modify and redistribute the software. Whoever conveys the software or a modified version, as source or as an executable, must make the corresponding source available under the same license. The software comes without warranty (GPL Sects. 15 and 16).
+
+The release `wrf-gpu-v4.8.0.1` and earlier commits were published under the Reciprocal Public License 1.5; the text is in those versions of the repository.
 
 ## What the license covers
 
-RPL-1.5 applies to the GPU port: the source changes and new files written for WRF-GPU by its authors. Parts of this repository come from other sources and keep their own terms. RPL-1.5 does not replace those terms.
+The GPL applies to the GPU port: the source changes and new files written for WRF-GPU by its authors. Parts of this repository come from other sources and keep their own terms. The GPL does not replace those terms.
 
 | Component | Location | Terms |
 | --- | --- | --- |
-| WRF v4.8.0 as released by NCAR/UCAR | the whole source tree | UCAR considers WRF to be in the public domain; its notice must accompany every copy: [LICENSE.txt](LICENSE.txt). WRF® is a registered trademark of UCAR. |
+| WRF v4.8.1 as released by NCAR/UCAR | the whole source tree | UCAR considers WRF to be in the public domain; its notice must accompany every copy: [LICENSE.txt](LICENSE.txt). WRF® is a registered trademark of UCAR. |
 | Noah-MP land-surface model, including its GPU version | `phys/noahmp` | UCAR Noah-MP license, `phys/noahmp/LICENSE.txt`. It forbids selling, licensing or transferring for a fee the software "or any work that in any manner contains the Software". |
 | MMM physics (WSM6, YSU, revised MM5 surface layer, New Tiedtke) and their GPU versions | `phys/physics_mmm` | BSD 3-Clause, `phys/physics_mmm/LICENSE` |
 | WRF-Fire (fire_behavior) | `phys/fire_behavior` (submodule) | Apache License 2.0 |
@@ -20,6 +22,12 @@ RPL-1.5 applies to the GPU port: the source changes and new files written for WR
 | Fraunhofer IWES code | see `doc/licenses/fraunhofer_license.txt` | MIT |
 | MYNN-EDMF, MYNN-SFC, GFL | `phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/GFL` (submodules) | no license file in the submodule |
 | other third-party code shipped with WRF | `external/`, `tools/`, `doc/licenses/` | the terms in those directories |
+
+## Additional permission for Noah-MP
+
+Noah-MP (`phys/noahmp`) is distributed by UCAR under its own license, which is not the GPL, and it is compiled into `wrf.exe`.
+
+Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or combining it with Noah-MP (or a modified version of that model), containing parts covered by the terms of the UCAR Noah-MP license (`phys/noahmp/LICENSE.txt`), the licensors of this Program grant you additional permission to convey the resulting work.
 
 ## Citation
 

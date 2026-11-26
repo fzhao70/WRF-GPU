@@ -146,7 +146,9 @@ contains
     NoahmpIO%CHB2XY  (I,J) = energy_soa%state%ExchCoeffSh2mBare(soa_icol_)
     NoahmpIO%Q2MVXY  (I,J) = energy_soa%state%SpecHumidity2mVeg(soa_icol_) /(1.0-energy_soa%state%SpecHumidity2mVeg(soa_icol_))  ! spec humidity to mixing ratio
     NoahmpIO%Q2MBXY  (I,J) = energy_soa%state%SpecHumidity2mBare(soa_icol_)/(1.0-energy_soa%state%SpecHumidity2mBare(soa_icol_))
-    NoahmpIO%ALBEDO  (I,J) = energy_soa%state%AlbedoSfc(soa_icol_)
+    if ( (energy_soa%state%AlbedoSfc(soa_icol_) >= 0.0) .and. (energy_soa%state%AlbedoSfc(soa_icol_) <= 1.0) ) then
+       NoahmpIO%ALBEDO  (I,J) = energy_soa%state%AlbedoSfc(soa_icol_)
+    endif
     NoahmpIO%IRRSPLH (I,J) = NoahmpIO%IRRSPLH(I,J) + &
                              (energy_soa%flux%HeatLatentIrriEvap(soa_icol_) * config_soa%domain%MainTimeStep(soa_icol_))
     NoahmpIO%TSLB    (I,1:NumSoilLayer,J)       = energy_soa%state%TemperatureSoilSnow(soa_icol_, 1:NumSoilLayer)
