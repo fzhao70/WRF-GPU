@@ -34,8 +34,10 @@ WRF-Hydro, WRF-Fire and WRF-LES ([What is ported](#what-is-ported)). It runs rea
 boundaries at 5, 2.5 and 1 km. One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km, and two GPU nodes
 are 4.49x faster than four CPU nodes in a CONUS 6 km application ([README_Performance.md](README_Performance.md)).
 These numbers, and the check that the results differ from CPU WRF only by round-off growth over 7-day runs, come from
-the port on WRF v4.8.0 (release `wrf-gpu-v4.8.0.1`); on 4.8.1 the build and the em_les demo have been run and the
-real-case gates are not finished. The upstream WRF readme is at the bottom of this file.
+the port on WRF v4.8.0 (release `wrf-gpu-v4.8.0.1`). On 4.8.1 the 5 km 7-day ocean and coastal runs differ from CPU
+WRF 4.8.1 as little as the 4.8.0 port did from CPU WRF 4.8.0
+([record](diagnostics/phase56_wrf481_20261125/README.md)); performance has not been re-measured. The upstream WRF
+readme is at the bottom of this file.
 
 | read this | for |
 | --- | --- |
