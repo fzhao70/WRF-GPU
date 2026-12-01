@@ -1,0 +1,8 @@
+*.mod
+*.o
+*.f90
+*.exe
+/build/
+/install/
+/cfbm-regression.o*
+/cfbm-regression.e*

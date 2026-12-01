@@ -1,8 +1,2 @@
-# Instructing GitHub to exclude all files from auto-generated release tar/zip-balls.
-# These auto-generated release files are incomplete - lacking git submodule contents.
-# It is not possible to disable these auto-generated release files, hence at least
-# forcing them to be empty to avoid disseminating incomplete tarballs. Archives with 
-# git submodule contents included are available (alongside the empty tar/zip-balls) at:
-# https://github.com/wrf-model/WRF/releases
-
-* export-ignore
+# The archives GitHub generates for a tag (tar/zip) hold the whole source tree. All physics needed
+# by the build is in the tree (no git submodule is used by the build), so they build as they are.

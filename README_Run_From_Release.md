@@ -13,26 +13,27 @@ and run reference is [README_Build_Run.md](README_Build_Run.md); the reasons beh
 | compiler | NVHPC 25.9 (`nvfortran`, OpenACC), CUDA 12.9 on x86-64 |
 | MPI | Cray MPICH (with its GPU transport layer) or Open MPI, built with that NVHPC |
 | libraries | netCDF and PnetCDF built with that NVHPC and MPI |
-| `git` | to get the source (section 2) |
+| `git` | only to get the source by clone (section 2); not needed with the release archive |
 
 ## 2. Get the source
 
-Clone the release tag with its submodules:
+Download the release archive and unpack it, or clone the release tag. Both give the same source tree:
 
 ```bash
-git clone --recurse-submodules --branch <release tag> <repository URL> WRF-GPU
-cd WRF-GPU
+tar -xzf <release tag>.tar.gz                                   # "Source code (tar.gz)" of the release
+# or
+git clone --branch <release tag> <repository URL> WRF-GPU
 ```
 
 Release tags are named `wrf-gpu-v<WRF version>.<n>`, for example `wrf-gpu-v4.8.0.1`.
 
-- Do not use the "Source code (zip / tar.gz)" files that GitHub generates for a release: they are empty.
-  `.gitattributes` marks every file `export-ignore`, as upstream WRF does, because such archives cannot contain
-  the submodules.
+- The build needs no network access and no `git`: every source file it compiles is in the tree.
+- Releases up to `wrf-gpu-v4.8.0.1` are different: their "Source code (zip / tar.gz)" files are empty and they
+  need `git clone --recurse-submodules`.
 - No patch step is needed. The GPU versions of Noah-MP and of the MMM physics (WSM6, YSU, revised MM5 surface
   layer, New Tiedtke) are committed in `phys/noahmp` and `phys/physics_mmm`.
-- `phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are submodules and must
-  not be empty. If you cloned without `--recurse-submodules`: `git submodule update --init --recursive`.
+- `phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are ordinary directories
+  holding unchanged upstream code (commits: [README.GPU.md](README.GPU.md#noah-mp-and-mmm-physics-sources)).
 
 ## 3. Build
 
@@ -134,7 +135,7 @@ wrf_mpiexec $WRF_NRANKS $WRF_RANKS_PER_NODE $SRC/run/gpu_bind_a100_derecho.sh ./
 | symptom | cause |
 | --- | --- |
 | `./configure` stops: `WRF_GPU_ARCH` unset | the environment file was not sourced in this shell |
-| missing `module_bl_mynnedmf` or other MYNN / TEMPO / GFL sources in `compile.log` | empty submodule folders (section 2) |
+| missing `module_bl_mynnedmf` or other MYNN / TEMPO / GFL sources in `compile.log` | empty `phys/MYNN-EDMF`, `phys/TEMPO`, ... folders: a release up to `wrf-gpu-v4.8.0.1` cloned without `--recurse-submodules` (section 2) |
 | `no kernel image is available` at start | the executable was built for another `WRF_GPU_ARCH` |
 | all ranks on GPU 0, or out of GPU memory with several ranks | `wrf.exe` was launched without the binder |
 | exit status 127 with nothing in `rsl.*` | a shared library is not on `LD_LIBRARY_PATH` ([Full §4a](README_Build_Run_Full.md#4a-ld_library_path-needs-lib64-too)) |

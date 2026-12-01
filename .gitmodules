@@ -1,18 +1,3 @@
 [submodule ".ci/hpc-workflows"]
 	path = .ci/hpc-workflows
 	url = https://github.com/islas/hpc-workflows
-[submodule "phys/fire_behavior"]
-	path = phys/fire_behavior
-	url = https://github.com/NCAR/fire_behavior.git
-[submodule "phys/MYNN-EDMF"]
-	path = phys/MYNN-EDMF
-	url = https://github.com/NCAR/MYNN-EDMF
-[submodule "phys/MYNN-SFC"]
-	path = phys/MYNN-SFC
-	url = https://github.com/NCAR/MYNN-SFC.git
-[submodule "phys/GFL"]
-	path = phys/GFL
-	url = https://github.com/NOAA-GSL/GFL
-[submodule "phys/TEMPO"]
-	path = phys/TEMPO
-	url = https://github.com/NCAR/TEMPO.git

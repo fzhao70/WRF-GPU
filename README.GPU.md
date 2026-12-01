@@ -725,8 +725,21 @@ last column is unchanged from upstream.
 | `phys/physics_mmm` | [NCAR/MMM-physics](https://github.com/NCAR/MMM-physics) | `d524bc9b` | 5 changed files: `sf_sfclayrev.F90`, `mp_wsm6.F90`, `mp_wsm6_effectRad.F90`, `cu_ntiedtke.F90`, `bl_ysu.F90` |
 | `phys/noahmp` | [NCAR/noahmp](https://github.com/NCAR/noahmp) | `e7b26ca4` | 5 changed, 161 new files (incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange) |
 
-`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are unchanged upstream code and
-remain git submodules. How the two directories got here: the next section.
+`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are unchanged upstream code. They
+were git submodules until 2026-12-01 and are now ordinary directories with the files of the commits WRF v4.8.1 pins
+(each directory has the same git tree hash as its upstream commit):
+
+| directory | upstream | commit |
+| --- | --- | --- |
+| `phys/MYNN-EDMF` | [NCAR/MYNN-EDMF](https://github.com/NCAR/MYNN-EDMF) | `8f8e8b59` |
+| `phys/MYNN-SFC` | [NCAR/MYNN-SFC](https://github.com/NCAR/MYNN-SFC) | `b66187f5` |
+| `phys/TEMPO` | [NCAR/TEMPO](https://github.com/NCAR/TEMPO) | `881614f6` |
+| `phys/GFL` | [NOAA-GSL/GFL](https://github.com/NOAA-GSL/GFL) | `873b4146` |
+| `phys/fire_behavior` | [NCAR/fire_behavior](https://github.com/NCAR/fire_behavior) | `f456cd5f` |
+
+The build does not call `git` and needs no network access; a release archive builds as it is. The only submodule left
+is `.ci/hpc-workflows` (upstream WRF's CI scripts, not used by the build). How `phys/noahmp` and `phys/physics_mmm` got
+here: the next section.
 
 ## Submodule patch chain
 
