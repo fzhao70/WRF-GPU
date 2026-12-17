@@ -411,11 +411,14 @@
       ! .true. (device coupling) unless WRF_CFBM_HOST (everything CFBM on the host) or
       ! WRF_CFBM_HOST_COUPLING (only this coupling group on the host) is set (non-empty). Read once
       ! and cached; same test as Cfbm_ls_on_device (level_set_mod) for WRF_CFBM_HOST.
+      ! Built without OpenACC (neither WRF_OPENACC, defined by the WRF build, nor _OPENACC, defined by the
+      ! compiler when it preprocesses with OpenACC on): .false., so that the upstream host routines run.
 
       implicit none
 
       logical :: return_value
 
+#if defined(WRF_OPENACC) || defined(_OPENACC)
       integer :: ll1, ll2
       character (len = 8) :: v
 
@@ -439,6 +442,9 @@
       end if
 
       return_value = cpl_dev_selected
+#else
+      return_value = .false.
+#endif
 
     end function Cfbm_coupling_on_device
 

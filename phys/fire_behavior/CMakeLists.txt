@@ -34,6 +34,11 @@ elseif(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
   set(CMAKE_Fortran_FLAGS_RELWITHDEBINFO "-g -fbacktrace -02")
   set(CMAKE_Fortran_FLAGS_DEBUG "-g -fbacktrace -O0 -Wall -fcheck=all -ffpe-trap=invalid,zero,overflow,underflow -finit-real=nan")
   set(CMAKE_Fortran_FLAGS "-std=f2008 -ffree-form -ffree-line-length-none -fall-intrinsics")
+  # share/mpi_mod.F90 uses the mpi module (not mpi_f08) since the WRF-GPU port; its buffers of several types
+  # then need this flag with gfortran 10 and later
+  if(CMAKE_Fortran_COMPILER_VERSION VERSION_GREATER_EQUAL 10)
+    string(APPEND CMAKE_Fortran_FLAGS " -fallow-argument-mismatch")
+  endif()
   # Preserve floating-point evaluation across the tested GNU environments.
   set(CMAKE_Fortran_FLAGS_STRICT "-O2 -fno-fast-math -ffp-contract=off -fprotect-parens -frounding-math")
 else()
@@ -79,6 +84,7 @@ list(APPEND _share_files share/proj_lc_mod.F90
 			 share/fmc_mod.F90
 			 share/interp_mod.F90
 			 share/mpi_mod.F90
+			 share/mpi_dev_mod.F90
                          share/constants_mod.F90)
 
 # IO

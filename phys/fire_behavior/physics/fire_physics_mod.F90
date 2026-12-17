@@ -142,11 +142,14 @@
 
       ! .true. (device fire physics: flame length, line ignition, fluxes, emissions, fuel moisture) unless the
       ! environment variable WRF_CFBM_HOST or WRF_CFBM_HOST_PHYS is set (non-empty). Read once and cached.
+      ! Built without OpenACC (neither WRF_OPENACC, defined by the WRF build, nor _OPENACC, defined by the
+      ! compiler when it preprocesses with OpenACC on): .false., so that the upstream host routines run.
 
       implicit none
 
       logical :: return_value
 
+#if defined(WRF_OPENACC) || defined(_OPENACC)
       integer :: ll, ll2
       character (len = 8) :: v
 
@@ -168,6 +171,9 @@
       end if
 
       return_value = phys_dev_selected
+#else
+      return_value = .false.
+#endif
 
     end function Cfbm_phys_on_device
 

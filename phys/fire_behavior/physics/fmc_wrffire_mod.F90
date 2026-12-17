@@ -696,8 +696,7 @@
 
       ! device count of the cells at which Validate_forcing (internal to Advance_moisture_classes) would stop:
       ! the new forcing, and the old forcing when not initializing (the host validates the old forcing only
-      ! then). Same three tests as the host, written without array constructors; the sign tests are on the
-      ! bit pattern so that they hold for subnormal values under device flush-to-zero. Waits before returning.
+      ! then). Same three tests as the host, written without array constructors. Waits before returning.
 
       implicit none
 
@@ -727,7 +726,10 @@
 
     pure function Forcing_is_bad_d (rain_in, t_in, q_in, p_in) result (return_value)
 
-      ! .true. where one of the three Validate_forcing tests would stop the host routine
+      ! .true. where one of the three Validate_forcing tests would stop the host routine: the tests of
+      ! Validate_forcing per value (no array constructors), same intrinsic and comparisons. No call to another
+      ! procedure: nvfortran 25.9 host -O2 drops the copy of a VALUE dummy that is passed on to a callee when
+      ! both are inlined into the loop (stage 11 of phase 60).
 
       !$acc routine seq
 
@@ -738,71 +740,13 @@
 
 
       return_value = .false.
-      if (.not. (Fmc_is_finite_d (rain_in) .and. Fmc_is_finite_d (t_in) .and. Fmc_is_finite_d (q_in) .and. &
-          Fmc_is_finite_d (p_in))) return_value = .true.
+      if (.not. (ieee_is_finite (rain_in) .and. ieee_is_finite (t_in) .and. ieee_is_finite (q_in) .and. &
+          ieee_is_finite (p_in))) return_value = .true.
       if (rain_in >= NF90_FILL_FLOAT .or. t_in >= NF90_FILL_FLOAT .or. q_in >= NF90_FILL_FLOAT .or. &
           p_in >= NF90_FILL_FLOAT) return_value = .true.
-      if (Fmc_is_nonpositive_d (t_in) .or. Fmc_is_nonpositive_d (p_in) .or. Fmc_is_negative_d (q_in) .or. &
-          Fmc_is_negative_d (rain_in)) return_value = .true.
+      if (t_in <= 0.0 .or. p_in <= 0.0 .or. q_in < 0.0 .or. rain_in < 0.0) return_value = .true.
 
     end function Forcing_is_bad_d
-
-    pure function Fmc_is_finite_d (x) result (return_value)
-
-      ! = ieee_is_finite (x): the exponent field is not all ones
-
-      !$acc routine seq
-
-      implicit none
-
-      real, value :: x
-      logical :: return_value
-
-      integer (INT32) :: ix
-
-
-      ix = transfer (x, ix)
-      return_value = (iand (ix, 2139095040_INT32) /= 2139095040_INT32)
-
-    end function Fmc_is_finite_d
-
-    pure function Fmc_is_negative_d (x) result (return_value)
-
-      ! = (x < 0.0) for every non-NaN x, subnormals included: sign bit set and x is not -0.0
-
-      !$acc routine seq
-
-      implicit none
-
-      real, value :: x
-      logical :: return_value
-
-      integer (INT32) :: ix
-
-
-      ix = transfer (x, ix)
-      return_value = (ix < 0_INT32 .and. ix /= -huge (ix) - 1_INT32)
-
-    end function Fmc_is_negative_d
-
-    pure function Fmc_is_nonpositive_d (x) result (return_value)
-
-      ! = (x <= 0.0) for every non-NaN x, subnormals included: +0.0 or sign bit set
-
-      !$acc routine seq
-
-      implicit none
-
-      real, value :: x
-      logical :: return_value
-
-      integer (INT32) :: ix
-
-
-      ix = transfer (x, ix)
-      return_value = (ix <= 0_INT32)
-
-    end function Fmc_is_nonpositive_d
 
     function Count_bad_moisture_classes_d (ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, fmc_gc, nfuel_cat, &
         no_fuel_cat) result (return_value)
@@ -827,9 +771,9 @@
           if (int (nfuel_cat(i, j)) /= no_fuel_cat) then
             !$acc loop seq
             do k = 1, MOISTURE_CLASSES
-              if (.not. Fmc_is_finite_d (fmc_gc(i, k, j))) then
+              if (.not. ieee_is_finite (fmc_gc(i, k, j))) then
                 nbad = nbad + 1
-              else if (Fmc_is_negative_d (fmc_gc(i, k, j))) then
+              else if (fmc_gc(i, k, j) < 0.0) then
                 nbad = nbad + 1
               end if
             end do

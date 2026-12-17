@@ -51,11 +51,14 @@
       ! .true. (device halo exchanges) unless the environment variable WRF_CFBM_HOST (everything CFBM on the host)
       ! or WRF_CFBM_HOST_HALO (only the halo exchanges of the device path on the host) is set (non-empty).
       ! Read once and cached.
+      ! Built without OpenACC (neither WRF_OPENACC, defined by the WRF build, nor _OPENACC, defined by the
+      ! compiler when it preprocesses with OpenACC on): .false., so that the upstream host routines run.
 
       implicit none
 
       logical :: return_value
 
+#if defined(WRF_OPENACC) || defined(_OPENACC)
       integer :: ll, ll2
       character (len = 8) :: v
 
@@ -77,6 +80,9 @@
       end if
 
       return_value = halo_dev_selected
+#else
+      return_value = .false.
+#endif
 
     end function Cfbm_halo_on_device
 
