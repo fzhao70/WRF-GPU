@@ -104,6 +104,8 @@ MODULE MODULE_MP_MORR_TWO_MOMENT
    PRIVATE :: GAMMA, DERF1
    PRIVATE :: PI, xxx
    PRIVATE :: MORR_TWO_MOMENT_MICRO
+   PRIVATE :: MORR_TWO_MOMENT_MICRO_DEV
+   PRIVATE :: morr_ws_alloc
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 ! SWITCHES FOR MICROPHYSICS SCHEME
@@ -241,7 +243,629 @@ MODULE MODULE_MP_MORR_TWO_MOMENT
      REAL, PRIVATE :: CONS41
 
 
+!+---+-----------------------------------------------------------------+
+! PER-COLUMN WORK POOL (PHASE 58). EVERY KTS:KTE ARRAY OF MORR_TWO_MOMENT_MICRO
+! IS ROW ISLOT OF A MODULE ARRAY MW_<NAME>(NSLOT,KTS:KTE) (SLOT-FIRST LAYOUT);
+! THE 1-D ARRAYS OF MP_MORR_TWO_MOMENT USE THE ROW OF THE ASSOCIATED MICRO DUMMY.
+! MORR_NSLOT_MAX (CPP, DEFAULT 32768) IS THE SLOT LIMIT. THE FORTRAN NAME
+! morr_nslot_max MUST STAY LOWER CASE: CPP WOULD REPLACE THE UPPER-CASE SPELLING.
+#ifndef MORR_NSLOT_MAX
+#define MORR_NSLOT_MAX 69120
+#endif
+     INTEGER, PARAMETER, PRIVATE :: morr_nslot_max = MORR_NSLOT_MAX
+     INTEGER, PRIVATE, SAVE :: morr_ws_nslot = 0, morr_ws_kts = 0, morr_ws_kte = -1
+! PHASE 58 TUNE PERM: COLUMN ORDER OF THE DEVICE PATH (HEAVY COLUMNS FIRST), AS THOMPSON thom_key/thom_perm
+     INTEGER, ALLOCATABLE, PRIVATE, SAVE :: morr_key(:), morr_perm(:)
+!$acc declare create(morr_key, morr_perm)
+
+! NOTE: ONE POOL PER PROCESS. MP_MORR_TWO_MOMENT IS NOT SAFE FOR CONCURRENT CALLS ON SEVERAL OPENMP TILES
+! (THE BUILD HAS OPENMP OFF; THOMPSON USES THE SAME PATTERN).
+! GROUP 1: MORR_TWO_MOMENT_MICRO DUMMY ARRAYS (SHARED WITH MP_MORR_TWO_MOMENT)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qc3dten(:,:)    ! CLOUD WATER MIXING RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qi3dten(:,:)    ! CLOUD ICE MIXING RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qni3dten(:,:)   ! SNOW MIXING RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qr3dten(:,:)    ! RAIN MIXING RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ni3dten(:,:)    ! CLOUD ICE NUMBER CONCENTRATION (1/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ns3dten(:,:)    ! SNOW NUMBER CONCENTRATION (1/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nr3dten(:,:)    ! RAIN NUMBER CONCENTRATION (1/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qc3d(:,:)       ! CLOUD WATER MIXING RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qi3d(:,:)       ! CLOUD ICE MIXING RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qni3d(:,:)      ! SNOW MIXING RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qr3d(:,:)       ! RAIN MIXING RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ni3d(:,:)       ! CLOUD ICE NUMBER CONCENTRATION (1/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ns3d(:,:)       ! SNOW NUMBER CONCENTRATION (1/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nr3d(:,:)       ! RAIN NUMBER CONCENTRATION (1/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_t3dten(:,:)     ! TEMPERATURE TENDENCY (K/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qv3dten(:,:)    ! WATER VAPOR MIXING RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_t3d(:,:)        ! TEMPERATURE (K)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qv3d(:,:)       ! WATER VAPOR MIXING RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pres(:,:)       ! ATMOSPHERIC PRESSURE (PA)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dzq(:,:)        ! DIFFERENCE IN HEIGHT ACROSS LEVEL (m)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_w3d(:,:)        ! GRID-SCALE VERTICAL VELOCITY (M/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_wvar(:,:)       ! SUB-GRID VERTICAL VELOCITY (M/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_effc(:,:)       ! DROPLET EFFECTIVE RADIUS (MICRON)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_effi(:,:)       ! CLOUD ICE EFFECTIVE RADIUS (MICRON)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_effs(:,:)       ! SNOW EFFECTIVE RADIUS (MICRON)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_effr(:,:)       ! RAIN EFFECTIVE RADIUS (MICRON)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qg3dten(:,:)    ! GRAUPEL MIX RATIO TENDENCY (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ng3dten(:,:)    ! GRAUPEL NUMB CONC TENDENCY (1/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qg3d(:,:)       ! GRAUPEL MIX RATIO (KG/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ng3d(:,:)       ! GRAUPEL NUMBER CONC (1/KG)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_effg(:,:)       ! GRAUPEL EFFECTIVE RADIUS (MICRON)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qrcu1d(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qscu1d(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qicu1d(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qgsten(:,:)     ! GRAUPEL SED TEND (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qrsten(:,:)     ! RAIN SED TEND (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qisten(:,:)     ! CLOUD ICE SED TEND (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qnisten(:,:)    ! SNOW SED TEND (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qcsten(:,:)     ! CLOUD WAT SED TEND (KG/KG/S)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nc3d(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nc3dten(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_c2prec(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_csed(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ised(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ssed(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_gsed(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_rsed(:,:)
+!$acc declare create( &
+!$acc& mw_qc3dten, mw_qi3dten, mw_qni3dten, mw_qr3dten, mw_ni3dten, mw_ns3dten, mw_nr3dten, mw_qc3d, mw_qi3d, &
+!$acc& mw_qni3d, mw_qr3d, mw_ni3d, mw_ns3d, mw_nr3d, mw_t3dten, mw_qv3dten, mw_t3d, mw_qv3d, mw_pres, mw_dzq, &
+!$acc& mw_w3d, mw_wvar, mw_effc, mw_effi, mw_effs, mw_effr, mw_qg3dten, mw_ng3dten, mw_qg3d, mw_ng3d, mw_effg, &
+!$acc& mw_qrcu1d, mw_qscu1d, mw_qicu1d, mw_qgsten, mw_qrsten, mw_qisten, mw_qnisten, mw_qcsten, mw_nc3d, mw_nc3dten, &
+!$acc& mw_c2prec, mw_csed, mw_ised, mw_ssed, mw_gsed, mw_rsed)
+
+! GROUP 2: MORR_TWO_MOMENT_MICRO LOCAL WORK ARRAYS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_lamc(:,:)       ! SLOPE PARAMETER FOR DROPLETS (M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_lami(:,:)       ! SLOPE PARAMETER FOR CLOUD ICE (M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_lams(:,:)       ! SLOPE PARAMETER FOR SNOW (M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_lamr(:,:)       ! SLOPE PARAMETER FOR RAIN (M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_lamg(:,:)       ! SLOPE PARAMETER FOR GRAUPEL (M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_cdist1(:,:)     ! PSD PARAMETER FOR DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_n0i(:,:)        ! INTERCEPT PARAMETER FOR CLOUD ICE (KG-1 M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_n0s(:,:)        ! INTERCEPT PARAMETER FOR SNOW (KG-1 M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_n0rr(:,:)       ! INTERCEPT PARAMETER FOR RAIN (KG-1 M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_n0g(:,:)        ! INTERCEPT PARAMETER FOR GRAUPEL (KG-1 M-1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pgam(:,:)       ! SPECTRAL SHAPE PARAMETER FOR DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsubc(:,:)      ! LOSS OF NC DURING EVAP
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsubi(:,:)      ! LOSS OF NI DURING SUB.
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsubs(:,:)      ! LOSS OF NS DURING SUB.
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsubr(:,:)      ! LOSS OF NR DURING EVAP
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prd(:,:)        ! DEP CLOUD ICE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pre(:,:)        ! EVAP OF RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prds(:,:)       ! DEP SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nnuccc(:,:)     ! CHANGE N DUE TO CONTACT FREEZ DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_mnuccc(:,:)     ! CHANGE Q DUE TO CONTACT FREEZ DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pra(:,:)        ! ACCRETION DROPLETS BY RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prc(:,:)        ! AUTOCONVERSION DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pcc(:,:)        ! COND/EVAP DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nnuccd(:,:)     ! CHANGE N FREEZING AEROSOL (PRIM ICE NUCLEATION)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_mnuccd(:,:)     ! CHANGE Q FREEZING AEROSOL (PRIM ICE NUCLEATION)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_mnuccr(:,:)     ! CHANGE Q DUE TO CONTACT FREEZ RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nnuccr(:,:)     ! CHANGE N DUE TO CONTACT FREEZ RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npra(:,:)       ! CHANGE IN N DUE TO DROPLET ACC BY RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nragg(:,:)      ! SELF-COLLECTION/BREAKUP OF RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsagg(:,:)      ! SELF-COLLECTION OF SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nprc(:,:)       ! CHANGE NC AUTOCONVERSION DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nprc1(:,:)      ! CHANGE NR AUTOCONVERSION DROPLETS
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prai(:,:)       ! CHANGE Q ACCRETION CLOUD ICE BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prci(:,:)       ! CHANGE Q AUTOCONVERSIN CLOUD ICE TO SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_psacws(:,:)     ! CHANGE Q DROPLET ACCRETION BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npsacws(:,:)    ! CHANGE N DROPLET ACCRETION BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_psacwi(:,:)     ! CHANGE Q DROPLET ACCRETION BY CLOUD ICE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npsacwi(:,:)    ! CHANGE N DROPLET ACCRETION BY CLOUD ICE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nprci(:,:)      ! CHANGE N AUTOCONVERSION CLOUD ICE BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nprai(:,:)      ! CHANGE N ACCRETION CLOUD ICE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nmults(:,:)     ! ICE MULT DUE TO RIMING DROPLETS BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nmultr(:,:)     ! ICE MULT DUE TO RIMING RAIN BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qmults(:,:)     ! CHANGE Q DUE TO ICE MULT DROPLETS/SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qmultr(:,:)     ! CHANGE Q DUE TO ICE RAIN/SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pracs(:,:)      ! CHANGE Q RAIN-SNOW COLLECTION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npracs(:,:)     ! CHANGE N RAIN-SNOW COLLECTION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pccn(:,:)       ! CHANGE Q DROPLET ACTIVATION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_psmlt(:,:)      ! CHANGE Q MELTING SNOW TO RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_evpms(:,:)      ! CHNAGE Q MELTING SNOW EVAPORATING
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsmlts(:,:)     ! CHANGE N MELTING SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsmltr(:,:)     ! CHANGE N MELTING SNOW TO RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_piacr(:,:)      ! CHANGE QR, ICE-RAIN COLLECTION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_niacr(:,:)      ! CHANGE N, ICE-RAIN COLLECTION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_praci(:,:)      ! CHANGE QI, ICE-RAIN COLLECTION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_piacrs(:,:)     ! CHANGE QR, ICE RAIN COLLISION, ADDED TO SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_niacrs(:,:)     ! CHANGE N, ICE RAIN COLLISION, ADDED TO SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pracis(:,:)     ! CHANGE QI, ICE RAIN COLLISION, ADDED TO SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_eprd(:,:)       ! SUBLIMATION CLOUD ICE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_eprds(:,:)      ! SUBLIMATION SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pracg(:,:)      ! CHANGE IN Q COLLECTION RAIN BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_psacwg(:,:)     ! CHANGE IN Q COLLECTION DROPLETS BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pgsacw(:,:)     ! CONVERSION Q TO GRAUPEL DUE TO COLLECTION DROPLETS BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pgracs(:,:)     ! CONVERSION Q TO GRAUPEL DUE TO COLLECTION RAIN BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_prdg(:,:)       ! DEP OF GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_eprdg(:,:)      ! SUB OF GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_evpmg(:,:)      ! CHANGE Q MELTING OF GRAUPEL AND EVAPORATION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_pgmlt(:,:)      ! CHANGE Q MELTING OF GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npracg(:,:)     ! CHANGE N COLLECTION RAIN BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_npsacwg(:,:)    ! CHANGE N COLLECTION DROPLETS BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nscng(:,:)      ! CHANGE N CONVERSION TO GRAUPEL DUE TO COLLECTION DROPLETS BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ngracs(:,:)     ! CHANGE N CONVERSION TO GRAUPEL DUE TO COLLECTION RAIN BY SNOW
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ngmltg(:,:)     ! CHANGE N MELTING GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ngmltr(:,:)     ! CHANGE N MELTING GRAUPEL TO RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nsubg(:,:)      ! CHANGE N SUB/DEP OF GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_psacr(:,:)      ! CONVERSION DUE TO COLL OF SNOW BY RAIN
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nmultg(:,:)     ! ICE MULT DUE TO ACC DROPLETS BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_nmultrg(:,:)    ! ICE MULT DUE TO ACC RAIN BY GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qmultg(:,:)     ! CHANGE Q DUE TO ICE MULT DROPLETS/GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qmultrg(:,:)    ! CHANGE Q DUE TO ICE MULT RAIN/GRAUPEL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_kap(:,:)        ! THERMAL CONDUCTIVITY OF AIR
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_evs(:,:)        ! SATURATION VAPOR PRESSURE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_eis(:,:)        ! ICE SATURATION VAPOR PRESSURE
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qvs(:,:)        ! SATURATION MIXING RATIO
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qvi(:,:)        ! ICE SATURATION MIXING RATIO
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qvqvs(:,:)      ! SAUTRATION RATIO
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_qvqvsi(:,:)     ! ICE SATURAION RATIO
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dv(:,:)         ! DIFFUSIVITY OF WATER VAPOR IN AIR
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_xxls(:,:)       ! LATENT HEAT OF SUBLIMATION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_xxlv(:,:)       ! LATENT HEAT OF VAPORIZATION
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_cpm(:,:)        ! SPECIFIC HEAT AT CONST PRESSURE FOR MOIST AIR
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_mu(:,:)         ! VISCOCITY OF AIR
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_sc(:,:)         ! SCHMIDT NUMBER
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_xlf(:,:)        ! LATENT HEAT OF FREEZING
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_rho(:,:)        ! AIR DENSITY
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ab(:,:)         ! CORRECTION TO CONDENSATION RATE DUE TO LATENT HEATING
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_abi(:,:)        ! CORRECTION TO DEPOSITION RATE DUE TO LATENT HEATING
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dap(:,:)        ! DIFFUSIVITY OF AEROSOL
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumi(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumfni(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumg(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumfng(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fi(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fni(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fg(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fng(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_falouti(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutni(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumqs(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumfns(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fs(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fns(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_falouts(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutns(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutg(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutng(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumfnc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutnc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fnc(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_dumfnr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_faloutnr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_fnr(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_ain(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_arn(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_asn(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_acn(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_agn(:,:)
+!$acc declare create( &
+!$acc& mw_lamc, mw_lami, mw_lams, mw_lamr, mw_lamg, mw_cdist1, mw_n0i, mw_n0s, mw_n0rr, mw_n0g, mw_pgam, mw_nsubc, &
+!$acc& mw_nsubi, mw_nsubs, mw_nsubr, mw_prd, mw_pre, mw_prds, mw_nnuccc, mw_mnuccc, mw_pra, mw_prc, mw_pcc, &
+!$acc& mw_nnuccd, mw_mnuccd, mw_mnuccr, mw_nnuccr, mw_npra, mw_nragg, mw_nsagg, mw_nprc, mw_nprc1, mw_prai, mw_prci, &
+!$acc& mw_psacws, mw_npsacws, mw_psacwi, mw_npsacwi, mw_nprci, mw_nprai, mw_nmults, mw_nmultr, mw_qmults, mw_qmultr, &
+!$acc& mw_pracs, mw_npracs, mw_pccn, mw_psmlt, mw_evpms, mw_nsmlts, mw_nsmltr, mw_piacr, mw_niacr, mw_praci, &
+!$acc& mw_piacrs, mw_niacrs, mw_pracis, mw_eprd, mw_eprds, mw_pracg, mw_psacwg, mw_pgsacw, mw_pgracs, mw_prdg, &
+!$acc& mw_eprdg, mw_evpmg, mw_pgmlt, mw_npracg, mw_npsacwg, mw_nscng, mw_ngracs, mw_ngmltg, mw_ngmltr, mw_nsubg, &
+!$acc& mw_psacr, mw_nmultg, mw_nmultrg, mw_qmultg, mw_qmultrg, mw_kap, mw_evs, mw_eis, mw_qvs, mw_qvi, mw_qvqvs, &
+!$acc& mw_qvqvsi, mw_dv, mw_xxls, mw_xxlv, mw_cpm, mw_mu, mw_sc, mw_xlf, mw_rho, mw_ab, mw_abi, mw_dap, mw_dumi, &
+!$acc& mw_dumr, mw_dumfni, mw_dumg, mw_dumfng, mw_fr, mw_fi, mw_fni, mw_fg, mw_fng, mw_faloutr, mw_falouti, &
+!$acc& mw_faloutni, mw_dumqs, mw_dumfns, mw_fs, mw_fns, mw_falouts, mw_faloutns, mw_faloutg, mw_faloutng, mw_dumc, &
+!$acc& mw_dumfnc, mw_fc, mw_faloutc, mw_faloutnc, mw_fnc, mw_dumfnr, mw_faloutnr, mw_fnr, mw_ain, mw_arn, mw_asn, &
+!$acc& mw_acn, mw_agn)
+
+! GROUP 3: WRF-CHEM ONLY
+#if (WRF_CHEM == 1)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_rainprod(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_evapprod(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: mw_tqimelt(:,:)    ! melting of cloud ice (tendency)
+!$acc declare create( &
+!$acc& mw_rainprod, mw_evapprod, mw_tqimelt)
+#endif
+! MODULE CONSTANTS READ BY THE DEVICE ROUTINES (MICRO, POLYSVP, GAMMA); SET IN MORR_TWO_MOMENT_INIT,
+! WHICH PUBLISHES THEM TO THE DEVICE AT ITS END.
+!$acc declare create( &
+!$acc& IACT, NDCNST, ILIQ, INUC, IGRAUP, AI, AS, AR, AG, BI, BC, BS, BR, BG, RHOSU, RHOW, RHOSN, RHOG, AIMM, BIMM, &
+!$acc& DCS, MI0, MG0, F1S, F2S, F1R, F2R, QSMALL, CI, DI, DS, DG, RIN, CPW, NANEW1, NANEW2, MMULT, LAMMAXI, LAMMINI, &
+!$acc& LAMMAXR, LAMMINR, LAMMAXS, LAMMINS, LAMMAXG, LAMMING, CONS1, CONS2, CONS3, CONS4, CONS5, CONS6, CONS7, CONS8, &
+!$acc& CONS9, CONS10, CONS11, CONS12, CONS13, CONS14, CONS15, CONS16, CONS17, CONS18, CONS19, CONS20, CONS21, &
+!$acc& CONS22, CONS23, CONS24, CONS25, CONS26, CONS27, CONS28, CONS29, CONS31, CONS32, CONS34, CONS35, CONS36, &
+!$acc& CONS37, CONS38, CONS39, CONS40, CONS41)
+!+---+-----------------------------------------------------------------+
+
 CONTAINS
+
+!+---+-----------------------------------------------------------------+
+! GROW-ON-DEMAND ALLOCATION OF THE PER-COLUMN POOL (NO-OP WHEN THE SIZE IS UNCHANGED)
+      SUBROUTINE morr_ws_alloc(kts, kte, nslot)
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: kts, kte, nslot
+
+      IF (ALLOCATED(mw_qc3dten)) THEN
+         IF (morr_ws_kts == kts .AND. morr_ws_kte == kte .AND. morr_ws_nslot >= nslot) RETURN
+      ENDIF
+      IF (ALLOCATED(mw_qc3dten)) DEALLOCATE(mw_qc3dten)
+      IF (ALLOCATED(mw_qi3dten)) DEALLOCATE(mw_qi3dten)
+      IF (ALLOCATED(mw_qni3dten)) DEALLOCATE(mw_qni3dten)
+      IF (ALLOCATED(mw_qr3dten)) DEALLOCATE(mw_qr3dten)
+      IF (ALLOCATED(mw_ni3dten)) DEALLOCATE(mw_ni3dten)
+      IF (ALLOCATED(mw_ns3dten)) DEALLOCATE(mw_ns3dten)
+      IF (ALLOCATED(mw_nr3dten)) DEALLOCATE(mw_nr3dten)
+      IF (ALLOCATED(mw_qc3d)) DEALLOCATE(mw_qc3d)
+      IF (ALLOCATED(mw_qi3d)) DEALLOCATE(mw_qi3d)
+      IF (ALLOCATED(mw_qni3d)) DEALLOCATE(mw_qni3d)
+      IF (ALLOCATED(mw_qr3d)) DEALLOCATE(mw_qr3d)
+      IF (ALLOCATED(mw_ni3d)) DEALLOCATE(mw_ni3d)
+      IF (ALLOCATED(mw_ns3d)) DEALLOCATE(mw_ns3d)
+      IF (ALLOCATED(mw_nr3d)) DEALLOCATE(mw_nr3d)
+      IF (ALLOCATED(mw_t3dten)) DEALLOCATE(mw_t3dten)
+      IF (ALLOCATED(mw_qv3dten)) DEALLOCATE(mw_qv3dten)
+      IF (ALLOCATED(mw_t3d)) DEALLOCATE(mw_t3d)
+      IF (ALLOCATED(mw_qv3d)) DEALLOCATE(mw_qv3d)
+      IF (ALLOCATED(mw_pres)) DEALLOCATE(mw_pres)
+      IF (ALLOCATED(mw_dzq)) DEALLOCATE(mw_dzq)
+      IF (ALLOCATED(mw_w3d)) DEALLOCATE(mw_w3d)
+      IF (ALLOCATED(mw_wvar)) DEALLOCATE(mw_wvar)
+      IF (ALLOCATED(mw_effc)) DEALLOCATE(mw_effc)
+      IF (ALLOCATED(mw_effi)) DEALLOCATE(mw_effi)
+      IF (ALLOCATED(mw_effs)) DEALLOCATE(mw_effs)
+      IF (ALLOCATED(mw_effr)) DEALLOCATE(mw_effr)
+      IF (ALLOCATED(mw_qg3dten)) DEALLOCATE(mw_qg3dten)
+      IF (ALLOCATED(mw_ng3dten)) DEALLOCATE(mw_ng3dten)
+      IF (ALLOCATED(mw_qg3d)) DEALLOCATE(mw_qg3d)
+      IF (ALLOCATED(mw_ng3d)) DEALLOCATE(mw_ng3d)
+      IF (ALLOCATED(mw_effg)) DEALLOCATE(mw_effg)
+      IF (ALLOCATED(mw_qrcu1d)) DEALLOCATE(mw_qrcu1d)
+      IF (ALLOCATED(mw_qscu1d)) DEALLOCATE(mw_qscu1d)
+      IF (ALLOCATED(mw_qicu1d)) DEALLOCATE(mw_qicu1d)
+      IF (ALLOCATED(mw_qgsten)) DEALLOCATE(mw_qgsten)
+      IF (ALLOCATED(mw_qrsten)) DEALLOCATE(mw_qrsten)
+      IF (ALLOCATED(mw_qisten)) DEALLOCATE(mw_qisten)
+      IF (ALLOCATED(mw_qnisten)) DEALLOCATE(mw_qnisten)
+      IF (ALLOCATED(mw_qcsten)) DEALLOCATE(mw_qcsten)
+      IF (ALLOCATED(mw_nc3d)) DEALLOCATE(mw_nc3d)
+      IF (ALLOCATED(mw_nc3dten)) DEALLOCATE(mw_nc3dten)
+      IF (ALLOCATED(mw_c2prec)) DEALLOCATE(mw_c2prec)
+      IF (ALLOCATED(mw_csed)) DEALLOCATE(mw_csed)
+      IF (ALLOCATED(mw_ised)) DEALLOCATE(mw_ised)
+      IF (ALLOCATED(mw_ssed)) DEALLOCATE(mw_ssed)
+      IF (ALLOCATED(mw_gsed)) DEALLOCATE(mw_gsed)
+      IF (ALLOCATED(mw_rsed)) DEALLOCATE(mw_rsed)
+      IF (ALLOCATED(mw_lamc)) DEALLOCATE(mw_lamc)
+      IF (ALLOCATED(mw_lami)) DEALLOCATE(mw_lami)
+      IF (ALLOCATED(mw_lams)) DEALLOCATE(mw_lams)
+      IF (ALLOCATED(mw_lamr)) DEALLOCATE(mw_lamr)
+      IF (ALLOCATED(mw_lamg)) DEALLOCATE(mw_lamg)
+      IF (ALLOCATED(mw_cdist1)) DEALLOCATE(mw_cdist1)
+      IF (ALLOCATED(mw_n0i)) DEALLOCATE(mw_n0i)
+      IF (ALLOCATED(mw_n0s)) DEALLOCATE(mw_n0s)
+      IF (ALLOCATED(mw_n0rr)) DEALLOCATE(mw_n0rr)
+      IF (ALLOCATED(mw_n0g)) DEALLOCATE(mw_n0g)
+      IF (ALLOCATED(mw_pgam)) DEALLOCATE(mw_pgam)
+      IF (ALLOCATED(mw_nsubc)) DEALLOCATE(mw_nsubc)
+      IF (ALLOCATED(mw_nsubi)) DEALLOCATE(mw_nsubi)
+      IF (ALLOCATED(mw_nsubs)) DEALLOCATE(mw_nsubs)
+      IF (ALLOCATED(mw_nsubr)) DEALLOCATE(mw_nsubr)
+      IF (ALLOCATED(mw_prd)) DEALLOCATE(mw_prd)
+      IF (ALLOCATED(mw_pre)) DEALLOCATE(mw_pre)
+      IF (ALLOCATED(mw_prds)) DEALLOCATE(mw_prds)
+      IF (ALLOCATED(mw_nnuccc)) DEALLOCATE(mw_nnuccc)
+      IF (ALLOCATED(mw_mnuccc)) DEALLOCATE(mw_mnuccc)
+      IF (ALLOCATED(mw_pra)) DEALLOCATE(mw_pra)
+      IF (ALLOCATED(mw_prc)) DEALLOCATE(mw_prc)
+      IF (ALLOCATED(mw_pcc)) DEALLOCATE(mw_pcc)
+      IF (ALLOCATED(mw_nnuccd)) DEALLOCATE(mw_nnuccd)
+      IF (ALLOCATED(mw_mnuccd)) DEALLOCATE(mw_mnuccd)
+      IF (ALLOCATED(mw_mnuccr)) DEALLOCATE(mw_mnuccr)
+      IF (ALLOCATED(mw_nnuccr)) DEALLOCATE(mw_nnuccr)
+      IF (ALLOCATED(mw_npra)) DEALLOCATE(mw_npra)
+      IF (ALLOCATED(mw_nragg)) DEALLOCATE(mw_nragg)
+      IF (ALLOCATED(mw_nsagg)) DEALLOCATE(mw_nsagg)
+      IF (ALLOCATED(mw_nprc)) DEALLOCATE(mw_nprc)
+      IF (ALLOCATED(mw_nprc1)) DEALLOCATE(mw_nprc1)
+      IF (ALLOCATED(mw_prai)) DEALLOCATE(mw_prai)
+      IF (ALLOCATED(mw_prci)) DEALLOCATE(mw_prci)
+      IF (ALLOCATED(mw_psacws)) DEALLOCATE(mw_psacws)
+      IF (ALLOCATED(mw_npsacws)) DEALLOCATE(mw_npsacws)
+      IF (ALLOCATED(mw_psacwi)) DEALLOCATE(mw_psacwi)
+      IF (ALLOCATED(mw_npsacwi)) DEALLOCATE(mw_npsacwi)
+      IF (ALLOCATED(mw_nprci)) DEALLOCATE(mw_nprci)
+      IF (ALLOCATED(mw_nprai)) DEALLOCATE(mw_nprai)
+      IF (ALLOCATED(mw_nmults)) DEALLOCATE(mw_nmults)
+      IF (ALLOCATED(mw_nmultr)) DEALLOCATE(mw_nmultr)
+      IF (ALLOCATED(mw_qmults)) DEALLOCATE(mw_qmults)
+      IF (ALLOCATED(mw_qmultr)) DEALLOCATE(mw_qmultr)
+      IF (ALLOCATED(mw_pracs)) DEALLOCATE(mw_pracs)
+      IF (ALLOCATED(mw_npracs)) DEALLOCATE(mw_npracs)
+      IF (ALLOCATED(mw_pccn)) DEALLOCATE(mw_pccn)
+      IF (ALLOCATED(mw_psmlt)) DEALLOCATE(mw_psmlt)
+      IF (ALLOCATED(mw_evpms)) DEALLOCATE(mw_evpms)
+      IF (ALLOCATED(mw_nsmlts)) DEALLOCATE(mw_nsmlts)
+      IF (ALLOCATED(mw_nsmltr)) DEALLOCATE(mw_nsmltr)
+      IF (ALLOCATED(mw_piacr)) DEALLOCATE(mw_piacr)
+      IF (ALLOCATED(mw_niacr)) DEALLOCATE(mw_niacr)
+      IF (ALLOCATED(mw_praci)) DEALLOCATE(mw_praci)
+      IF (ALLOCATED(mw_piacrs)) DEALLOCATE(mw_piacrs)
+      IF (ALLOCATED(mw_niacrs)) DEALLOCATE(mw_niacrs)
+      IF (ALLOCATED(mw_pracis)) DEALLOCATE(mw_pracis)
+      IF (ALLOCATED(mw_eprd)) DEALLOCATE(mw_eprd)
+      IF (ALLOCATED(mw_eprds)) DEALLOCATE(mw_eprds)
+      IF (ALLOCATED(mw_pracg)) DEALLOCATE(mw_pracg)
+      IF (ALLOCATED(mw_psacwg)) DEALLOCATE(mw_psacwg)
+      IF (ALLOCATED(mw_pgsacw)) DEALLOCATE(mw_pgsacw)
+      IF (ALLOCATED(mw_pgracs)) DEALLOCATE(mw_pgracs)
+      IF (ALLOCATED(mw_prdg)) DEALLOCATE(mw_prdg)
+      IF (ALLOCATED(mw_eprdg)) DEALLOCATE(mw_eprdg)
+      IF (ALLOCATED(mw_evpmg)) DEALLOCATE(mw_evpmg)
+      IF (ALLOCATED(mw_pgmlt)) DEALLOCATE(mw_pgmlt)
+      IF (ALLOCATED(mw_npracg)) DEALLOCATE(mw_npracg)
+      IF (ALLOCATED(mw_npsacwg)) DEALLOCATE(mw_npsacwg)
+      IF (ALLOCATED(mw_nscng)) DEALLOCATE(mw_nscng)
+      IF (ALLOCATED(mw_ngracs)) DEALLOCATE(mw_ngracs)
+      IF (ALLOCATED(mw_ngmltg)) DEALLOCATE(mw_ngmltg)
+      IF (ALLOCATED(mw_ngmltr)) DEALLOCATE(mw_ngmltr)
+      IF (ALLOCATED(mw_nsubg)) DEALLOCATE(mw_nsubg)
+      IF (ALLOCATED(mw_psacr)) DEALLOCATE(mw_psacr)
+      IF (ALLOCATED(mw_nmultg)) DEALLOCATE(mw_nmultg)
+      IF (ALLOCATED(mw_nmultrg)) DEALLOCATE(mw_nmultrg)
+      IF (ALLOCATED(mw_qmultg)) DEALLOCATE(mw_qmultg)
+      IF (ALLOCATED(mw_qmultrg)) DEALLOCATE(mw_qmultrg)
+      IF (ALLOCATED(mw_kap)) DEALLOCATE(mw_kap)
+      IF (ALLOCATED(mw_evs)) DEALLOCATE(mw_evs)
+      IF (ALLOCATED(mw_eis)) DEALLOCATE(mw_eis)
+      IF (ALLOCATED(mw_qvs)) DEALLOCATE(mw_qvs)
+      IF (ALLOCATED(mw_qvi)) DEALLOCATE(mw_qvi)
+      IF (ALLOCATED(mw_qvqvs)) DEALLOCATE(mw_qvqvs)
+      IF (ALLOCATED(mw_qvqvsi)) DEALLOCATE(mw_qvqvsi)
+      IF (ALLOCATED(mw_dv)) DEALLOCATE(mw_dv)
+      IF (ALLOCATED(mw_xxls)) DEALLOCATE(mw_xxls)
+      IF (ALLOCATED(mw_xxlv)) DEALLOCATE(mw_xxlv)
+      IF (ALLOCATED(mw_cpm)) DEALLOCATE(mw_cpm)
+      IF (ALLOCATED(mw_mu)) DEALLOCATE(mw_mu)
+      IF (ALLOCATED(mw_sc)) DEALLOCATE(mw_sc)
+      IF (ALLOCATED(mw_xlf)) DEALLOCATE(mw_xlf)
+      IF (ALLOCATED(mw_rho)) DEALLOCATE(mw_rho)
+      IF (ALLOCATED(mw_ab)) DEALLOCATE(mw_ab)
+      IF (ALLOCATED(mw_abi)) DEALLOCATE(mw_abi)
+      IF (ALLOCATED(mw_dap)) DEALLOCATE(mw_dap)
+      IF (ALLOCATED(mw_dumi)) DEALLOCATE(mw_dumi)
+      IF (ALLOCATED(mw_dumr)) DEALLOCATE(mw_dumr)
+      IF (ALLOCATED(mw_dumfni)) DEALLOCATE(mw_dumfni)
+      IF (ALLOCATED(mw_dumg)) DEALLOCATE(mw_dumg)
+      IF (ALLOCATED(mw_dumfng)) DEALLOCATE(mw_dumfng)
+      IF (ALLOCATED(mw_fr)) DEALLOCATE(mw_fr)
+      IF (ALLOCATED(mw_fi)) DEALLOCATE(mw_fi)
+      IF (ALLOCATED(mw_fni)) DEALLOCATE(mw_fni)
+      IF (ALLOCATED(mw_fg)) DEALLOCATE(mw_fg)
+      IF (ALLOCATED(mw_fng)) DEALLOCATE(mw_fng)
+      IF (ALLOCATED(mw_faloutr)) DEALLOCATE(mw_faloutr)
+      IF (ALLOCATED(mw_falouti)) DEALLOCATE(mw_falouti)
+      IF (ALLOCATED(mw_faloutni)) DEALLOCATE(mw_faloutni)
+      IF (ALLOCATED(mw_dumqs)) DEALLOCATE(mw_dumqs)
+      IF (ALLOCATED(mw_dumfns)) DEALLOCATE(mw_dumfns)
+      IF (ALLOCATED(mw_fs)) DEALLOCATE(mw_fs)
+      IF (ALLOCATED(mw_fns)) DEALLOCATE(mw_fns)
+      IF (ALLOCATED(mw_falouts)) DEALLOCATE(mw_falouts)
+      IF (ALLOCATED(mw_faloutns)) DEALLOCATE(mw_faloutns)
+      IF (ALLOCATED(mw_faloutg)) DEALLOCATE(mw_faloutg)
+      IF (ALLOCATED(mw_faloutng)) DEALLOCATE(mw_faloutng)
+      IF (ALLOCATED(mw_dumc)) DEALLOCATE(mw_dumc)
+      IF (ALLOCATED(mw_dumfnc)) DEALLOCATE(mw_dumfnc)
+      IF (ALLOCATED(mw_fc)) DEALLOCATE(mw_fc)
+      IF (ALLOCATED(mw_faloutc)) DEALLOCATE(mw_faloutc)
+      IF (ALLOCATED(mw_faloutnc)) DEALLOCATE(mw_faloutnc)
+      IF (ALLOCATED(mw_fnc)) DEALLOCATE(mw_fnc)
+      IF (ALLOCATED(mw_dumfnr)) DEALLOCATE(mw_dumfnr)
+      IF (ALLOCATED(mw_faloutnr)) DEALLOCATE(mw_faloutnr)
+      IF (ALLOCATED(mw_fnr)) DEALLOCATE(mw_fnr)
+      IF (ALLOCATED(mw_ain)) DEALLOCATE(mw_ain)
+      IF (ALLOCATED(mw_arn)) DEALLOCATE(mw_arn)
+      IF (ALLOCATED(mw_asn)) DEALLOCATE(mw_asn)
+      IF (ALLOCATED(mw_acn)) DEALLOCATE(mw_acn)
+      IF (ALLOCATED(mw_agn)) DEALLOCATE(mw_agn)
+#if (WRF_CHEM == 1)
+      IF (ALLOCATED(mw_rainprod)) DEALLOCATE(mw_rainprod)
+      IF (ALLOCATED(mw_evapprod)) DEALLOCATE(mw_evapprod)
+      IF (ALLOCATED(mw_tqimelt)) DEALLOCATE(mw_tqimelt)
+#endif
+      ALLOCATE(mw_qc3dten(nslot,kts:kte))
+      ALLOCATE(mw_qi3dten(nslot,kts:kte))
+      ALLOCATE(mw_qni3dten(nslot,kts:kte))
+      ALLOCATE(mw_qr3dten(nslot,kts:kte))
+      ALLOCATE(mw_ni3dten(nslot,kts:kte))
+      ALLOCATE(mw_ns3dten(nslot,kts:kte))
+      ALLOCATE(mw_nr3dten(nslot,kts:kte))
+      ALLOCATE(mw_qc3d(nslot,kts:kte))
+      ALLOCATE(mw_qi3d(nslot,kts:kte))
+      ALLOCATE(mw_qni3d(nslot,kts:kte))
+      ALLOCATE(mw_qr3d(nslot,kts:kte))
+      ALLOCATE(mw_ni3d(nslot,kts:kte))
+      ALLOCATE(mw_ns3d(nslot,kts:kte))
+      ALLOCATE(mw_nr3d(nslot,kts:kte))
+      ALLOCATE(mw_t3dten(nslot,kts:kte))
+      ALLOCATE(mw_qv3dten(nslot,kts:kte))
+      ALLOCATE(mw_t3d(nslot,kts:kte))
+      ALLOCATE(mw_qv3d(nslot,kts:kte))
+      ALLOCATE(mw_pres(nslot,kts:kte))
+      ALLOCATE(mw_dzq(nslot,kts:kte))
+      ALLOCATE(mw_w3d(nslot,kts:kte))
+      ALLOCATE(mw_wvar(nslot,kts:kte))
+      ALLOCATE(mw_effc(nslot,kts:kte))
+      ALLOCATE(mw_effi(nslot,kts:kte))
+      ALLOCATE(mw_effs(nslot,kts:kte))
+      ALLOCATE(mw_effr(nslot,kts:kte))
+      ALLOCATE(mw_qg3dten(nslot,kts:kte))
+      ALLOCATE(mw_ng3dten(nslot,kts:kte))
+      ALLOCATE(mw_qg3d(nslot,kts:kte))
+      ALLOCATE(mw_ng3d(nslot,kts:kte))
+      ALLOCATE(mw_effg(nslot,kts:kte))
+      ALLOCATE(mw_qrcu1d(nslot,kts:kte))
+      ALLOCATE(mw_qscu1d(nslot,kts:kte))
+      ALLOCATE(mw_qicu1d(nslot,kts:kte))
+      ALLOCATE(mw_qgsten(nslot,kts:kte))
+      ALLOCATE(mw_qrsten(nslot,kts:kte))
+      ALLOCATE(mw_qisten(nslot,kts:kte))
+      ALLOCATE(mw_qnisten(nslot,kts:kte))
+      ALLOCATE(mw_qcsten(nslot,kts:kte))
+      ALLOCATE(mw_nc3d(nslot,kts:kte))
+      ALLOCATE(mw_nc3dten(nslot,kts:kte))
+      ALLOCATE(mw_c2prec(nslot,kts:kte))
+      ALLOCATE(mw_csed(nslot,kts:kte))
+      ALLOCATE(mw_ised(nslot,kts:kte))
+      ALLOCATE(mw_ssed(nslot,kts:kte))
+      ALLOCATE(mw_gsed(nslot,kts:kte))
+      ALLOCATE(mw_rsed(nslot,kts:kte))
+      ALLOCATE(mw_lamc(nslot,kts:kte))
+      ALLOCATE(mw_lami(nslot,kts:kte))
+      ALLOCATE(mw_lams(nslot,kts:kte))
+      ALLOCATE(mw_lamr(nslot,kts:kte))
+      ALLOCATE(mw_lamg(nslot,kts:kte))
+      ALLOCATE(mw_cdist1(nslot,kts:kte))
+      ALLOCATE(mw_n0i(nslot,kts:kte))
+      ALLOCATE(mw_n0s(nslot,kts:kte))
+      ALLOCATE(mw_n0rr(nslot,kts:kte))
+      ALLOCATE(mw_n0g(nslot,kts:kte))
+      ALLOCATE(mw_pgam(nslot,kts:kte))
+      ALLOCATE(mw_nsubc(nslot,kts:kte))
+      ALLOCATE(mw_nsubi(nslot,kts:kte))
+      ALLOCATE(mw_nsubs(nslot,kts:kte))
+      ALLOCATE(mw_nsubr(nslot,kts:kte))
+      ALLOCATE(mw_prd(nslot,kts:kte))
+      ALLOCATE(mw_pre(nslot,kts:kte))
+      ALLOCATE(mw_prds(nslot,kts:kte))
+      ALLOCATE(mw_nnuccc(nslot,kts:kte))
+      ALLOCATE(mw_mnuccc(nslot,kts:kte))
+      ALLOCATE(mw_pra(nslot,kts:kte))
+      ALLOCATE(mw_prc(nslot,kts:kte))
+      ALLOCATE(mw_pcc(nslot,kts:kte))
+      ALLOCATE(mw_nnuccd(nslot,kts:kte))
+      ALLOCATE(mw_mnuccd(nslot,kts:kte))
+      ALLOCATE(mw_mnuccr(nslot,kts:kte))
+      ALLOCATE(mw_nnuccr(nslot,kts:kte))
+      ALLOCATE(mw_npra(nslot,kts:kte))
+      ALLOCATE(mw_nragg(nslot,kts:kte))
+      ALLOCATE(mw_nsagg(nslot,kts:kte))
+      ALLOCATE(mw_nprc(nslot,kts:kte))
+      ALLOCATE(mw_nprc1(nslot,kts:kte))
+      ALLOCATE(mw_prai(nslot,kts:kte))
+      ALLOCATE(mw_prci(nslot,kts:kte))
+      ALLOCATE(mw_psacws(nslot,kts:kte))
+      ALLOCATE(mw_npsacws(nslot,kts:kte))
+      ALLOCATE(mw_psacwi(nslot,kts:kte))
+      ALLOCATE(mw_npsacwi(nslot,kts:kte))
+      ALLOCATE(mw_nprci(nslot,kts:kte))
+      ALLOCATE(mw_nprai(nslot,kts:kte))
+      ALLOCATE(mw_nmults(nslot,kts:kte))
+      ALLOCATE(mw_nmultr(nslot,kts:kte))
+      ALLOCATE(mw_qmults(nslot,kts:kte))
+      ALLOCATE(mw_qmultr(nslot,kts:kte))
+      ALLOCATE(mw_pracs(nslot,kts:kte))
+      ALLOCATE(mw_npracs(nslot,kts:kte))
+      ALLOCATE(mw_pccn(nslot,kts:kte))
+      ALLOCATE(mw_psmlt(nslot,kts:kte))
+      ALLOCATE(mw_evpms(nslot,kts:kte))
+      ALLOCATE(mw_nsmlts(nslot,kts:kte))
+      ALLOCATE(mw_nsmltr(nslot,kts:kte))
+      ALLOCATE(mw_piacr(nslot,kts:kte))
+      ALLOCATE(mw_niacr(nslot,kts:kte))
+      ALLOCATE(mw_praci(nslot,kts:kte))
+      ALLOCATE(mw_piacrs(nslot,kts:kte))
+      ALLOCATE(mw_niacrs(nslot,kts:kte))
+      ALLOCATE(mw_pracis(nslot,kts:kte))
+      ALLOCATE(mw_eprd(nslot,kts:kte))
+      ALLOCATE(mw_eprds(nslot,kts:kte))
+      ALLOCATE(mw_pracg(nslot,kts:kte))
+      ALLOCATE(mw_psacwg(nslot,kts:kte))
+      ALLOCATE(mw_pgsacw(nslot,kts:kte))
+      ALLOCATE(mw_pgracs(nslot,kts:kte))
+      ALLOCATE(mw_prdg(nslot,kts:kte))
+      ALLOCATE(mw_eprdg(nslot,kts:kte))
+      ALLOCATE(mw_evpmg(nslot,kts:kte))
+      ALLOCATE(mw_pgmlt(nslot,kts:kte))
+      ALLOCATE(mw_npracg(nslot,kts:kte))
+      ALLOCATE(mw_npsacwg(nslot,kts:kte))
+      ALLOCATE(mw_nscng(nslot,kts:kte))
+      ALLOCATE(mw_ngracs(nslot,kts:kte))
+      ALLOCATE(mw_ngmltg(nslot,kts:kte))
+      ALLOCATE(mw_ngmltr(nslot,kts:kte))
+      ALLOCATE(mw_nsubg(nslot,kts:kte))
+      ALLOCATE(mw_psacr(nslot,kts:kte))
+      ALLOCATE(mw_nmultg(nslot,kts:kte))
+      ALLOCATE(mw_nmultrg(nslot,kts:kte))
+      ALLOCATE(mw_qmultg(nslot,kts:kte))
+      ALLOCATE(mw_qmultrg(nslot,kts:kte))
+      ALLOCATE(mw_kap(nslot,kts:kte))
+      ALLOCATE(mw_evs(nslot,kts:kte))
+      ALLOCATE(mw_eis(nslot,kts:kte))
+      ALLOCATE(mw_qvs(nslot,kts:kte))
+      ALLOCATE(mw_qvi(nslot,kts:kte))
+      ALLOCATE(mw_qvqvs(nslot,kts:kte))
+      ALLOCATE(mw_qvqvsi(nslot,kts:kte))
+      ALLOCATE(mw_dv(nslot,kts:kte))
+      ALLOCATE(mw_xxls(nslot,kts:kte))
+      ALLOCATE(mw_xxlv(nslot,kts:kte))
+      ALLOCATE(mw_cpm(nslot,kts:kte))
+      ALLOCATE(mw_mu(nslot,kts:kte))
+      ALLOCATE(mw_sc(nslot,kts:kte))
+      ALLOCATE(mw_xlf(nslot,kts:kte))
+      ALLOCATE(mw_rho(nslot,kts:kte))
+      ALLOCATE(mw_ab(nslot,kts:kte))
+      ALLOCATE(mw_abi(nslot,kts:kte))
+      ALLOCATE(mw_dap(nslot,kts:kte))
+      ALLOCATE(mw_dumi(nslot,kts:kte))
+      ALLOCATE(mw_dumr(nslot,kts:kte))
+      ALLOCATE(mw_dumfni(nslot,kts:kte))
+      ALLOCATE(mw_dumg(nslot,kts:kte))
+      ALLOCATE(mw_dumfng(nslot,kts:kte))
+      ALLOCATE(mw_fr(nslot,kts:kte))
+      ALLOCATE(mw_fi(nslot,kts:kte))
+      ALLOCATE(mw_fni(nslot,kts:kte))
+      ALLOCATE(mw_fg(nslot,kts:kte))
+      ALLOCATE(mw_fng(nslot,kts:kte))
+      ALLOCATE(mw_faloutr(nslot,kts:kte))
+      ALLOCATE(mw_falouti(nslot,kts:kte))
+      ALLOCATE(mw_faloutni(nslot,kts:kte))
+      ALLOCATE(mw_dumqs(nslot,kts:kte))
+      ALLOCATE(mw_dumfns(nslot,kts:kte))
+      ALLOCATE(mw_fs(nslot,kts:kte))
+      ALLOCATE(mw_fns(nslot,kts:kte))
+      ALLOCATE(mw_falouts(nslot,kts:kte))
+      ALLOCATE(mw_faloutns(nslot,kts:kte))
+      ALLOCATE(mw_faloutg(nslot,kts:kte))
+      ALLOCATE(mw_faloutng(nslot,kts:kte))
+      ALLOCATE(mw_dumc(nslot,kts:kte))
+      ALLOCATE(mw_dumfnc(nslot,kts:kte))
+      ALLOCATE(mw_fc(nslot,kts:kte))
+      ALLOCATE(mw_faloutc(nslot,kts:kte))
+      ALLOCATE(mw_faloutnc(nslot,kts:kte))
+      ALLOCATE(mw_fnc(nslot,kts:kte))
+      ALLOCATE(mw_dumfnr(nslot,kts:kte))
+      ALLOCATE(mw_faloutnr(nslot,kts:kte))
+      ALLOCATE(mw_fnr(nslot,kts:kte))
+      ALLOCATE(mw_ain(nslot,kts:kte))
+      ALLOCATE(mw_arn(nslot,kts:kte))
+      ALLOCATE(mw_asn(nslot,kts:kte))
+      ALLOCATE(mw_acn(nslot,kts:kte))
+      ALLOCATE(mw_agn(nslot,kts:kte))
+#if (WRF_CHEM == 1)
+      ALLOCATE(mw_rainprod(nslot,kts:kte))
+      ALLOCATE(mw_evapprod(nslot,kts:kte))
+      ALLOCATE(mw_tqimelt(nslot,kts:kte))
+#endif
+      morr_ws_nslot = nslot
+      morr_ws_kts = kts
+      morr_ws_kte = kte
+      END SUBROUTINE morr_ws_alloc
+
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 SUBROUTINE MORR_TWO_MOMENT_INIT(morr_rimed_ice) ! RAS  
@@ -542,6 +1166,15 @@ SUBROUTINE MORR_TWO_MOMENT_INIT(morr_rimed_ice) ! RAS
          call radar_init
 !+---+-----------------------------------------------------------------+
 
+! PUBLISH THE CONSTANTS TO THEIR DEVICE COPIES (EVERY INIT CALL; THE HOST VALUES ARE MODULE-WIDE)
+!$acc update device( &
+!$acc& IACT, NDCNST, ILIQ, INUC, IGRAUP, AI, AS, AR, AG, BI, BC, BS, BR, BG, RHOSU, RHOW, RHOSN, RHOG, AIMM, BIMM, &
+!$acc& DCS, MI0, MG0, F1S, F2S, F1R, F2R, QSMALL, CI, DI, DS, DG, RIN, CPW, NANEW1, NANEW2, MMULT, LAMMAXI, LAMMINI, &
+!$acc& LAMMAXR, LAMMINR, LAMMAXS, LAMMINS, LAMMAXG, LAMMING, CONS1, CONS2, CONS3, CONS4, CONS5, CONS6, CONS7, CONS8, &
+!$acc& CONS9, CONS10, CONS11, CONS12, CONS13, CONS14, CONS15, CONS16, CONS17, CONS18, CONS19, CONS20, CONS21, &
+!$acc& CONS22, CONS23, CONS24, CONS25, CONS26, CONS27, CONS28, CONS29, CONS31, CONS32, CONS34, CONS35, CONS36, &
+!$acc& CONS37, CONS38, CONS39, CONS40, CONS41)
+
 
 END SUBROUTINE MORR_TWO_MOMENT_INIT
 
@@ -677,25 +1310,12 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 
    ! LOCAL VARIABLES
 
-   REAL, DIMENSION(its:ite, kts:kte, jts:jte)::                     &
-                      effi, effs, effr, EFFG
 
-   REAL, DIMENSION(its:ite, kts:kte, jts:jte)::                     &
-                      T, WVAR, EFFC
 
-   REAL, DIMENSION(kts:kte) ::                                                                & 
-                            QC_TEND1D, QI_TEND1D, QNI_TEND1D, QR_TEND1D,                      &
-                            NI_TEND1D, NS_TEND1D, NR_TEND1D,                                  &
-                            QC1D, QI1D, QR1D,NI1D, NS1D, NR1D, QS1D,                          &
-                            T_TEND1D,QV_TEND1D, T1D, QV1D, P1D, W1D, WVAR1D,         &
-                            EFFC1D, EFFI1D, EFFS1D, EFFR1D,DZ1D,   &
    ! HM ADD GRAUPEL
-                            QG_TEND1D, NG_TEND1D, QG1D, NG1D, EFFG1D, &
 
 ! ADD SEDIMENTATION TENDENCIES (UNITS OF KG/KG/S)
-                            QGSTEN,QRSTEN, QISTEN, QNISTEN, QCSTEN, &
 ! ADD CUMULUS TENDENCIES
-                            QRCU1D, QSCU1D, QICU1D
 
 ! add cumulus tendencies
 
@@ -707,14 +1327,19 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
   integer :: iinum ! wrf-chem
 
 ! wrf-chem
-   REAL, DIMENSION(kts:kte) :: nc1d, nc_tend1d,C2PREC,CSED,ISED,SSED,GSED,RSED    
-   REAL, DIMENSION(kts:kte) :: rainprod1d, evapprod1d
 ! HM add reflectivity      
    REAL, DIMENSION(kts:kte) :: dBZ
+! host copies of pool rows for refl10cm_hm (the radar path stays on the host)
+   REAL, DIMENSION(kts:kte) :: rqv1d, rqr1d, rnr1d, rqs1d, rns1d, rqg1d, rng1d, rt1d, rp1d
                           
    REAL PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D ! hm added 7/13/13
 
    INTEGER I,K,J
+   INTEGER islot
+   LOGICAL morr_gpu
+   INTEGER ni_, ncol, c0, nb, ic, lin
+   INTEGER, PARAMETER :: MORR_NBIN_MAX = 512
+   INTEGER :: binpos(0:MORR_NBIN_MAX), nbin, kb, ncnt, nk
 
    REAL DT
 
@@ -738,21 +1363,34 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    ! array to local variables
    DT = DT_IN   
 
-   DO I=ITS,ITE
-   DO J=JTS,JTE
-   DO K=KTS,KTE
-       T(I,K,J)        = TH(i,k,j)*PII(i,k,j)
 
 ! NOTE: WVAR NOT CURRENTLY USED IN CODE !!!!!!!!!!
 ! currently assign wvar to 0.5 m/s (not coupled with PBL scheme)
 
-       WVAR(I,K,J)     = 0.5
 
 ! currently mixing of number concentrations also is neglected (not coupled with PBL schemes)
 
-   END DO
-   END DO
-   END DO
+
+! PHASE 58: HOST PATH (STEP-1 COLUMN LOOP) FOR THE WRF-CHEM / QNDROP PATH, WHEN ANY WRF-CHEM OUTPUT
+! (QLSINK, PRECR, PRECI, PRECS, PRECG) IS PRESENT, AND ON RADAR-REFLECTIVITY DIAGNOSTIC STEPS;
+! OTHERWISE THE DEVICE PATH BELOW.
+   morr_gpu = .NOT. flag_qndrop
+   IF (PRESENT(QLSINK) .OR. PRESENT(PRECR) .OR. PRESENT(PRECI) .OR. PRESENT(PRECS) .OR. PRESENT(PRECG)) &
+      morr_gpu = .false.
+   IF (PRESENT(diagflag)) THEN
+      IF (diagflag) THEN
+         IF (PRESENT(do_radar_ref)) THEN
+            IF (do_radar_ref == 1) morr_gpu = .false.
+         ENDIF
+      ENDIF
+   ENDIF
+#if (WRF_CHEM == 1)
+   morr_gpu = .false.
+#endif
+
+   IF (.NOT. morr_gpu) THEN
+   islot = 1
+   CALL morr_ws_alloc(kts, kte, 1)
 
    do i=its,ite      ! i loop (east-west)
    do j=jts,jte      ! j loop (north-south)
@@ -764,75 +1402,67 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 
       do k=kts,kte   ! k loop (vertical)
 
-          QC_TEND1D(k)  = 0.
-          QI_TEND1D(k)  = 0.
-          QNI_TEND1D(k) = 0.
-          QR_TEND1D(k)  = 0.
-          NI_TEND1D(k)  = 0.
-          NS_TEND1D(k)  = 0.
-          NR_TEND1D(k)  = 0.
-          T_TEND1D(k)   = 0.
-          QV_TEND1D(k)  = 0.
-          nc_tend1d(k) = 0. ! wrf-chem
+          mw_qc3dten(islot,k)  = 0.
+          mw_qi3dten(islot,k)  = 0.
+          mw_qni3dten(islot,k) = 0.
+          mw_qr3dten(islot,k)  = 0.
+          mw_ni3dten(islot,k)  = 0.
+          mw_ns3dten(islot,k)  = 0.
+          mw_nr3dten(islot,k)  = 0.
+          mw_t3dten(islot,k)   = 0.
+          mw_qv3dten(islot,k)  = 0.
+          mw_nc3dten(islot,k) = 0. ! wrf-chem
 
-          QC1D(k)       = QC(i,k,j)
-          QI1D(k)       = QI(i,k,j)
-          QS1D(k)       = QS(i,k,j)
-          QR1D(k)       = QR(i,k,j)
+          mw_qc3d(islot,k)       = QC(i,k,j)
+          mw_qi3d(islot,k)       = QI(i,k,j)
+          mw_qni3d(islot,k)       = QS(i,k,j)
+          mw_qr3d(islot,k)       = QR(i,k,j)
 
-          NI1D(k)       = NI(i,k,j)
+          mw_ni3d(islot,k)       = NI(i,k,j)
 
-          NS1D(k)       = NS(i,k,j)
-          NR1D(k)       = NR(i,k,j)
+          mw_ns3d(islot,k)       = NS(i,k,j)
+          mw_nr3d(islot,k)       = NR(i,k,j)
 ! HM ADD GRAUPEL
-          QG1D(K)       = QG(I,K,j)
-          NG1D(K)       = NG(I,K,j)
-          QG_TEND1D(K)  = 0.
-          NG_TEND1D(K)  = 0.
+          mw_qg3d(islot,K)       = QG(I,K,j)
+          mw_ng3d(islot,K)       = NG(I,K,j)
+          mw_qg3dten(islot,K)  = 0.
+          mw_ng3dten(islot,K)  = 0.
 
-          T1D(k)        = T(i,k,j)
-          QV1D(k)       = QV(i,k,j)
-          P1D(k)        = P(i,k,j)
-          DZ1D(k)       = DZ(i,k,j)
-          W1D(k)        = W(i,k,j)
-          WVAR1D(k)     = WVAR(i,k,j)
+          mw_t3d(islot,k) = TH(i,k,j)*PII(i,k,j)
+          mw_qv3d(islot,k)       = QV(i,k,j)
+          mw_pres(islot,k)        = P(i,k,j)
+          mw_dzq(islot,k)       = DZ(i,k,j)
+          mw_w3d(islot,k)        = W(i,k,j)
+          mw_wvar(islot,k) = 0.5
 ! add cumulus tendencies, already decoupled
-          qrcu1d(k)     = qrcuten(i,k,j)
-          qscu1d(k)     = qscuten(i,k,j)
-          qicu1d(k)     = qicuten(i,k,j)
+          mw_qrcu1d(islot,k)     = qrcuten(i,k,j)
+          mw_qscu1d(islot,k)     = qscuten(i,k,j)
+          mw_qicu1d(islot,k)     = qicuten(i,k,j)
       end do  !jdf added this
 ! below for wrf-chem
    IF (flag_qndrop .AND. PRESENT( qndrop )) THEN
       iact = 3
       DO k = kts, kte
-         nc1d(k)=qndrop(i,k,j)
+         mw_nc3d(islot,k)=qndrop(i,k,j)
          iinum=0
       ENDDO
    ELSE
       DO k = kts, kte
-         nc1d(k)=0. ! temporary placeholder, set to constant in microphysics subroutine
+         mw_nc3d(islot,k)=0. ! temporary placeholder, set to constant in microphysics subroutine
          iinum=1
       ENDDO
    ENDIF
 
 !jdf  end do
 
-      call MORR_TWO_MOMENT_MICRO(QC_TEND1D, QI_TEND1D, QNI_TEND1D, QR_TEND1D,            &
-       NI_TEND1D, NS_TEND1D, NR_TEND1D,                                                  &
-       QC1D, QI1D, QS1D, QR1D,NI1D, NS1D, NR1D,                                          &
-       T_TEND1D,QV_TEND1D, T1D, QV1D, P1D, DZ1D, W1D, WVAR1D,                   &
-       PRECPRT1D,SNOWRT1D,                                                               &
+      call MORR_TWO_MOMENT_MICRO(PRECPRT1D,SNOWRT1D,                                     &
        SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
-       EFFC1D,EFFI1D,EFFS1D,EFFR1D,DT,                                                   &
+       DT,                                                                               &
                                             IMS,IME, JMS,JME, KMS,KME,                   &
-                                            ITS,ITE, JTS,JTE, KTS,KTE,                   & ! HM ADD GRAUPEL
-                                    QG_TEND1D,NG_TEND1D,QG1D,NG1D,EFFG1D, &
-                                    qrcu1d, qscu1d, qicu1d, &
-! ADD SEDIMENTATION TENDENCIES
-                                  QGSTEN,QRSTEN,QISTEN,QNISTEN,QCSTEN, &
-                                  nc1d, nc_tend1d, iinum, C2PREC,CSED,ISED,SSED,GSED,RSED & !wrf-chem
+                                            ITS,ITE, JTS,JTE, KTS,KTE,                   &
+                                  iinum, islot                                           & !wrf-chem
 #if (WRF_CHEM == 1)
-                                  ,has_wetscav,rainprod1d, evapprod1d & !wrf-chem
+                                  ,has_wetscav & !wrf-chem
 #endif
                        )
 
@@ -845,42 +1475,36 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 ! HM, TENDENCIES FOR Q AND N NOW ADDED IN M2005MICRO, SO WE
 ! ONLY NEED TO TRANSFER 1D VARIABLES BACK TO 3D
 
-          QC(i,k,j)        = QC1D(k)
-          QI(i,k,j)        = QI1D(k)
-          QS(i,k,j)        = QS1D(k)
-          QR(i,k,j)        = QR1D(k)
-          NI(i,k,j)        = NI1D(k)
-          NS(i,k,j)        = NS1D(k)          
-          NR(i,k,j)        = NR1D(k)
-	  QG(I,K,j)        = QG1D(K)
-          NG(I,K,j)        = NG1D(K)
+          QC(i,k,j)        = mw_qc3d(islot,k)
+          QI(i,k,j)        = mw_qi3d(islot,k)
+          QS(i,k,j)        = mw_qni3d(islot,k)
+          QR(i,k,j)        = mw_qr3d(islot,k)
+          NI(i,k,j)        = mw_ni3d(islot,k)
+          NS(i,k,j)        = mw_ns3d(islot,k)          
+          NR(i,k,j)        = mw_nr3d(islot,k)
+	  QG(I,K,j)        = mw_qg3d(islot,K)
+          NG(I,K,j)        = mw_ng3d(islot,K)
 
-          T(i,k,j)         = T1D(k)
-          TH(I,K,J)        = T(i,k,j)/PII(i,k,j) ! CONVERT TEMP BACK TO POTENTIAL TEMP
-          QV(i,k,j)        = QV1D(k)
+          TH(I,K,J)        = mw_t3d(islot,k)/PII(i,k,j) ! CONVERT TEMP BACK TO POTENTIAL TEMP
+          QV(i,k,j)        = mw_qv3d(islot,k)
 
-          EFFC(i,k,j)      = EFFC1D(k)
-          EFFI(i,k,j)      = EFFI1D(k)
-          EFFS(i,k,j)      = EFFS1D(k)
-          EFFR(i,k,j)      = EFFR1D(k)
-	  EFFG(I,K,j)      = EFFG1D(K)
 
 ! wrf-chem
           IF (flag_qndrop .AND. PRESENT( qndrop )) THEN
-             qndrop(i,k,j) = nc1d(k)
+             qndrop(i,k,j) = mw_nc3d(islot,k)
 !jdf         CSED3D(I,K,J) = CSED(K)
           END IF
           IF ( PRESENT( QLSINK ) ) THEN
              if(qc(i,k,j)>1.e-10) then
-                QLSINK(I,K,J)  = C2PREC(K)/QC(I,K,J)
+                QLSINK(I,K,J)  = mw_c2prec(islot,K)/QC(I,K,J)
              else
                 QLSINK(I,K,J)  = 0.0
              endif
           END IF
-          IF ( PRESENT( PRECR ) ) PRECR(I,K,J) = RSED(K)
-          IF ( PRESENT( PRECI ) ) PRECI(I,K,J) = ISED(K)
-          IF ( PRESENT( PRECS ) ) PRECS(I,K,J) = SSED(K)
-          IF ( PRESENT( PRECG ) ) PRECG(I,K,J) = GSED(K)
+          IF ( PRESENT( PRECR ) ) PRECR(I,K,J) = mw_rsed(islot,K)
+          IF ( PRESENT( PRECI ) ) PRECI(I,K,J) = mw_ised(islot,K)
+          IF ( PRESENT( PRECS ) ) PRECS(I,K,J) = mw_ssed(islot,K)
+          IF ( PRESENT( PRECG ) ) PRECG(I,K,J) = mw_gsed(islot,K)
 ! EFFECTIVE RADIUS FOR RADIATION CODE (currently not coupled)
 ! HM, ADD LIMIT TO PREVENT BLOWING UP OPTICAL PROPERTIES, 8/18/07
 !          EFFCS(I,K,J)     = MIN(EFFC(I,K,J),50.)
@@ -890,8 +1514,8 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 
 #if ( WRF_CHEM == 1)
            IF ( has_wetscav ) THEN
-             IF ( PRESENT( rainprod ) ) rainprod(i,k,j) = rainprod1d(k)
-             IF ( PRESENT( evapprod ) ) evapprod(i,k,j) = evapprod1d(k)
+             IF ( PRESENT( rainprod ) ) rainprod(i,k,j) = mw_rainprod(islot,k)
+             IF ( PRESENT( evapprod ) ) evapprod(i,k,j) = mw_evapprod(islot,k)
            ENDIF
 #endif
 
@@ -910,8 +1534,19 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 !+---+-----------------------------------------------------------------+
          IF ( PRESENT (diagflag) ) THEN
          if (diagflag .and. do_radar_ref == 1) then
-          call refl10cm_hm (qv1d, qr1d, nr1d, qs1d, ns1d, qg1d, ng1d,   &
-                      t1d, p1d, dBZ, kts, kte, i, j)
+          do k = kts, kte
+             rqv1d(k) = mw_qv3d(islot,k)
+             rqr1d(k) = mw_qr3d(islot,k)
+             rnr1d(k) = mw_nr3d(islot,k)
+             rqs1d(k) = mw_qni3d(islot,k)
+             rns1d(k) = mw_ns3d(islot,k)
+             rqg1d(k) = mw_qg3d(islot,k)
+             rng1d(k) = mw_ng3d(islot,k)
+             rt1d(k) = mw_t3d(islot,k)
+             rp1d(k) = mw_pres(islot,k)
+          enddo
+          call refl10cm_hm (rqv1d, rqr1d, rnr1d, rqs1d, rns1d, rqg1d, rng1d,   &
+                      rt1d, rp1d, dBZ, kts, kte, i, j)
           do k = kts, kte
              refl_10cm(i,k,j) = MAX(-35., dBZ(k))
           enddo
@@ -921,26 +1556,157 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
 
    end do
    end do   
+   ELSE
+! DEVICE PATH: ONE THREAD PER COLUMN, POOL SLOT ISLOT = THREAD INDEX WITHIN A BATCH OF AT MOST morr_nslot_max
+! COLUMNS. GATHER, MICRO, SCATTER AND PRECIPITATION ACCUMULATION ARE THE HOST STATEMENTS ABOVE (NO QNDROP,
+! QLSINK, PREC* OR WRF-CHEM OUTPUTS ON THIS PATH).
+   ni_ = ite-its+1
+   ncol = ni_*(jte-jts+1)
+   CALL morr_ws_alloc(kts, kte, MIN(ncol, morr_nslot_max))
+! PHASE 58 TUNE PERM: KEY = NUMBER OF LEVELS WITH ANY HYDROMETEOR >= QSMALL; COUNTING SORT (DESCENDING KEY, RASTER
+! ORDER WITHIN A KEY) GIVES morr_perm; THREAD IC OF A BATCH DOES COLUMN morr_perm(C0+IC-1). EACH COLUMN
+! ARITHMETIC IS UNCHANGED; ONLY WHICH THREAD (AND POOL SLOT) DOES IT.
+   IF (ALLOCATED(morr_perm)) THEN
+      IF (SIZE(morr_perm) < ncol) DEALLOCATE(morr_key, morr_perm)
+   ENDIF
+   IF (.NOT. ALLOCATED(morr_perm)) ALLOCATE(morr_key(ncol), morr_perm(ncol))
+   nbin = kte - kts + 1
+   IF (nbin <= MORR_NBIN_MAX) THEN
+!$acc parallel loop gang vector private(i, j, k, nk)
+      DO lin = 1, ncol
+         j = jts + (lin-1)/ni_
+         i = its + MOD(lin-1, ni_)
+         nk = 0
+         DO k = kts, kte
+            IF (QC(i,k,j).GE.QSMALL .OR. QI(i,k,j).GE.QSMALL .OR. QS(i,k,j).GE.QSMALL .OR.          &
+                QR(i,k,j).GE.QSMALL .OR. QG(i,k,j).GE.QSMALL) nk = nk + 1
+         ENDDO
+         morr_key(lin) = nk
+      ENDDO
+!$acc update self(morr_key(1:ncol))
+      binpos(0:nbin) = 0
+      DO lin = 1, ncol
+         binpos(morr_key(lin)) = binpos(morr_key(lin)) + 1
+      ENDDO
+      nk = 1
+      DO kb = nbin, 0, -1
+         ncnt = binpos(kb)
+         binpos(kb) = nk
+         nk = nk + ncnt
+      ENDDO
+      DO lin = 1, ncol
+         kb = morr_key(lin)
+         morr_perm(binpos(kb)) = lin
+         binpos(kb) = binpos(kb) + 1
+      ENDDO
+   ELSE
+      DO lin = 1, ncol
+         morr_perm(lin) = lin
+      ENDDO
+   ENDIF
+!$acc update device(morr_perm(1:ncol))
+   DO c0 = 1, ncol, morr_nslot_max
+      nb = MIN(morr_nslot_max, ncol-c0+1)
+!$acc parallel loop gang vector default(present) &
+!$acc& private(i, j, k, islot, lin, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
+      DO ic = 1, nb
+      islot = ic
+      lin = morr_perm(c0 + ic - 1)
+      j = jts + (lin-1)/ni_
+      i = its + MOD(lin-1, ni_)
+      do k=kts,kte   ! k loop (vertical)
+
+          mw_qc3dten(islot,k)  = 0.
+          mw_qi3dten(islot,k)  = 0.
+          mw_qni3dten(islot,k) = 0.
+          mw_qr3dten(islot,k)  = 0.
+          mw_ni3dten(islot,k)  = 0.
+          mw_ns3dten(islot,k)  = 0.
+          mw_nr3dten(islot,k)  = 0.
+          mw_t3dten(islot,k)   = 0.
+          mw_qv3dten(islot,k)  = 0.
+          mw_nc3dten(islot,k) = 0. ! wrf-chem
+
+          mw_qc3d(islot,k)       = QC(i,k,j)
+          mw_qi3d(islot,k)       = QI(i,k,j)
+          mw_qni3d(islot,k)       = QS(i,k,j)
+          mw_qr3d(islot,k)       = QR(i,k,j)
+
+          mw_ni3d(islot,k)       = NI(i,k,j)
+
+          mw_ns3d(islot,k)       = NS(i,k,j)
+          mw_nr3d(islot,k)       = NR(i,k,j)
+! HM ADD GRAUPEL
+          mw_qg3d(islot,K)       = QG(I,K,j)
+          mw_ng3d(islot,K)       = NG(I,K,j)
+          mw_qg3dten(islot,K)  = 0.
+          mw_ng3dten(islot,K)  = 0.
+
+          mw_t3d(islot,k) = TH(i,k,j)*PII(i,k,j)
+          mw_qv3d(islot,k)       = QV(i,k,j)
+          mw_pres(islot,k)        = P(i,k,j)
+          mw_dzq(islot,k)       = DZ(i,k,j)
+! add cumulus tendencies, already decoupled
+          mw_qrcu1d(islot,k)     = qrcuten(i,k,j)
+          mw_qscu1d(islot,k)     = qscuten(i,k,j)
+          mw_qicu1d(islot,k)     = qicuten(i,k,j)
+      end do  !jdf added this
+      DO k = kts, kte
+         mw_nc3d(islot,k)=0. ! temporary placeholder, set to constant in microphysics subroutine
+         iinum=1
+      ENDDO
+      call MORR_TWO_MOMENT_MICRO_DEV(PRECPRT1D,SNOWRT1D,                                 &
+       SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
+       DT,                                                                               &
+                                            IMS,IME, JMS,JME, KMS,KME,                   &
+                                            ITS,ITE, JTS,JTE, KTS,KTE,                   &
+                                  iinum, islot                                           & !wrf-chem
+#if (WRF_CHEM == 1)
+                                  ,has_wetscav & !wrf-chem
+#endif
+                       )
+      do k=kts,kte
+          QC(i,k,j)        = mw_qc3d(islot,k)
+          QI(i,k,j)        = mw_qi3d(islot,k)
+          QS(i,k,j)        = mw_qni3d(islot,k)
+          QR(i,k,j)        = mw_qr3d(islot,k)
+          NI(i,k,j)        = mw_ni3d(islot,k)
+          NS(i,k,j)        = mw_ns3d(islot,k)          
+          NR(i,k,j)        = mw_nr3d(islot,k)
+	  QG(I,K,j)        = mw_qg3d(islot,K)
+          NG(I,K,j)        = mw_ng3d(islot,K)
+
+          TH(I,K,J)        = mw_t3d(islot,k)/PII(i,k,j) ! CONVERT TEMP BACK TO POTENTIAL TEMP
+          QV(i,k,j)        = mw_qv3d(islot,k)
+      end do
+! hm modified so that m2005 precip variables correctly match wrf precip variables
+      RAINNC(i,j) = RAINNC(I,J)+PRECPRT1D
+      RAINNCV(i,j) = PRECPRT1D
+! hm, added 7/13/13
+      SNOWNC(i,j) = SNOWNC(I,J)+SNOWPRT1D
+      SNOWNCV(i,j) = SNOWPRT1D
+      GRAUPELNC(i,j) = GRAUPELNC(I,J)+GRPLPRT1D
+      GRAUPELNCV(i,j) = GRPLPRT1D
+      SR(i,j) = SNOWRT1D/(PRECPRT1D+1.E-12)
+      ENDDO
+   ENDDO
+   ENDIF
 
 END SUBROUTINE MP_MORR_TWO_MOMENT
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
-      SUBROUTINE MORR_TWO_MOMENT_MICRO(QC3DTEN,QI3DTEN,QNI3DTEN,QR3DTEN,         &
-       NI3DTEN,NS3DTEN,NR3DTEN,QC3D,QI3D,QNI3D,QR3D,NI3D,NS3D,NR3D,              &
-       T3DTEN,QV3DTEN,T3D,QV3D,PRES,DZQ,W3D,WVAR,PRECRT,SNOWRT,            &
+      SUBROUTINE MORR_TWO_MOMENT_MICRO(PRECRT,SNOWRT,            &
        SNOWPRT,GRPLPRT,                & ! hm added 7/13/13
-       EFFC,EFFI,EFFS,EFFR,DT,                                                   &
+       DT,                                                   &
                                             IMS,IME, JMS,JME, KMS,KME,           &
-                                            ITS,ITE, JTS,JTE, KTS,KTE,           & ! ADD GRAUPEL
-                        QG3DTEN,NG3DTEN,QG3D,NG3D,EFFG,qrcu1d,qscu1d, qicu1d,    &
-                        QGSTEN,QRSTEN,QISTEN,QNISTEN,QCSTEN, &
-                        nc3d,nc3dten,iinum, & ! wrf-chem
-				c2prec,CSED,ISED,SSED,GSED,RSED  &  ! hm added, wrf-chem
+                                            ITS,ITE, JTS,JTE, KTS,KTE,           &
+                        iinum, islot & ! wrf-chem
 #if (WRF_CHEM == 1)
-        ,has_wetscav,rainprod, evapprod &
+        ,has_wetscav &
 #endif
                         )
+!$acc routine seq
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! THIS PROGRAM IS THE MAIN TWO-MOMENT MICROPHYSICS SUBROUTINE DESCRIBED BY
@@ -971,52 +1737,17 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! INPUT/OUTPUT PARAMETERS                                 ! DESCRIPTION (UNITS)
       INTEGER, INTENT( IN)  :: IMS,IME, JMS,JME, KMS,KME,          &
                                ITS,ITE, JTS,JTE, KTS,KTE
+      INTEGER, INTENT(IN) :: islot          ! POOL SLOT (ROW) OF THIS COLUMN
 
-      REAL, DIMENSION(KTS:KTE) ::  QC3DTEN            ! CLOUD WATER MIXING RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QI3DTEN            ! CLOUD ICE MIXING RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QNI3DTEN           ! SNOW MIXING RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QR3DTEN            ! RAIN MIXING RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  NI3DTEN            ! CLOUD ICE NUMBER CONCENTRATION (1/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  NS3DTEN            ! SNOW NUMBER CONCENTRATION (1/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  NR3DTEN            ! RAIN NUMBER CONCENTRATION (1/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QC3D               ! CLOUD WATER MIXING RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  QI3D               ! CLOUD ICE MIXING RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  QNI3D              ! SNOW MIXING RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  QR3D               ! RAIN MIXING RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  NI3D               ! CLOUD ICE NUMBER CONCENTRATION (1/KG)
-      REAL, DIMENSION(KTS:KTE) ::  NS3D               ! SNOW NUMBER CONCENTRATION (1/KG)
-      REAL, DIMENSION(KTS:KTE) ::  NR3D               ! RAIN NUMBER CONCENTRATION (1/KG)
-      REAL, DIMENSION(KTS:KTE) ::  T3DTEN             ! TEMPERATURE TENDENCY (K/S)
-      REAL, DIMENSION(KTS:KTE) ::  QV3DTEN            ! WATER VAPOR MIXING RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  T3D                ! TEMPERATURE (K)
-      REAL, DIMENSION(KTS:KTE) ::  QV3D               ! WATER VAPOR MIXING RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  PRES               ! ATMOSPHERIC PRESSURE (PA)
-      REAL, DIMENSION(KTS:KTE) ::  DZQ                ! DIFFERENCE IN HEIGHT ACROSS LEVEL (m)
-      REAL, DIMENSION(KTS:KTE) ::  W3D                ! GRID-SCALE VERTICAL VELOCITY (M/S)
-      REAL, DIMENSION(KTS:KTE) ::  WVAR               ! SUB-GRID VERTICAL VELOCITY (M/S)
 ! below for wrf-chem
-      REAL, DIMENSION(KTS:KTE) ::  nc3d
-      REAL, DIMENSION(KTS:KTE) ::  nc3dten
       integer, intent(in) :: iinum
 
 ! HM ADDED GRAUPEL VARIABLES
-      REAL, DIMENSION(KTS:KTE) ::  QG3DTEN            ! GRAUPEL MIX RATIO TENDENCY (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  NG3DTEN            ! GRAUPEL NUMB CONC TENDENCY (1/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QG3D            ! GRAUPEL MIX RATIO (KG/KG)
-      REAL, DIMENSION(KTS:KTE) ::  NG3D            ! GRAUPEL NUMBER CONC (1/KG)
 
 ! HM, ADD 1/16/07, SEDIMENTATION TENDENCIES FOR MIXING RATIO
 
-      REAL, DIMENSION(KTS:KTE) ::  QGSTEN            ! GRAUPEL SED TEND (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QRSTEN            ! RAIN SED TEND (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QISTEN            ! CLOUD ICE SED TEND (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QNISTEN           ! SNOW SED TEND (KG/KG/S)
-      REAL, DIMENSION(KTS:KTE) ::  QCSTEN            ! CLOUD WAT SED TEND (KG/KG/S)      
 
 ! hm add cumulus tendencies for precip
-        REAL, DIMENSION(KTS:KTE) ::   qrcu1d
-        REAL, DIMENSION(KTS:KTE) ::   qscu1d
-        REAL, DIMENSION(KTS:KTE) ::   qicu1d
 
 ! OUTPUT VARIABLES
 
@@ -1026,11 +1757,6 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
         REAL SNOWPRT      ! TOTAL CLOUD ICE PLUS SNOW PER TIME STEP (mm)
 	REAL GRPLPRT	  ! TOTAL GRAUPEL PER TIME STEP (mm)
 
-        REAL, DIMENSION(KTS:KTE) ::   EFFC            ! DROPLET EFFECTIVE RADIUS (MICRON)
-        REAL, DIMENSION(KTS:KTE) ::   EFFI            ! CLOUD ICE EFFECTIVE RADIUS (MICRON)
-        REAL, DIMENSION(KTS:KTE) ::   EFFS            ! SNOW EFFECTIVE RADIUS (MICRON)
-        REAL, DIMENSION(KTS:KTE) ::   EFFR            ! RAIN EFFECTIVE RADIUS (MICRON)
-        REAL, DIMENSION(KTS:KTE) ::   EFFG            ! GRAUPEL EFFECTIVE RADIUS (MICRON)
 
 ! MODEL INPUT PARAMETERS (FORMERLY IN COMMON BLOCKS)
 
@@ -1047,141 +1773,34 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! SIZE PARAMETER VARIABLES
 
-     REAL, DIMENSION(KTS:KTE) :: LAMC          ! SLOPE PARAMETER FOR DROPLETS (M-1)
-     REAL, DIMENSION(KTS:KTE) :: LAMI          ! SLOPE PARAMETER FOR CLOUD ICE (M-1)
-     REAL, DIMENSION(KTS:KTE) :: LAMS          ! SLOPE PARAMETER FOR SNOW (M-1)
-     REAL, DIMENSION(KTS:KTE) :: LAMR          ! SLOPE PARAMETER FOR RAIN (M-1)
-     REAL, DIMENSION(KTS:KTE) :: LAMG          ! SLOPE PARAMETER FOR GRAUPEL (M-1)
-     REAL, DIMENSION(KTS:KTE) :: CDIST1        ! PSD PARAMETER FOR DROPLETS
-     REAL, DIMENSION(KTS:KTE) :: N0I           ! INTERCEPT PARAMETER FOR CLOUD ICE (KG-1 M-1)
-     REAL, DIMENSION(KTS:KTE) :: N0S           ! INTERCEPT PARAMETER FOR SNOW (KG-1 M-1)
-     REAL, DIMENSION(KTS:KTE) :: N0RR          ! INTERCEPT PARAMETER FOR RAIN (KG-1 M-1)
-     REAL, DIMENSION(KTS:KTE) :: N0G           ! INTERCEPT PARAMETER FOR GRAUPEL (KG-1 M-1)
-     REAL, DIMENSION(KTS:KTE) :: PGAM          ! SPECTRAL SHAPE PARAMETER FOR DROPLETS
 
 ! MICROPHYSICAL PROCESSES
 
-     REAL, DIMENSION(KTS:KTE) ::  NSUBC     ! LOSS OF NC DURING EVAP
-     REAL, DIMENSION(KTS:KTE) ::  NSUBI     ! LOSS OF NI DURING SUB.
-     REAL, DIMENSION(KTS:KTE) ::  NSUBS     ! LOSS OF NS DURING SUB.
-     REAL, DIMENSION(KTS:KTE) ::  NSUBR     ! LOSS OF NR DURING EVAP
-     REAL, DIMENSION(KTS:KTE) ::  PRD       ! DEP CLOUD ICE
-     REAL, DIMENSION(KTS:KTE) ::  PRE       ! EVAP OF RAIN
-     REAL, DIMENSION(KTS:KTE) ::  PRDS      ! DEP SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NNUCCC    ! CHANGE N DUE TO CONTACT FREEZ DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  MNUCCC    ! CHANGE Q DUE TO CONTACT FREEZ DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  PRA       ! ACCRETION DROPLETS BY RAIN
-     REAL, DIMENSION(KTS:KTE) ::  PRC       ! AUTOCONVERSION DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  PCC       ! COND/EVAP DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  NNUCCD    ! CHANGE N FREEZING AEROSOL (PRIM ICE NUCLEATION)
-     REAL, DIMENSION(KTS:KTE) ::  MNUCCD    ! CHANGE Q FREEZING AEROSOL (PRIM ICE NUCLEATION)
-     REAL, DIMENSION(KTS:KTE) ::  MNUCCR    ! CHANGE Q DUE TO CONTACT FREEZ RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NNUCCR    ! CHANGE N DUE TO CONTACT FREEZ RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NPRA      ! CHANGE IN N DUE TO DROPLET ACC BY RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NRAGG     ! SELF-COLLECTION/BREAKUP OF RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NSAGG     ! SELF-COLLECTION OF SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NPRC      ! CHANGE NC AUTOCONVERSION DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  NPRC1      ! CHANGE NR AUTOCONVERSION DROPLETS
-     REAL, DIMENSION(KTS:KTE) ::  PRAI      ! CHANGE Q ACCRETION CLOUD ICE BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PRCI      ! CHANGE Q AUTOCONVERSIN CLOUD ICE TO SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PSACWS    ! CHANGE Q DROPLET ACCRETION BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NPSACWS   ! CHANGE N DROPLET ACCRETION BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PSACWI    ! CHANGE Q DROPLET ACCRETION BY CLOUD ICE
-     REAL, DIMENSION(KTS:KTE) ::  NPSACWI   ! CHANGE N DROPLET ACCRETION BY CLOUD ICE
-     REAL, DIMENSION(KTS:KTE) ::  NPRCI     ! CHANGE N AUTOCONVERSION CLOUD ICE BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NPRAI     ! CHANGE N ACCRETION CLOUD ICE
-     REAL, DIMENSION(KTS:KTE) ::  NMULTS    ! ICE MULT DUE TO RIMING DROPLETS BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NMULTR    ! ICE MULT DUE TO RIMING RAIN BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  QMULTS    ! CHANGE Q DUE TO ICE MULT DROPLETS/SNOW
-     REAL, DIMENSION(KTS:KTE) ::  QMULTR    ! CHANGE Q DUE TO ICE RAIN/SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PRACS     ! CHANGE Q RAIN-SNOW COLLECTION
-     REAL, DIMENSION(KTS:KTE) ::  NPRACS    ! CHANGE N RAIN-SNOW COLLECTION
-     REAL, DIMENSION(KTS:KTE) ::  PCCN      ! CHANGE Q DROPLET ACTIVATION
-     REAL, DIMENSION(KTS:KTE) ::  PSMLT     ! CHANGE Q MELTING SNOW TO RAIN
-     REAL, DIMENSION(KTS:KTE) ::  EVPMS     ! CHNAGE Q MELTING SNOW EVAPORATING
-     REAL, DIMENSION(KTS:KTE) ::  NSMLTS    ! CHANGE N MELTING SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NSMLTR    ! CHANGE N MELTING SNOW TO RAIN
 ! HM ADDED 12/13/06
-     REAL, DIMENSION(KTS:KTE) ::  PIACR     ! CHANGE QR, ICE-RAIN COLLECTION
-     REAL, DIMENSION(KTS:KTE) ::  NIACR     ! CHANGE N, ICE-RAIN COLLECTION
-     REAL, DIMENSION(KTS:KTE) ::  PRACI     ! CHANGE QI, ICE-RAIN COLLECTION
-     REAL, DIMENSION(KTS:KTE) ::  PIACRS     ! CHANGE QR, ICE RAIN COLLISION, ADDED TO SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NIACRS     ! CHANGE N, ICE RAIN COLLISION, ADDED TO SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PRACIS     ! CHANGE QI, ICE RAIN COLLISION, ADDED TO SNOW
-     REAL, DIMENSION(KTS:KTE) ::  EPRD      ! SUBLIMATION CLOUD ICE
-     REAL, DIMENSION(KTS:KTE) ::  EPRDS     ! SUBLIMATION SNOW
 ! HM ADDED GRAUPEL PROCESSES
-     REAL, DIMENSION(KTS:KTE) ::  PRACG    ! CHANGE IN Q COLLECTION RAIN BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  PSACWG    ! CHANGE IN Q COLLECTION DROPLETS BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  PGSACW    ! CONVERSION Q TO GRAUPEL DUE TO COLLECTION DROPLETS BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PGRACS    ! CONVERSION Q TO GRAUPEL DUE TO COLLECTION RAIN BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  PRDG    ! DEP OF GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  EPRDG    ! SUB OF GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  EVPMG    ! CHANGE Q MELTING OF GRAUPEL AND EVAPORATION
-     REAL, DIMENSION(KTS:KTE) ::  PGMLT    ! CHANGE Q MELTING OF GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  NPRACG    ! CHANGE N COLLECTION RAIN BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  NPSACWG    ! CHANGE N COLLECTION DROPLETS BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  NSCNG    ! CHANGE N CONVERSION TO GRAUPEL DUE TO COLLECTION DROPLETS BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NGRACS    ! CHANGE N CONVERSION TO GRAUPEL DUE TO COLLECTION RAIN BY SNOW
-     REAL, DIMENSION(KTS:KTE) ::  NGMLTG    ! CHANGE N MELTING GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  NGMLTR    ! CHANGE N MELTING GRAUPEL TO RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NSUBG    ! CHANGE N SUB/DEP OF GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  PSACR    ! CONVERSION DUE TO COLL OF SNOW BY RAIN
-     REAL, DIMENSION(KTS:KTE) ::  NMULTG    ! ICE MULT DUE TO ACC DROPLETS BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  NMULTRG    ! ICE MULT DUE TO ACC RAIN BY GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  QMULTG    ! CHANGE Q DUE TO ICE MULT DROPLETS/GRAUPEL
-     REAL, DIMENSION(KTS:KTE) ::  QMULTRG    ! CHANGE Q DUE TO ICE MULT RAIN/GRAUPEL
 
 ! TIME-VARYING ATMOSPHERIC PARAMETERS
 
-     REAL, DIMENSION(KTS:KTE) ::   KAP   ! THERMAL CONDUCTIVITY OF AIR
-     REAL, DIMENSION(KTS:KTE) ::   EVS   ! SATURATION VAPOR PRESSURE
-     REAL, DIMENSION(KTS:KTE) ::   EIS   ! ICE SATURATION VAPOR PRESSURE
-     REAL, DIMENSION(KTS:KTE) ::   QVS   ! SATURATION MIXING RATIO
-     REAL, DIMENSION(KTS:KTE) ::   QVI   ! ICE SATURATION MIXING RATIO
-     REAL, DIMENSION(KTS:KTE) ::   QVQVS ! SAUTRATION RATIO
-     REAL, DIMENSION(KTS:KTE) ::   QVQVSI! ICE SATURAION RATIO
-     REAL, DIMENSION(KTS:KTE) ::   DV    ! DIFFUSIVITY OF WATER VAPOR IN AIR
-     REAL, DIMENSION(KTS:KTE) ::   XXLS  ! LATENT HEAT OF SUBLIMATION
-     REAL, DIMENSION(KTS:KTE) ::   XXLV  ! LATENT HEAT OF VAPORIZATION
-     REAL, DIMENSION(KTS:KTE) ::   CPM   ! SPECIFIC HEAT AT CONST PRESSURE FOR MOIST AIR
-     REAL, DIMENSION(KTS:KTE) ::   MU    ! VISCOCITY OF AIR
-     REAL, DIMENSION(KTS:KTE) ::   SC    ! SCHMIDT NUMBER
-     REAL, DIMENSION(KTS:KTE) ::   XLF   ! LATENT HEAT OF FREEZING
-     REAL, DIMENSION(KTS:KTE) ::   RHO   ! AIR DENSITY
-     REAL, DIMENSION(KTS:KTE) ::   AB    ! CORRECTION TO CONDENSATION RATE DUE TO LATENT HEATING
-     REAL, DIMENSION(KTS:KTE) ::   ABI    ! CORRECTION TO DEPOSITION RATE DUE TO LATENT HEATING
 
 ! TIME-VARYING MICROPHYSICS PARAMETERS
 
-     REAL, DIMENSION(KTS:KTE) ::   DAP    ! DIFFUSIVITY OF AEROSOL
      REAL    NACNT                    ! NUMBER OF CONTACT IN
      REAL    FMULT                    ! TEMP.-DEP. PARAMETER FOR RIME-SPLINTERING
      REAL    COFFI                    ! ICE AUTOCONVERSION PARAMETER
 
 ! FALL SPEED WORKING VARIABLES (DEFINED IN CODE)
 
-      REAL, DIMENSION(KTS:KTE) ::    DUMI,DUMR,DUMFNI,DUMG,DUMFNG
       REAL UNI, UMI,UMR
-      REAL, DIMENSION(KTS:KTE) ::    FR, FI, FNI,FG,FNG
       REAL RGVM
-      REAL, DIMENSION(KTS:KTE) ::   FALOUTR,FALOUTI,FALOUTNI
       REAL FALTNDR,FALTNDI,FALTNDNI,RHO2
-      REAL, DIMENSION(KTS:KTE) ::   DUMQS,DUMFNS
       REAL UMS,UNS
-      REAL, DIMENSION(KTS:KTE) ::   FS,FNS, FALOUTS,FALOUTNS,FALOUTG,FALOUTNG
       REAL FALTNDS,FALTNDNS,UNR,FALTNDG,FALTNDNG
-      REAL, DIMENSION(KTS:KTE) ::    DUMC,DUMFNC
       REAL UNC,UMC,UNG,UMG
-      REAL, DIMENSION(KTS:KTE) ::   FC,FALOUTC,FALOUTNC
       REAL FALTNDC,FALTNDNC
-      REAL, DIMENSION(KTS:KTE) ::   FNC,DUMFNR,FALOUTNR
       REAL FALTNDNR
-      REAL, DIMENSION(KTS:KTE) ::   FNR
 
 ! FALL-SPEED PARAMETER 'A' WITH AIR DENSITY CORRECTION
 
-      REAL, DIMENSION(KTS:KTE) ::    AIN,ARN,ASN,ACN,AGN
 
 ! EXTERNAL FUNCTION CALL RETURN VARIABLES
 
@@ -1255,11 +1874,8 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
         INTEGER IDROP
 
 ! FOR WRF-CHEM
-	REAL, DIMENSION(KTS:KTE)::C2PREC,CSED,ISED,SSED,GSED,RSED
 #if (WRF_CHEM == 1)
-    REAL, DIMENSION(KTS:KTE), INTENT(INOUT) :: rainprod, evapprod
 #endif
-    REAL, DIMENSION(KTS:KTE)                :: tqimelt ! melting of cloud ice (tendency)
 
 ! comment lines for wrf-chem since these are intent(in) in that case
 !       REAL, DIMENSION(KTS:KTE) ::  NC3DTEN            ! CLOUD DROPLET NUMBER CONCENTRATION (1/KG/S)
@@ -1275,215 +1891,215 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
          DO K = KTS,KTE
 
 ! NC3DTEN LOCAL ARRAY INITIALIZED
-               NC3DTEN(K) = 0.
+               mw_nc3dten(islot,K) = 0.
 ! INITIALIZE VARIABLES FOR WRF-CHEM OUTPUT TO ZERO
 
-		C2PREC(K)=0.
-		CSED(K)=0.
-		ISED(K)=0.
-		SSED(K)=0.
-		GSED(K)=0.
-		RSED(K)=0.
+		mw_c2prec(islot,K)=0.
+		mw_csed(islot,K)=0.
+		mw_ised(islot,K)=0.
+		mw_ssed(islot,K)=0.
+		mw_gsed(islot,K)=0.
+		mw_rsed(islot,K)=0.
 
 #if (WRF_CHEM == 1)
-         rainprod(K) = 0.
-         evapprod(K) = 0.
-         tqimelt(K)  = 0.
-         PRC(K)      = 0.
-         PRA(K)      = 0.
+         mw_rainprod(islot,K) = 0.
+         mw_evapprod(islot,K) = 0.
+         mw_tqimelt(islot,K)  = 0.
+         mw_prc(islot,K)      = 0.
+         mw_pra(islot,K)      = 0.
 #endif
 
 ! LATENT HEAT OF VAPORATION
 
-            XXLV(K) = 3.1484E6-2370.*T3D(K)
+            mw_xxlv(islot,K) = 3.1484E6-2370.*mw_t3d(islot,K)
 
 ! LATENT HEAT OF SUBLIMATION
 
-            XXLS(K) = 3.15E6-2370.*T3D(K)+0.3337E6
+            mw_xxls(islot,K) = 3.15E6-2370.*mw_t3d(islot,K)+0.3337E6
 
-            CPM(K) = CP*(1.+0.887*QV3D(K))
+            mw_cpm(islot,K) = CP*(1.+0.887*mw_qv3d(islot,K))
 
 ! SATURATION VAPOR PRESSURE AND MIXING RATIO
 
 ! hm, add fix for low pressure, 5/12/10
 
-            EVS(K) = min(0.99*pres(k),POLYSVP(T3D(K),0))   ! PA
-            EIS(K) = min(0.99*pres(k),POLYSVP(T3D(K),1))   ! PA
+            mw_evs(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),0))   ! PA
+            mw_eis(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),1))   ! PA
 
 ! MAKE SURE ICE SATURATION DOESN'T EXCEED WATER SAT. NEAR FREEZING
 
-            IF (EIS(K).GT.EVS(K)) EIS(K) = EVS(K)
+            IF (mw_eis(islot,K).GT.mw_evs(islot,K)) mw_eis(islot,K) = mw_evs(islot,K)
 
-            QVS(K) = EP_2*EVS(K)/(PRES(K)-EVS(K))
-            QVI(K) = EP_2*EIS(K)/(PRES(K)-EIS(K))
+            mw_qvs(islot,K) = EP_2*mw_evs(islot,K)/(mw_pres(islot,K)-mw_evs(islot,K))
+            mw_qvi(islot,K) = EP_2*mw_eis(islot,K)/(mw_pres(islot,K)-mw_eis(islot,K))
 
-            QVQVS(K) = QV3D(K)/QVS(K)
-            QVQVSI(K) = QV3D(K)/QVI(K)
+            mw_qvqvs(islot,K) = mw_qv3d(islot,K)/mw_qvs(islot,K)
+            mw_qvqvsi(islot,K) = mw_qv3d(islot,K)/mw_qvi(islot,K)
 
 ! AIR DENSITY
 
-            RHO(K) = PRES(K)/(R*T3D(K))
+            mw_rho(islot,K) = mw_pres(islot,K)/(R*mw_t3d(islot,K))
 
 ! ADD NUMBER CONCENTRATION DUE TO CUMULUS TENDENCY
 ! ASSUME N0 ASSOCIATED WITH CUMULUS PARAM RAIN IS 10^7 M^-4
 ! ASSUME N0 ASSOCIATED WITH CUMULUS PARAM SNOW IS 2 X 10^7 M^-4
 ! FOR DETRAINED CLOUD ICE, ASSUME MEAN VOLUME DIAM OF 80 MICRON
 
-            IF (QRCU1D(K).GE.1.E-10) THEN
-            DUM=1.8e5*(QRCU1D(K)*DT/(PI*RHOW*RHO(K)**3))**0.25
-            NR3D(K)=NR3D(K)+DUM
+            IF (mw_qrcu1d(islot,K).GE.1.E-10) THEN
+            DUM=1.8e5*(mw_qrcu1d(islot,K)*DT/(PI*RHOW*mw_rho(islot,K)**3))**0.25
+            mw_nr3d(islot,K)=mw_nr3d(islot,K)+DUM
             END IF
-            IF (QSCU1D(K).GE.1.E-10) THEN
-            DUM=3.e5*(QSCU1D(K)*DT/(CONS1*RHO(K)**3))**(1./(DS+1.))
-            NS3D(K)=NS3D(K)+DUM
+            IF (mw_qscu1d(islot,K).GE.1.E-10) THEN
+            DUM=3.e5*(mw_qscu1d(islot,K)*DT/(CONS1*mw_rho(islot,K)**3))**(1./(DS+1.))
+            mw_ns3d(islot,K)=mw_ns3d(islot,K)+DUM
             END IF
-            IF (QICU1D(K).GE.1.E-10) THEN
-            DUM=QICU1D(K)*DT/(CI*(80.E-6)**DI)
-            NI3D(K)=NI3D(K)+DUM
+            IF (mw_qicu1d(islot,K).GE.1.E-10) THEN
+            DUM=mw_qicu1d(islot,K)*DT/(CI*(80.E-6)**DI)
+            mw_ni3d(islot,K)=mw_ni3d(islot,K)+DUM
             END IF
 
 ! AT SUBSATURATION, REMOVE SMALL AMOUNTS OF CLOUD/PRECIP WATER
 ! hm modify 7/0/09 change limit to 1.e-8
 
-             IF (QVQVS(K).LT.0.9) THEN
-               IF (QR3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QR3D(K)
-                  T3D(K)=T3D(K)-QR3D(K)*XXLV(K)/CPM(K)
-                  QR3D(K)=0.
+             IF (mw_qvqvs(islot,K).LT.0.9) THEN
+               IF (mw_qr3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qr3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qr3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qr3d(islot,K)=0.
                END IF
-               IF (QC3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QC3D(K)
-                  T3D(K)=T3D(K)-QC3D(K)*XXLV(K)/CPM(K)
-                  QC3D(K)=0.
+               IF (mw_qc3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qc3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qc3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qc3d(islot,K)=0.
                END IF
              END IF
 
-             IF (QVQVSI(K).LT.0.9) THEN
-               IF (QI3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QI3D(K)
-                  T3D(K)=T3D(K)-QI3D(K)*XXLS(K)/CPM(K)
-                  QI3D(K)=0.
+             IF (mw_qvqvsi(islot,K).LT.0.9) THEN
+               IF (mw_qi3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qi3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qi3d(islot,K)=0.
                END IF
-               IF (QNI3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QNI3D(K)
-                  T3D(K)=T3D(K)-QNI3D(K)*XXLS(K)/CPM(K)
-                  QNI3D(K)=0.
+               IF (mw_qni3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qni3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qni3d(islot,K)=0.
                END IF
-               IF (QG3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QG3D(K)
-                  T3D(K)=T3D(K)-QG3D(K)*XXLS(K)/CPM(K)
-                  QG3D(K)=0.
+               IF (mw_qg3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qg3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qg3d(islot,K)=0.
                END IF
              END IF
 
 ! HEAT OF FUSION
 
-            XLF(K) = XXLS(K)-XXLV(K)
+            mw_xlf(islot,K) = mw_xxls(islot,K)-mw_xxlv(islot,K)
 
 !..................................................................
 ! IF MIXING RATIO < QSMALL SET MIXING RATIO AND NUMBER CONC TO ZERO
 
-       IF (QC3D(K).LT.QSMALL) THEN
-         QC3D(K) = 0.
-         NC3D(K) = 0.
-         EFFC(K) = 0.
+       IF (mw_qc3d(islot,K).LT.QSMALL) THEN
+         mw_qc3d(islot,K) = 0.
+         mw_nc3d(islot,K) = 0.
+         mw_effc(islot,K) = 0.
        END IF
-       IF (QR3D(K).LT.QSMALL) THEN
-         QR3D(K) = 0.
-         NR3D(K) = 0.
-         EFFR(K) = 0.
+       IF (mw_qr3d(islot,K).LT.QSMALL) THEN
+         mw_qr3d(islot,K) = 0.
+         mw_nr3d(islot,K) = 0.
+         mw_effr(islot,K) = 0.
        END IF
-       IF (QI3D(K).LT.QSMALL) THEN
-         QI3D(K) = 0.
-         NI3D(K) = 0.
-         EFFI(K) = 0.
+       IF (mw_qi3d(islot,K).LT.QSMALL) THEN
+         mw_qi3d(islot,K) = 0.
+         mw_ni3d(islot,K) = 0.
+         mw_effi(islot,K) = 0.
        END IF
-       IF (QNI3D(K).LT.QSMALL) THEN
-         QNI3D(K) = 0.
-         NS3D(K) = 0.
-         EFFS(K) = 0.
+       IF (mw_qni3d(islot,K).LT.QSMALL) THEN
+         mw_qni3d(islot,K) = 0.
+         mw_ns3d(islot,K) = 0.
+         mw_effs(islot,K) = 0.
        END IF
-       IF (QG3D(K).LT.QSMALL) THEN
-         QG3D(K) = 0.
-         NG3D(K) = 0.
-         EFFG(K) = 0.
+       IF (mw_qg3d(islot,K).LT.QSMALL) THEN
+         mw_qg3d(islot,K) = 0.
+         mw_ng3d(islot,K) = 0.
+         mw_effg(islot,K) = 0.
        END IF
 
 ! INITIALIZE SEDIMENTATION TENDENCIES FOR MIXING RATIO
 
-      QRSTEN(K) = 0.
-      QISTEN(K) = 0.
-      QNISTEN(K) = 0.
-      QCSTEN(K) = 0.
-      QGSTEN(K) = 0.
+      mw_qrsten(islot,K) = 0.
+      mw_qisten(islot,K) = 0.
+      mw_qnisten(islot,K) = 0.
+      mw_qcsten(islot,K) = 0.
+      mw_qgsten(islot,K) = 0.
 
 !..................................................................
 ! MICROPHYSICS PARAMETERS VARYING IN TIME/HEIGHT
 
 ! fix 053011
-            MU(K) = 1.496E-6*T3D(K)**1.5/(T3D(K)+120.)
+            mw_mu(islot,K) = 1.496E-6*mw_t3d(islot,K)**1.5/(mw_t3d(islot,K)+120.)
 
 ! FALL SPEED WITH DENSITY CORRECTION (HEYMSFIELD AND BENSSEMER 2006)
 
-            DUM = (RHOSU/RHO(K))**0.54
+            DUM = (RHOSU/mw_rho(islot,K))**0.54
 
 ! fix 053011
 !            AIN(K) = DUM*AI
 ! AA revision 4/1/11: Ikawa and Saito 1991 air-density correction 
-            AIN(K) = (RHOSU/RHO(K))**0.35*AI
-            ARN(K) = DUM*AR
-            ASN(K) = DUM*AS
+            mw_ain(islot,K) = (RHOSU/mw_rho(islot,K))**0.35*AI
+            mw_arn(islot,K) = DUM*AR
+            mw_asn(islot,K) = DUM*AS
 !            ACN(K) = DUM*AC
 ! AA revision 4/1/11: temperature-dependent Stokes fall speed
-            ACN(K) = G*RHOW/(18.*MU(K))
+            mw_acn(islot,K) = G*RHOW/(18.*mw_mu(islot,K))
 ! HM ADD GRAUPEL 8/28/06
-            AGN(K) = DUM*AG
+            mw_agn(islot,K) = DUM*AG
 
 !hm 4/7/09 bug fix, initialize lami to prevent later division by zero
-            LAMI(K)=0.
+            mw_lami(islot,K)=0.
 
 !..................................
 ! IF THERE IS NO CLOUD/PRECIP WATER, AND IF SUBSATURATED, THEN SKIP MICROPHYSICS
 ! FOR THIS LEVEL
 
-            IF (QC3D(K).LT.QSMALL.AND.QI3D(K).LT.QSMALL.AND.QNI3D(K).LT.QSMALL &
-                 .AND.QR3D(K).LT.QSMALL.AND.QG3D(K).LT.QSMALL) THEN
-                 IF (T3D(K).LT.273.15.AND.QVQVSI(K).LT.0.999) GOTO 200
-                 IF (T3D(K).GE.273.15.AND.QVQVS(K).LT.0.999) GOTO 200
+            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
+                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) THEN
+                 IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).LT.0.999) GOTO 200
+                 IF (mw_t3d(islot,K).GE.273.15.AND.mw_qvqvs(islot,K).LT.0.999) GOTO 200
             END IF
 
 ! THERMAL CONDUCTIVITY FOR AIR
 
 ! fix 053011
-            KAP(K) = 1.414E3*MU(K)
+            mw_kap(islot,K) = 1.414E3*mw_mu(islot,K)
 
 ! DIFFUSIVITY OF WATER VAPOR
 
-            DV(K) = 8.794E-5*T3D(K)**1.81/PRES(K)
+            mw_dv(islot,K) = 8.794E-5*mw_t3d(islot,K)**1.81/mw_pres(islot,K)
 
 ! SCHMIT NUMBER
 
 ! fix 053011
-            SC(K) = MU(K)/(RHO(K)*DV(K))
+            mw_sc(islot,K) = mw_mu(islot,K)/(mw_rho(islot,K)*mw_dv(islot,K))
 
 ! PSYCHOMETIC CORRECTIONS
 
 ! RATE OF CHANGE SAT. MIX. RATIO WITH TEMPERATURE
 
-            DUM = (RV*T3D(K)**2)
+            DUM = (RV*mw_t3d(islot,K)**2)
 
-            DQSDT = XXLV(K)*QVS(K)/DUM
-            DQSIDT =  XXLS(K)*QVI(K)/DUM
+            DQSDT = mw_xxlv(islot,K)*mw_qvs(islot,K)/DUM
+            DQSIDT =  mw_xxls(islot,K)*mw_qvi(islot,K)/DUM
 
-            ABI(K) = 1.+DQSIDT*XXLS(K)/CPM(K)
-            AB(K) = 1.+DQSDT*XXLV(K)/CPM(K)
+            mw_abi(islot,K) = 1.+DQSIDT*mw_xxls(islot,K)/mw_cpm(islot,K)
+            mw_ab(islot,K) = 1.+DQSDT*mw_xxlv(islot,K)/mw_cpm(islot,K)
 
 ! 
 !.....................................................................
 !.....................................................................
 ! CASE FOR TEMPERATURE ABOVE FREEZING
 
-            IF (T3D(K).GE.273.15) THEN
+            IF (mw_t3d(islot,K).GE.273.15) THEN
 
 !......................................................................
 !HM ADD, ALLOW FOR CONSTANT DROPLET NUMBER
@@ -1492,59 +2108,60 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
          IF (iinum.EQ.1) THEN
 ! CONVERT NDCNST FROM CM-3 TO KG-1
-            NC3D(K)=NDCNST*1.E6/RHO(K)
+            mw_nc3d(islot,K)=NDCNST*1.E6/mw_rho(islot,K)
          END IF
 
 ! GET SIZE DISTRIBUTION PARAMETERS
 
 ! MELT VERY SMALL SNOW AND GRAUPEL MIXING RATIOS, ADD TO RAIN
-       IF (QNI3D(K).LT.1.E-6) THEN
-          QR3D(K)=QR3D(K)+QNI3D(K)
-          NR3D(K)=NR3D(K)+NS3D(K)
-          T3D(K)=T3D(K)-QNI3D(K)*XLF(K)/CPM(K)
-          QNI3D(K) = 0.
-          NS3D(K) = 0.
+       IF (mw_qni3d(islot,K).LT.1.E-6) THEN
+          mw_qr3d(islot,K)=mw_qr3d(islot,K)+mw_qni3d(islot,K)
+          mw_nr3d(islot,K)=mw_nr3d(islot,K)+mw_ns3d(islot,K)
+          mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+          mw_qni3d(islot,K) = 0.
+          mw_ns3d(islot,K) = 0.
        END IF
-       IF (QG3D(K).LT.1.E-6) THEN
-          QR3D(K)=QR3D(K)+QG3D(K)
-          NR3D(K)=NR3D(K)+NG3D(K)
-          T3D(K)=T3D(K)-QG3D(K)*XLF(K)/CPM(K)
-          QG3D(K) = 0.
-          NG3D(K) = 0.
+       IF (mw_qg3d(islot,K).LT.1.E-6) THEN
+          mw_qr3d(islot,K)=mw_qr3d(islot,K)+mw_qg3d(islot,K)
+          mw_nr3d(islot,K)=mw_nr3d(islot,K)+mw_ng3d(islot,K)
+          mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+          mw_qg3d(islot,K) = 0.
+          mw_ng3d(islot,K) = 0.
        END IF
 
-       IF (QC3D(K).LT.QSMALL.AND.QNI3D(K).LT.1.E-8.AND.QR3D(K).LT.QSMALL.AND.QG3D(K).LT.1.E-8) GOTO 300
+       IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.1.E-8.AND.mw_qr3d(islot,K).LT.QSMALL.AND. &
+          mw_qg3d(islot,K).LT.1.E-8) GOTO 300
 
 ! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
 
-      NS3D(K) = MAX(0.,NS3D(K))
-      NC3D(K) = MAX(0.,NC3D(K))
-      NR3D(K) = MAX(0.,NR3D(K))
-      NG3D(K) = MAX(0.,NG3D(K))
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
 
 !......................................................................
 ! RAIN
 
-      IF (QR3D(K).GE.QSMALL) THEN
-      LAMR(K) = (PI*RHOW*NR3D(K)/QR3D(K))**(1./3.)
-      N0RR(K) = NR3D(K)*LAMR(K)
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
+      mw_n0rr(islot,K) = mw_nr3d(islot,K)*mw_lamr(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMR(K).LT.LAMMINR) THEN
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
 
-      LAMR(K) = LAMMINR
+      mw_lamr(islot,K) = LAMMINR
 
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
-      ELSE IF (LAMR(K).GT.LAMMAXR) THEN
-      LAMR(K) = LAMMAXR
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
       END IF
       END IF
 
@@ -1553,35 +2170,35 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! MARTIN ET AL. (1994) FORMULA FOR PGAM
 
-      IF (QC3D(K).GE.QSMALL) THEN
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
 
-         DUM = PRES(K)/(287.15*T3D(K))
-         PGAM(K)=0.0005714*(NC3D(K)/1.E6*DUM)+0.2714
-         PGAM(K)=1./(PGAM(K)**2)-1.
-         PGAM(K)=MAX(PGAM(K),2.)
-         PGAM(K)=MIN(PGAM(K),10.)
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
 
 ! CALCULATE LAMC
 
-      LAMC(K) = (CONS26*NC3D(K)*GAMMA(PGAM(K)+4.)/   &
-                 (QC3D(K)*GAMMA(PGAM(K)+1.)))**(1./3.)
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
 
 ! LAMMIN, 60 MICRON DIAMETER
 ! LAMMAX, 1 MICRON
 
-      LAMMIN = (PGAM(K)+1.)/60.E-6
-      LAMMAX = (PGAM(K)+1.)/1.E-6
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
 
-      IF (LAMC(K).LT.LAMMIN) THEN
-      LAMC(K) = LAMMIN
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
 
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
-      ELSE IF (LAMC(K).GT.LAMMAX) THEN
-      LAMC(K) = LAMMAX
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
 
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
 
       END IF
 
@@ -1590,78 +2207,78 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !......................................................................
 ! SNOW
 
-      IF (QNI3D(K).GE.QSMALL) THEN
-      LAMS(K) = (CONS1*NS3D(K)/QNI3D(K))**(1./DS)
-      N0S(K) = NS3D(K)*LAMS(K)
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
+      mw_n0s(islot,K) = mw_ns3d(islot,K)*mw_lams(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMS(K).LT.LAMMINS) THEN
-      LAMS(K) = LAMMINS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
 
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
 
-      ELSE IF (LAMS(K).GT.LAMMAXS) THEN
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
 
-      LAMS(K) = LAMMAXS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
 
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
       END IF
       END IF
 
 !......................................................................
 ! GRAUPEL
 
-      IF (QG3D(K).GE.QSMALL) THEN
-      LAMG(K) = (CONS2*NG3D(K)/QG3D(K))**(1./DG)
-      N0G(K) = NG3D(K)*LAMG(K)
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
+      mw_n0g(islot,K) = mw_ng3d(islot,K)*mw_lamg(islot,K)
 
 ! ADJUST VARS
 
-      IF (LAMG(K).LT.LAMMING) THEN
-      LAMG(K) = LAMMING
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
 
-      ELSE IF (LAMG(K).GT.LAMMAXG) THEN
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
 
-      LAMG(K) = LAMMAXG
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
       END IF
       END IF
 
 !.....................................................................
 ! ZERO OUT PROCESS RATES
 
-            PRC(K) = 0.
-            NPRC(K) = 0.
-            NPRC1(K) = 0.
-            PRA(K) = 0.
-            NPRA(K) = 0.
-            NRAGG(K) = 0.
-            NSMLTS(K) = 0.
-            NSMLTR(K) = 0.
-            EVPMS(K) = 0.
-            PCC(K) = 0.
-            PRE(K) = 0.
-            NSUBC(K) = 0.
-            NSUBR(K) = 0.
-            PRACG(K) = 0.
-            NPRACG(K) = 0.
-            PSMLT(K) = 0.
-            PGMLT(K) = 0.
-            EVPMG(K) = 0.
-            PRACS(K) = 0.
-            NPRACS(K) = 0.
-            NGMLTG(K) = 0.
-            NGMLTR(K) = 0.
+            mw_prc(islot,K) = 0.
+            mw_nprc(islot,K) = 0.
+            mw_nprc1(islot,K) = 0.
+            mw_pra(islot,K) = 0.
+            mw_npra(islot,K) = 0.
+            mw_nragg(islot,K) = 0.
+            mw_nsmlts(islot,K) = 0.
+            mw_nsmltr(islot,K) = 0.
+            mw_evpms(islot,K) = 0.
+            mw_pcc(islot,K) = 0.
+            mw_pre(islot,K) = 0.
+            mw_nsubc(islot,K) = 0.
+            mw_nsubr(islot,K) = 0.
+            mw_pracg(islot,K) = 0.
+            mw_npracg(islot,K) = 0.
+            mw_psmlt(islot,K) = 0.
+            mw_pgmlt(islot,K) = 0.
+            mw_evpmg(islot,K) = 0.
+            mw_pracs(islot,K) = 0.
+            mw_npracs(islot,K) = 0.
+            mw_ngmltg(islot,K) = 0.
+            mw_ngmltr(islot,K) = 0.
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! CALCULATION OF MICROPHYSICAL PROCESS RATES, T > 273.15 K
@@ -1676,23 +2293,23 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! USE MINIMUM VALUE OF 1.E-6 TO PREVENT FLOATING POINT ERROR
 
-         IF (QC3D(K).GE.1.E-6) THEN
+         IF (mw_qc3d(islot,K).GE.1.E-6) THEN
 
 ! HM ADD 12/13/06, REPLACE WITH NEWER FORMULA
 ! FROM KHAIROUTDINOV AND KOGAN 2000, MWR
 
-                PRC(K)=1350.*QC3D(K)**2.47*  &
-           (NC3D(K)/1.e6*RHO(K))**(-1.79)
+                mw_prc(islot,K)=1350.*mw_qc3d(islot,K)**2.47*  &
+           (mw_nc3d(islot,K)/1.e6*mw_rho(islot,K))**(-1.79)
 
 ! note: nprc1 is change in Nr,
 ! nprc is change in Nc
 
-        NPRC1(K) = PRC(K)/CONS29
-        NPRC(K) = PRC(K)/(QC3D(k)/NC3D(K))
+        mw_nprc1(islot,K) = mw_prc(islot,K)/CONS29
+        mw_nprc(islot,K) = mw_prc(islot,K)/(mw_qc3d(islot,k)/mw_nc3d(islot,K))
 
 ! hm bug fix 3/20/12
-                NPRC(K) = MIN(NPRC(K),NC3D(K)/DT)
-                NPRC1(K) = MIN(NPRC1(K),NPRC(K))
+                mw_nprc(islot,K) = MIN(mw_nprc(islot,K),mw_nc3d(islot,K)/DT)
+                mw_nprc1(islot,K) = MIN(mw_nprc1(islot,K),mw_nprc(islot,K))
 
          END IF
 
@@ -1700,17 +2317,17 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! HM ADD 12/13/06, COLLECTION OF SNOW BY RAIN ABOVE FREEZING
 ! FORMULA FROM IKAWA AND SAITO (1991)
 
-         IF (QR3D(K).GE.1.E-8.AND.QNI3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qni3d(islot,K).GE.1.E-8) THEN
 
-            UMS = ASN(K)*CONS3/(LAMS(K)**BS)
-            UMR = ARN(K)*CONS4/(LAMR(K)**BR)
-            UNS = ASN(K)*CONS5/LAMS(K)**BS
-            UNR = ARN(K)*CONS6/LAMR(K)**BR
+            UMS = mw_asn(islot,K)*CONS3/(mw_lams(islot,K)**BS)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNS = mw_asn(islot,K)*CONS5/mw_lams(islot,K)**BS
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
 
 ! SET REASLISTIC LIMITS ON FALLSPEEDS
 
 ! bug fix, 10/08/09
-            dum=(rhosu/rho(k))**0.54
+            dum=(rhosu/mw_rho(islot,k))**0.54
             UMS=MIN(UMS,1.2*dum)
             UNS=MIN(UNS,1.2*dum)
             UMR=MIN(UMR,9.1*dum)
@@ -1726,12 +2343,12 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !                  2./(LAMS(K)**2*LAMR(K)**2)+                  &
 !                  0.5/(LAMS(K)*LAMR(K)**3)))
 
-            PRACS(K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
-                  0.08*UMS*UMR)**0.5*RHO(K)*                      &
-                  N0RR(K)*N0S(K)/LAMR(K)**3*                              &
-                  (5./(LAMR(K)**3*LAMS(K))+                    &
-                  2./(LAMR(K)**2*LAMS(K)**2)+                  &				 
-                  0.5/(LAMR(k)*LAMS(k)**3)))
+            mw_pracs(islot,K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                  &				 
+                  0.5/(mw_lamr(islot,k)*mw_lams(islot,k)**3)))
 
 ! fix 053011, npracs no longer subtracted from snow
 !            NPRACS(K) = CONS32*RHO(K)*(1.7*(UNR-UNS)**2+            &
@@ -1746,43 +2363,43 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! ASSUME ALL RAIN COLLECTION BY GRAUPEL ABOVE FREEZING IS SHED
 ! ASSUME SHED DROPS ARE 1 MM IN SIZE
 
-         IF (QR3D(K).GE.1.E-8.AND.QG3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qg3d(islot,K).GE.1.E-8) THEN
 
-            UMG = AGN(K)*CONS7/(LAMG(K)**BG)
-            UMR = ARN(K)*CONS4/(LAMR(K)**BR)
-            UNG = AGN(K)*CONS8/LAMG(K)**BG
-            UNR = ARN(K)*CONS6/LAMR(K)**BR
+            UMG = mw_agn(islot,K)*CONS7/(mw_lamg(islot,K)**BG)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNG = mw_agn(islot,K)*CONS8/mw_lamg(islot,K)**BG
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
 
 ! SET REASLISTIC LIMITS ON FALLSPEEDS
 ! bug fix, 10/08/09
-            dum=(rhosu/rho(k))**0.54
+            dum=(rhosu/mw_rho(islot,k))**0.54
             UMG=MIN(UMG,20.*dum)
             UNG=MIN(UNG,20.*dum)
             UMR=MIN(UMR,9.1*dum)
             UNR=MIN(UNR,9.1*dum)
 
 ! PRACG IS MIXING RATIO OF RAIN PER SEC COLLECTED BY GRAUPEL/HAIL
-            PRACG(K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
-                  0.08*UMG*UMR)**0.5*RHO(K)*                      &
-                  N0RR(K)*N0G(K)/LAMR(K)**3*                              &
-                  (5./(LAMR(K)**3*LAMG(K))+                    &
-                  2./(LAMR(K)**2*LAMG(K)**2)+				   &
-				  0.5/(LAMR(k)*LAMG(k)**3)))
+            mw_pracg(islot,K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
+                  0.08*UMG*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0g(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+				   &
+				  0.5/(mw_lamr(islot,k)*mw_lamg(islot,k)**3)))
 
 ! ASSUME 1 MM DROPS ARE SHED, GET NUMBER SHED PER SEC
 
-            DUM = PRACG(K)/5.2E-7
+            DUM = mw_pracg(islot,K)/5.2E-7
 
-            NPRACG(K) = CONS32*RHO(K)*(1.7*(UNR-UNG)**2+            &
-                0.3*UNR*UNG)**0.5*N0RR(K)*N0G(K)*              &
-                (1./(LAMR(K)**3*LAMG(K))+                      &
-                 1./(LAMR(K)**2*LAMG(K)**2)+                   &
-                 1./(LAMR(K)*LAMG(K)**3))
+            mw_npracg(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNG)**2+            &
+                0.3*UNR*UNG)**0.5*mw_n0rr(islot,K)*mw_n0g(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lamg(islot,K)**3))
 
 ! hm 7/15/13, remove limit so that the number of collected drops can smaller than 
 ! number of shed drops
 !            NPRACG(K)=MAX(NPRACG(K)-DUM,0.)
-            NPRACG(K)=NPRACG(K)-DUM
+            mw_npracg(islot,K)=mw_npracg(islot,K)-DUM
 
 	    END IF
 
@@ -1791,14 +2408,14 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! CONTINUOUS COLLECTION EQUATION WITH
 ! GRAVITATIONAL COLLECTION KERNEL, DROPLET FALL SPEED NEGLECTED
 
-         IF (QR3D(K).GE.1.E-8 .AND. QC3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.1.E-8) THEN
 
 ! 12/13/06 HM ADD, REPLACE WITH NEWER FORMULA FROM
 ! KHAIROUTDINOV AND KOGAN 2000, MWR
 
-           DUM=(QC3D(K)*QR3D(K))
-           PRA(K) = 67.*(DUM)**1.15
-           NPRA(K) = PRA(K)/(QC3D(K)/NC3D(K))
+           DUM=(mw_qc3d(islot,K)*mw_qr3d(islot,K))
+           mw_pra(islot,K) = 67.*(DUM)**1.15
+           mw_npra(islot,K) = mw_pra(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
 
          END IF
 !.......................................................................
@@ -1807,38 +2424,38 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! FROM NUMERICAL SIMULATION OF THE STOCHASTIC COLLECTION EQUATION
 ! AS DESCRINED ABOVE FOR AUTOCONVERSION
 
-         IF (QR3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8) THEN
 ! include breakup add 10/09/09
             dum1=300.e-6
-            if (1./lamr(k).lt.dum1) then
+            if (1./mw_lamr(islot,k).lt.dum1) then
             dum=1.
-            else if (1./lamr(k).ge.dum1) then
-            dum=2.-exp(2300.*(1./lamr(k)-dum1))
+            else if (1./mw_lamr(islot,k).ge.dum1) then
+            dum=2.-exp(2300.*(1./mw_lamr(islot,k)-dum1))
             end if
 !            NRAGG(K) = -8.*NR3D(K)*QR3D(K)*RHO(K)
-            NRAGG(K) = -5.78*dum*NR3D(K)*QR3D(K)*RHO(K)
+            mw_nragg(islot,K) = -5.78*dum*mw_nr3d(islot,K)*mw_qr3d(islot,K)*mw_rho(islot,K)
          END IF
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! CALCULATE EVAP OF RAIN (RUTLEDGE AND HOBBS 1983)
 
-      IF (QR3D(K).GE.QSMALL) THEN
-        EPSR = 2.*PI*N0RR(K)*RHO(K)*DV(K)*                           &
-                   (F1R/(LAMR(K)*LAMR(K))+                       &
-                    F2R*(ARN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS9/                   &
-                (LAMR(K)**CONS34))
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+        EPSR = 2.*PI*mw_n0rr(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                           &
+                   (F1R/(mw_lamr(islot,K)*mw_lamr(islot,K))+                       &
+                    F2R*(mw_arn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS9/                   &
+                (mw_lamr(islot,K)**CONS34))
       ELSE
       EPSR = 0.
       END IF
 
 ! NO CONDENSATION ONTO RAIN, ONLY EVAP ALLOWED
 
-           IF (QV3D(K).LT.QVS(K)) THEN
-              PRE(K) = EPSR*(QV3D(K)-QVS(K))/AB(K)
-              PRE(K) = MIN(PRE(K),0.)
+           IF (mw_qv3d(islot,K).LT.mw_qvs(islot,K)) THEN
+              mw_pre(islot,K) = EPSR*(mw_qv3d(islot,K)-mw_qvs(islot,K))/mw_ab(islot,K)
+              mw_pre(islot,K) = MIN(mw_pre(islot,K),0.)
            ELSE
-              PRE(K) = 0.
+              mw_pre(islot,K) = 0.
            END IF
 
 !.......................................................................
@@ -1847,12 +2464,12 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! SNOW MAY PERSITS ABOVE FREEZING, FORMULA FROM RUTLEDGE AND HOBBS, 1984
 ! IF WATER SUPERSATURATION, SNOW MELTS TO FORM RAIN
 
-          IF (QNI3D(K).GE.1.E-8) THEN
+          IF (mw_qni3d(islot,K).GE.1.E-8) THEN
 
 ! fix 053011
 ! HM, MODIFY FOR V3.2, ADD ACCELERATED MELTING DUE TO COLLISION WITH RAIN
 !             DUM = -CPW/XLF(K)*T3D(K)*PRACS(K)
-             DUM = -CPW/XLF(K)*(T3D(K)-273.15)*PRACS(K)
+             DUM = -CPW/mw_xlf(islot,K)*(mw_t3d(islot,K)-273.15)*mw_pracs(islot,K)
 
 ! hm fix 1/20/15
 !             PSMLT(K)=2.*PI*N0S(K)*KAP(K)*(273.15-T3D(K))/       &
@@ -1860,24 +2477,24 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !                    F2S*(ASN(K)*RHO(K)/MU(K))**0.5*                      &
 !                    SC(K)**(1./3.)*CONS10/                   &
 !                   (LAMS(K)**CONS35))+DUM
-             PSMLT(K)=2.*PI*N0S(K)*KAP(K)*(273.15-T3D(K))/       &
-                    XLF(K)*(F1S/(LAMS(K)*LAMS(K))+        &
-                    F2S*(ASN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS10/                   &
-                   (LAMS(K)**CONS35))+DUM
+             mw_psmlt(islot,K)=2.*PI*mw_n0s(islot,K)*mw_kap(islot,K)*(273.15-mw_t3d(islot,K))/       &
+                    mw_xlf(islot,K)*(F1S/(mw_lams(islot,K)*mw_lams(islot,K))+        &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+                   (mw_lams(islot,K)**CONS35))+DUM
 
 ! IN WATER SUBSATURATION, SNOW MELTS AND EVAPORATES
 
-      IF (QVQVS(K).LT.1.) THEN
-        EPSS = 2.*PI*N0S(K)*RHO(K)*DV(K)*                            &
-                   (F1S/(LAMS(K)*LAMS(K))+                       &
-                    F2S*(ASN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS10/                   &
-               (LAMS(K)**CONS35))
+      IF (mw_qvqvs(islot,K).LT.1.) THEN
+        EPSS = 2.*PI*mw_n0s(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                            &
+                   (F1S/(mw_lams(islot,K)*mw_lams(islot,K))+                       &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+               (mw_lams(islot,K)**CONS35))
 ! hm fix 8/4/08
-        EVPMS(K) = (QV3D(K)-QVS(K))*EPSS/AB(K)    
-        EVPMS(K) = MAX(EVPMS(K),PSMLT(K))
-        PSMLT(K) = PSMLT(K)-EVPMS(K)
+        mw_evpms(islot,K) = (mw_qv3d(islot,K)-mw_qvs(islot,K))*EPSS/mw_ab(islot,K)    
+        mw_evpms(islot,K) = MAX(mw_evpms(islot,K),mw_psmlt(islot,K))
+        mw_psmlt(islot,K) = mw_psmlt(islot,K)-mw_evpms(islot,K)
       END IF
       END IF
 
@@ -1887,12 +2504,12 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! GRAUPEL MAY PERSITS ABOVE FREEZING, FORMULA FROM RUTLEDGE AND HOBBS, 1984
 ! IF WATER SUPERSATURATION, GRAUPEL MELTS TO FORM RAIN
 
-          IF (QG3D(K).GE.1.E-8) THEN
+          IF (mw_qg3d(islot,K).GE.1.E-8) THEN
 
 ! fix 053011
 ! HM, MODIFY FOR V3.2, ADD ACCELERATED MELTING DUE TO COLLISION WITH RAIN
 !             DUM = -CPW/XLF(K)*T3D(K)*PRACG(K)
-             DUM = -CPW/XLF(K)*(T3D(K)-273.15)*PRACG(K)
+             DUM = -CPW/mw_xlf(islot,K)*(mw_t3d(islot,K)-273.15)*mw_pracg(islot,K)
 
 ! hm fix 1/20/15
 !             PGMLT(K)=2.*PI*N0G(K)*KAP(K)*(273.15-T3D(K))/ 		 &
@@ -1900,24 +2517,24 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !                    F2S*(AGN(K)*RHO(K)/MU(K))**0.5*                      &
 !                    SC(K)**(1./3.)*CONS11/                   &
 !                   (LAMG(K)**CONS36))+DUM
-             PGMLT(K)=2.*PI*N0G(K)*KAP(K)*(273.15-T3D(K))/ 		 &
-                    XLF(K)*(F1S/(LAMG(K)*LAMG(K))+                &
-                    F2S*(AGN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS11/                   &
-                   (LAMG(K)**CONS36))+DUM
+             mw_pgmlt(islot,K)=2.*PI*mw_n0g(islot,K)*mw_kap(islot,K)*(273.15-mw_t3d(islot,K))/ 		 &
+                    mw_xlf(islot,K)*(F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+                   (mw_lamg(islot,K)**CONS36))+DUM
 
 ! IN WATER SUBSATURATION, GRAUPEL MELTS AND EVAPORATES
 
-      IF (QVQVS(K).LT.1.) THEN
-        EPSG = 2.*PI*N0G(K)*RHO(K)*DV(K)*                                &
-                   (F1S/(LAMG(K)*LAMG(K))+                               &
-                    F2S*(AGN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS11/                   &
-               (LAMG(K)**CONS36))
+      IF (mw_qvqvs(islot,K).LT.1.) THEN
+        EPSG = 2.*PI*mw_n0g(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                                &
+                   (F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                               &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+               (mw_lamg(islot,K)**CONS36))
 ! hm fix 8/4/08
-        EVPMG(K) = (QV3D(K)-QVS(K))*EPSG/AB(K)
-        EVPMG(K) = MAX(EVPMG(K),PGMLT(K))
-        PGMLT(K) = PGMLT(K)-EVPMG(K)
+        mw_evpmg(islot,K) = (mw_qv3d(islot,K)-mw_qvs(islot,K))*EPSG/mw_ab(islot,K)
+        mw_evpmg(islot,K) = MAX(mw_evpmg(islot,K),mw_pgmlt(islot,K))
+        mw_pgmlt(islot,K) = mw_pgmlt(islot,K)-mw_evpmg(islot,K)
       END IF
       END IF
 
@@ -1926,8 +2543,8 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! TRANSFER OF MASS FROM SNOW AND GRAUPEL TO RAIN DIRECTLY FROM COLLECTION
 ! ABOVE FREEZING, IT IS ONLY USED FOR ENHANCEMENT OF MELTING AND SHEDDING
 
-      PRACG(K) = 0.
-      PRACS(K) = 0.
+      mw_pracg(islot,K) = 0.
+      mw_pracs(islot,K) = 0.
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 
@@ -1937,111 +2554,115 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! CONSERVATION OF QC
 
-      DUM = (PRC(K)+PRA(K))*DT
+      DUM = (mw_prc(islot,K)+mw_pra(islot,K))*DT
 
-      IF (DUM.GT.QC3D(K).AND.QC3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qc3d(islot,K).AND.mw_qc3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = QC3D(K)/DUM
+        RATIO = mw_qc3d(islot,K)/DUM
 
-        PRC(K) = PRC(K)*RATIO
-        PRA(K) = PRA(K)*RATIO
+        mw_prc(islot,K) = mw_prc(islot,K)*RATIO
+        mw_pra(islot,K) = mw_pra(islot,K)*RATIO
 
         END IF
 
 ! CONSERVATION OF SNOW
 
-        DUM = (-PSMLT(K)-EVPMS(K)+PRACS(K))*DT
+        DUM = (-mw_psmlt(islot,K)-mw_evpms(islot,K)+mw_pracs(islot,K))*DT
 
-        IF (DUM.GT.QNI3D(K).AND.QNI3D(K).GE.QSMALL) THEN
+        IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
 
 ! NO SOURCE TERMS FOR SNOW AT T > FREEZING
-        RATIO = QNI3D(K)/DUM
+        RATIO = mw_qni3d(islot,K)/DUM
 
-        PSMLT(K) = PSMLT(K)*RATIO
-        EVPMS(K) = EVPMS(K)*RATIO
-        PRACS(K) = PRACS(K)*RATIO
+        mw_psmlt(islot,K) = mw_psmlt(islot,K)*RATIO
+        mw_evpms(islot,K) = mw_evpms(islot,K)*RATIO
+        mw_pracs(islot,K) = mw_pracs(islot,K)*RATIO
 
         END IF
 
 ! CONSERVATION OF GRAUPEL
 
-        DUM = (-PGMLT(K)-EVPMG(K)+PRACG(K))*DT
+        DUM = (-mw_pgmlt(islot,K)-mw_evpmg(islot,K)+mw_pracg(islot,K))*DT
 
-        IF (DUM.GT.QG3D(K).AND.QG3D(K).GE.QSMALL) THEN
+        IF (DUM.GT.mw_qg3d(islot,K).AND.mw_qg3d(islot,K).GE.QSMALL) THEN
 
 ! NO SOURCE TERM FOR GRAUPEL ABOVE FREEZING
-        RATIO = QG3D(K)/DUM
+        RATIO = mw_qg3d(islot,K)/DUM
 
-        PGMLT(K) = PGMLT(K)*RATIO
-        EVPMG(K) = EVPMG(K)*RATIO
-        PRACG(K) = PRACG(K)*RATIO
+        mw_pgmlt(islot,K) = mw_pgmlt(islot,K)*RATIO
+        mw_evpmg(islot,K) = mw_evpmg(islot,K)*RATIO
+        mw_pracg(islot,K) = mw_pracg(islot,K)*RATIO
 
         END IF
 
 ! CONSERVATION OF QR
 ! HM 12/13/06, ADDED CONSERVATION OF RAIN SINCE PRE IS NEGATIVE
 
-        DUM = (-PRACS(K)-PRACG(K)-PRE(K)-PRA(K)-PRC(K)+PSMLT(K)+PGMLT(K))*DT
+        DUM = (-mw_pracs(islot,K)-mw_pracg(islot,K)-mw_pre(islot,K)-mw_pra(islot,K)-mw_prc(islot,K)+mw_psmlt(islot,K)+ &
+           mw_pgmlt(islot,K))*DT
 
-        IF (DUM.GT.QR3D(K).AND.QR3D(K).GE.QSMALL) THEN
+        IF (DUM.GT.mw_qr3d(islot,K).AND.mw_qr3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = (QR3D(K)/DT+PRACS(K)+PRACG(K)+PRA(K)+PRC(K)-PSMLT(K)-PGMLT(K))/ &
-                        (-PRE(K))
-        PRE(K) = PRE(K)*RATIO
+        RATIO = (mw_qr3d(islot,K)/DT+mw_pracs(islot,K)+mw_pracg(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_psmlt(islot,K)- &
+           mw_pgmlt(islot,K))/ &
+                        (-mw_pre(islot,K))
+        mw_pre(islot,K) = mw_pre(islot,K)*RATIO
         
         END IF
 
 !....................................
 
-      QV3DTEN(K) = QV3DTEN(K)+(-PRE(K)-EVPMS(K)-EVPMG(K))
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)+(-mw_pre(islot,K)-mw_evpms(islot,K)-mw_evpmg(islot,K))
 
-      T3DTEN(K) = T3DTEN(K)+(PRE(K)*XXLV(K)+(EVPMS(K)+EVPMG(K))*XXLS(K)+&
-                    (PSMLT(K)+PGMLT(K)-PRACS(K)-PRACG(K))*XLF(K))/CPM(K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+(mw_pre(islot,K)*mw_xxlv(islot,K)+(mw_evpms(islot,K)+mw_evpmg(islot,K))* &
+         mw_xxls(islot,K)+&
+                    (mw_psmlt(islot,K)+mw_pgmlt(islot,K)-mw_pracs(islot,K)-mw_pracg(islot,K))*mw_xlf(islot,K))/mw_cpm(islot,K)
 
-      QC3DTEN(K) = QC3DTEN(K)+(-PRA(K)-PRC(K))
-      QR3DTEN(K) = QR3DTEN(K)+(PRE(K)+PRA(K)+PRC(K)-PSMLT(K)-PGMLT(K)+PRACS(K)+PRACG(K))
-      QNI3DTEN(K) = QNI3DTEN(K)+(PSMLT(K)+EVPMS(K)-PRACS(K))
-      QG3DTEN(K) = QG3DTEN(K)+(PGMLT(K)+EVPMG(K)-PRACG(K))
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+(-mw_pra(islot,K)-mw_prc(islot,K))
+      mw_qr3dten(islot,K) = mw_qr3dten(islot,K)+(mw_pre(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_psmlt(islot,K)- &
+         mw_pgmlt(islot,K)+mw_pracs(islot,K)+mw_pracg(islot,K))
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+(mw_psmlt(islot,K)+mw_evpms(islot,K)-mw_pracs(islot,K))
+      mw_qg3dten(islot,K) = mw_qg3dten(islot,K)+(mw_pgmlt(islot,K)+mw_evpmg(islot,K)-mw_pracg(islot,K))
 ! fix 053011
 !      NS3DTEN(K) = NS3DTEN(K)-NPRACS(K)
 ! HM, bug fix 5/12/08, npracg is subtracted from nr not ng
 !      NG3DTEN(K) = NG3DTEN(K)
-      NC3DTEN(K) = NC3DTEN(K)+ (-NPRA(K)-NPRC(K))
-      NR3DTEN(K) = NR3DTEN(K)+ (NPRC1(K)+NRAGG(K)-NPRACG(K))
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+ (-mw_npra(islot,K)-mw_nprc(islot,K))
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+ (mw_nprc1(islot,K)+mw_nragg(islot,K)-mw_npracg(islot,K))
 
 ! HM ADD, WRF-CHEM, ADD TENDENCIES FOR C2PREC
 
-	C2PREC(K) = PRA(K)+PRC(K)
-      IF (PRE(K).LT.0.) THEN
-         DUM = PRE(K)*DT/QR3D(K)
+	mw_c2prec(islot,K) = mw_pra(islot,K)+mw_prc(islot,K)
+      IF (mw_pre(islot,K).LT.0.) THEN
+         DUM = mw_pre(islot,K)*DT/mw_qr3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NSUBR(K) = DUM*NR3D(K)/DT
+         mw_nsubr(islot,K) = DUM*mw_nr3d(islot,K)/DT
       END IF
 
-        IF (EVPMS(K)+PSMLT(K).LT.0.) THEN
-         DUM = (EVPMS(K)+PSMLT(K))*DT/QNI3D(K)
+        IF (mw_evpms(islot,K)+mw_psmlt(islot,K).LT.0.) THEN
+         DUM = (mw_evpms(islot,K)+mw_psmlt(islot,K))*DT/mw_qni3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NSMLTS(K) = DUM*NS3D(K)/DT
+         mw_nsmlts(islot,K) = DUM*mw_ns3d(islot,K)/DT
         END IF
-        IF (PSMLT(K).LT.0.) THEN
-          DUM = PSMLT(K)*DT/QNI3D(K)
+        IF (mw_psmlt(islot,K).LT.0.) THEN
+          DUM = mw_psmlt(islot,K)*DT/mw_qni3d(islot,K)
           DUM = MAX(-1.0,DUM)
-          NSMLTR(K) = DUM*NS3D(K)/DT
+          mw_nsmltr(islot,K) = DUM*mw_ns3d(islot,K)/DT
         END IF
-        IF (EVPMG(K)+PGMLT(K).LT.0.) THEN
-         DUM = (EVPMG(K)+PGMLT(K))*DT/QG3D(K)
+        IF (mw_evpmg(islot,K)+mw_pgmlt(islot,K).LT.0.) THEN
+         DUM = (mw_evpmg(islot,K)+mw_pgmlt(islot,K))*DT/mw_qg3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NGMLTG(K) = DUM*NG3D(K)/DT
+         mw_ngmltg(islot,K) = DUM*mw_ng3d(islot,K)/DT
         END IF
-        IF (PGMLT(K).LT.0.) THEN
-          DUM = PGMLT(K)*DT/QG3D(K)
+        IF (mw_pgmlt(islot,K).LT.0.) THEN
+          DUM = mw_pgmlt(islot,K)*DT/mw_qg3d(islot,K)
           DUM = MAX(-1.0,DUM)
-          NGMLTR(K) = DUM*NG3D(K)/DT
+          mw_ngmltr(islot,K) = DUM*mw_ng3d(islot,K)/DT
         END IF
 
-         NS3DTEN(K) = NS3DTEN(K)+(NSMLTS(K))
-         NG3DTEN(K) = NG3DTEN(K)+(NGMLTG(K))
-         NR3DTEN(K) = NR3DTEN(K)+(NSUBR(K)-NSMLTR(K)-NGMLTR(K))
+         mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsmlts(islot,K))
+         mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+(mw_ngmltg(islot,K))
+         mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+(mw_nsubr(islot,K)-mw_nsmltr(islot,K)-mw_ngmltr(islot,K))
 
  300  CONTINUE
 
@@ -2049,30 +2670,30 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! NOW CALCULATE SATURATION ADJUSTMENT TO CONDENSE EXTRA VAPOR ABOVE
 ! WATER SATURATION
 
-      DUMT = T3D(K)+DT*T3DTEN(K)
-      DUMQV = QV3D(K)+DT*QV3DTEN(K)
+      DUMT = mw_t3d(islot,K)+DT*mw_t3dten(islot,K)
+      DUMQV = mw_qv3d(islot,K)+DT*mw_qv3dten(islot,K)
 ! hm, add fix for low pressure, 5/12/10
-      dum=min(0.99*pres(k),POLYSVP(DUMT,0))
-      DUMQSS = EP_2*dum/(PRES(K)-dum)
-      DUMQC = QC3D(K)+DT*QC3DTEN(K)
+      dum=min(0.99*mw_pres(islot,k),POLYSVP(DUMT,0))
+      DUMQSS = EP_2*dum/(mw_pres(islot,K)-dum)
+      DUMQC = mw_qc3d(islot,K)+DT*mw_qc3dten(islot,K)
       DUMQC = MAX(DUMQC,0.)
 
 ! SATURATION ADJUSTMENT FOR LIQUID
 
       DUMS = DUMQV-DUMQSS
-      PCC(K) = DUMS/(1.+XXLV(K)**2*DUMQSS/(CPM(K)*RV*DUMT**2))/DT
-      IF (PCC(K)*DT+DUMQC.LT.0.) THEN
-           PCC(K) = -DUMQC/DT
+      mw_pcc(islot,K) = DUMS/(1.+mw_xxlv(islot,K)**2*DUMQSS/(mw_cpm(islot,K)*RV*DUMT**2))/DT
+      IF (mw_pcc(islot,K)*DT+DUMQC.LT.0.) THEN
+           mw_pcc(islot,K) = -DUMQC/DT
       END IF
 
-      QV3DTEN(K) = QV3DTEN(K)-PCC(K)
-      T3DTEN(K) = T3DTEN(K)+PCC(K)*XXLV(K)/CPM(K)
-      QC3DTEN(K) = QC3DTEN(K)+PCC(K)
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)-mw_pcc(islot,K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+mw_pcc(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+mw_pcc(islot,K)
 
 #if (WRF_CHEM == 1)
       IF( has_wetscav ) THEN
-         evapprod(k) = - PRE(K) - EVPMS(K) - EVPMG(K)
-         rainprod(k) = PRA(K) + PRC(K) + tqimelt(K)
+         mw_evapprod(islot,k) = - mw_pre(islot,K) - mw_evpms(islot,K) - mw_evpmg(islot,K)
+         mw_rainprod(islot,k) = mw_pra(islot,K) + mw_prc(islot,K) + mw_tqimelt(islot,K)
       END IF
 #endif
 
@@ -2107,68 +2728,68 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
          IF (iinum.EQ.1) THEN
 ! CONVERT NDCNST FROM CM-3 TO KG-1
-            NC3D(K)=NDCNST*1.E6/RHO(K)
+            mw_nc3d(islot,K)=NDCNST*1.E6/mw_rho(islot,K)
          END IF
 
 ! CALCULATE SIZE DISTRIBUTION PARAMETERS
 ! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
 
-      NI3D(K) = MAX(0.,NI3D(K))
-      NS3D(K) = MAX(0.,NS3D(K))
-      NC3D(K) = MAX(0.,NC3D(K))
-      NR3D(K) = MAX(0.,NR3D(K))
-      NG3D(K) = MAX(0.,NG3D(K))
+      mw_ni3d(islot,K) = MAX(0.,mw_ni3d(islot,K))
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
 
 !......................................................................
 ! CLOUD ICE
 
-      IF (QI3D(K).GE.QSMALL) THEN
-         LAMI(K) = (CONS12*                 &
-              NI3D(K)/QI3D(K))**(1./DI)
-         N0I(K) = NI3D(K)*LAMI(K)
+      IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+         mw_lami(islot,K) = (CONS12*                 &
+              mw_ni3d(islot,K)/mw_qi3d(islot,K))**(1./DI)
+         mw_n0i(islot,K) = mw_ni3d(islot,K)*mw_lami(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMI(K).LT.LAMMINI) THEN
+      IF (mw_lami(islot,K).LT.LAMMINI) THEN
 
-      LAMI(K) = LAMMINI
+      mw_lami(islot,K) = LAMMINI
 
-      N0I(K) = LAMI(K)**4*QI3D(K)/CONS12
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
 
-      NI3D(K) = N0I(K)/LAMI(K)
-      ELSE IF (LAMI(K).GT.LAMMAXI) THEN
-      LAMI(K) = LAMMAXI
-      N0I(K) = LAMI(K)**4*QI3D(K)/CONS12
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      ELSE IF (mw_lami(islot,K).GT.LAMMAXI) THEN
+      mw_lami(islot,K) = LAMMAXI
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
 
-      NI3D(K) = N0I(K)/LAMI(K)
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
       END IF
       END IF
 
 !......................................................................
 ! RAIN
 
-      IF (QR3D(K).GE.QSMALL) THEN
-      LAMR(K) = (PI*RHOW*NR3D(K)/QR3D(K))**(1./3.)
-      N0RR(K) = NR3D(K)*LAMR(K)
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
+      mw_n0rr(islot,K) = mw_nr3d(islot,K)*mw_lamr(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMR(K).LT.LAMMINR) THEN
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
 
-      LAMR(K) = LAMMINR
+      mw_lamr(islot,K) = LAMMINR
 
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
-      ELSE IF (LAMR(K).GT.LAMMAXR) THEN
-      LAMR(K) = LAMMAXR
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
       END IF
       END IF
 
@@ -2177,158 +2798,158 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! MARTIN ET AL. (1994) FORMULA FOR PGAM
 
-      IF (QC3D(K).GE.QSMALL) THEN
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
 
-         DUM = PRES(K)/(287.15*T3D(K))
-         PGAM(K)=0.0005714*(NC3D(K)/1.E6*DUM)+0.2714
-         PGAM(K)=1./(PGAM(K)**2)-1.
-         PGAM(K)=MAX(PGAM(K),2.)
-         PGAM(K)=MIN(PGAM(K),10.)
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
 
 ! CALCULATE LAMC
 
-      LAMC(K) = (CONS26*NC3D(K)*GAMMA(PGAM(K)+4.)/   &
-                 (QC3D(K)*GAMMA(PGAM(K)+1.)))**(1./3.)
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
 
 ! LAMMIN, 60 MICRON DIAMETER
 ! LAMMAX, 1 MICRON
 
-      LAMMIN = (PGAM(K)+1.)/60.E-6
-      LAMMAX = (PGAM(K)+1.)/1.E-6
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
 
-      IF (LAMC(K).LT.LAMMIN) THEN
-      LAMC(K) = LAMMIN
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
 
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
-      ELSE IF (LAMC(K).GT.LAMMAX) THEN
-      LAMC(K) = LAMMAX
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
 
       END IF
 
 ! TO CALCULATE DROPLET FREEZING
 
-        CDIST1(K) = NC3D(K)/GAMMA(PGAM(K)+1.)
+        mw_cdist1(islot,K) = mw_nc3d(islot,K)/GAMMA(mw_pgam(islot,K)+1.)
 
       END IF
 
 !......................................................................
 ! SNOW
 
-      IF (QNI3D(K).GE.QSMALL) THEN
-      LAMS(K) = (CONS1*NS3D(K)/QNI3D(K))**(1./DS)
-      N0S(K) = NS3D(K)*LAMS(K)
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
+      mw_n0s(islot,K) = mw_ns3d(islot,K)*mw_lams(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMS(K).LT.LAMMINS) THEN
-      LAMS(K) = LAMMINS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
 
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
 
-      ELSE IF (LAMS(K).GT.LAMMAXS) THEN
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
 
-      LAMS(K) = LAMMAXS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
 
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
       END IF
       END IF
 
 !......................................................................
 ! GRAUPEL
 
-      IF (QG3D(K).GE.QSMALL) THEN
-      LAMG(K) = (CONS2*NG3D(K)/QG3D(K))**(1./DG)
-      N0G(K) = NG3D(K)*LAMG(K)
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
+      mw_n0g(islot,K) = mw_ng3d(islot,K)*mw_lamg(islot,K)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMG(K).LT.LAMMING) THEN
-      LAMG(K) = LAMMING
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
 
-      ELSE IF (LAMG(K).GT.LAMMAXG) THEN
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
 
-      LAMG(K) = LAMMAXG
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
       END IF
       END IF
 
 !.....................................................................
 ! ZERO OUT PROCESS RATES
 
-            MNUCCC(K) = 0.
-            NNUCCC(K) = 0.
-            PRC(K) = 0.
-            NPRC(K) = 0.
-            NPRC1(K) = 0.
-            NSAGG(K) = 0.
-            PSACWS(K) = 0.
-            NPSACWS(K) = 0.
-            PSACWI(K) = 0.
-            NPSACWI(K) = 0.
-            PRACS(K) = 0.
-            NPRACS(K) = 0.
-            NMULTS(K) = 0.
-            QMULTS(K) = 0.
-            NMULTR(K) = 0.
-            QMULTR(K) = 0.
-            NMULTG(K) = 0.
-            QMULTG(K) = 0.
-            NMULTRG(K) = 0.
-            QMULTRG(K) = 0.
-            MNUCCR(K) = 0.
-            NNUCCR(K) = 0.
-            PRA(K) = 0.
-            NPRA(K) = 0.
-            NRAGG(K) = 0.
-            PRCI(K) = 0.
-            NPRCI(K) = 0.
-            PRAI(K) = 0.
-            NPRAI(K) = 0.
-            NNUCCD(K) = 0.
-            MNUCCD(K) = 0.
-            PCC(K) = 0.
-            PRE(K) = 0.
-            PRD(K) = 0.
-            PRDS(K) = 0.
-            EPRD(K) = 0.
-            EPRDS(K) = 0.
-            NSUBC(K) = 0.
-            NSUBI(K) = 0.
-            NSUBS(K) = 0.
-            NSUBR(K) = 0.
-            PIACR(K) = 0.
-            NIACR(K) = 0.
-            PRACI(K) = 0.
-            PIACRS(K) = 0.
-            NIACRS(K) = 0.
-            PRACIS(K) = 0.
+            mw_mnuccc(islot,K) = 0.
+            mw_nnuccc(islot,K) = 0.
+            mw_prc(islot,K) = 0.
+            mw_nprc(islot,K) = 0.
+            mw_nprc1(islot,K) = 0.
+            mw_nsagg(islot,K) = 0.
+            mw_psacws(islot,K) = 0.
+            mw_npsacws(islot,K) = 0.
+            mw_psacwi(islot,K) = 0.
+            mw_npsacwi(islot,K) = 0.
+            mw_pracs(islot,K) = 0.
+            mw_npracs(islot,K) = 0.
+            mw_nmults(islot,K) = 0.
+            mw_qmults(islot,K) = 0.
+            mw_nmultr(islot,K) = 0.
+            mw_qmultr(islot,K) = 0.
+            mw_nmultg(islot,K) = 0.
+            mw_qmultg(islot,K) = 0.
+            mw_nmultrg(islot,K) = 0.
+            mw_qmultrg(islot,K) = 0.
+            mw_mnuccr(islot,K) = 0.
+            mw_nnuccr(islot,K) = 0.
+            mw_pra(islot,K) = 0.
+            mw_npra(islot,K) = 0.
+            mw_nragg(islot,K) = 0.
+            mw_prci(islot,K) = 0.
+            mw_nprci(islot,K) = 0.
+            mw_prai(islot,K) = 0.
+            mw_nprai(islot,K) = 0.
+            mw_nnuccd(islot,K) = 0.
+            mw_mnuccd(islot,K) = 0.
+            mw_pcc(islot,K) = 0.
+            mw_pre(islot,K) = 0.
+            mw_prd(islot,K) = 0.
+            mw_prds(islot,K) = 0.
+            mw_eprd(islot,K) = 0.
+            mw_eprds(islot,K) = 0.
+            mw_nsubc(islot,K) = 0.
+            mw_nsubi(islot,K) = 0.
+            mw_nsubs(islot,K) = 0.
+            mw_nsubr(islot,K) = 0.
+            mw_piacr(islot,K) = 0.
+            mw_niacr(islot,K) = 0.
+            mw_praci(islot,K) = 0.
+            mw_piacrs(islot,K) = 0.
+            mw_niacrs(islot,K) = 0.
+            mw_pracis(islot,K) = 0.
 ! HM: ADD GRAUPEL PROCESSES
-            PRACG(K) = 0.
-            PSACR(K) = 0.
-	    PSACWG(K) = 0.
-	    PGSACW(K) = 0.
-            PGRACS(K) = 0.
-	    PRDG(K) = 0.
-	    EPRDG(K) = 0.
-	    NPRACG(K) = 0.
-	    NPSACWG(K) = 0.
-	    NSCNG(K) = 0.
- 	    NGRACS(K) = 0.
-	    NSUBG(K) = 0.
+            mw_pracg(islot,K) = 0.
+            mw_psacr(islot,K) = 0.
+	    mw_psacwg(islot,K) = 0.
+	    mw_pgsacw(islot,K) = 0.
+            mw_pgracs(islot,K) = 0.
+	    mw_prdg(islot,K) = 0.
+	    mw_eprdg(islot,K) = 0.
+	    mw_npracg(islot,K) = 0.
+	    mw_npsacwg(islot,K) = 0.
+	    mw_nscng(islot,K) = 0.
+ 	    mw_ngracs(islot,K) = 0.
+	    mw_nsubg(islot,K) = 0.
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! CALCULATION OF MICROPHYSICAL PROCESS RATES
@@ -2336,14 +2957,14 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !.......................................................................
 ! FREEZING OF CLOUD DROPLETS
 ! ONLY ALLOWED BELOW -4 C
-        IF (QC3D(K).GE.QSMALL .AND. T3D(K).LT.269.15) THEN
+        IF (mw_qc3d(islot,K).GE.QSMALL .AND. mw_t3d(islot,K).LT.269.15) THEN
 
 ! NUMBER OF CONTACT NUCLEI (M^-3) FROM MEYERS ET AL., 1992
 ! FACTOR OF 1000 IS TO CONVERT FROM L^-1 TO M^-3
 
 ! MEYERS CURVE
 
-           NACNT = EXP(-2.80+0.262*(273.15-T3D(K)))*1000.
+           NACNT = EXP(-2.80+0.262*(273.15-mw_t3d(islot,K)))*1000.
 
 ! COOPER CURVE
 !        NACNT =  5.*EXP(0.304*(273.15-T3D(K)))
@@ -2355,18 +2976,18 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! MEAN FREE PATH
 
-            DUM = 7.37*T3D(K)/(288.*10.*PRES(K))/100.
+            DUM = 7.37*mw_t3d(islot,K)/(288.*10.*mw_pres(islot,K))/100.
 
 ! EFFECTIVE DIFFUSIVITY OF CONTACT NUCLEI
 ! BASED ON BROWNIAN DIFFUSION
 
-            DAP(K) = CONS37*T3D(K)*(1.+DUM/RIN)/MU(K)
+            mw_dap(islot,K) = CONS37*mw_t3d(islot,K)*(1.+DUM/RIN)/mw_mu(islot,K)
  
-           MNUCCC(K) = CONS38*DAP(K)*NACNT*EXP(LOG(CDIST1(K))+   &
-                   LOG(GAMMA(PGAM(K)+5.))-4.*LOG(LAMC(K)))
-           NNUCCC(K) = 2.*PI*DAP(K)*NACNT*CDIST1(K)*           &
-                    GAMMA(PGAM(K)+2.)/                         &
-                    LAMC(K)
+           mw_mnuccc(islot,K) = CONS38*mw_dap(islot,K)*NACNT*EXP(LOG(mw_cdist1(islot,K))+   &
+                   LOG(GAMMA(mw_pgam(islot,K)+5.))-4.*LOG(mw_lamc(islot,K)))
+           mw_nnuccc(islot,K) = 2.*PI*mw_dap(islot,K)*NACNT*mw_cdist1(islot,K)*           &
+                    GAMMA(mw_pgam(islot,K)+2.)/                         &
+                    mw_lamc(islot,K)
 
 ! IMMERSION FREEZING (BIGG 1953)
 
@@ -2379,18 +3000,18 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !                *EXP(AIMM*(273.15-T3D(K)))
 
 ! hm 7/15/13 fix for consistency w/ original formula
-           MNUCCC(K) = MNUCCC(K)+CONS39*                   &
-                  EXP(LOG(CDIST1(K))+LOG(GAMMA(7.+PGAM(K)))-6.*LOG(LAMC(K)))*             &
-                   (EXP(AIMM*(273.15-T3D(K)))-1.)
+           mw_mnuccc(islot,K) = mw_mnuccc(islot,K)+CONS39*                   &
+                  EXP(LOG(mw_cdist1(islot,K))+LOG(GAMMA(7.+mw_pgam(islot,K)))-6.*LOG(mw_lamc(islot,K)))*             &
+                   (EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)
 
-           NNUCCC(K) = NNUCCC(K)+                                  &
-            CONS40*EXP(LOG(CDIST1(K))+LOG(GAMMA(PGAM(K)+4.))-3.*LOG(LAMC(K)))              &
-                *(EXP(AIMM*(273.15-T3D(K)))-1.)
+           mw_nnuccc(islot,K) = mw_nnuccc(islot,K)+                                  &
+            CONS40*EXP(LOG(mw_cdist1(islot,K))+LOG(GAMMA(mw_pgam(islot,K)+4.))-3.*LOG(mw_lamc(islot,K)))              &
+                *(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)
 
 ! PUT IN A CATCH HERE TO PREVENT DIVERGENCE BETWEEN NUMBER CONC. AND
 ! MIXING RATIO, SINCE STRICT CONSERVATION NOT CHECKED FOR NUMBER CONC
 
-           NNUCCC(K) = MIN(NNUCCC(K),NC3D(K)/DT)
+           mw_nnuccc(islot,K) = MIN(mw_nnuccc(islot,K),mw_nc3d(islot,K)/DT)
 
         END IF
 
@@ -2404,23 +3025,23 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! USE MINIMUM VALUE OF 1.E-6 TO PREVENT FLOATING POINT ERROR
 
-         IF (QC3D(K).GE.1.E-6) THEN
+         IF (mw_qc3d(islot,K).GE.1.E-6) THEN
 
 ! HM ADD 12/13/06, REPLACE WITH NEWER FORMULA
 ! FROM KHAIROUTDINOV AND KOGAN 2000, MWR
 
-                PRC(K)=1350.*QC3D(K)**2.47*  &
-           (NC3D(K)/1.e6*RHO(K))**(-1.79)
+                mw_prc(islot,K)=1350.*mw_qc3d(islot,K)**2.47*  &
+           (mw_nc3d(islot,K)/1.e6*mw_rho(islot,K))**(-1.79)
 
 ! note: nprc1 is change in Nr,
 ! nprc is change in Nc
 
-        NPRC1(K) = PRC(K)/CONS29
-        NPRC(K) = PRC(K)/(QC3D(K)/NC3D(K))
+        mw_nprc1(islot,K) = mw_prc(islot,K)/CONS29
+        mw_nprc(islot,K) = mw_prc(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
 
 ! hm bug fix 3/20/12
-                NPRC(K) = MIN(NPRC(K),NC3D(K)/DT)
-                NPRC1(K) = MIN(NPRC1(K),NPRC(K))
+                mw_nprc(islot,K) = MIN(mw_nprc(islot,K),mw_nc3d(islot,K)/DT)
+                mw_nprc1(islot,K) = MIN(mw_nprc1(islot,K),mw_nprc(islot,K))
 
          END IF
 
@@ -2430,11 +3051,11 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! SNOW AGGREGATION FROM PASSARELLI, 1978, USED BY REISNER, 1998
 ! THIS IS HARD-WIRED FOR BS = 0.4 FOR NOW
 
-         IF (QNI3D(K).GE.1.E-8) THEN
-             NSAGG(K) = CONS15*ASN(K)*RHO(K)**            &
-            ((2.+BS)/3.)*QNI3D(K)**((2.+BS)/3.)*                  &
-            (NS3D(K)*RHO(K))**((4.-BS)/3.)/                       &
-            (RHO(K))
+         IF (mw_qni3d(islot,K).GE.1.E-8) THEN
+             mw_nsagg(islot,K) = CONS15*mw_asn(islot,K)*mw_rho(islot,K)**            &
+            ((2.+BS)/3.)*mw_qni3d(islot,K)**((2.+BS)/3.)*                  &
+            (mw_ns3d(islot,K)*mw_rho(islot,K))**((4.-BS)/3.)/                       &
+            (mw_rho(islot,K))
          END IF
 
 !.......................................................................
@@ -2444,28 +3065,28 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! SNOW
 
-         IF (QNI3D(K).GE.1.E-8 .AND. QC3D(K).GE.QSMALL) THEN
+         IF (mw_qni3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
 
-           PSACWS(K) = CONS13*ASN(K)*QC3D(K)*RHO(K)*               &
-                  N0S(K)/                        &
-                  LAMS(K)**(BS+3.)
-           NPSACWS(K) = CONS13*ASN(K)*NC3D(K)*RHO(K)*              &
-                  N0S(K)/                        &
-                  LAMS(K)**(BS+3.)
+           mw_psacws(islot,K) = CONS13*mw_asn(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0s(islot,K)/                        &
+                  mw_lams(islot,K)**(BS+3.)
+           mw_npsacws(islot,K) = CONS13*mw_asn(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0s(islot,K)/                        &
+                  mw_lams(islot,K)**(BS+3.)
 
          END IF
 
 !............................................................................
 ! COLLECTION OF CLOUD WATER BY GRAUPEL
 
-         IF (QG3D(K).GE.1.E-8 .AND. QC3D(K).GE.QSMALL) THEN
+         IF (mw_qg3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
 
-           PSACWG(K) = CONS14*AGN(K)*QC3D(K)*RHO(K)*               &
-                  N0G(K)/                        &
-                  LAMG(K)**(BG+3.)
-           NPSACWG(K) = CONS14*AGN(K)*NC3D(K)*RHO(K)*              &
-                  N0G(K)/                        &
-                  LAMG(K)**(BG+3.)
+           mw_psacwg(islot,K) = CONS14*mw_agn(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0g(islot,K)/                        &
+                  mw_lamg(islot,K)**(BG+3.)
+           mw_npsacwg(islot,K) = CONS14*mw_agn(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0g(islot,K)/                        &
+                  mw_lamg(islot,K)**(BG+3.)
 	    END IF
 
 !.......................................................................
@@ -2475,19 +3096,19 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! ASSUME THAT RIME COLLECTED ON CLOUD ICE DOES NOT LEAD
 ! TO HALLET-MOSSOP SPLINTERING
 
-         IF (QI3D(K).GE.1.E-8 .AND. QC3D(K).GE.QSMALL) THEN
+         IF (mw_qi3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
 
 ! PUT IN SIZE DEPENDENT COLLECTION EFFICIENCY BASED ON STOKES LAW
 ! FROM THOMPSON ET AL. 2004, MWR
 
-            IF (1./LAMI(K).GE.100.E-6) THEN
+            IF (1./mw_lami(islot,K).GE.100.E-6) THEN
 
-           PSACWI(K) = CONS16*AIN(K)*QC3D(K)*RHO(K)*               &
-                  N0I(K)/                        &
-                  LAMI(K)**(BI+3.)
-           NPSACWI(K) = CONS16*AIN(K)*NC3D(K)*RHO(K)*              &
-                  N0I(K)/                        &
-                  LAMI(K)**(BI+3.)
+           mw_psacwi(islot,K) = CONS16*mw_ain(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0i(islot,K)/                        &
+                  mw_lami(islot,K)**(BI+3.)
+           mw_npsacwi(islot,K) = CONS16*mw_ain(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0i(islot,K)/                        &
+                  mw_lami(islot,K)**(BI+3.)
            END IF
          END IF
 
@@ -2495,53 +3116,53 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! ACCRETION OF RAIN WATER BY SNOW
 ! FORMULA FROM IKAWA AND SAITO, 1991, USED BY REISNER ET AL, 1998
 
-         IF (QR3D(K).GE.1.E-8.AND.QNI3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qni3d(islot,K).GE.1.E-8) THEN
 
-            UMS = ASN(K)*CONS3/(LAMS(K)**BS)
-            UMR = ARN(K)*CONS4/(LAMR(K)**BR)
-            UNS = ASN(K)*CONS5/LAMS(K)**BS
-            UNR = ARN(K)*CONS6/LAMR(K)**BR
+            UMS = mw_asn(islot,K)*CONS3/(mw_lams(islot,K)**BS)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNS = mw_asn(islot,K)*CONS5/mw_lams(islot,K)**BS
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
 
 ! SET REASLISTIC LIMITS ON FALLSPEEDS
 
 ! bug fix, 10/08/09
-            dum=(rhosu/rho(k))**0.54
+            dum=(rhosu/mw_rho(islot,k))**0.54
             UMS=MIN(UMS,1.2*dum)
             UNS=MIN(UNS,1.2*dum)
             UMR=MIN(UMR,9.1*dum)
             UNR=MIN(UNR,9.1*dum)
 
-            PRACS(K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
-                  0.08*UMS*UMR)**0.5*RHO(K)*                      &
-                  N0RR(K)*N0S(K)/LAMR(K)**3*                              &
-                  (5./(LAMR(K)**3*LAMS(K))+                    &
-                  2./(LAMR(K)**2*LAMS(K)**2)+                  &				 
-                  0.5/(LAMR(k)*LAMS(k)**3)))
+            mw_pracs(islot,K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                  &				 
+                  0.5/(mw_lamr(islot,k)*mw_lams(islot,k)**3)))
 
-            NPRACS(K) = CONS32*RHO(K)*(1.7*(UNR-UNS)**2+            &
-                0.3*UNR*UNS)**0.5*N0RR(K)*N0S(K)*              &
-                (1./(LAMR(K)**3*LAMS(K))+                      &
-                 1./(LAMR(K)**2*LAMS(K)**2)+                   &
-                 1./(LAMR(K)*LAMS(K)**3))
+            mw_npracs(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNS)**2+            &
+                0.3*UNR*UNS)**0.5*mw_n0rr(islot,K)*mw_n0s(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lams(islot,K)**3))
 
 ! MAKE SURE PRACS DOESN'T EXCEED TOTAL RAIN MIXING RATIO
 ! AS THIS MAY OTHERWISE RESULT IN TOO MUCH TRANSFER OF WATER DURING
 ! RIME-SPLINTERING
 
-            PRACS(K) = MIN(PRACS(K),QR3D(K)/DT)
+            mw_pracs(islot,K) = MIN(mw_pracs(islot,K),mw_qr3d(islot,K)/DT)
 
 ! COLLECTION OF SNOW BY RAIN - NEEDED FOR GRAUPEL CONVERSION CALCULATIONS
 ! ONLY CALCULATE IF SNOW AND RAIN MIXING RATIOS EXCEED 0.1 G/KG
 
 ! HM MODIFY FOR WRFV3.1
 !            IF (IHAIL.EQ.0) THEN
-            IF (QNI3D(K).GE.0.1E-3.AND.QR3D(K).GE.0.1E-3) THEN
-            PSACR(K) = CONS31*(((1.2*UMR-0.95*UMS)**2+              &
-                  0.08*UMS*UMR)**0.5*RHO(K)*                     &
-                 N0RR(K)*N0S(K)/LAMS(K)**3*                               &
-                  (5./(LAMS(K)**3*LAMR(K))+                    &
-                  2./(LAMS(K)**2*LAMR(K)**2)+                  &
-                  0.5/(LAMS(K)*LAMR(K)**3)))            
+            IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qr3d(islot,K).GE.0.1E-3) THEN
+            mw_psacr(islot,K) = CONS31*(((1.2*UMR-0.95*UMS)**2+              &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                     &
+                 mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lams(islot,K)**3*                               &
+                  (5./(mw_lams(islot,K)**3*mw_lamr(islot,K))+                    &
+                  2./(mw_lams(islot,K)**2*mw_lamr(islot,K)**2)+                  &
+                  0.5/(mw_lams(islot,K)*mw_lamr(islot,K)**3)))            
             END IF
 !            END IF
 
@@ -2551,39 +3172,39 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! COLLECTION OF RAINWATER BY GRAUPEL, FROM IKAWA AND SAITO 1990, 
 ! USED BY REISNER ET AL 1998
-         IF (QR3D(K).GE.1.E-8.AND.QG3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qg3d(islot,K).GE.1.E-8) THEN
 
-            UMG = AGN(K)*CONS7/(LAMG(K)**BG)
-            UMR = ARN(K)*CONS4/(LAMR(K)**BR)
-            UNG = AGN(K)*CONS8/LAMG(K)**BG
-            UNR = ARN(K)*CONS6/LAMR(K)**BR
+            UMG = mw_agn(islot,K)*CONS7/(mw_lamg(islot,K)**BG)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNG = mw_agn(islot,K)*CONS8/mw_lamg(islot,K)**BG
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
 
 ! SET REASLISTIC LIMITS ON FALLSPEEDS
 ! bug fix, 10/08/09
-            dum=(rhosu/rho(k))**0.54
+            dum=(rhosu/mw_rho(islot,k))**0.54
             UMG=MIN(UMG,20.*dum)
             UNG=MIN(UNG,20.*dum)
             UMR=MIN(UMR,9.1*dum)
             UNR=MIN(UNR,9.1*dum)
 
-            PRACG(K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
-                  0.08*UMG*UMR)**0.5*RHO(K)*                      &
-                  N0RR(K)*N0G(K)/LAMR(K)**3*                              &
-                  (5./(LAMR(K)**3*LAMG(K))+                    &
-                  2./(LAMR(K)**2*LAMG(K)**2)+				   &
-				  0.5/(LAMR(k)*LAMG(k)**3)))
+            mw_pracg(islot,K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
+                  0.08*UMG*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0g(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+				   &
+				  0.5/(mw_lamr(islot,k)*mw_lamg(islot,k)**3)))
 
-            NPRACG(K) = CONS32*RHO(K)*(1.7*(UNR-UNG)**2+            &
-                0.3*UNR*UNG)**0.5*N0RR(K)*N0G(K)*              &
-                (1./(LAMR(K)**3*LAMG(K))+                      &
-                 1./(LAMR(K)**2*LAMG(K)**2)+                   &
-                 1./(LAMR(K)*LAMG(K)**3))
+            mw_npracg(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNG)**2+            &
+                0.3*UNR*UNG)**0.5*mw_n0rr(islot,K)*mw_n0g(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lamg(islot,K)**3))
 
 ! MAKE SURE PRACG DOESN'T EXCEED TOTAL RAIN MIXING RATIO
 ! AS THIS MAY OTHERWISE RESULT IN TOO MUCH TRANSFER OF WATER DURING
 ! RIME-SPLINTERING
 
-            PRACG(K) = MIN(PRACG(K),QR3D(K)/DT)
+            mw_pracg(islot,K) = MIN(mw_pracg(islot,K),mw_qr3d(islot,K)/DT)
 
 	    END IF
 
@@ -2599,18 +3220,18 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! THESE THRESHOLDS CORRESPOND WITH GRAUPEL THRESHOLDS IN RH 1984
 
 !v1.4
-         IF (QNI3D(K).GE.0.1E-3) THEN
-         IF (QC3D(K).GE.0.5E-3.OR.QR3D(K).GE.0.1E-3) THEN
-         IF (PSACWS(K).GT.0..OR.PRACS(K).GT.0.) THEN
-            IF (T3D(K).LT.270.16 .AND. T3D(K).GT.265.16) THEN
+         IF (mw_qni3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_qc3d(islot,K).GE.0.5E-3.OR.mw_qr3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_psacws(islot,K).GT.0..OR.mw_pracs(islot,K).GT.0.) THEN
+            IF (mw_t3d(islot,K).LT.270.16 .AND. mw_t3d(islot,K).GT.265.16) THEN
 
-               IF (T3D(K).GT.270.16) THEN
+               IF (mw_t3d(islot,K).GT.270.16) THEN
                   FMULT = 0.
-               ELSE IF (T3D(K).LE.270.16.AND.T3D(K).GT.268.16)  THEN
-                  FMULT = (270.16-T3D(K))/2.
-               ELSE IF (T3D(K).GE.265.16.AND.T3D(K).LE.268.16)   THEN
-                  FMULT = (T3D(K)-265.16)/3.
-               ELSE IF (T3D(K).LT.265.16) THEN
+               ELSE IF (mw_t3d(islot,K).LE.270.16.AND.mw_t3d(islot,K).GT.268.16)  THEN
+                  FMULT = (270.16-mw_t3d(islot,K))/2.
+               ELSE IF (mw_t3d(islot,K).GE.265.16.AND.mw_t3d(islot,K).LE.268.16)   THEN
+                  FMULT = (mw_t3d(islot,K)-265.16)/3.
+               ELSE IF (mw_t3d(islot,K).LT.265.16) THEN
                   FMULT = 0.
                END IF
 
@@ -2618,30 +3239,30 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! SPLINTERING FROM DROPLETS ACCRETED ONTO SNOW
 
-               IF (PSACWS(K).GT.0.) THEN
-                  NMULTS(K) = 35.E4*PSACWS(K)*FMULT*1000.
-                  QMULTS(K) = NMULTS(K)*MMULT
+               IF (mw_psacws(islot,K).GT.0.) THEN
+                  mw_nmults(islot,K) = 35.E4*mw_psacws(islot,K)*FMULT*1000.
+                  mw_qmults(islot,K) = mw_nmults(islot,K)*MMULT
 
 ! CONSTRAIN SO THAT TRANSFER OF MASS FROM SNOW TO ICE CANNOT BE MORE MASS
 ! THAN WAS RIMED ONTO SNOW
 
-                  QMULTS(K) = MIN(QMULTS(K),PSACWS(K))
-                  PSACWS(K) = PSACWS(K)-QMULTS(K)
+                  mw_qmults(islot,K) = MIN(mw_qmults(islot,K),mw_psacws(islot,K))
+                  mw_psacws(islot,K) = mw_psacws(islot,K)-mw_qmults(islot,K)
 
                END IF
 
 ! RIMING AND SPLINTERING FROM ACCRETED RAINDROPS
 
-               IF (PRACS(K).GT.0.) THEN
-                   NMULTR(K) = 35.E4*PRACS(K)*FMULT*1000.
-                   QMULTR(K) = NMULTR(K)*MMULT
+               IF (mw_pracs(islot,K).GT.0.) THEN
+                   mw_nmultr(islot,K) = 35.E4*mw_pracs(islot,K)*FMULT*1000.
+                   mw_qmultr(islot,K) = mw_nmultr(islot,K)*MMULT
 
 ! CONSTRAIN SO THAT TRANSFER OF MASS FROM SNOW TO ICE CANNOT BE MORE MASS
 ! THAN WAS RIMED ONTO SNOW
 
-                   QMULTR(K) = MIN(QMULTR(K),PRACS(K))
+                   mw_qmultr(islot,K) = MIN(mw_qmultr(islot,K),mw_pracs(islot,K))
 
-                   PRACS(K) = PRACS(K)-QMULTR(K)
+                   mw_pracs(islot,K) = mw_pracs(islot,K)-mw_qmultr(islot,K)
 
                END IF
 
@@ -2662,18 +3283,18 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 !         IF (IHAIL.EQ.0) THEN
 ! v1.4
-         IF (QG3D(K).GE.0.1E-3) THEN
-         IF (QC3D(K).GE.0.5E-3.OR.QR3D(K).GE.0.1E-3) THEN
-         IF (PSACWG(K).GT.0..OR.PRACG(K).GT.0.) THEN
-            IF (T3D(K).LT.270.16 .AND. T3D(K).GT.265.16) THEN
+         IF (mw_qg3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_qc3d(islot,K).GE.0.5E-3.OR.mw_qr3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_psacwg(islot,K).GT.0..OR.mw_pracg(islot,K).GT.0.) THEN
+            IF (mw_t3d(islot,K).LT.270.16 .AND. mw_t3d(islot,K).GT.265.16) THEN
 
-               IF (T3D(K).GT.270.16) THEN
+               IF (mw_t3d(islot,K).GT.270.16) THEN
                   FMULT = 0.
-               ELSE IF (T3D(K).LE.270.16.AND.T3D(K).GT.268.16)  THEN
-                  FMULT = (270.16-T3D(K))/2.
-               ELSE IF (T3D(K).GE.265.16.AND.T3D(K).LE.268.16)   THEN
-                  FMULT = (T3D(K)-265.16)/3.
-               ELSE IF (T3D(K).LT.265.16) THEN
+               ELSE IF (mw_t3d(islot,K).LE.270.16.AND.mw_t3d(islot,K).GT.268.16)  THEN
+                  FMULT = (270.16-mw_t3d(islot,K))/2.
+               ELSE IF (mw_t3d(islot,K).GE.265.16.AND.mw_t3d(islot,K).LE.268.16)   THEN
+                  FMULT = (mw_t3d(islot,K)-265.16)/3.
+               ELSE IF (mw_t3d(islot,K).LT.265.16) THEN
                   FMULT = 0.
                END IF
 
@@ -2681,29 +3302,29 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! SPLINTERING FROM DROPLETS ACCRETED ONTO GRAUPEL
 
-               IF (PSACWG(K).GT.0.) THEN
-                  NMULTG(K) = 35.E4*PSACWG(K)*FMULT*1000.
-                  QMULTG(K) = NMULTG(K)*MMULT
+               IF (mw_psacwg(islot,K).GT.0.) THEN
+                  mw_nmultg(islot,K) = 35.E4*mw_psacwg(islot,K)*FMULT*1000.
+                  mw_qmultg(islot,K) = mw_nmultg(islot,K)*MMULT
 
 ! CONSTRAIN SO THAT TRANSFER OF MASS FROM GRAUPEL TO ICE CANNOT BE MORE MASS
 ! THAN WAS RIMED ONTO GRAUPEL
 
-                  QMULTG(K) = MIN(QMULTG(K),PSACWG(K))
-                  PSACWG(K) = PSACWG(K)-QMULTG(K)
+                  mw_qmultg(islot,K) = MIN(mw_qmultg(islot,K),mw_psacwg(islot,K))
+                  mw_psacwg(islot,K) = mw_psacwg(islot,K)-mw_qmultg(islot,K)
 
                END IF
 
 ! RIMING AND SPLINTERING FROM ACCRETED RAINDROPS
 
-               IF (PRACG(K).GT.0.) THEN
-                   NMULTRG(K) = 35.E4*PRACG(K)*FMULT*1000.
-                   QMULTRG(K) = NMULTRG(K)*MMULT
+               IF (mw_pracg(islot,K).GT.0.) THEN
+                   mw_nmultrg(islot,K) = 35.E4*mw_pracg(islot,K)*FMULT*1000.
+                   mw_qmultrg(islot,K) = mw_nmultrg(islot,K)*MMULT
 
 ! CONSTRAIN SO THAT TRANSFER OF MASS FROM GRAUPEL TO ICE CANNOT BE MORE MASS
 ! THAN WAS RIMED ONTO GRAUPEL
 
-                   QMULTRG(K) = MIN(QMULTRG(K),PRACG(K))
-                   PRACG(K) = PRACG(K)-QMULTRG(K)
+                   mw_qmultrg(islot,K) = MIN(mw_qmultrg(islot,K),mw_pracg(islot,K))
+                   mw_pracg(islot,K) = mw_pracg(islot,K)-mw_qmultrg(islot,K)
 
                END IF
                END IF
@@ -2716,50 +3337,50 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! CONVERSION OF RIMED CLOUD WATER ONTO SNOW TO GRAUPEL/HAIL
 
 !           IF (IHAIL.EQ.0) THEN
-	   IF (PSACWS(K).GT.0.) THEN
+	   IF (mw_psacws(islot,K).GT.0.) THEN
 ! ONLY ALLOW CONVERSION IF QNI > 0.1 AND QC > 0.5 G/KG FOLLOWING RUTLEDGE AND HOBBS (1984)
-              IF (QNI3D(K).GE.0.1E-3.AND.QC3D(K).GE.0.5E-3) THEN
+              IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qc3d(islot,K).GE.0.5E-3) THEN
 
 ! PORTION OF RIMING CONVERTED TO GRAUPEL (REISNER ET AL. 1998, ORIGINALLY IS1991)
-	     PGSACW(K) = MIN(PSACWS(K),CONS17*DT*N0S(K)*QC3D(K)*QC3D(K)* &
-                          ASN(K)*ASN(K)/ &
-                           (RHO(K)*LAMS(K)**(2.*BS+2.))) 
+	     mw_pgsacw(islot,K) = MIN(mw_psacws(islot,K),CONS17*DT*mw_n0s(islot,K)*mw_qc3d(islot,K)*mw_qc3d(islot,K)* &
+                          mw_asn(islot,K)*mw_asn(islot,K)/ &
+                           (mw_rho(islot,K)*mw_lams(islot,K)**(2.*BS+2.))) 
 
 ! MIX RAT CONVERTED INTO GRAUPEL AS EMBRYO (REISNER ET AL. 1998, ORIG M1990)
-	     DUM = MAX(RHOSN/(RHOG-RHOSN)*PGSACW(K),0.) 
+	     DUM = MAX(RHOSN/(RHOG-RHOSN)*mw_pgsacw(islot,K),0.) 
 
 ! NUMBER CONCENTRAITON OF EMBRYO GRAUPEL FROM RIMING OF SNOW
-	     NSCNG(K) = DUM/MG0*RHO(K)
+	     mw_nscng(islot,K) = DUM/MG0*mw_rho(islot,K)
 ! LIMIT MAX NUMBER CONVERTED TO SNOW NUMBER
-             NSCNG(K) = MIN(NSCNG(K),NS3D(K)/DT)
+             mw_nscng(islot,K) = MIN(mw_nscng(islot,K),mw_ns3d(islot,K)/DT)
 
 ! PORTION OF RIMING LEFT FOR SNOW
-             PSACWS(K) = PSACWS(K) - PGSACW(K)
+             mw_psacws(islot,K) = mw_psacws(islot,K) - mw_pgsacw(islot,K)
              END IF
 	   END IF
 
 ! CONVERSION OF RIMED RAINWATER ONTO SNOW CONVERTED TO GRAUPEL
 
-	   IF (PRACS(K).GT.0.) THEN
+	   IF (mw_pracs(islot,K).GT.0.) THEN
 ! ONLY ALLOW CONVERSION IF QNI > 0.1 AND QR > 0.1 G/KG FOLLOWING RUTLEDGE AND HOBBS (1984)
-              IF (QNI3D(K).GE.0.1E-3.AND.QR3D(K).GE.0.1E-3) THEN
+              IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qr3d(islot,K).GE.0.1E-3) THEN
 ! PORTION OF COLLECTED RAINWATER CONVERTED TO GRAUPEL (REISNER ET AL. 1998)
-	      DUM = CONS18*(4./LAMS(K))**3*(4./LAMS(K))**3 &    
-                   /(CONS18*(4./LAMS(K))**3*(4./LAMS(K))**3+ &  
-                   CONS19*(4./LAMR(K))**3*(4./LAMR(K))**3)
+	      DUM = CONS18*(4./mw_lams(islot,K))**3*(4./mw_lams(islot,K))**3 &    
+                   /(CONS18*(4./mw_lams(islot,K))**3*(4./mw_lams(islot,K))**3+ &  
+                   CONS19*(4./mw_lamr(islot,K))**3*(4./mw_lamr(islot,K))**3)
               DUM=MIN(DUM,1.)
               DUM=MAX(DUM,0.)
-	      PGRACS(K) = (1.-DUM)*PRACS(K)
-            NGRACS(K) = (1.-DUM)*NPRACS(K)
+	      mw_pgracs(islot,K) = (1.-DUM)*mw_pracs(islot,K)
+            mw_ngracs(islot,K) = (1.-DUM)*mw_npracs(islot,K)
 ! LIMIT MAX NUMBER CONVERTED TO MIN OF EITHER RAIN OR SNOW NUMBER CONCENTRATION
-            NGRACS(K) = MIN(NGRACS(K),NR3D(K)/DT)
-            NGRACS(K) = MIN(NGRACS(K),NS3D(K)/DT)
+            mw_ngracs(islot,K) = MIN(mw_ngracs(islot,K),mw_nr3d(islot,K)/DT)
+            mw_ngracs(islot,K) = MIN(mw_ngracs(islot,K),mw_ns3d(islot,K)/DT)
 
 ! AMOUNT LEFT FOR SNOW PRODUCTION
-            PRACS(K) = PRACS(K) - PGRACS(K)
-            NPRACS(K) = NPRACS(K) - NGRACS(K)
+            mw_pracs(islot,K) = mw_pracs(islot,K) - mw_pgracs(islot,K)
+            mw_npracs(islot,K) = mw_npracs(islot,K) - mw_ngracs(islot,K)
 ! CONVERSION TO GRAUPEL DUE TO COLLECTION OF SNOW BY RAIN
-            PSACR(K)=PSACR(K)*(1.-DUM)
+            mw_psacr(islot,K)=mw_psacr(islot,K)*(1.-DUM)
             END IF
 	   END IF
 !           END IF
@@ -2768,7 +3389,7 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! FREEZING OF RAIN DROPS
 ! FREEZING ALLOWED BELOW -4 C
 
-         IF (T3D(K).LT.269.15.AND.QR3D(K).GE.QSMALL) THEN
+         IF (mw_t3d(islot,K).LT.269.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
 
 ! IMMERSION FREEZING (BIGG 1953)
 !            MNUCCR(K) = CONS20*NR3D(K)*EXP(AIMM*(273.15-T3D(K)))/LAMR(K)**3 &
@@ -2777,13 +3398,13 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !            NNUCCR(K) = PI*NR3D(K)*BIMM*EXP(AIMM*(273.15-T3D(K)))/LAMR(K)**3
 
 ! hm fix 7/15/13 for consistency w/ original formula
-            MNUCCR(K) = CONS20*NR3D(K)*(EXP(AIMM*(273.15-T3D(K)))-1.)/LAMR(K)**3 &
-                 /LAMR(K)**3
+            mw_mnuccr(islot,K) = CONS20*mw_nr3d(islot,K)*(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)/mw_lamr(islot,K)**3 &
+                 /mw_lamr(islot,K)**3
 
-            NNUCCR(K) = PI*NR3D(K)*BIMM*(EXP(AIMM*(273.15-T3D(K)))-1.)/LAMR(K)**3
+            mw_nnuccr(islot,K) = PI*mw_nr3d(islot,K)*BIMM*(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)/mw_lamr(islot,K)**3
 
 ! PREVENT DIVERGENCE BETWEEN MIXING RATIO AND NUMBER CONC
-            NNUCCR(K) = MIN(NNUCCR(K),NR3D(K)/DT)
+            mw_nnuccr(islot,K) = MIN(mw_nnuccr(islot,K),mw_nr3d(islot,K)/DT)
 
          END IF
 
@@ -2792,14 +3413,14 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! CONTINUOUS COLLECTION EQUATION WITH
 ! GRAVITATIONAL COLLECTION KERNEL, DROPLET FALL SPEED NEGLECTED
 
-         IF (QR3D(K).GE.1.E-8 .AND. QC3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.1.E-8) THEN
 
 ! 12/13/06 HM ADD, REPLACE WITH NEWER FORMULA FROM
 ! KHAIROUTDINOV AND KOGAN 2000, MWR
 
-           DUM=(QC3D(K)*QR3D(K))
-           PRA(K) = 67.*(DUM)**1.15
-           NPRA(K) = PRA(K)/(QC3D(K)/NC3D(K))
+           DUM=(mw_qc3d(islot,K)*mw_qr3d(islot,K))
+           mw_pra(islot,K) = 67.*(DUM)**1.15
+           mw_npra(islot,K) = mw_pra(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
 
          END IF
 !.......................................................................
@@ -2808,16 +3429,16 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! FROM NUMERICAL SIMULATION OF THE STOCHASTIC COLLECTION EQUATION
 ! AS DESCRINED ABOVE FOR AUTOCONVERSION
 
-         IF (QR3D(K).GE.1.E-8) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8) THEN
 ! include breakup add 10/09/09
             dum1=300.e-6
-            if (1./lamr(k).lt.dum1) then
+            if (1./mw_lamr(islot,k).lt.dum1) then
             dum=1.
-            else if (1./lamr(k).ge.dum1) then
-            dum=2.-exp(2300.*(1./lamr(k)-dum1))
+            else if (1./mw_lamr(islot,k).ge.dum1) then
+            dum=2.-exp(2300.*(1./mw_lamr(islot,k)-dum1))
             end if
 !            NRAGG(K) = -8.*NR3D(K)*QR3D(K)*RHO(K)
-            NRAGG(K) = -5.78*dum*NR3D(K)*QR3D(K)*RHO(K)
+            mw_nragg(islot,K) = -5.78*dum*mw_nr3d(islot,K)*mw_qr3d(islot,K)*mw_rho(islot,K)
          END IF
 
 !.......................................................................
@@ -2826,14 +3447,14 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! HERE IT IS ASSUMED THAT AUTOCONVERSION CAN ONLY OCCUR WHEN THE
 ! ICE IS GROWING, I.E. IN CONDITIONS OF ICE SUPERSATURATION
 
-         IF (QI3D(K).GE.1.E-8 .AND.QVQVSI(K).GE.1.) THEN
+         IF (mw_qi3d(islot,K).GE.1.E-8 .AND.mw_qvqvsi(islot,K).GE.1.) THEN
 
 !           COFFI = 2./LAMI(K)
 !           IF (COFFI.GE.DCS) THEN
-              NPRCI(K) = CONS21*(QV3D(K)-QVI(K))*RHO(K)                         &
-                *N0I(K)*EXP(-LAMI(K)*DCS)*DV(K)/ABI(K)
-              PRCI(K) = CONS22*NPRCI(K)
-              NPRCI(K) = MIN(NPRCI(K),NI3D(K)/DT)
+              mw_nprci(islot,K) = CONS21*(mw_qv3d(islot,K)-mw_qvi(islot,K))*mw_rho(islot,K)                         &
+                *mw_n0i(islot,K)*EXP(-mw_lami(islot,K)*DCS)*mw_dv(islot,K)/mw_abi(islot,K)
+              mw_prci(islot,K) = CONS22*mw_nprci(islot,K)
+              mw_nprci(islot,K) = MIN(mw_nprci(islot,K),mw_ni3d(islot,K)/DT)
 
 !           END IF
          END IF
@@ -2843,13 +3464,13 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! FOR THIS CALCULATION, IT IS ASSUMED THAT THE VS >> VI
 ! AND DS >> DI FOR CONTINUOUS COLLECTION
 
-         IF (QNI3D(K).GE.1.E-8 .AND. QI3D(K).GE.QSMALL) THEN
-            PRAI(K) = CONS23*ASN(K)*QI3D(K)*RHO(K)*N0S(K)/     &
-                     LAMS(K)**(BS+3.)
-            NPRAI(K) = CONS23*ASN(K)*NI3D(K)*                                       &
-                  RHO(K)*N0S(K)/                                 &
-                  LAMS(K)**(BS+3.)
-            NPRAI(K)=MIN(NPRAI(K),NI3D(K)/DT)
+         IF (mw_qni3d(islot,K).GE.1.E-8 .AND. mw_qi3d(islot,K).GE.QSMALL) THEN
+            mw_prai(islot,K) = CONS23*mw_asn(islot,K)*mw_qi3d(islot,K)*mw_rho(islot,K)*mw_n0s(islot,K)/     &
+                     mw_lams(islot,K)**(BS+3.)
+            mw_nprai(islot,K) = CONS23*mw_asn(islot,K)*mw_ni3d(islot,K)*                                       &
+                  mw_rho(islot,K)*mw_n0s(islot,K)/                                 &
+                  mw_lams(islot,K)**(BS+3.)
+            mw_nprai(islot,K)=MIN(mw_nprai(islot,K),mw_ni3d(islot,K)/DT)
          END IF
 
 !.......................................................................
@@ -2857,29 +3478,29 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! FOLLOWS REISNER ET AL. 1998
 ! ASSUMED FALLSPEED AND SIZE OF ICE CRYSTAL << THAN FOR RAIN
 
-         IF (QR3D(K).GE.1.E-8.AND.QI3D(K).GE.1.E-8.AND.T3D(K).LE.273.15) THEN
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qi3d(islot,K).GE.1.E-8.AND.mw_t3d(islot,K).LE.273.15) THEN
 
 ! ALLOW GRAUPEL FORMATION FROM RAIN-ICE COLLISIONS ONLY IF RAIN MIXING RATIO > 0.1 G/KG,
 ! OTHERWISE ADD TO SNOW
 
-            IF (QR3D(K).GE.0.1E-3) THEN
-            NIACR(K)=CONS24*NI3D(K)*N0RR(K)*ARN(K) &
-                /LAMR(K)**(BR+3.)*RHO(K)
-            PIACR(K)=CONS25*NI3D(K)*N0RR(K)*ARN(K) &
-                /LAMR(K)**(BR+3.)/LAMR(K)**3*RHO(K)
-            PRACI(K)=CONS24*QI3D(K)*N0RR(K)*ARN(K)/ &
-                LAMR(K)**(BR+3.)*RHO(K)
-            NIACR(K)=MIN(NIACR(K),NR3D(K)/DT)
-            NIACR(K)=MIN(NIACR(K),NI3D(K)/DT)
+            IF (mw_qr3d(islot,K).GE.0.1E-3) THEN
+            mw_niacr(islot,K)=CONS24*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_piacr(islot,K)=CONS25*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)/mw_lamr(islot,K)**3*mw_rho(islot,K)
+            mw_praci(islot,K)=CONS24*mw_qi3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K)/ &
+                mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_niacr(islot,K)=MIN(mw_niacr(islot,K),mw_nr3d(islot,K)/DT)
+            mw_niacr(islot,K)=MIN(mw_niacr(islot,K),mw_ni3d(islot,K)/DT)
             ELSE 
-            NIACRS(K)=CONS24*NI3D(K)*N0RR(K)*ARN(K) &
-                /LAMR(K)**(BR+3.)*RHO(K)
-            PIACRS(K)=CONS25*NI3D(K)*N0RR(K)*ARN(K) &
-                /LAMR(K)**(BR+3.)/LAMR(K)**3*RHO(K)
-            PRACIS(K)=CONS24*QI3D(K)*N0RR(K)*ARN(K)/ &
-                LAMR(K)**(BR+3.)*RHO(K)
-            NIACRS(K)=MIN(NIACRS(K),NR3D(K)/DT)
-            NIACRS(K)=MIN(NIACRS(K),NI3D(K)/DT)
+            mw_niacrs(islot,K)=CONS24*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_piacrs(islot,K)=CONS25*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)/mw_lamr(islot,K)**3*mw_rho(islot,K)
+            mw_pracis(islot,K)=CONS24*mw_qi3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K)/ &
+                mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_niacrs(islot,K)=MIN(mw_niacrs(islot,K),mw_nr3d(islot,K)/DT)
+            mw_niacrs(islot,K)=MIN(mw_niacrs(islot,K),mw_ni3d(islot,K)/DT)
             END IF
          END IF
 
@@ -2890,30 +3511,30 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! add threshold according to Greg Thomspon
 
-         if ((QVQVS(K).GE.0.999.and.T3D(K).le.265.15).or. &
-              QVQVSI(K).ge.1.08) then
+         if ((mw_qvqvs(islot,K).GE.0.999.and.mw_t3d(islot,K).le.265.15).or. &
+              mw_qvqvsi(islot,K).ge.1.08) then
 
 ! hm, modify dec. 5, 2006, replace with cooper curve
-      kc2 = 0.005*exp(0.304*(273.15-T3D(K)))*1000. ! convert from L-1 to m-3
+      kc2 = 0.005*exp(0.304*(273.15-mw_t3d(islot,K)))*1000. ! convert from L-1 to m-3
 ! limit to 500 L-1
       kc2 = min(kc2,500.e3)
-      kc2=MAX(kc2/rho(k),0.)  ! convert to kg-1
+      kc2=MAX(kc2/mw_rho(islot,k),0.)  ! convert to kg-1
 
-          IF (KC2.GT.NI3D(K)+NS3D(K)+NG3D(K)) THEN
-             NNUCCD(K) = (KC2-NI3D(K)-NS3D(K)-NG3D(K))/DT
-             MNUCCD(K) = NNUCCD(K)*MI0
+          IF (KC2.GT.mw_ni3d(islot,K)+mw_ns3d(islot,K)+mw_ng3d(islot,K)) THEN
+             mw_nnuccd(islot,K) = (KC2-mw_ni3d(islot,K)-mw_ns3d(islot,K)-mw_ng3d(islot,K))/DT
+             mw_mnuccd(islot,K) = mw_nnuccd(islot,K)*MI0
           END IF
 
           END IF
 
           ELSE IF (INUC.EQ.1) THEN
 
-          IF (T3D(K).LT.273.15.AND.QVQVSI(K).GT.1.) THEN
+          IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).GT.1.) THEN
 
-             KC2 = 0.16*1000./RHO(K)  ! CONVERT FROM L-1 TO KG-1
-          IF (KC2.GT.NI3D(K)+NS3D(K)+NG3D(K)) THEN
-             NNUCCD(K) = (KC2-NI3D(K)-NS3D(K)-NG3D(K))/DT
-             MNUCCD(K) = NNUCCD(K)*MI0
+             KC2 = 0.16*1000./mw_rho(islot,K)  ! CONVERT FROM L-1 TO KG-1
+          IF (KC2.GT.mw_ni3d(islot,K)+mw_ns3d(islot,K)+mw_ng3d(islot,K)) THEN
+             mw_nnuccd(islot,K) = (KC2-mw_ni3d(islot,K)-mw_ns3d(islot,K)-mw_ng3d(islot,K))/DT
+             mw_mnuccd(islot,K) = mw_nnuccd(islot,K)*MI0
           END IF
           END IF
 
@@ -2928,42 +3549,42 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! NO VENTILATION FOR CLOUD ICE
 
-        IF (QI3D(K).GE.QSMALL) THEN
+        IF (mw_qi3d(islot,K).GE.QSMALL) THEN
 
-         EPSI = 2.*PI*N0I(K)*RHO(K)*DV(K)/(LAMI(K)*LAMI(K))
+         EPSI = 2.*PI*mw_n0i(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)/(mw_lami(islot,K)*mw_lami(islot,K))
 
       ELSE
          EPSI = 0.
       END IF
 
-      IF (QNI3D(K).GE.QSMALL) THEN
-        EPSS = 2.*PI*N0S(K)*RHO(K)*DV(K)*                            &
-                   (F1S/(LAMS(K)*LAMS(K))+                       &
-                    F2S*(ASN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS10/                   &
-               (LAMS(K)**CONS35))
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+        EPSS = 2.*PI*mw_n0s(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                            &
+                   (F1S/(mw_lams(islot,K)*mw_lams(islot,K))+                       &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+               (mw_lams(islot,K)**CONS35))
       ELSE
       EPSS = 0.
       END IF
 
-      IF (QG3D(K).GE.QSMALL) THEN
-        EPSG = 2.*PI*N0G(K)*RHO(K)*DV(K)*                                &
-                   (F1S/(LAMG(K)*LAMG(K))+                               &
-                    F2S*(AGN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS11/                   &
-               (LAMG(K)**CONS36))
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+        EPSG = 2.*PI*mw_n0g(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                                &
+                   (F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                               &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+               (mw_lamg(islot,K)**CONS36))
 
 
       ELSE
       EPSG = 0.
       END IF
 
-      IF (QR3D(K).GE.QSMALL) THEN
-        EPSR = 2.*PI*N0RR(K)*RHO(K)*DV(K)*                           &
-                   (F1R/(LAMR(K)*LAMR(K))+                       &
-                    F2R*(ARN(K)*RHO(K)/MU(K))**0.5*                      &
-                    SC(K)**(1./3.)*CONS9/                   &
-                (LAMR(K)**CONS34))
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+        EPSR = 2.*PI*mw_n0rr(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                           &
+                   (F1R/(mw_lamr(islot,K)*mw_lamr(islot,K))+                       &
+                    F2R*(mw_arn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS9/                   &
+                (mw_lamr(islot,K)**CONS34))
       ELSE
       EPSR = 0.
       END IF
@@ -2972,61 +3593,61 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! DUM IS FRACTION OF D*N(D) < DCS
 
 ! LOGIC BELOW FOLLOWS THAT OF HARRINGTON ET AL. 1995 (JAS)
-              IF (QI3D(K).GE.QSMALL) THEN              
-              DUM=(1.-EXP(-LAMI(K)*DCS)*(1.+LAMI(K)*DCS))
-              PRD(K) = EPSI*(QV3D(K)-QVI(K))/ABI(K)*DUM
+              IF (mw_qi3d(islot,K).GE.QSMALL) THEN              
+              DUM=(1.-EXP(-mw_lami(islot,K)*DCS)*(1.+mw_lami(islot,K)*DCS))
+              mw_prd(islot,K) = EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*DUM
               ELSE
               DUM=0.
               END IF
 ! ADD DEPOSITION IN TAIL OF ICE SIZE DIST TO SNOW IF SNOW IS PRESENT
-              IF (QNI3D(K).GE.QSMALL) THEN
-              PRDS(K) = EPSS*(QV3D(K)-QVI(K))/ABI(K)+ &
-                EPSI*(QV3D(K)-QVI(K))/ABI(K)*(1.-DUM)
+              IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+              mw_prds(islot,K) = EPSS*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)+ &
+                EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*(1.-DUM)
 ! OTHERWISE ADD TO CLOUD ICE
               ELSE
-              PRD(K) = PRD(K)+EPSI*(QV3D(K)-QVI(K))/ABI(K)*(1.-DUM)
+              mw_prd(islot,K) = mw_prd(islot,K)+EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*(1.-DUM)
               END IF
 ! VAPOR DPEOSITION ON GRAUPEL
-              PRDG(K) = EPSG*(QV3D(K)-QVI(K))/ABI(K)
+              mw_prdg(islot,K) = EPSG*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)
 
 ! NO CONDENSATION ONTO RAIN, ONLY EVAP
 
-           IF (QV3D(K).LT.QVS(K)) THEN
-              PRE(K) = EPSR*(QV3D(K)-QVS(K))/AB(K)
-              PRE(K) = MIN(PRE(K),0.)
+           IF (mw_qv3d(islot,K).LT.mw_qvs(islot,K)) THEN
+              mw_pre(islot,K) = EPSR*(mw_qv3d(islot,K)-mw_qvs(islot,K))/mw_ab(islot,K)
+              mw_pre(islot,K) = MIN(mw_pre(islot,K),0.)
            ELSE
-              PRE(K) = 0.
+              mw_pre(islot,K) = 0.
            END IF
 
 ! MAKE SURE NOT PUSHED INTO ICE SUPERSAT/SUBSAT
 ! FORMULA FROM REISNER 2 SCHEME
 
-           DUM = (QV3D(K)-QVI(K))/DT
+           DUM = (mw_qv3d(islot,K)-mw_qvi(islot,K))/DT
 
            FUDGEF = 0.9999
-           SUM_DEP = PRD(K)+PRDS(K)+MNUCCD(K)+PRDG(K)
+           SUM_DEP = mw_prd(islot,K)+mw_prds(islot,K)+mw_mnuccd(islot,K)+mw_prdg(islot,K)
 
            IF( (DUM.GT.0. .AND. SUM_DEP.GT.DUM*FUDGEF) .OR.                      &
                (DUM.LT.0. .AND. SUM_DEP.LT.DUM*FUDGEF) ) THEN
-               MNUCCD(K) = FUDGEF*MNUCCD(K)*DUM/SUM_DEP
-               PRD(K) = FUDGEF*PRD(K)*DUM/SUM_DEP
-               PRDS(K) = FUDGEF*PRDS(K)*DUM/SUM_DEP
-	       PRDG(K) = FUDGEF*PRDG(K)*DUM/SUM_DEP
+               mw_mnuccd(islot,K) = FUDGEF*mw_mnuccd(islot,K)*DUM/SUM_DEP
+               mw_prd(islot,K) = FUDGEF*mw_prd(islot,K)*DUM/SUM_DEP
+               mw_prds(islot,K) = FUDGEF*mw_prds(islot,K)*DUM/SUM_DEP
+	       mw_prdg(islot,K) = FUDGEF*mw_prdg(islot,K)*DUM/SUM_DEP
            ENDIF
 
 ! IF CLOUD ICE/SNOW/GRAUPEL VAP DEPOSITION IS NEG, THEN ASSIGN TO SUBLIMATION PROCESSES
 
-           IF (PRD(K).LT.0.) THEN
-              EPRD(K)=PRD(K)
-              PRD(K)=0.
+           IF (mw_prd(islot,K).LT.0.) THEN
+              mw_eprd(islot,K)=mw_prd(islot,K)
+              mw_prd(islot,K)=0.
            END IF
-           IF (PRDS(K).LT.0.) THEN
-              EPRDS(K)=PRDS(K)
-              PRDS(K)=0.
+           IF (mw_prds(islot,K).LT.0.) THEN
+              mw_eprds(islot,K)=mw_prds(islot,K)
+              mw_prds(islot,K)=0.
            END IF
-           IF (PRDG(K).LT.0.) THEN
-              EPRDG(K)=PRDG(K)
-              PRDG(K)=0.
+           IF (mw_prdg(islot,K).LT.0.) THEN
+              mw_eprdg(islot,K)=mw_prdg(islot,K)
+              mw_prdg(islot,K)=0.
            END IF
 
 !.......................................................................
@@ -3048,98 +3669,103 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !****SENSITIVITY - NO ICE
 
       IF (ILIQ.EQ.1) THEN
-      MNUCCC(K)=0.
-      NNUCCC(K)=0.
-      MNUCCR(K)=0.
-      NNUCCR(K)=0.
-      MNUCCD(K)=0.
-      NNUCCD(K)=0.
+      mw_mnuccc(islot,K)=0.
+      mw_nnuccc(islot,K)=0.
+      mw_mnuccr(islot,K)=0.
+      mw_nnuccr(islot,K)=0.
+      mw_mnuccd(islot,K)=0.
+      mw_nnuccd(islot,K)=0.
       END IF
 
 ! ****SENSITIVITY - NO GRAUPEL
       IF (IGRAUP.EQ.1) THEN
-            PRACG(K) = 0.
-            PSACR(K) = 0.
-	    PSACWG(K) = 0.
-	    PRDG(K) = 0.
-	    EPRDG(K) = 0.
-            EVPMG(K) = 0.
-            PGMLT(K) = 0.
-	    NPRACG(K) = 0.
-	    NPSACWG(K) = 0.
-	    NSCNG(K) = 0.
- 	    NGRACS(K) = 0.
-	    NSUBG(K) = 0.
-	    NGMLTG(K) = 0.
-            NGMLTR(K) = 0.
+            mw_pracg(islot,K) = 0.
+            mw_psacr(islot,K) = 0.
+	    mw_psacwg(islot,K) = 0.
+	    mw_prdg(islot,K) = 0.
+	    mw_eprdg(islot,K) = 0.
+            mw_evpmg(islot,K) = 0.
+            mw_pgmlt(islot,K) = 0.
+	    mw_npracg(islot,K) = 0.
+	    mw_npsacwg(islot,K) = 0.
+	    mw_nscng(islot,K) = 0.
+ 	    mw_ngracs(islot,K) = 0.
+	    mw_nsubg(islot,K) = 0.
+	    mw_ngmltg(islot,K) = 0.
+            mw_ngmltr(islot,K) = 0.
 ! fix 053011
-            PIACRS(K)=PIACRS(K)+PIACR(K)
-            PIACR(K) = 0.
+            mw_piacrs(islot,K)=mw_piacrs(islot,K)+mw_piacr(islot,K)
+            mw_piacr(islot,K) = 0.
 ! fix 070713
-	    PRACIS(K)=PRACIS(K)+PRACI(K)
-	    PRACI(K) = 0.
-	    PSACWS(K)=PSACWS(K)+PGSACW(K)
-	    PGSACW(K) = 0.
-	    PRACS(K)=PRACS(K)+PGRACS(K)
-	    PGRACS(K) = 0.
+	    mw_pracis(islot,K)=mw_pracis(islot,K)+mw_praci(islot,K)
+	    mw_praci(islot,K) = 0.
+	    mw_psacws(islot,K)=mw_psacws(islot,K)+mw_pgsacw(islot,K)
+	    mw_pgsacw(islot,K) = 0.
+	    mw_pracs(islot,K)=mw_pracs(islot,K)+mw_pgracs(islot,K)
+	    mw_pgracs(islot,K) = 0.
        END IF
 
 ! CONSERVATION OF QC
 
-      DUM = (PRC(K)+PRA(K)+MNUCCC(K)+PSACWS(K)+PSACWI(K)+QMULTS(K)+PSACWG(K)+PGSACW(K)+QMULTG(K))*DT
+      DUM = (mw_prc(islot,K)+mw_pra(islot,K)+mw_mnuccc(islot,K)+mw_psacws(islot,K)+mw_psacwi(islot,K)+mw_qmults(islot,K)+ &
+         mw_psacwg(islot,K)+mw_pgsacw(islot,K)+mw_qmultg(islot,K))*DT
 
-      IF (DUM.GT.QC3D(K).AND.QC3D(K).GE.QSMALL) THEN
-        RATIO = QC3D(K)/DUM
+      IF (DUM.GT.mw_qc3d(islot,K).AND.mw_qc3d(islot,K).GE.QSMALL) THEN
+        RATIO = mw_qc3d(islot,K)/DUM
 
-        PRC(K) = PRC(K)*RATIO
-        PRA(K) = PRA(K)*RATIO
-        MNUCCC(K) = MNUCCC(K)*RATIO
-        PSACWS(K) = PSACWS(K)*RATIO
-        PSACWI(K) = PSACWI(K)*RATIO
-        QMULTS(K) = QMULTS(K)*RATIO
-        QMULTG(K) = QMULTG(K)*RATIO
-        PSACWG(K) = PSACWG(K)*RATIO
-	PGSACW(K) = PGSACW(K)*RATIO
+        mw_prc(islot,K) = mw_prc(islot,K)*RATIO
+        mw_pra(islot,K) = mw_pra(islot,K)*RATIO
+        mw_mnuccc(islot,K) = mw_mnuccc(islot,K)*RATIO
+        mw_psacws(islot,K) = mw_psacws(islot,K)*RATIO
+        mw_psacwi(islot,K) = mw_psacwi(islot,K)*RATIO
+        mw_qmults(islot,K) = mw_qmults(islot,K)*RATIO
+        mw_qmultg(islot,K) = mw_qmultg(islot,K)*RATIO
+        mw_psacwg(islot,K) = mw_psacwg(islot,K)*RATIO
+	mw_pgsacw(islot,K) = mw_pgsacw(islot,K)*RATIO
         END IF
  
 ! CONSERVATION OF QI
 
-      DUM = (-PRD(K)-MNUCCC(K)+PRCI(K)+PRAI(K)-QMULTS(K)-QMULTG(K)-QMULTR(K)-QMULTRG(K) &
-                -MNUCCD(K)+PRACI(K)+PRACIS(K)-EPRD(K)-PSACWI(K))*DT
+      DUM = (-mw_prd(islot,K)-mw_mnuccc(islot,K)+mw_prci(islot,K)+mw_prai(islot,K)-mw_qmults(islot,K)-mw_qmultg(islot,K)- &
+         mw_qmultr(islot,K)-mw_qmultrg(islot,K) &
+                -mw_mnuccd(islot,K)+mw_praci(islot,K)+mw_pracis(islot,K)-mw_eprd(islot,K)-mw_psacwi(islot,K))*DT
 
-      IF (DUM.GT.QI3D(K).AND.QI3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qi3d(islot,K).AND.mw_qi3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = (QI3D(K)/DT+PRD(K)+MNUCCC(K)+QMULTS(K)+QMULTG(K)+QMULTR(K)+QMULTRG(K)+ &
-                     MNUCCD(K)+PSACWI(K))/ &
-                      (PRCI(K)+PRAI(K)+PRACI(K)+PRACIS(K)-EPRD(K))
+        RATIO = (mw_qi3d(islot,K)/DT+mw_prd(islot,K)+mw_mnuccc(islot,K)+mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+ &
+           mw_qmultrg(islot,K)+ &
+                     mw_mnuccd(islot,K)+mw_psacwi(islot,K))/ &
+                      (mw_prci(islot,K)+mw_prai(islot,K)+mw_praci(islot,K)+mw_pracis(islot,K)-mw_eprd(islot,K))
 
-        PRCI(K) = PRCI(K)*RATIO
-        PRAI(K) = PRAI(K)*RATIO
-        PRACI(K) = PRACI(K)*RATIO
-        PRACIS(K) = PRACIS(K)*RATIO
-        EPRD(K) = EPRD(K)*RATIO
+        mw_prci(islot,K) = mw_prci(islot,K)*RATIO
+        mw_prai(islot,K) = mw_prai(islot,K)*RATIO
+        mw_praci(islot,K) = mw_praci(islot,K)*RATIO
+        mw_pracis(islot,K) = mw_pracis(islot,K)*RATIO
+        mw_eprd(islot,K) = mw_eprd(islot,K)*RATIO
 
         END IF
 
 ! CONSERVATION OF QR
 
-      DUM=((PRACS(K)-PRE(K))+(QMULTR(K)+QMULTRG(K)-PRC(K))+(MNUCCR(K)-PRA(K))+ &
-             PIACR(K)+PIACRS(K)+PGRACS(K)+PRACG(K))*DT
+      DUM=((mw_pracs(islot,K)-mw_pre(islot,K))+(mw_qmultr(islot,K)+mw_qmultrg(islot,K)-mw_prc(islot,K))+(mw_mnuccr(islot,K)- &
+         mw_pra(islot,K))+ &
+             mw_piacr(islot,K)+mw_piacrs(islot,K)+mw_pgracs(islot,K)+mw_pracg(islot,K))*DT
 
-      IF (DUM.GT.QR3D(K).AND.QR3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qr3d(islot,K).AND.mw_qr3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = (QR3D(K)/DT+PRC(K)+PRA(K))/ &
-             (-PRE(K)+QMULTR(K)+QMULTRG(K)+PRACS(K)+MNUCCR(K)+PIACR(K)+PIACRS(K)+PGRACS(K)+PRACG(K))
+        RATIO = (mw_qr3d(islot,K)/DT+mw_prc(islot,K)+mw_pra(islot,K))/ &
+             (-mw_pre(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+mw_pracs(islot,K)+mw_mnuccr(islot,K)+mw_piacr(islot,K)+ &
+                mw_piacrs(islot,K)+mw_pgracs(islot,K)+mw_pracg(islot,K))
 
-        PRE(K) = PRE(K)*RATIO
-        PRACS(K) = PRACS(K)*RATIO
-        QMULTR(K) = QMULTR(K)*RATIO
-        QMULTRG(K) = QMULTRG(K)*RATIO
-        MNUCCR(K) = MNUCCR(K)*RATIO
-        PIACR(K) = PIACR(K)*RATIO
-        PIACRS(K) = PIACRS(K)*RATIO
-        PGRACS(K) = PGRACS(K)*RATIO
-        PRACG(K) = PRACG(K)*RATIO
+        mw_pre(islot,K) = mw_pre(islot,K)*RATIO
+        mw_pracs(islot,K) = mw_pracs(islot,K)*RATIO
+        mw_qmultr(islot,K) = mw_qmultr(islot,K)*RATIO
+        mw_qmultrg(islot,K) = mw_qmultrg(islot,K)*RATIO
+        mw_mnuccr(islot,K) = mw_mnuccr(islot,K)*RATIO
+        mw_piacr(islot,K) = mw_piacr(islot,K)*RATIO
+        mw_piacrs(islot,K) = mw_piacrs(islot,K)*RATIO
+        mw_pgracs(islot,K) = mw_pgracs(islot,K)*RATIO
+        mw_pracg(islot,K) = mw_pracg(islot,K)*RATIO
 
         END IF
 
@@ -3148,28 +3774,32 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
         IF (IGRAUP.EQ.0) THEN
 
-      DUM = (-PRDS(K)-PSACWS(K)-PRAI(K)-PRCI(K)-PRACS(K)-EPRDS(K)+PSACR(K)-PIACRS(K)-PRACIS(K))*DT
+      DUM = (-mw_prds(islot,K)-mw_psacws(islot,K)-mw_prai(islot,K)-mw_prci(islot,K)-mw_pracs(islot,K)-mw_eprds(islot,K)+ &
+         mw_psacr(islot,K)-mw_piacrs(islot,K)-mw_pracis(islot,K))*DT
 
-      IF (DUM.GT.QNI3D(K).AND.QNI3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = (QNI3D(K)/DT+PRDS(K)+PSACWS(K)+PRAI(K)+PRCI(K)+PRACS(K)+PIACRS(K)+PRACIS(K))/(-EPRDS(K)+PSACR(K))
+        RATIO = (mw_qni3d(islot,K)/DT+mw_prds(islot,K)+mw_psacws(islot,K)+mw_prai(islot,K)+mw_prci(islot,K)+mw_pracs(islot,K)+ &
+           mw_piacrs(islot,K)+mw_pracis(islot,K))/(-mw_eprds(islot,K)+mw_psacr(islot,K))
 
-       EPRDS(K) = EPRDS(K)*RATIO
-       PSACR(K) = PSACR(K)*RATIO
+       mw_eprds(islot,K) = mw_eprds(islot,K)*RATIO
+       mw_psacr(islot,K) = mw_psacr(islot,K)*RATIO
 
        END IF
 
 ! FOR NO GRAUPEL, NEED TO INCLUDE FREEZING OF RAIN FOR SNOW
        ELSE IF (IGRAUP.EQ.1) THEN
 
-      DUM = (-PRDS(K)-PSACWS(K)-PRAI(K)-PRCI(K)-PRACS(K)-EPRDS(K)+PSACR(K)-PIACRS(K)-PRACIS(K)-MNUCCR(K))*DT
+      DUM = (-mw_prds(islot,K)-mw_psacws(islot,K)-mw_prai(islot,K)-mw_prci(islot,K)-mw_pracs(islot,K)-mw_eprds(islot,K)+ &
+         mw_psacr(islot,K)-mw_piacrs(islot,K)-mw_pracis(islot,K)-mw_mnuccr(islot,K))*DT
 
-      IF (DUM.GT.QNI3D(K).AND.QNI3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
 
-       RATIO = (QNI3D(K)/DT+PRDS(K)+PSACWS(K)+PRAI(K)+PRCI(K)+PRACS(K)+PIACRS(K)+PRACIS(K)+MNUCCR(K))/(-EPRDS(K)+PSACR(K))
+       RATIO = (mw_qni3d(islot,K)/DT+mw_prds(islot,K)+mw_psacws(islot,K)+mw_prai(islot,K)+mw_prci(islot,K)+mw_pracs(islot,K)+ &
+          mw_piacrs(islot,K)+mw_pracis(islot,K)+mw_mnuccr(islot,K))/(-mw_eprds(islot,K)+mw_psacr(islot,K))
 
-       EPRDS(K) = EPRDS(K)*RATIO
-       PSACR(K) = PSACR(K)*RATIO
+       mw_eprds(islot,K) = mw_eprds(islot,K)*RATIO
+       mw_psacr(islot,K) = mw_psacr(islot,K)*RATIO
 
        END IF
 
@@ -3177,94 +3807,106 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! CONSERVATION OF QG
 
-      DUM = (-PSACWG(K)-PRACG(K)-PGSACW(K)-PGRACS(K)-PRDG(K)-MNUCCR(K)-EPRDG(K)-PIACR(K)-PRACI(K)-PSACR(K))*DT
+      DUM = (-mw_psacwg(islot,K)-mw_pracg(islot,K)-mw_pgsacw(islot,K)-mw_pgracs(islot,K)-mw_prdg(islot,K)-mw_mnuccr(islot,K)- &
+         mw_eprdg(islot,K)-mw_piacr(islot,K)-mw_praci(islot,K)-mw_psacr(islot,K))*DT
 
-      IF (DUM.GT.QG3D(K).AND.QG3D(K).GE.QSMALL) THEN
+      IF (DUM.GT.mw_qg3d(islot,K).AND.mw_qg3d(islot,K).GE.QSMALL) THEN
 
-        RATIO = (QG3D(K)/DT+PSACWG(K)+PRACG(K)+PGSACW(K)+PGRACS(K)+PRDG(K)+MNUCCR(K)+PSACR(K)+&
-                  PIACR(K)+PRACI(K))/(-EPRDG(K))
+        RATIO = (mw_qg3d(islot,K)/DT+mw_psacwg(islot,K)+mw_pracg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+mw_prdg(islot,K)+ &
+           mw_mnuccr(islot,K)+mw_psacr(islot,K)+&
+                  mw_piacr(islot,K)+mw_praci(islot,K))/(-mw_eprdg(islot,K))
 
-       EPRDG(K) = EPRDG(K)*RATIO
+       mw_eprdg(islot,K) = mw_eprdg(islot,K)*RATIO
 
       END IF
 
 ! TENDENCIES
 
-      QV3DTEN(K) = QV3DTEN(K)+(-PRE(K)-PRD(K)-PRDS(K)-MNUCCD(K)-EPRD(K)-EPRDS(K)-PRDG(K)-EPRDG(K))
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)+(-mw_pre(islot,K)-mw_prd(islot,K)-mw_prds(islot,K)-mw_mnuccd(islot,K)- &
+         mw_eprd(islot,K)-mw_eprds(islot,K)-mw_prdg(islot,K)-mw_eprdg(islot,K))
 
 ! BUG FIX HM, 3/1/11, INCLUDE PIACR AND PIACRS
-      T3DTEN(K) = T3DTEN(K)+(PRE(K)                                 &
-               *XXLV(K)+(PRD(K)+PRDS(K)+                            &
-                MNUCCD(K)+EPRD(K)+EPRDS(K)+PRDG(K)+EPRDG(K))*XXLS(K)+         &
-               (PSACWS(K)+PSACWI(K)+MNUCCC(K)+MNUCCR(K)+                      &
-                QMULTS(K)+QMULTG(K)+QMULTR(K)+QMULTRG(K)+PRACS(K) &
-                +PSACWG(K)+PRACG(K)+PGSACW(K)+PGRACS(K)+PIACR(K)+PIACRS(K))*XLF(K))/CPM(K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+(mw_pre(islot,K)                                 &
+               *mw_xxlv(islot,K)+(mw_prd(islot,K)+mw_prds(islot,K)+                            &
+                mw_mnuccd(islot,K)+mw_eprd(islot,K)+mw_eprds(islot,K)+mw_prdg(islot,K)+mw_eprdg(islot,K))* &
+                   mw_xxls(islot,K)+         &
+               (mw_psacws(islot,K)+mw_psacwi(islot,K)+mw_mnuccc(islot,K)+mw_mnuccr(islot,K)+                      &
+                mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+mw_pracs(islot,K) &
+                +mw_psacwg(islot,K)+mw_pracg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+mw_piacr(islot,K)+ &
+                   mw_piacrs(islot,K))*mw_xlf(islot,K))/mw_cpm(islot,K)
 
-      QC3DTEN(K) = QC3DTEN(K)+                                      &
-                 (-PRA(K)-PRC(K)-MNUCCC(K)+PCC(K)-                  &
-                  PSACWS(K)-PSACWI(K)-QMULTS(K)-QMULTG(K)-PSACWG(K)-PGSACW(K))
-      QI3DTEN(K) = QI3DTEN(K)+                                      &
-         (PRD(K)+EPRD(K)+PSACWI(K)+MNUCCC(K)-PRCI(K)-                                 &
-                  PRAI(K)+QMULTS(K)+QMULTG(K)+QMULTR(K)+QMULTRG(K)+MNUCCD(K)-PRACI(K)-PRACIS(K))
-      QR3DTEN(K) = QR3DTEN(K)+                                      &
-                 (PRE(K)+PRA(K)+PRC(K)-PRACS(K)-MNUCCR(K)-QMULTR(K)-QMULTRG(K) &
-             -PIACR(K)-PIACRS(K)-PRACG(K)-PGRACS(K))
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+                                      &
+                 (-mw_pra(islot,K)-mw_prc(islot,K)-mw_mnuccc(islot,K)+mw_pcc(islot,K)-                  &
+                  mw_psacws(islot,K)-mw_psacwi(islot,K)-mw_qmults(islot,K)-mw_qmultg(islot,K)-mw_psacwg(islot,K)-mw_pgsacw(islot,K))
+      mw_qi3dten(islot,K) = mw_qi3dten(islot,K)+                                      &
+         (mw_prd(islot,K)+mw_eprd(islot,K)+mw_psacwi(islot,K)+mw_mnuccc(islot,K)-mw_prci(islot,K)-                                 &
+                  mw_prai(islot,K)+mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+ &
+                     mw_mnuccd(islot,K)-mw_praci(islot,K)-mw_pracis(islot,K))
+      mw_qr3dten(islot,K) = mw_qr3dten(islot,K)+                                      &
+                 (mw_pre(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_pracs(islot,K)-mw_mnuccr(islot,K)-mw_qmultr(islot,K)- &
+                    mw_qmultrg(islot,K) &
+             -mw_piacr(islot,K)-mw_piacrs(islot,K)-mw_pracg(islot,K)-mw_pgracs(islot,K))
 
       IF (IGRAUP.EQ.0) THEN
 
-      QNI3DTEN(K) = QNI3DTEN(K)+                                    &
-           (PRAI(K)+PSACWS(K)+PRDS(K)+PRACS(K)+PRCI(K)+EPRDS(K)-PSACR(K)+PIACRS(K)+PRACIS(K))
-      NS3DTEN(K) = NS3DTEN(K)+(NSAGG(K)+NPRCI(K)-NSCNG(K)-NGRACS(K)+NIACRS(K))
-      QG3DTEN(K) = QG3DTEN(K)+(PRACG(K)+PSACWG(K)+PGSACW(K)+PGRACS(K)+ &
-                    PRDG(K)+EPRDG(K)+MNUCCR(K)+PIACR(K)+PRACI(K)+PSACR(K))
-      NG3DTEN(K) = NG3DTEN(K)+(NSCNG(K)+NGRACS(K)+NNUCCR(K)+NIACR(K))
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+                                    &
+           (mw_prai(islot,K)+mw_psacws(islot,K)+mw_prds(islot,K)+mw_pracs(islot,K)+mw_prci(islot,K)+mw_eprds(islot,K)- &
+              mw_psacr(islot,K)+mw_piacrs(islot,K)+mw_pracis(islot,K))
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsagg(islot,K)+mw_nprci(islot,K)-mw_nscng(islot,K)-mw_ngracs(islot,K)+ &
+         mw_niacrs(islot,K))
+      mw_qg3dten(islot,K) = mw_qg3dten(islot,K)+(mw_pracg(islot,K)+mw_psacwg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+ &
+                    mw_prdg(islot,K)+mw_eprdg(islot,K)+mw_mnuccr(islot,K)+mw_piacr(islot,K)+mw_praci(islot,K)+mw_psacr(islot,K))
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+(mw_nscng(islot,K)+mw_ngracs(islot,K)+mw_nnuccr(islot,K)+mw_niacr(islot,K))
 
 ! FOR NO GRAUPEL, NEED TO INCLUDE FREEZING OF RAIN FOR SNOW
       ELSE IF (IGRAUP.EQ.1) THEN
 
-      QNI3DTEN(K) = QNI3DTEN(K)+                                    &
-           (PRAI(K)+PSACWS(K)+PRDS(K)+PRACS(K)+PRCI(K)+EPRDS(K)-PSACR(K)+PIACRS(K)+PRACIS(K)+MNUCCR(K))
-      NS3DTEN(K) = NS3DTEN(K)+(NSAGG(K)+NPRCI(K)-NSCNG(K)-NGRACS(K)+NIACRS(K)+NNUCCR(K))
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+                                    &
+           (mw_prai(islot,K)+mw_psacws(islot,K)+mw_prds(islot,K)+mw_pracs(islot,K)+mw_prci(islot,K)+mw_eprds(islot,K)- &
+              mw_psacr(islot,K)+mw_piacrs(islot,K)+mw_pracis(islot,K)+mw_mnuccr(islot,K))
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsagg(islot,K)+mw_nprci(islot,K)-mw_nscng(islot,K)-mw_ngracs(islot,K)+ &
+         mw_niacrs(islot,K)+mw_nnuccr(islot,K))
 
       END IF
 
-      NC3DTEN(K) = NC3DTEN(K)+(-NNUCCC(K)-NPSACWS(K)                &
-            -NPRA(K)-NPRC(K)-NPSACWI(K)-NPSACWG(K))
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+(-mw_nnuccc(islot,K)-mw_npsacws(islot,K)                &
+            -mw_npra(islot,K)-mw_nprc(islot,K)-mw_npsacwi(islot,K)-mw_npsacwg(islot,K))
 
-      NI3DTEN(K) = NI3DTEN(K)+                                      &
-       (NNUCCC(K)-NPRCI(K)-NPRAI(K)+NMULTS(K)+NMULTG(K)+NMULTR(K)+NMULTRG(K)+ &
-               NNUCCD(K)-NIACR(K)-NIACRS(K))
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+                                      &
+       (mw_nnuccc(islot,K)-mw_nprci(islot,K)-mw_nprai(islot,K)+mw_nmults(islot,K)+mw_nmultg(islot,K)+mw_nmultr(islot,K)+ &
+          mw_nmultrg(islot,K)+ &
+               mw_nnuccd(islot,K)-mw_niacr(islot,K)-mw_niacrs(islot,K))
 
-      NR3DTEN(K) = NR3DTEN(K)+(NPRC1(K)-NPRACS(K)-NNUCCR(K)      &
-                   +NRAGG(K)-NIACR(K)-NIACRS(K)-NPRACG(K)-NGRACS(K))
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+(mw_nprc1(islot,K)-mw_npracs(islot,K)-mw_nnuccr(islot,K)      &
+                   +mw_nragg(islot,K)-mw_niacr(islot,K)-mw_niacrs(islot,K)-mw_npracg(islot,K)-mw_ngracs(islot,K))
 
 ! HM ADD, WRF-CHEM, ADD TENDENCIES FOR C2PREC
 
-	C2PREC(K) = PRA(K)+PRC(K)+PSACWS(K)+QMULTS(K)+QMULTG(K)+PSACWG(K)+ &
-       PGSACW(K)+MNUCCC(K)+PSACWI(K)
+	mw_c2prec(islot,K) = mw_pra(islot,K)+mw_prc(islot,K)+mw_psacws(islot,K)+mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_psacwg(islot,K)+ &
+       mw_pgsacw(islot,K)+mw_mnuccc(islot,K)+mw_psacwi(islot,K)
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! NOW CALCULATE SATURATION ADJUSTMENT TO CONDENSE EXTRA VAPOR ABOVE
 ! WATER SATURATION
 
-      DUMT = T3D(K)+DT*T3DTEN(K)
-      DUMQV = QV3D(K)+DT*QV3DTEN(K)
+      DUMT = mw_t3d(islot,K)+DT*mw_t3dten(islot,K)
+      DUMQV = mw_qv3d(islot,K)+DT*mw_qv3dten(islot,K)
 ! hm, add fix for low pressure, 5/12/10
-      dum=min(0.99*pres(k),POLYSVP(DUMT,0))
-      DUMQSS = EP_2*dum/(PRES(K)-dum)
-      DUMQC = QC3D(K)+DT*QC3DTEN(K)
+      dum=min(0.99*mw_pres(islot,k),POLYSVP(DUMT,0))
+      DUMQSS = EP_2*dum/(mw_pres(islot,K)-dum)
+      DUMQC = mw_qc3d(islot,K)+DT*mw_qc3dten(islot,K)
       DUMQC = MAX(DUMQC,0.)
 
 ! SATURATION ADJUSTMENT FOR LIQUID
 
       DUMS = DUMQV-DUMQSS
-      PCC(K) = DUMS/(1.+XXLV(K)**2*DUMQSS/(CPM(K)*RV*DUMT**2))/DT
-      IF (PCC(K)*DT+DUMQC.LT.0.) THEN
-           PCC(K) = -DUMQC/DT
+      mw_pcc(islot,K) = DUMS/(1.+mw_xxlv(islot,K)**2*DUMQSS/(mw_cpm(islot,K)*RV*DUMT**2))/DT
+      IF (mw_pcc(islot,K)*DT+DUMQC.LT.0.) THEN
+           mw_pcc(islot,K) = -DUMQC/DT
       END IF
 
-      QV3DTEN(K) = QV3DTEN(K)-PCC(K)
-      T3DTEN(K) = T3DTEN(K)+PCC(K)*XXLV(K)/CPM(K)
-      QC3DTEN(K) = QC3DTEN(K)+PCC(K)
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)-mw_pcc(islot,K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+mw_pcc(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+mw_pcc(islot,K)
 
 !.......................................................................
 ! ACTIVATION OF CLOUD DROPLETS
@@ -3282,25 +3924,25 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !        NSUBC(K) = DUM*NC3D(K)/DT
 !     END IF
 
-      IF (EPRD(K).LT.0.) THEN
-         DUM = EPRD(K)*DT/QI3D(K)
+      IF (mw_eprd(islot,K).LT.0.) THEN
+         DUM = mw_eprd(islot,K)*DT/mw_qi3d(islot,K)
             DUM = MAX(-1.,DUM)
-         NSUBI(K) = DUM*NI3D(K)/DT
+         mw_nsubi(islot,K) = DUM*mw_ni3d(islot,K)/DT
       END IF
-      IF (EPRDS(K).LT.0.) THEN
-         DUM = EPRDS(K)*DT/QNI3D(K)
+      IF (mw_eprds(islot,K).LT.0.) THEN
+         DUM = mw_eprds(islot,K)*DT/mw_qni3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NSUBS(K) = DUM*NS3D(K)/DT
+         mw_nsubs(islot,K) = DUM*mw_ns3d(islot,K)/DT
       END IF
-      IF (PRE(K).LT.0.) THEN
-         DUM = PRE(K)*DT/QR3D(K)
+      IF (mw_pre(islot,K).LT.0.) THEN
+         DUM = mw_pre(islot,K)*DT/mw_qr3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NSUBR(K) = DUM*NR3D(K)/DT
+         mw_nsubr(islot,K) = DUM*mw_nr3d(islot,K)/DT
       END IF
-      IF (EPRDG(K).LT.0.) THEN
-         DUM = EPRDG(K)*DT/QG3D(K)
+      IF (mw_eprdg(islot,K).LT.0.) THEN
+         DUM = mw_eprdg(islot,K)*DT/mw_qg3d(islot,K)
            DUM = MAX(-1.,DUM)
-         NSUBG(K) = DUM*NG3D(K)/DT
+         mw_nsubg(islot,K) = DUM*mw_ng3d(islot,K)/DT
       END IF
 
 !        nsubr(k)=0.
@@ -3310,17 +3952,17 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! UPDATE TENDENCIES
 
 !        NC3DTEN(K) = NC3DTEN(K)+NSUBC(K)
-         NI3DTEN(K) = NI3DTEN(K)+NSUBI(K)
-         NS3DTEN(K) = NS3DTEN(K)+NSUBS(K)
-         NG3DTEN(K) = NG3DTEN(K)+NSUBG(K)
-         NR3DTEN(K) = NR3DTEN(K)+NSUBR(K)
+         mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+mw_nsubi(islot,K)
+         mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+mw_nsubs(islot,K)
+         mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+mw_nsubg(islot,K)
+         mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+mw_nsubr(islot,K)
 
 #if (WRF_CHEM == 1)
       IF( has_wetscav ) THEN
-         evapprod(k) = - PRE(K) - EPRDS(K) - EPRDG(K) 
-         rainprod(k) = PRA(K) + PRC(K) + PSACWS(K) + PSACWG(K) + PGSACW(K) & 
-                       + PRAI(K) + PRCI(K) + PRACI(K) + PRACIS(K)  &
-                       + PRDS(K) + PRDG(K)
+         mw_evapprod(islot,k) = - mw_pre(islot,K) - mw_eprds(islot,K) - mw_eprdg(islot,K) 
+         mw_rainprod(islot,k) = mw_pra(islot,K) + mw_prc(islot,K) + mw_psacws(islot,K) + mw_psacwg(islot,K) + mw_pgsacw(islot,K) & 
+                       + mw_prai(islot,K) + mw_prci(islot,K) + mw_praci(islot,K) + mw_pracis(islot,K)  &
+                       + mw_prds(islot,K) + mw_prdg(islot,K)
       ENDIF
 #endif
 
@@ -3357,76 +3999,76 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
       DO K = KTE,KTS,-1
 
-        DUMI(K) = QI3D(K)+QI3DTEN(K)*DT
-        DUMQS(K) = QNI3D(K)+QNI3DTEN(K)*DT
-        DUMR(K) = QR3D(K)+QR3DTEN(K)*DT
-        DUMFNI(K) = NI3D(K)+NI3DTEN(K)*DT
-        DUMFNS(K) = NS3D(K)+NS3DTEN(K)*DT
-        DUMFNR(K) = NR3D(K)+NR3DTEN(K)*DT
-        DUMC(K) = QC3D(K)+QC3DTEN(K)*DT
-        DUMFNC(K) = NC3D(K)+NC3DTEN(K)*DT
-	DUMG(K) = QG3D(K)+QG3DTEN(K)*DT
-	DUMFNG(K) = NG3D(K)+NG3DTEN(K)*DT
+        mw_dumi(islot,K) = mw_qi3d(islot,K)+mw_qi3dten(islot,K)*DT
+        mw_dumqs(islot,K) = mw_qni3d(islot,K)+mw_qni3dten(islot,K)*DT
+        mw_dumr(islot,K) = mw_qr3d(islot,K)+mw_qr3dten(islot,K)*DT
+        mw_dumfni(islot,K) = mw_ni3d(islot,K)+mw_ni3dten(islot,K)*DT
+        mw_dumfns(islot,K) = mw_ns3d(islot,K)+mw_ns3dten(islot,K)*DT
+        mw_dumfnr(islot,K) = mw_nr3d(islot,K)+mw_nr3dten(islot,K)*DT
+        mw_dumc(islot,K) = mw_qc3d(islot,K)+mw_qc3dten(islot,K)*DT
+        mw_dumfnc(islot,K) = mw_nc3d(islot,K)+mw_nc3dten(islot,K)*DT
+	mw_dumg(islot,K) = mw_qg3d(islot,K)+mw_qg3dten(islot,K)*DT
+	mw_dumfng(islot,K) = mw_ng3d(islot,K)+mw_ng3dten(islot,K)*DT
 
 ! SWITCH FOR CONSTANT DROPLET NUMBER
         IF (iinum.EQ.1) THEN
-        DUMFNC(K) = NC3D(K)
+        mw_dumfnc(islot,K) = mw_nc3d(islot,K)
         END IF
 
 ! GET DUMMY LAMDA FOR SEDIMENTATION CALCULATIONS
 
 ! MAKE SURE NUMBER CONCENTRATIONS ARE POSITIVE
-      DUMFNI(K) = MAX(0.,DUMFNI(K))
-      DUMFNS(K) = MAX(0.,DUMFNS(K))
-      DUMFNC(K) = MAX(0.,DUMFNC(K))
-      DUMFNR(K) = MAX(0.,DUMFNR(K))
-      DUMFNG(K) = MAX(0.,DUMFNG(K))
+      mw_dumfni(islot,K) = MAX(0.,mw_dumfni(islot,K))
+      mw_dumfns(islot,K) = MAX(0.,mw_dumfns(islot,K))
+      mw_dumfnc(islot,K) = MAX(0.,mw_dumfnc(islot,K))
+      mw_dumfnr(islot,K) = MAX(0.,mw_dumfnr(islot,K))
+      mw_dumfng(islot,K) = MAX(0.,mw_dumfng(islot,K))
 
 !......................................................................
 ! CLOUD ICE
 
-      IF (DUMI(K).GE.QSMALL) THEN
-        DLAMI = (CONS12*DUMFNI(K)/DUMI(K))**(1./DI)
+      IF (mw_dumi(islot,K).GE.QSMALL) THEN
+        DLAMI = (CONS12*mw_dumfni(islot,K)/mw_dumi(islot,K))**(1./DI)
         DLAMI=MAX(DLAMI,LAMMINI)
         DLAMI=MIN(DLAMI,LAMMAXI)
       END IF
 !......................................................................
 ! RAIN
 
-      IF (DUMR(K).GE.QSMALL) THEN
-        DLAMR = (PI*RHOW*DUMFNR(K)/DUMR(K))**(1./3.)
+      IF (mw_dumr(islot,K).GE.QSMALL) THEN
+        DLAMR = (PI*RHOW*mw_dumfnr(islot,K)/mw_dumr(islot,K))**(1./3.)
         DLAMR=MAX(DLAMR,LAMMINR)
         DLAMR=MIN(DLAMR,LAMMAXR)
       END IF
 !......................................................................
 ! CLOUD DROPLETS
 
-      IF (DUMC(K).GE.QSMALL) THEN
-         DUM = PRES(K)/(287.15*T3D(K))
-         PGAM(K)=0.0005714*(NC3D(K)/1.E6*DUM)+0.2714
-         PGAM(K)=1./(PGAM(K)**2)-1.
-         PGAM(K)=MAX(PGAM(K),2.)
-         PGAM(K)=MIN(PGAM(K),10.)
+      IF (mw_dumc(islot,K).GE.QSMALL) THEN
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
 
-        DLAMC = (CONS26*DUMFNC(K)*GAMMA(PGAM(K)+4.)/(DUMC(K)*GAMMA(PGAM(K)+1.)))**(1./3.)
-        LAMMIN = (PGAM(K)+1.)/60.E-6
-        LAMMAX = (PGAM(K)+1.)/1.E-6
+        DLAMC = (CONS26*mw_dumfnc(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/(mw_dumc(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
+        LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+        LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
         DLAMC=MAX(DLAMC,LAMMIN)
         DLAMC=MIN(DLAMC,LAMMAX)
       END IF
 !......................................................................
 ! SNOW
 
-      IF (DUMQS(K).GE.QSMALL) THEN
-        DLAMS = (CONS1*DUMFNS(K)/ DUMQS(K))**(1./DS)
+      IF (mw_dumqs(islot,K).GE.QSMALL) THEN
+        DLAMS = (CONS1*mw_dumfns(islot,K)/ mw_dumqs(islot,K))**(1./DS)
         DLAMS=MAX(DLAMS,LAMMINS)
         DLAMS=MIN(DLAMS,LAMMAXS)
       END IF
 !......................................................................
 ! GRAUPEL
 
-      IF (DUMG(K).GE.QSMALL) THEN
-        DLAMG = (CONS2*DUMFNG(K)/ DUMG(K))**(1./DG)
+      IF (mw_dumg(islot,K).GE.QSMALL) THEN
+        DLAMG = (CONS2*mw_dumfng(islot,K)/ mw_dumg(islot,K))**(1./DG)
         DLAMG=MAX(DLAMG,LAMMING)
         DLAMG=MIN(DLAMG,LAMMAXG)
       END IF
@@ -3436,41 +4078,41 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! CLOUD WATER
 
-      IF (DUMC(K).GE.QSMALL) THEN
-      UNC =  ACN(K)*GAMMA(1.+BC+PGAM(K))/ (DLAMC**BC*GAMMA(PGAM(K)+1.))
-      UMC = ACN(K)*GAMMA(4.+BC+PGAM(K))/  (DLAMC**BC*GAMMA(PGAM(K)+4.))
+      IF (mw_dumc(islot,K).GE.QSMALL) THEN
+      UNC =  mw_acn(islot,K)*GAMMA(1.+BC+mw_pgam(islot,K))/ (DLAMC**BC*GAMMA(mw_pgam(islot,K)+1.))
+      UMC = mw_acn(islot,K)*GAMMA(4.+BC+mw_pgam(islot,K))/  (DLAMC**BC*GAMMA(mw_pgam(islot,K)+4.))
       ELSE
       UMC = 0.
       UNC = 0.
       END IF
 
-      IF (DUMI(K).GE.QSMALL) THEN
-      UNI =  AIN(K)*CONS27/DLAMI**BI
-      UMI = AIN(K)*CONS28/(DLAMI**BI)
+      IF (mw_dumi(islot,K).GE.QSMALL) THEN
+      UNI =  mw_ain(islot,K)*CONS27/DLAMI**BI
+      UMI = mw_ain(islot,K)*CONS28/(DLAMI**BI)
       ELSE
       UMI = 0.
       UNI = 0.
       END IF
 
-      IF (DUMR(K).GE.QSMALL) THEN
-      UNR = ARN(K)*CONS6/DLAMR**BR
-      UMR = ARN(K)*CONS4/(DLAMR**BR)
+      IF (mw_dumr(islot,K).GE.QSMALL) THEN
+      UNR = mw_arn(islot,K)*CONS6/DLAMR**BR
+      UMR = mw_arn(islot,K)*CONS4/(DLAMR**BR)
       ELSE
       UMR = 0.
       UNR = 0.
       END IF
 
-      IF (DUMQS(K).GE.QSMALL) THEN
-      UMS = ASN(K)*CONS3/(DLAMS**BS)
-      UNS = ASN(K)*CONS5/DLAMS**BS
+      IF (mw_dumqs(islot,K).GE.QSMALL) THEN
+      UMS = mw_asn(islot,K)*CONS3/(DLAMS**BS)
+      UNS = mw_asn(islot,K)*CONS5/DLAMS**BS
       ELSE
       UMS = 0.
       UNS = 0.
       END IF
 
-      IF (DUMG(K).GE.QSMALL) THEN
-      UMG = AGN(K)*CONS7/(DLAMG**BG)
-      UNG = AGN(K)*CONS8/DLAMG**BG
+      IF (mw_dumg(islot,K).GE.QSMALL) THEN
+      UMG = mw_agn(islot,K)*CONS7/(DLAMG**BG)
+      UNG = mw_agn(islot,K)*CONS8/DLAMG**BG
       ELSE
       UMG = 0.
       UNG = 0.
@@ -3479,190 +4121,192 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! SET REALISTIC LIMITS ON FALLSPEED
 
 ! bug fix, 10/08/09
-        dum=(rhosu/rho(k))**0.54
+        dum=(rhosu/mw_rho(islot,k))**0.54
         UMS=MIN(UMS,1.2*dum)
         UNS=MIN(UNS,1.2*dum)
 ! fix 053011
 ! fix for correction by AA 4/6/11
-        UMI=MIN(UMI,1.2*(rhosu/rho(k))**0.35)
-        UNI=MIN(UNI,1.2*(rhosu/rho(k))**0.35)
+        UMI=MIN(UMI,1.2*(rhosu/mw_rho(islot,k))**0.35)
+        UNI=MIN(UNI,1.2*(rhosu/mw_rho(islot,k))**0.35)
         UMR=MIN(UMR,9.1*dum)
         UNR=MIN(UNR,9.1*dum)
         UMG=MIN(UMG,20.*dum)
         UNG=MIN(UNG,20.*dum)
 
-      FR(K) = UMR
-      FI(K) = UMI
-      FNI(K) = UNI
-      FS(K) = UMS
-      FNS(K) = UNS
-      FNR(K) = UNR
-      FC(K) = UMC
-      FNC(K) = UNC
-      FG(K) = UMG
-      FNG(K) = UNG
+      mw_fr(islot,K) = UMR
+      mw_fi(islot,K) = UMI
+      mw_fni(islot,K) = UNI
+      mw_fs(islot,K) = UMS
+      mw_fns(islot,K) = UNS
+      mw_fnr(islot,K) = UNR
+      mw_fc(islot,K) = UMC
+      mw_fnc(islot,K) = UNC
+      mw_fg(islot,K) = UMG
+      mw_fng(islot,K) = UNG
 
 ! V3.3 MODIFY FALLSPEED BELOW LEVEL OF PRECIP
 
 	IF (K.LE.KTE-1) THEN
-        IF (FR(K).LT.1.E-10) THEN
-	FR(K)=FR(K+1)
+        IF (mw_fr(islot,K).LT.1.E-10) THEN
+	mw_fr(islot,K)=mw_fr(islot,K+1)
 	END IF
-        IF (FI(K).LT.1.E-10) THEN
-	FI(K)=FI(K+1)
+        IF (mw_fi(islot,K).LT.1.E-10) THEN
+	mw_fi(islot,K)=mw_fi(islot,K+1)
 	END IF
-        IF (FNI(K).LT.1.E-10) THEN
-	FNI(K)=FNI(K+1)
+        IF (mw_fni(islot,K).LT.1.E-10) THEN
+	mw_fni(islot,K)=mw_fni(islot,K+1)
 	END IF
-        IF (FS(K).LT.1.E-10) THEN
-	FS(K)=FS(K+1)
+        IF (mw_fs(islot,K).LT.1.E-10) THEN
+	mw_fs(islot,K)=mw_fs(islot,K+1)
 	END IF
-        IF (FNS(K).LT.1.E-10) THEN
-	FNS(K)=FNS(K+1)
+        IF (mw_fns(islot,K).LT.1.E-10) THEN
+	mw_fns(islot,K)=mw_fns(islot,K+1)
 	END IF
-        IF (FNR(K).LT.1.E-10) THEN
-	FNR(K)=FNR(K+1)
+        IF (mw_fnr(islot,K).LT.1.E-10) THEN
+	mw_fnr(islot,K)=mw_fnr(islot,K+1)
 	END IF
-        IF (FC(K).LT.1.E-10) THEN
-	FC(K)=FC(K+1)
+        IF (mw_fc(islot,K).LT.1.E-10) THEN
+	mw_fc(islot,K)=mw_fc(islot,K+1)
 	END IF
-        IF (FNC(K).LT.1.E-10) THEN
-	FNC(K)=FNC(K+1)
+        IF (mw_fnc(islot,K).LT.1.E-10) THEN
+	mw_fnc(islot,K)=mw_fnc(islot,K+1)
 	END IF
-        IF (FG(K).LT.1.E-10) THEN
-	FG(K)=FG(K+1)
+        IF (mw_fg(islot,K).LT.1.E-10) THEN
+	mw_fg(islot,K)=mw_fg(islot,K+1)
 	END IF
-        IF (FNG(K).LT.1.E-10) THEN
-	FNG(K)=FNG(K+1)
+        IF (mw_fng(islot,K).LT.1.E-10) THEN
+	mw_fng(islot,K)=mw_fng(islot,K+1)
 	END IF
 	END IF ! K LE KTE-1
 
 ! CALCULATE NUMBER OF SPLIT TIME STEPS
 
-      RGVM = MAX(FR(K),FI(K),FS(K),FC(K),FNI(K),FNR(K),FNS(K),FNC(K),FG(K),FNG(K))
+      RGVM = MAX(mw_fr(islot,K),mw_fi(islot,K),mw_fs(islot,K),mw_fc(islot,K),mw_fni(islot,K),mw_fnr(islot,K),mw_fns(islot,K), &
+         mw_fnc(islot,K),mw_fg(islot,K),mw_fng(islot,K))
 ! VVT CHANGED IFIX -> INT (GENERIC FUNCTION)
-      NSTEP = MAX(INT(RGVM*DT/DZQ(K)+1.),NSTEP)
+      NSTEP = MAX(INT(RGVM*DT/mw_dzq(islot,K)+1.),NSTEP)
 
 ! MULTIPLY VARIABLES BY RHO
-      DUMR(k) = DUMR(k)*RHO(K)
-      DUMI(k) = DUMI(k)*RHO(K)
-      DUMFNI(k) = DUMFNI(K)*RHO(K)
-      DUMQS(k) = DUMQS(K)*RHO(K)
-      DUMFNS(k) = DUMFNS(K)*RHO(K)
-      DUMFNR(k) = DUMFNR(K)*RHO(K)
-      DUMC(k) = DUMC(K)*RHO(K)
-      DUMFNC(k) = DUMFNC(K)*RHO(K)
-      DUMG(k) = DUMG(K)*RHO(K)
-      DUMFNG(k) = DUMFNG(K)*RHO(K)
+      mw_dumr(islot,k) = mw_dumr(islot,k)*mw_rho(islot,K)
+      mw_dumi(islot,k) = mw_dumi(islot,k)*mw_rho(islot,K)
+      mw_dumfni(islot,k) = mw_dumfni(islot,K)*mw_rho(islot,K)
+      mw_dumqs(islot,k) = mw_dumqs(islot,K)*mw_rho(islot,K)
+      mw_dumfns(islot,k) = mw_dumfns(islot,K)*mw_rho(islot,K)
+      mw_dumfnr(islot,k) = mw_dumfnr(islot,K)*mw_rho(islot,K)
+      mw_dumc(islot,k) = mw_dumc(islot,K)*mw_rho(islot,K)
+      mw_dumfnc(islot,k) = mw_dumfnc(islot,K)*mw_rho(islot,K)
+      mw_dumg(islot,k) = mw_dumg(islot,K)*mw_rho(islot,K)
+      mw_dumfng(islot,k) = mw_dumfng(islot,K)*mw_rho(islot,K)
 
       END DO
 
       DO N = 1,NSTEP
 
       DO K = KTS,KTE
-      FALOUTR(K) = FR(K)*DUMR(K)
-      FALOUTI(K) = FI(K)*DUMI(K)
-      FALOUTNI(K) = FNI(K)*DUMFNI(K)
-      FALOUTS(K) = FS(K)*DUMQS(K)
-      FALOUTNS(K) = FNS(K)*DUMFNS(K)
-      FALOUTNR(K) = FNR(K)*DUMFNR(K)
-      FALOUTC(K) = FC(K)*DUMC(K)
-      FALOUTNC(K) = FNC(K)*DUMFNC(K)
-      FALOUTG(K) = FG(K)*DUMG(K)
-      FALOUTNG(K) = FNG(K)*DUMFNG(K)
+      mw_faloutr(islot,K) = mw_fr(islot,K)*mw_dumr(islot,K)
+      mw_falouti(islot,K) = mw_fi(islot,K)*mw_dumi(islot,K)
+      mw_faloutni(islot,K) = mw_fni(islot,K)*mw_dumfni(islot,K)
+      mw_falouts(islot,K) = mw_fs(islot,K)*mw_dumqs(islot,K)
+      mw_faloutns(islot,K) = mw_fns(islot,K)*mw_dumfns(islot,K)
+      mw_faloutnr(islot,K) = mw_fnr(islot,K)*mw_dumfnr(islot,K)
+      mw_faloutc(islot,K) = mw_fc(islot,K)*mw_dumc(islot,K)
+      mw_faloutnc(islot,K) = mw_fnc(islot,K)*mw_dumfnc(islot,K)
+      mw_faloutg(islot,K) = mw_fg(islot,K)*mw_dumg(islot,K)
+      mw_faloutng(islot,K) = mw_fng(islot,K)*mw_dumfng(islot,K)
       END DO
 
 ! TOP OF MODEL
 
       K = KTE
-      FALTNDR = FALOUTR(K)/DZQ(k)
-      FALTNDI = FALOUTI(K)/DZQ(k)
-      FALTNDNI = FALOUTNI(K)/DZQ(k)
-      FALTNDS = FALOUTS(K)/DZQ(k)
-      FALTNDNS = FALOUTNS(K)/DZQ(k)
-      FALTNDNR = FALOUTNR(K)/DZQ(k)
-      FALTNDC = FALOUTC(K)/DZQ(k)
-      FALTNDNC = FALOUTNC(K)/DZQ(k)
-      FALTNDG = FALOUTG(K)/DZQ(k)
-      FALTNDNG = FALOUTNG(K)/DZQ(k)
+      FALTNDR = mw_faloutr(islot,K)/mw_dzq(islot,k)
+      FALTNDI = mw_falouti(islot,K)/mw_dzq(islot,k)
+      FALTNDNI = mw_faloutni(islot,K)/mw_dzq(islot,k)
+      FALTNDS = mw_falouts(islot,K)/mw_dzq(islot,k)
+      FALTNDNS = mw_faloutns(islot,K)/mw_dzq(islot,k)
+      FALTNDNR = mw_faloutnr(islot,K)/mw_dzq(islot,k)
+      FALTNDC = mw_faloutc(islot,K)/mw_dzq(islot,k)
+      FALTNDNC = mw_faloutnc(islot,K)/mw_dzq(islot,k)
+      FALTNDG = mw_faloutg(islot,K)/mw_dzq(islot,k)
+      FALTNDNG = mw_faloutng(islot,K)/mw_dzq(islot,k)
 ! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
 
-      QRSTEN(K) = QRSTEN(K)-FALTNDR/NSTEP/RHO(k)
-      QISTEN(K) = QISTEN(K)-FALTNDI/NSTEP/RHO(k)
-      NI3DTEN(K) = NI3DTEN(K)-FALTNDNI/NSTEP/RHO(k)
-      QNISTEN(K) = QNISTEN(K)-FALTNDS/NSTEP/RHO(k)
-      NS3DTEN(K) = NS3DTEN(K)-FALTNDNS/NSTEP/RHO(k)
-      NR3DTEN(K) = NR3DTEN(K)-FALTNDNR/NSTEP/RHO(k)
-      QCSTEN(K) = QCSTEN(K)-FALTNDC/NSTEP/RHO(k)
-      NC3DTEN(K) = NC3DTEN(K)-FALTNDNC/NSTEP/RHO(k)
-      QGSTEN(K) = QGSTEN(K)-FALTNDG/NSTEP/RHO(k)
-      NG3DTEN(K) = NG3DTEN(K)-FALTNDNG/NSTEP/RHO(k)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)-FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)-FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)-FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)-FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)-FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)-FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)-FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)-FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)-FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)-FALTNDNG/NSTEP/mw_rho(islot,k)
 
-      DUMR(K) = DUMR(K)-FALTNDR*DT/NSTEP
-      DUMI(K) = DUMI(K)-FALTNDI*DT/NSTEP
-      DUMFNI(K) = DUMFNI(K)-FALTNDNI*DT/NSTEP
-      DUMQS(K) = DUMQS(K)-FALTNDS*DT/NSTEP
-      DUMFNS(K) = DUMFNS(K)-FALTNDNS*DT/NSTEP
-      DUMFNR(K) = DUMFNR(K)-FALTNDNR*DT/NSTEP
-      DUMC(K) = DUMC(K)-FALTNDC*DT/NSTEP
-      DUMFNC(K) = DUMFNC(K)-FALTNDNC*DT/NSTEP
-      DUMG(K) = DUMG(K)-FALTNDG*DT/NSTEP
-      DUMFNG(K) = DUMFNG(K)-FALTNDNG*DT/NSTEP
+      mw_dumr(islot,K) = mw_dumr(islot,K)-FALTNDR*DT/NSTEP
+      mw_dumi(islot,K) = mw_dumi(islot,K)-FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)-FALTNDNI*DT/NSTEP
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)-FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)-FALTNDNS*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)-FALTNDNR*DT/NSTEP
+      mw_dumc(islot,K) = mw_dumc(islot,K)-FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)-FALTNDNC*DT/NSTEP
+      mw_dumg(islot,K) = mw_dumg(islot,K)-FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)-FALTNDNG*DT/NSTEP
 
       DO K = KTE-1,KTS,-1
-      FALTNDR = (FALOUTR(K+1)-FALOUTR(K))/DZQ(K)
-      FALTNDI = (FALOUTI(K+1)-FALOUTI(K))/DZQ(K)
-      FALTNDNI = (FALOUTNI(K+1)-FALOUTNI(K))/DZQ(K)
-      FALTNDS = (FALOUTS(K+1)-FALOUTS(K))/DZQ(K)
-      FALTNDNS = (FALOUTNS(K+1)-FALOUTNS(K))/DZQ(K)
-      FALTNDNR = (FALOUTNR(K+1)-FALOUTNR(K))/DZQ(K)
-      FALTNDC = (FALOUTC(K+1)-FALOUTC(K))/DZQ(K)
-      FALTNDNC = (FALOUTNC(K+1)-FALOUTNC(K))/DZQ(K)
-      FALTNDG = (FALOUTG(K+1)-FALOUTG(K))/DZQ(K)
-      FALTNDNG = (FALOUTNG(K+1)-FALOUTNG(K))/DZQ(K)
+      FALTNDR = (mw_faloutr(islot,K+1)-mw_faloutr(islot,K))/mw_dzq(islot,K)
+      FALTNDI = (mw_falouti(islot,K+1)-mw_falouti(islot,K))/mw_dzq(islot,K)
+      FALTNDNI = (mw_faloutni(islot,K+1)-mw_faloutni(islot,K))/mw_dzq(islot,K)
+      FALTNDS = (mw_falouts(islot,K+1)-mw_falouts(islot,K))/mw_dzq(islot,K)
+      FALTNDNS = (mw_faloutns(islot,K+1)-mw_faloutns(islot,K))/mw_dzq(islot,K)
+      FALTNDNR = (mw_faloutnr(islot,K+1)-mw_faloutnr(islot,K))/mw_dzq(islot,K)
+      FALTNDC = (mw_faloutc(islot,K+1)-mw_faloutc(islot,K))/mw_dzq(islot,K)
+      FALTNDNC = (mw_faloutnc(islot,K+1)-mw_faloutnc(islot,K))/mw_dzq(islot,K)
+      FALTNDG = (mw_faloutg(islot,K+1)-mw_faloutg(islot,K))/mw_dzq(islot,K)
+      FALTNDNG = (mw_faloutng(islot,K+1)-mw_faloutng(islot,K))/mw_dzq(islot,K)
 
 ! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
 
-      QRSTEN(K) = QRSTEN(K)+FALTNDR/NSTEP/RHO(k)
-      QISTEN(K) = QISTEN(K)+FALTNDI/NSTEP/RHO(k)
-      NI3DTEN(K) = NI3DTEN(K)+FALTNDNI/NSTEP/RHO(k)
-      QNISTEN(K) = QNISTEN(K)+FALTNDS/NSTEP/RHO(k)
-      NS3DTEN(K) = NS3DTEN(K)+FALTNDNS/NSTEP/RHO(k)
-      NR3DTEN(K) = NR3DTEN(K)+FALTNDNR/NSTEP/RHO(k)
-      QCSTEN(K) = QCSTEN(K)+FALTNDC/NSTEP/RHO(k)
-      NC3DTEN(K) = NC3DTEN(K)+FALTNDNC/NSTEP/RHO(k)
-      QGSTEN(K) = QGSTEN(K)+FALTNDG/NSTEP/RHO(k)
-      NG3DTEN(K) = NG3DTEN(K)+FALTNDNG/NSTEP/RHO(k)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)+FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)+FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)+FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)+FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)+FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+FALTNDNG/NSTEP/mw_rho(islot,k)
 
-      DUMR(K) = DUMR(K)+FALTNDR*DT/NSTEP
-      DUMI(K) = DUMI(K)+FALTNDI*DT/NSTEP
-      DUMFNI(K) = DUMFNI(K)+FALTNDNI*DT/NSTEP
-      DUMQS(K) = DUMQS(K)+FALTNDS*DT/NSTEP
-      DUMFNS(K) = DUMFNS(K)+FALTNDNS*DT/NSTEP
-      DUMFNR(K) = DUMFNR(K)+FALTNDNR*DT/NSTEP
-      DUMC(K) = DUMC(K)+FALTNDC*DT/NSTEP
-      DUMFNC(K) = DUMFNC(K)+FALTNDNC*DT/NSTEP
-      DUMG(K) = DUMG(K)+FALTNDG*DT/NSTEP
-      DUMFNG(K) = DUMFNG(K)+FALTNDNG*DT/NSTEP
+      mw_dumr(islot,K) = mw_dumr(islot,K)+FALTNDR*DT/NSTEP
+      mw_dumi(islot,K) = mw_dumi(islot,K)+FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)+FALTNDNI*DT/NSTEP
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)+FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)+FALTNDNS*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)+FALTNDNR*DT/NSTEP
+      mw_dumc(islot,K) = mw_dumc(islot,K)+FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)+FALTNDNC*DT/NSTEP
+      mw_dumg(islot,K) = mw_dumg(islot,K)+FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)+FALTNDNG*DT/NSTEP
 
 ! FOR WRF-CHEM, NEED PRECIP RATES (UNITS OF KG/M^2/S)
-	  CSED(K)=CSED(K)+FALOUTC(K)/NSTEP
-	  ISED(K)=ISED(K)+FALOUTI(K)/NSTEP
-	  SSED(K)=SSED(K)+FALOUTS(K)/NSTEP
-	  GSED(K)=GSED(K)+FALOUTG(K)/NSTEP
-	  RSED(K)=RSED(K)+FALOUTR(K)/NSTEP
+	  mw_csed(islot,K)=mw_csed(islot,K)+mw_faloutc(islot,K)/NSTEP
+	  mw_ised(islot,K)=mw_ised(islot,K)+mw_falouti(islot,K)/NSTEP
+	  mw_ssed(islot,K)=mw_ssed(islot,K)+mw_falouts(islot,K)/NSTEP
+	  mw_gsed(islot,K)=mw_gsed(islot,K)+mw_faloutg(islot,K)/NSTEP
+	  mw_rsed(islot,K)=mw_rsed(islot,K)+mw_faloutr(islot,K)/NSTEP
       END DO
 
 ! GET PRECIPITATION AND SNOWFALL ACCUMULATION DURING THE TIME STEP
 ! FACTOR OF 1000 CONVERTS FROM M TO MM, BUT DIVISION BY DENSITY
 ! OF LIQUID WATER CANCELS THIS FACTOR OF 1000
 
-        PRECRT = PRECRT+(FALOUTR(KTS)+FALOUTC(KTS)+FALOUTS(KTS)+FALOUTI(KTS)+FALOUTG(KTS))  &
+        PRECRT = PRECRT+(mw_faloutr(islot,KTS)+mw_faloutc(islot,KTS)+mw_falouts(islot,KTS)+mw_falouti(islot,KTS)+ &
+           mw_faloutg(islot,KTS))  &
                      *DT/NSTEP
-        SNOWRT = SNOWRT+(FALOUTS(KTS)+FALOUTI(KTS)+FALOUTG(KTS))*DT/NSTEP
+        SNOWRT = SNOWRT+(mw_falouts(islot,KTS)+mw_falouti(islot,KTS)+mw_faloutg(islot,KTS))*DT/NSTEP
 ! hm added 7/13/13
-        SNOWPRT = SNOWPRT+(FALOUTI(KTS)+FALOUTS(KTS))*DT/NSTEP
-        GRPLPRT = GRPLPRT+(FALOUTG(KTS))*DT/NSTEP
+        SNOWPRT = SNOWPRT+(mw_falouti(islot,KTS)+mw_falouts(islot,KTS))*DT/NSTEP
+        GRPLPRT = GRPLPRT+(mw_faloutg(islot,KTS))*DT/NSTEP
 
       END DO
 
@@ -3670,145 +4314,145 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! ADD ON SEDIMENTATION TENDENCIES FOR MIXING RATIO TO REST OF TENDENCIES
 
-        QR3DTEN(K)=QR3DTEN(K)+QRSTEN(K)
-        QI3DTEN(K)=QI3DTEN(K)+QISTEN(K)
-        QC3DTEN(K)=QC3DTEN(K)+QCSTEN(K)
-        QG3DTEN(K)=QG3DTEN(K)+QGSTEN(K)
-        QNI3DTEN(K)=QNI3DTEN(K)+QNISTEN(K)
+        mw_qr3dten(islot,K)=mw_qr3dten(islot,K)+mw_qrsten(islot,K)
+        mw_qi3dten(islot,K)=mw_qi3dten(islot,K)+mw_qisten(islot,K)
+        mw_qc3dten(islot,K)=mw_qc3dten(islot,K)+mw_qcsten(islot,K)
+        mw_qg3dten(islot,K)=mw_qg3dten(islot,K)+mw_qgsten(islot,K)
+        mw_qni3dten(islot,K)=mw_qni3dten(islot,K)+mw_qnisten(islot,K)
 
 ! PUT ALL CLOUD ICE IN SNOW CATEGORY IF MEAN DIAMETER EXCEEDS 2 * dcs
 
 !hm 4/7/09 bug fix
 !        IF (QI3D(K).GE.QSMALL.AND.T3D(K).LT.273.15) THEN
-        IF (QI3D(K).GE.QSMALL.AND.T3D(K).LT.273.15.AND.LAMI(K).GE.1.E-10) THEN
-        IF (1./LAMI(K).GE.2.*DCS) THEN
-           QNI3DTEN(K) = QNI3DTEN(K)+QI3D(K)/DT+ QI3DTEN(K)
-           NS3DTEN(K) = NS3DTEN(K)+NI3D(K)/DT+   NI3DTEN(K)
-           QI3DTEN(K) = -QI3D(K)/DT
-           NI3DTEN(K) = -NI3D(K)/DT
+        IF (mw_qi3d(islot,K).GE.QSMALL.AND.mw_t3d(islot,K).LT.273.15.AND.mw_lami(islot,K).GE.1.E-10) THEN
+        IF (1./mw_lami(islot,K).GE.2.*DCS) THEN
+           mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+mw_qi3d(islot,K)/DT+ mw_qi3dten(islot,K)
+           mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+mw_ni3d(islot,K)/DT+   mw_ni3dten(islot,K)
+           mw_qi3dten(islot,K) = -mw_qi3d(islot,K)/DT
+           mw_ni3dten(islot,K) = -mw_ni3d(islot,K)/DT
         END IF
         END IF
 
 ! hm add tendencies here, then call sizeparameter
 ! to ensure consisitency between mixing ratio and number concentration
 
-          QC3D(k)        = QC3D(k)+QC3DTEN(k)*DT
-          QI3D(k)        = QI3D(k)+QI3DTEN(k)*DT
-          QNI3D(k)        = QNI3D(k)+QNI3DTEN(k)*DT
-          QR3D(k)        = QR3D(k)+QR3DTEN(k)*DT
-          NC3D(k)        = NC3D(k)+NC3DTEN(k)*DT
-          NI3D(k)        = NI3D(k)+NI3DTEN(k)*DT
-          NS3D(k)        = NS3D(k)+NS3DTEN(k)*DT
-          NR3D(k)        = NR3D(k)+NR3DTEN(k)*DT
+          mw_qc3d(islot,k)        = mw_qc3d(islot,k)+mw_qc3dten(islot,k)*DT
+          mw_qi3d(islot,k)        = mw_qi3d(islot,k)+mw_qi3dten(islot,k)*DT
+          mw_qni3d(islot,k)        = mw_qni3d(islot,k)+mw_qni3dten(islot,k)*DT
+          mw_qr3d(islot,k)        = mw_qr3d(islot,k)+mw_qr3dten(islot,k)*DT
+          mw_nc3d(islot,k)        = mw_nc3d(islot,k)+mw_nc3dten(islot,k)*DT
+          mw_ni3d(islot,k)        = mw_ni3d(islot,k)+mw_ni3dten(islot,k)*DT
+          mw_ns3d(islot,k)        = mw_ns3d(islot,k)+mw_ns3dten(islot,k)*DT
+          mw_nr3d(islot,k)        = mw_nr3d(islot,k)+mw_nr3dten(islot,k)*DT
 
           IF (IGRAUP.EQ.0) THEN
-          QG3D(k)        = QG3D(k)+QG3DTEN(k)*DT
-          NG3D(k)        = NG3D(k)+NG3DTEN(k)*DT
+          mw_qg3d(islot,k)        = mw_qg3d(islot,k)+mw_qg3dten(islot,k)*DT
+          mw_ng3d(islot,k)        = mw_ng3d(islot,k)+mw_ng3dten(islot,k)*DT
           END IF
 
 ! ADD TEMPERATURE AND WATER VAPOR TENDENCIES FROM MICROPHYSICS
-          T3D(K)         = T3D(K)+T3DTEN(k)*DT
-          QV3D(K)        = QV3D(K)+QV3DTEN(k)*DT
+          mw_t3d(islot,K)         = mw_t3d(islot,K)+mw_t3dten(islot,k)*DT
+          mw_qv3d(islot,K)        = mw_qv3d(islot,K)+mw_qv3dten(islot,k)*DT
 
 ! SATURATION VAPOR PRESSURE AND MIXING RATIO
 
 ! hm, add fix for low pressure, 5/12/10
-            EVS(K) = min(0.99*pres(k),POLYSVP(T3D(K),0))   ! PA
-            EIS(K) = min(0.99*pres(k),POLYSVP(T3D(K),1))   ! PA
+            mw_evs(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),0))   ! PA
+            mw_eis(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),1))   ! PA
 
 ! MAKE SURE ICE SATURATION DOESN'T EXCEED WATER SAT. NEAR FREEZING
 
-            IF (EIS(K).GT.EVS(K)) EIS(K) = EVS(K)
+            IF (mw_eis(islot,K).GT.mw_evs(islot,K)) mw_eis(islot,K) = mw_evs(islot,K)
 
-            QVS(K) = EP_2*EVS(K)/(PRES(K)-EVS(K))
-            QVI(K) = EP_2*EIS(K)/(PRES(K)-EIS(K))
+            mw_qvs(islot,K) = EP_2*mw_evs(islot,K)/(mw_pres(islot,K)-mw_evs(islot,K))
+            mw_qvi(islot,K) = EP_2*mw_eis(islot,K)/(mw_pres(islot,K)-mw_eis(islot,K))
 
-            QVQVS(K) = QV3D(K)/QVS(K)
-            QVQVSI(K) = QV3D(K)/QVI(K)
+            mw_qvqvs(islot,K) = mw_qv3d(islot,K)/mw_qvs(islot,K)
+            mw_qvqvsi(islot,K) = mw_qv3d(islot,K)/mw_qvi(islot,K)
 
 ! AT SUBSATURATION, REMOVE SMALL AMOUNTS OF CLOUD/PRECIP WATER
 ! hm 7/9/09 change limit to 1.e-8
 
-             IF (QVQVS(K).LT.0.9) THEN
-               IF (QR3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QR3D(K)
-                  T3D(K)=T3D(K)-QR3D(K)*XXLV(K)/CPM(K)
-                  QR3D(K)=0.
+             IF (mw_qvqvs(islot,K).LT.0.9) THEN
+               IF (mw_qr3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qr3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qr3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qr3d(islot,K)=0.
                END IF
-               IF (QC3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QC3D(K)
-                  T3D(K)=T3D(K)-QC3D(K)*XXLV(K)/CPM(K)
-                  QC3D(K)=0.
+               IF (mw_qc3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qc3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qc3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qc3d(islot,K)=0.
                END IF
              END IF
 
-             IF (QVQVSI(K).LT.0.9) THEN
-               IF (QI3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QI3D(K)
-                  T3D(K)=T3D(K)-QI3D(K)*XXLS(K)/CPM(K)
-                  QI3D(K)=0.
+             IF (mw_qvqvsi(islot,K).LT.0.9) THEN
+               IF (mw_qi3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qi3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qi3d(islot,K)=0.
                END IF
-               IF (QNI3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QNI3D(K)
-                  T3D(K)=T3D(K)-QNI3D(K)*XXLS(K)/CPM(K)
-                  QNI3D(K)=0.
+               IF (mw_qni3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qni3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qni3d(islot,K)=0.
                END IF
-               IF (QG3D(K).LT.1.E-8) THEN
-                  QV3D(K)=QV3D(K)+QG3D(K)
-                  T3D(K)=T3D(K)-QG3D(K)*XXLS(K)/CPM(K)
-                  QG3D(K)=0.
+               IF (mw_qg3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qg3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qg3d(islot,K)=0.
                END IF
              END IF
 
 !..................................................................
 ! IF MIXING RATIO < QSMALL SET MIXING RATIO AND NUMBER CONC TO ZERO
 
-       IF (QC3D(K).LT.QSMALL) THEN
-         QC3D(K) = 0.
-         NC3D(K) = 0.
-         EFFC(K) = 0.
+       IF (mw_qc3d(islot,K).LT.QSMALL) THEN
+         mw_qc3d(islot,K) = 0.
+         mw_nc3d(islot,K) = 0.
+         mw_effc(islot,K) = 0.
        END IF
-       IF (QR3D(K).LT.QSMALL) THEN
-         QR3D(K) = 0.
-         NR3D(K) = 0.
-         EFFR(K) = 0.
+       IF (mw_qr3d(islot,K).LT.QSMALL) THEN
+         mw_qr3d(islot,K) = 0.
+         mw_nr3d(islot,K) = 0.
+         mw_effr(islot,K) = 0.
        END IF
-       IF (QI3D(K).LT.QSMALL) THEN
-         QI3D(K) = 0.
-         NI3D(K) = 0.
-         EFFI(K) = 0.
+       IF (mw_qi3d(islot,K).LT.QSMALL) THEN
+         mw_qi3d(islot,K) = 0.
+         mw_ni3d(islot,K) = 0.
+         mw_effi(islot,K) = 0.
        END IF
-       IF (QNI3D(K).LT.QSMALL) THEN
-         QNI3D(K) = 0.
-         NS3D(K) = 0.
-         EFFS(K) = 0.
+       IF (mw_qni3d(islot,K).LT.QSMALL) THEN
+         mw_qni3d(islot,K) = 0.
+         mw_ns3d(islot,K) = 0.
+         mw_effs(islot,K) = 0.
        END IF
-       IF (QG3D(K).LT.QSMALL) THEN
-         QG3D(K) = 0.
-         NG3D(K) = 0.
-         EFFG(K) = 0.
+       IF (mw_qg3d(islot,K).LT.QSMALL) THEN
+         mw_qg3d(islot,K) = 0.
+         mw_ng3d(islot,K) = 0.
+         mw_effg(islot,K) = 0.
        END IF
 
 !..................................
 ! IF THERE IS NO CLOUD/PRECIP WATER, THEN SKIP CALCULATIONS
 
-            IF (QC3D(K).LT.QSMALL.AND.QI3D(K).LT.QSMALL.AND.QNI3D(K).LT.QSMALL &
-                 .AND.QR3D(K).LT.QSMALL.AND.QG3D(K).LT.QSMALL) GOTO 500
+            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
+                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) GOTO 500
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 ! CALCULATE INSTANTANEOUS PROCESSES
 
 ! ADD MELTING OF CLOUD ICE TO FORM RAIN
 
-        IF (QI3D(K).GE.QSMALL.AND.T3D(K).GE.273.15) THEN
-           QR3D(K) = QR3D(K)+QI3D(K)
-           T3D(K) = T3D(K)-QI3D(K)*XLF(K)/CPM(K)
+        IF (mw_qi3d(islot,K).GE.QSMALL.AND.mw_t3d(islot,K).GE.273.15) THEN
+           mw_qr3d(islot,K) = mw_qr3d(islot,K)+mw_qi3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
 #if (WRF_CHEM == 1)
-           tqimelt(K)=QI3D(K)/DT
+           mw_tqimelt(islot,K)=mw_qi3d(islot,K)/DT
 #endif
-           QI3D(K) = 0.
-           NR3D(K) = NR3D(K)+NI3D(K)
-           NI3D(K) = 0.
+           mw_qi3d(islot,K) = 0.
+           mw_nr3d(islot,K) = mw_nr3d(islot,K)+mw_ni3d(islot,K)
+           mw_ni3d(islot,K) = 0.
         END IF
 
 ! ****SENSITIVITY - NO ICE
@@ -3816,34 +4460,34 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! HOMOGENEOUS FREEZING OF CLOUD WATER
 
-        IF (T3D(K).LE.233.15.AND.QC3D(K).GE.QSMALL) THEN
-           QI3D(K)=QI3D(K)+QC3D(K)
-           T3D(K)=T3D(K)+QC3D(K)*XLF(K)/CPM(K)
-           QC3D(K)=0.
-           NI3D(K)=NI3D(K)+NC3D(K)
-           NC3D(K)=0.
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qc3d(islot,K).GE.QSMALL) THEN
+           mw_qi3d(islot,K)=mw_qi3d(islot,K)+mw_qc3d(islot,K)
+           mw_t3d(islot,K)=mw_t3d(islot,K)+mw_qc3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qc3d(islot,K)=0.
+           mw_ni3d(islot,K)=mw_ni3d(islot,K)+mw_nc3d(islot,K)
+           mw_nc3d(islot,K)=0.
         END IF
 
 ! HOMOGENEOUS FREEZING OF RAIN
 
         IF (IGRAUP.EQ.0) THEN
 
-        IF (T3D(K).LE.233.15.AND.QR3D(K).GE.QSMALL) THEN
-           QG3D(K) = QG3D(K)+QR3D(K)
-           T3D(K) = T3D(K)+QR3D(K)*XLF(K)/CPM(K)
-           QR3D(K) = 0.
-           NG3D(K) = NG3D(K)+ NR3D(K)
-           NR3D(K) = 0.
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+           mw_qg3d(islot,K) = mw_qg3d(islot,K)+mw_qr3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)+mw_qr3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qr3d(islot,K) = 0.
+           mw_ng3d(islot,K) = mw_ng3d(islot,K)+ mw_nr3d(islot,K)
+           mw_nr3d(islot,K) = 0.
         END IF
 
         ELSE IF (IGRAUP.EQ.1) THEN
 
-        IF (T3D(K).LE.233.15.AND.QR3D(K).GE.QSMALL) THEN
-           QNI3D(K) = QNI3D(K)+QR3D(K)
-           T3D(K) = T3D(K)+QR3D(K)*XLF(K)/CPM(K)
-           QR3D(K) = 0.
-           NS3D(K) = NS3D(K)+NR3D(K)
-           NR3D(K) = 0.
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+           mw_qni3d(islot,K) = mw_qni3d(islot,K)+mw_qr3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)+mw_qr3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qr3d(islot,K) = 0.
+           mw_ns3d(islot,K) = mw_ns3d(islot,K)+mw_nr3d(islot,K)
+           mw_nr3d(islot,K) = 0.
         END IF
 
         END IF
@@ -3852,60 +4496,60 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
 
-      NI3D(K) = MAX(0.,NI3D(K))
-      NS3D(K) = MAX(0.,NS3D(K))
-      NC3D(K) = MAX(0.,NC3D(K))
-      NR3D(K) = MAX(0.,NR3D(K))
-      NG3D(K) = MAX(0.,NG3D(K))
+      mw_ni3d(islot,K) = MAX(0.,mw_ni3d(islot,K))
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
 
 !......................................................................
 ! CLOUD ICE
 
-      IF (QI3D(K).GE.QSMALL) THEN
-         LAMI(K) = (CONS12*                 &
-              NI3D(K)/QI3D(K))**(1./DI)
+      IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+         mw_lami(islot,K) = (CONS12*                 &
+              mw_ni3d(islot,K)/mw_qi3d(islot,K))**(1./DI)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMI(K).LT.LAMMINI) THEN
+      IF (mw_lami(islot,K).LT.LAMMINI) THEN
 
-      LAMI(K) = LAMMINI
+      mw_lami(islot,K) = LAMMINI
 
-      N0I(K) = LAMI(K)**4*QI3D(K)/CONS12
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
 
-      NI3D(K) = N0I(K)/LAMI(K)
-      ELSE IF (LAMI(K).GT.LAMMAXI) THEN
-      LAMI(K) = LAMMAXI
-      N0I(K) = LAMI(K)**4*QI3D(K)/CONS12
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      ELSE IF (mw_lami(islot,K).GT.LAMMAXI) THEN
+      mw_lami(islot,K) = LAMMAXI
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
 
-      NI3D(K) = N0I(K)/LAMI(K)
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
       END IF
       END IF
 
 !......................................................................
 ! RAIN
 
-      IF (QR3D(K).GE.QSMALL) THEN
-      LAMR(K) = (PI*RHOW*NR3D(K)/QR3D(K))**(1./3.)
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMR(K).LT.LAMMINR) THEN
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
 
-      LAMR(K) = LAMMINR
+      mw_lamr(islot,K) = LAMMINR
 
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
-      ELSE IF (LAMR(K).GT.LAMMAXR) THEN
-      LAMR(K) = LAMMAXR
-      N0RR(K) = LAMR(K)**4*QR3D(K)/(PI*RHOW)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
 
-      NR3D(K) = N0RR(K)/LAMR(K)
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
       END IF
 
       END IF
@@ -3915,34 +4559,34 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! MARTIN ET AL. (1994) FORMULA FOR PGAM
 
-      IF (QC3D(K).GE.QSMALL) THEN
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
 
-         DUM = PRES(K)/(287.15*T3D(K))
-         PGAM(K)=0.0005714*(NC3D(K)/1.E6*DUM)+0.2714
-         PGAM(K)=1./(PGAM(K)**2)-1.
-         PGAM(K)=MAX(PGAM(K),2.)
-         PGAM(K)=MIN(PGAM(K),10.)
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
 
 ! CALCULATE LAMC
 
-      LAMC(K) = (CONS26*NC3D(K)*GAMMA(PGAM(K)+4.)/   &
-                 (QC3D(K)*GAMMA(PGAM(K)+1.)))**(1./3.)
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
 
 ! LAMMIN, 60 MICRON DIAMETER
 ! LAMMAX, 1 MICRON
 
-      LAMMIN = (PGAM(K)+1.)/60.E-6
-      LAMMAX = (PGAM(K)+1.)/1.E-6
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
 
-      IF (LAMC(K).LT.LAMMIN) THEN
-      LAMC(K) = LAMMIN
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
 
-      ELSE IF (LAMC(K).GT.LAMMAX) THEN
-      LAMC(K) = LAMMAX
-      NC3D(K) = EXP(3.*LOG(LAMC(K))+LOG(QC3D(K))+              &
-                LOG(GAMMA(PGAM(K)+1.))-LOG(GAMMA(PGAM(K)+4.)))/CONS26
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
 
       END IF
 
@@ -3951,24 +4595,24 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !......................................................................
 ! SNOW
 
-      IF (QNI3D(K).GE.QSMALL) THEN
-      LAMS(K) = (CONS1*NS3D(K)/QNI3D(K))**(1./DS)
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMS(K).LT.LAMMINS) THEN
-      LAMS(K) = LAMMINS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
 
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
 
-      ELSE IF (LAMS(K).GT.LAMMAXS) THEN
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
 
-      LAMS(K) = LAMMAXS
-      N0S(K) = LAMS(K)**4*QNI3D(K)/CONS1
-      NS3D(K) = N0S(K)/LAMS(K)
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
       END IF
 
       END IF
@@ -3976,25 +4620,25 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !......................................................................
 ! GRAUPEL
 
-      IF (QG3D(K).GE.QSMALL) THEN
-      LAMG(K) = (CONS2*NG3D(K)/QG3D(K))**(1./DG)
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
 
 ! CHECK FOR SLOPE
 
 ! ADJUST VARS
 
-      IF (LAMG(K).LT.LAMMING) THEN
-      LAMG(K) = LAMMING
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
 
-      ELSE IF (LAMG(K).GT.LAMMAXG) THEN
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
 
-      LAMG(K) = LAMMAXG
-      N0G(K) = LAMG(K)**4*QG3D(K)/CONS2
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
 
-      NG3D(K) = N0G(K)/LAMG(K)
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
       END IF
 
       END IF
@@ -4003,35 +4647,35 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! CALCULATE EFFECTIVE RADIUS
 
-      IF (QI3D(K).GE.QSMALL) THEN
-         EFFI(K) = 3./LAMI(K)/2.*1.E6
+      IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+         mw_effi(islot,K) = 3./mw_lami(islot,K)/2.*1.E6
       ELSE
-         EFFI(K) = 25.
+         mw_effi(islot,K) = 25.
       END IF
 
-      IF (QNI3D(K).GE.QSMALL) THEN
-         EFFS(K) = 3./LAMS(K)/2.*1.E6
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+         mw_effs(islot,K) = 3./mw_lams(islot,K)/2.*1.E6
       ELSE
-         EFFS(K) = 25.
+         mw_effs(islot,K) = 25.
       END IF
 
-      IF (QR3D(K).GE.QSMALL) THEN
-         EFFR(K) = 3./LAMR(K)/2.*1.E6
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+         mw_effr(islot,K) = 3./mw_lamr(islot,K)/2.*1.E6
       ELSE
-         EFFR(K) = 25.
+         mw_effr(islot,K) = 25.
       END IF
 
-      IF (QC3D(K).GE.QSMALL) THEN
-      EFFC(K) = GAMMA(PGAM(K)+4.)/                        &
-             GAMMA(PGAM(K)+3.)/LAMC(K)/2.*1.E6
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
+      mw_effc(islot,K) = GAMMA(mw_pgam(islot,K)+4.)/                        &
+             GAMMA(mw_pgam(islot,K)+3.)/mw_lamc(islot,K)/2.*1.E6
       ELSE
-      EFFC(K) = 25.
+      mw_effc(islot,K) = 25.
       END IF
 
-      IF (QG3D(K).GE.QSMALL) THEN
-         EFFG(K) = 3./LAMG(K)/2.*1.E6
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+         mw_effg(islot,K) = 3./mw_lamg(islot,K)/2.*1.E6
       ELSE
-         EFFG(K) = 25.
+         mw_effg(islot,K) = 25.
       END IF
 
 ! HM ADD 1/10/06, ADD UPPER BOUND ON ICE NUMBER, THIS IS NEEDED
@@ -4041,16 +4685,16 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! HM, 12/28/12, LOWER MAXIMUM ICE CONCENTRATION TO ADDRESS PROBLEM
 ! OF EXCESSIVE AND PERSISTENT ANVIL
 ! NOTE: THIS MAY CHANGE/REDUCE SENSITIVITY TO AEROSOL/CCN CONCENTRATION
-          NI3D(K) = MIN(NI3D(K),0.3E6/RHO(K))
+          mw_ni3d(islot,K) = MIN(mw_ni3d(islot,K),0.3E6/mw_rho(islot,K))
 
 ! ADD BOUND ON DROPLET NUMBER - CANNOT EXCEED AEROSOL CONCENTRATION
           IF (iinum.EQ.0.AND.IACT.EQ.2) THEN
-          NC3D(K) = MIN(NC3D(K),(NANEW1+NANEW2)/RHO(K))
+          mw_nc3d(islot,K) = MIN(mw_nc3d(islot,K),(NANEW1+NANEW2)/mw_rho(islot,K))
           END IF
 ! SWITCH FOR CONSTANT DROPLET NUMBER
           IF (iinum.EQ.1) THEN 
 ! CHANGE NDCNST FROM CM-3 TO KG-1
-             NC3D(K) = NDCNST*1.E6/RHO(K)
+             mw_nc3d(islot,K) = NDCNST*1.E6/mw_rho(islot,K)
           END IF
 
       END DO !!! K LOOP
@@ -4061,9 +4705,2967 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
       RETURN
       END SUBROUTINE MORR_TWO_MOMENT_MICRO
 
+      SUBROUTINE MORR_TWO_MOMENT_MICRO_DEV(PRECRT,SNOWRT,            &
+       SNOWPRT,GRPLPRT,                & ! hm added 7/13/13
+       DT,                                                   &
+                                            IMS,IME, JMS,JME, KMS,KME,           &
+                                            ITS,ITE, JTS,JTE, KTS,KTE,           &
+                        iinum, islot & ! wrf-chem
+#if (WRF_CHEM == 1)
+        ,has_wetscav &
+#endif
+                        )
+!$acc routine seq
+! PHASE 58 TUNE DEAD2: DEVICE-ONLY COPY OF MORR_TWO_MOMENT_MICRO (GENERATED BY tools/morr_tune.py)
+! WITHOUT THE UNCOUPLED DIAGNOSTICS EFF*, C2PREC, CSED/ISED/SSED/GSED/RSED. THE HOST PATH KEEPS
+! THE ORIGINAL ROUTINE (ITS HOST CODE IS UNCHANGED); ONLY THE DEVICE KERNEL CALLS THIS ONE.
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! THIS PROGRAM IS THE MAIN TWO-MOMENT MICROPHYSICS SUBROUTINE DESCRIBED BY
+! MORRISON ET AL. 2005 JAS AND MORRISON ET AL. 2009 MWR
+
+! THIS SCHEME IS A BULK DOUBLE-MOMENT SCHEME THAT PREDICTS MIXING
+! RATIOS AND NUMBER CONCENTRATIONS OF FIVE HYDROMETEOR SPECIES:
+! CLOUD DROPLETS, CLOUD (SMALL) ICE, RAIN, SNOW, AND GRAUPEL/HAIL.
+
+! CODE STRUCTURE: MAIN SUBROUTINE IS 'MORR_TWO_MOMENT'. ALSO INCLUDED IN THIS FILE IS
+! 'FUNCTION POLYSVP', 'FUNCTION DERF1', AND
+! 'FUNCTION GAMMA'.
+
+! NOTE: THIS SUBROUTINE USES 1D ARRAY IN VERTICAL (COLUMN), EVEN THOUGH VARIABLES ARE CALLED '3D'......
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+! DECLARATIONS
+
+      IMPLICIT NONE
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! THESE VARIABLES BELOW MUST BE LINKED WITH THE MAIN MODEL.
+! DEFINE ARRAY SIZES
+
+! INPUT NUMBER OF GRID CELLS
+
+! INPUT/OUTPUT PARAMETERS                                 ! DESCRIPTION (UNITS)
+      INTEGER, INTENT( IN)  :: IMS,IME, JMS,JME, KMS,KME,          &
+                               ITS,ITE, JTS,JTE, KTS,KTE
+      INTEGER, INTENT(IN) :: islot          ! POOL SLOT (ROW) OF THIS COLUMN
+
+! below for wrf-chem
+      integer, intent(in) :: iinum
+
+! HM ADDED GRAUPEL VARIABLES
+
+! HM, ADD 1/16/07, SEDIMENTATION TENDENCIES FOR MIXING RATIO
+
+
+! hm add cumulus tendencies for precip
+
+! OUTPUT VARIABLES
+
+        REAL PRECRT                ! TOTAL PRECIP PER TIME STEP (mm)
+        REAL SNOWRT                ! SNOW PER TIME STEP (mm)
+! hm added 7/13/13
+        REAL SNOWPRT      ! TOTAL CLOUD ICE PLUS SNOW PER TIME STEP (mm)
+	REAL GRPLPRT	  ! TOTAL GRAUPEL PER TIME STEP (mm)
+
+
+! MODEL INPUT PARAMETERS (FORMERLY IN COMMON BLOCKS)
+
+        REAL DT         ! MODEL TIME STEP (SEC)
+
+#if (WRF_CHEM == 1)
+      LOGICAL, INTENT(IN) :: has_wetscav
+#endif
+
+
+!.....................................................................................................
+! LOCAL VARIABLES: ALL PARAMETERS BELOW ARE LOCAL TO SCHEME AND DON'T NEED TO COMMUNICATE WITH THE
+! REST OF THE MODEL.
+
+! SIZE PARAMETER VARIABLES
+
+
+! MICROPHYSICAL PROCESSES
+
+! HM ADDED 12/13/06
+! HM ADDED GRAUPEL PROCESSES
+
+! TIME-VARYING ATMOSPHERIC PARAMETERS
+
+
+! TIME-VARYING MICROPHYSICS PARAMETERS
+
+     REAL    NACNT                    ! NUMBER OF CONTACT IN
+     REAL    FMULT                    ! TEMP.-DEP. PARAMETER FOR RIME-SPLINTERING
+     REAL    COFFI                    ! ICE AUTOCONVERSION PARAMETER
+
+! FALL SPEED WORKING VARIABLES (DEFINED IN CODE)
+
+      REAL UNI, UMI,UMR
+      REAL RGVM
+      REAL FALTNDR,FALTNDI,FALTNDNI,RHO2
+      REAL UMS,UNS
+      REAL FALTNDS,FALTNDNS,UNR,FALTNDG,FALTNDNG
+      REAL UNC,UMC,UNG,UMG
+      REAL FALTNDC,FALTNDNC
+      REAL FALTNDNR
+
+! FALL-SPEED PARAMETER 'A' WITH AIR DENSITY CORRECTION
+
+
+! EXTERNAL FUNCTION CALL RETURN VARIABLES
+
+!      REAL GAMMA,      ! EULER GAMMA FUNCTION
+!      REAL POLYSVP,    ! SAT. PRESSURE FUNCTION
+!      REAL DERF1        ! ERROR FUNCTION
+
+! DUMMY VARIABLES
+
+     REAL DUM,DUM1,DUM2,DUMT,DUMQV,DUMQSS,DUMQSI,DUMS
+
+! PROGNOSTIC SUPERSATURATION
+
+     REAL DQSDT    ! CHANGE OF SAT. MIX. RAT. WITH TEMPERATURE
+     REAL DQSIDT   ! CHANGE IN ICE SAT. MIXING RAT. WITH T
+     REAL EPSI     ! 1/PHASE REL. TIME (SEE M2005), ICE
+     REAL EPSS     ! 1/PHASE REL. TIME (SEE M2005), SNOW
+     REAL EPSR     ! 1/PHASE REL. TIME (SEE M2005), RAIN
+     REAL EPSG     ! 1/PHASE REL. TIME (SEE M2005), GRAUPEL
+
+! NEW DROPLET ACTIVATION VARIABLES
+     REAL TAUC     ! PHASE REL. TIME (SEE M2005), DROPLETS
+     REAL TAUR     ! PHASE REL. TIME (SEE M2005), RAIN
+     REAL TAUI     ! PHASE REL. TIME (SEE M2005), CLOUD ICE
+     REAL TAUS     ! PHASE REL. TIME (SEE M2005), SNOW
+     REAL TAUG     ! PHASE REL. TIME (SEE M2005), GRAUPEL
+     REAL DUMACT,DUM3
+
+! COUNTING/INDEX VARIABLES
+
+     INTEGER K,NSTEP,N ! ,I
+
+! LTRUE IS ONLY USED TO SPEED UP THE CODE !!
+! LTRUE, SWITCH = 0, NO HYDROMETEORS IN COLUMN, 
+!               = 1, HYDROMETEORS IN COLUMN
+
+      INTEGER LTRUE
+
+! DROPLET ACTIVATION/FREEZING AEROSOL
+
+
+     REAL    CT      ! DROPLET ACTIVATION PARAMETER
+     REAL    TEMP1   ! DUMMY TEMPERATURE
+     REAL    SAT1    ! DUMMY SATURATION
+     REAL    SIGVL   ! SURFACE TENSION LIQ/VAPOR
+     REAL    KEL     ! KELVIN PARAMETER
+     REAL    KC2     ! TOTAL ICE NUCLEATION RATE
+
+       REAL CRY,KRY   ! AEROSOL ACTIVATION PARAMETERS
+
+! MORE WORKING/DUMMY VARIABLES
+
+     REAL DUMQI,DUMNI,DC0,DS0,DG0
+     REAL DUMQC,DUMQR,RATIO,SUM_DEP,FUDGEF
+
+! EFFECTIVE VERTICAL VELOCITY  (M/S)
+     REAL WEF
+
+! WORKING PARAMETERS FOR ICE NUCLEATION
+
+      REAL ANUC,BNUC
+
+! WORKING PARAMETERS FOR AEROSOL ACTIVATION
+
+        REAL AACT,GAMM,GG,PSI,ETA1,ETA2,SM1,SM2,SMAX,UU1,UU2,ALPHA
+
+! DUMMY SIZE DISTRIBUTION PARAMETERS
+
+        REAL DLAMS,DLAMR,DLAMI,DLAMC,DLAMG,LAMMAX,LAMMIN
+
+        INTEGER IDROP
+
+! FOR WRF-CHEM
+#if (WRF_CHEM == 1)
+#endif
+
+! comment lines for wrf-chem since these are intent(in) in that case
+!       REAL, DIMENSION(KTS:KTE) ::  NC3DTEN            ! CLOUD DROPLET NUMBER CONCENTRATION (1/KG/S)
+!       REAL, DIMENSION(KTS:KTE) ::  NC3D               ! CLOUD DROPLET NUMBER CONCENTRATION (1/KG)
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+! SET LTRUE INITIALLY TO 0
+
+         LTRUE = 0
+
+! ATMOSPHERIC PARAMETERS THAT VARY IN TIME AND HEIGHT
+         DO K = KTS,KTE
+
+! NC3DTEN LOCAL ARRAY INITIALIZED
+               mw_nc3dten(islot,K) = 0.
+! INITIALIZE VARIABLES FOR WRF-CHEM OUTPUT TO ZERO
+
+
+#if (WRF_CHEM == 1)
+         mw_rainprod(islot,K) = 0.
+         mw_evapprod(islot,K) = 0.
+         mw_tqimelt(islot,K)  = 0.
+         mw_prc(islot,K)      = 0.
+         mw_pra(islot,K)      = 0.
+#endif
+
+! LATENT HEAT OF VAPORATION
+
+            mw_xxlv(islot,K) = 3.1484E6-2370.*mw_t3d(islot,K)
+
+! LATENT HEAT OF SUBLIMATION
+
+            mw_xxls(islot,K) = 3.15E6-2370.*mw_t3d(islot,K)+0.3337E6
+
+            mw_cpm(islot,K) = CP*(1.+0.887*mw_qv3d(islot,K))
+
+! SATURATION VAPOR PRESSURE AND MIXING RATIO
+
+! hm, add fix for low pressure, 5/12/10
+
+            mw_evs(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),0))   ! PA
+            mw_eis(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),1))   ! PA
+
+! MAKE SURE ICE SATURATION DOESN'T EXCEED WATER SAT. NEAR FREEZING
+
+            IF (mw_eis(islot,K).GT.mw_evs(islot,K)) mw_eis(islot,K) = mw_evs(islot,K)
+
+            mw_qvs(islot,K) = EP_2*mw_evs(islot,K)/(mw_pres(islot,K)-mw_evs(islot,K))
+            mw_qvi(islot,K) = EP_2*mw_eis(islot,K)/(mw_pres(islot,K)-mw_eis(islot,K))
+
+            mw_qvqvs(islot,K) = mw_qv3d(islot,K)/mw_qvs(islot,K)
+            mw_qvqvsi(islot,K) = mw_qv3d(islot,K)/mw_qvi(islot,K)
+
+! AIR DENSITY
+
+            mw_rho(islot,K) = mw_pres(islot,K)/(R*mw_t3d(islot,K))
+
+! ADD NUMBER CONCENTRATION DUE TO CUMULUS TENDENCY
+! ASSUME N0 ASSOCIATED WITH CUMULUS PARAM RAIN IS 10^7 M^-4
+! ASSUME N0 ASSOCIATED WITH CUMULUS PARAM SNOW IS 2 X 10^7 M^-4
+! FOR DETRAINED CLOUD ICE, ASSUME MEAN VOLUME DIAM OF 80 MICRON
+
+            IF (mw_qrcu1d(islot,K).GE.1.E-10) THEN
+            DUM=1.8e5*(mw_qrcu1d(islot,K)*DT/(PI*RHOW*mw_rho(islot,K)**3))**0.25
+            mw_nr3d(islot,K)=mw_nr3d(islot,K)+DUM
+            END IF
+            IF (mw_qscu1d(islot,K).GE.1.E-10) THEN
+            DUM=3.e5*(mw_qscu1d(islot,K)*DT/(CONS1*mw_rho(islot,K)**3))**(1./(DS+1.))
+            mw_ns3d(islot,K)=mw_ns3d(islot,K)+DUM
+            END IF
+            IF (mw_qicu1d(islot,K).GE.1.E-10) THEN
+            DUM=mw_qicu1d(islot,K)*DT/(CI*(80.E-6)**DI)
+            mw_ni3d(islot,K)=mw_ni3d(islot,K)+DUM
+            END IF
+
+! AT SUBSATURATION, REMOVE SMALL AMOUNTS OF CLOUD/PRECIP WATER
+! hm modify 7/0/09 change limit to 1.e-8
+
+             IF (mw_qvqvs(islot,K).LT.0.9) THEN
+               IF (mw_qr3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qr3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qr3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qr3d(islot,K)=0.
+               END IF
+               IF (mw_qc3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qc3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qc3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qc3d(islot,K)=0.
+               END IF
+             END IF
+
+             IF (mw_qvqvsi(islot,K).LT.0.9) THEN
+               IF (mw_qi3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qi3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qi3d(islot,K)=0.
+               END IF
+               IF (mw_qni3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qni3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qni3d(islot,K)=0.
+               END IF
+               IF (mw_qg3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qg3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qg3d(islot,K)=0.
+               END IF
+             END IF
+
+! HEAT OF FUSION
+
+            mw_xlf(islot,K) = mw_xxls(islot,K)-mw_xxlv(islot,K)
+
+!..................................................................
+! IF MIXING RATIO < QSMALL SET MIXING RATIO AND NUMBER CONC TO ZERO
+
+       IF (mw_qc3d(islot,K).LT.QSMALL) THEN
+         mw_qc3d(islot,K) = 0.
+         mw_nc3d(islot,K) = 0.
+       END IF
+       IF (mw_qr3d(islot,K).LT.QSMALL) THEN
+         mw_qr3d(islot,K) = 0.
+         mw_nr3d(islot,K) = 0.
+       END IF
+       IF (mw_qi3d(islot,K).LT.QSMALL) THEN
+         mw_qi3d(islot,K) = 0.
+         mw_ni3d(islot,K) = 0.
+       END IF
+       IF (mw_qni3d(islot,K).LT.QSMALL) THEN
+         mw_qni3d(islot,K) = 0.
+         mw_ns3d(islot,K) = 0.
+       END IF
+       IF (mw_qg3d(islot,K).LT.QSMALL) THEN
+         mw_qg3d(islot,K) = 0.
+         mw_ng3d(islot,K) = 0.
+       END IF
+
+! INITIALIZE SEDIMENTATION TENDENCIES FOR MIXING RATIO
+
+      mw_qrsten(islot,K) = 0.
+      mw_qisten(islot,K) = 0.
+      mw_qnisten(islot,K) = 0.
+      mw_qcsten(islot,K) = 0.
+      mw_qgsten(islot,K) = 0.
+
+!..................................................................
+! MICROPHYSICS PARAMETERS VARYING IN TIME/HEIGHT
+
+! fix 053011
+            mw_mu(islot,K) = 1.496E-6*mw_t3d(islot,K)**1.5/(mw_t3d(islot,K)+120.)
+
+! FALL SPEED WITH DENSITY CORRECTION (HEYMSFIELD AND BENSSEMER 2006)
+
+            DUM = (RHOSU/mw_rho(islot,K))**0.54
+
+! fix 053011
+!            AIN(K) = DUM*AI
+! AA revision 4/1/11: Ikawa and Saito 1991 air-density correction 
+            mw_ain(islot,K) = (RHOSU/mw_rho(islot,K))**0.35*AI
+            mw_arn(islot,K) = DUM*AR
+            mw_asn(islot,K) = DUM*AS
+!            ACN(K) = DUM*AC
+! AA revision 4/1/11: temperature-dependent Stokes fall speed
+            mw_acn(islot,K) = G*RHOW/(18.*mw_mu(islot,K))
+! HM ADD GRAUPEL 8/28/06
+            mw_agn(islot,K) = DUM*AG
+
+!hm 4/7/09 bug fix, initialize lami to prevent later division by zero
+            mw_lami(islot,K)=0.
+
+!..................................
+! IF THERE IS NO CLOUD/PRECIP WATER, AND IF SUBSATURATED, THEN SKIP MICROPHYSICS
+! FOR THIS LEVEL
+
+            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
+                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) THEN
+                 IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).LT.0.999) GOTO 200
+                 IF (mw_t3d(islot,K).GE.273.15.AND.mw_qvqvs(islot,K).LT.0.999) GOTO 200
+            END IF
+
+! THERMAL CONDUCTIVITY FOR AIR
+
+! fix 053011
+            mw_kap(islot,K) = 1.414E3*mw_mu(islot,K)
+
+! DIFFUSIVITY OF WATER VAPOR
+
+            mw_dv(islot,K) = 8.794E-5*mw_t3d(islot,K)**1.81/mw_pres(islot,K)
+
+! SCHMIT NUMBER
+
+! fix 053011
+            mw_sc(islot,K) = mw_mu(islot,K)/(mw_rho(islot,K)*mw_dv(islot,K))
+
+! PSYCHOMETIC CORRECTIONS
+
+! RATE OF CHANGE SAT. MIX. RATIO WITH TEMPERATURE
+
+            DUM = (RV*mw_t3d(islot,K)**2)
+
+            DQSDT = mw_xxlv(islot,K)*mw_qvs(islot,K)/DUM
+            DQSIDT =  mw_xxls(islot,K)*mw_qvi(islot,K)/DUM
+
+            mw_abi(islot,K) = 1.+DQSIDT*mw_xxls(islot,K)/mw_cpm(islot,K)
+            mw_ab(islot,K) = 1.+DQSDT*mw_xxlv(islot,K)/mw_cpm(islot,K)
+
+! 
+!.....................................................................
+!.....................................................................
+! CASE FOR TEMPERATURE ABOVE FREEZING
+
+            IF (mw_t3d(islot,K).GE.273.15) THEN
+
+!......................................................................
+!HM ADD, ALLOW FOR CONSTANT DROPLET NUMBER
+! INUM = 0, PREDICT DROPLET NUMBER
+! INUM = 1, SET CONSTANT DROPLET NUMBER
+
+         IF (iinum.EQ.1) THEN
+! CONVERT NDCNST FROM CM-3 TO KG-1
+            mw_nc3d(islot,K)=NDCNST*1.E6/mw_rho(islot,K)
+         END IF
+
+! GET SIZE DISTRIBUTION PARAMETERS
+
+! MELT VERY SMALL SNOW AND GRAUPEL MIXING RATIOS, ADD TO RAIN
+       IF (mw_qni3d(islot,K).LT.1.E-6) THEN
+          mw_qr3d(islot,K)=mw_qr3d(islot,K)+mw_qni3d(islot,K)
+          mw_nr3d(islot,K)=mw_nr3d(islot,K)+mw_ns3d(islot,K)
+          mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+          mw_qni3d(islot,K) = 0.
+          mw_ns3d(islot,K) = 0.
+       END IF
+       IF (mw_qg3d(islot,K).LT.1.E-6) THEN
+          mw_qr3d(islot,K)=mw_qr3d(islot,K)+mw_qg3d(islot,K)
+          mw_nr3d(islot,K)=mw_nr3d(islot,K)+mw_ng3d(islot,K)
+          mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+          mw_qg3d(islot,K) = 0.
+          mw_ng3d(islot,K) = 0.
+       END IF
+
+       IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.1.E-8.AND.mw_qr3d(islot,K).LT.QSMALL.AND. &
+          mw_qg3d(islot,K).LT.1.E-8) GOTO 300
+
+! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
+
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
+
+!......................................................................
+! RAIN
+
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
+      mw_n0rr(islot,K) = mw_nr3d(islot,K)*mw_lamr(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
+
+      mw_lamr(islot,K) = LAMMINR
+
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! CLOUD DROPLETS
+
+! MARTIN ET AL. (1994) FORMULA FOR PGAM
+
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
+
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
+
+! CALCULATE LAMC
+
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
+
+! LAMMIN, 60 MICRON DIAMETER
+! LAMMAX, 1 MICRON
+
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
+
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
+
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
+
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+
+      END IF
+
+      END IF
+
+!......................................................................
+! SNOW
+
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
+      mw_n0s(islot,K) = mw_ns3d(islot,K)*mw_lams(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
+
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! GRAUPEL
+
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
+      mw_n0g(islot,K) = mw_ng3d(islot,K)*mw_lamg(islot,K)
+
+! ADJUST VARS
+
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
+
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+      END IF
+      END IF
+
+!.....................................................................
+! ZERO OUT PROCESS RATES
+
+            mw_prc(islot,K) = 0.
+            mw_nprc(islot,K) = 0.
+            mw_nprc1(islot,K) = 0.
+            mw_pra(islot,K) = 0.
+            mw_npra(islot,K) = 0.
+            mw_nragg(islot,K) = 0.
+            mw_nsmlts(islot,K) = 0.
+            mw_nsmltr(islot,K) = 0.
+            mw_evpms(islot,K) = 0.
+            mw_pcc(islot,K) = 0.
+            mw_pre(islot,K) = 0.
+            mw_nsubc(islot,K) = 0.
+            mw_nsubr(islot,K) = 0.
+            mw_pracg(islot,K) = 0.
+            mw_npracg(islot,K) = 0.
+            mw_psmlt(islot,K) = 0.
+            mw_pgmlt(islot,K) = 0.
+            mw_evpmg(islot,K) = 0.
+            mw_pracs(islot,K) = 0.
+            mw_npracs(islot,K) = 0.
+            mw_ngmltg(islot,K) = 0.
+            mw_ngmltr(islot,K) = 0.
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! CALCULATION OF MICROPHYSICAL PROCESS RATES, T > 273.15 K
+
+!.................................................................
+!.......................................................................
+! AUTOCONVERSION OF CLOUD LIQUID WATER TO RAIN
+! FORMULA FROM BEHENG (1994)
+! USING NUMERICAL SIMULATION OF STOCHASTIC COLLECTION EQUATION
+! AND INITIAL CLOUD DROPLET SIZE DISTRIBUTION SPECIFIED
+! AS A GAMMA DISTRIBUTION
+
+! USE MINIMUM VALUE OF 1.E-6 TO PREVENT FLOATING POINT ERROR
+
+         IF (mw_qc3d(islot,K).GE.1.E-6) THEN
+
+! HM ADD 12/13/06, REPLACE WITH NEWER FORMULA
+! FROM KHAIROUTDINOV AND KOGAN 2000, MWR
+
+                mw_prc(islot,K)=1350.*mw_qc3d(islot,K)**2.47*  &
+           (mw_nc3d(islot,K)/1.e6*mw_rho(islot,K))**(-1.79)
+
+! note: nprc1 is change in Nr,
+! nprc is change in Nc
+
+        mw_nprc1(islot,K) = mw_prc(islot,K)/CONS29
+        mw_nprc(islot,K) = mw_prc(islot,K)/(mw_qc3d(islot,k)/mw_nc3d(islot,K))
+
+! hm bug fix 3/20/12
+                mw_nprc(islot,K) = MIN(mw_nprc(islot,K),mw_nc3d(islot,K)/DT)
+                mw_nprc1(islot,K) = MIN(mw_nprc1(islot,K),mw_nprc(islot,K))
+
+         END IF
+
+!.......................................................................
+! HM ADD 12/13/06, COLLECTION OF SNOW BY RAIN ABOVE FREEZING
+! FORMULA FROM IKAWA AND SAITO (1991)
+
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qni3d(islot,K).GE.1.E-8) THEN
+
+            UMS = mw_asn(islot,K)*CONS3/(mw_lams(islot,K)**BS)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNS = mw_asn(islot,K)*CONS5/mw_lams(islot,K)**BS
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
+
+! SET REASLISTIC LIMITS ON FALLSPEEDS
+
+! bug fix, 10/08/09
+            dum=(rhosu/mw_rho(islot,k))**0.54
+            UMS=MIN(UMS,1.2*dum)
+            UNS=MIN(UNS,1.2*dum)
+            UMR=MIN(UMR,9.1*dum)
+            UNR=MIN(UNR,9.1*dum)
+
+! hm fix, 2/12/13
+! for above freezing conditions to get accelerated melting of snow,
+! we need collection of rain by snow (following Lin et al. 1983)
+!            PRACS(K) = CONS31*(((1.2*UMR-0.95*UMS)**2+              &
+!                  0.08*UMS*UMR)**0.5*RHO(K)*                     &
+!                 N0RR(K)*N0S(K)/LAMS(K)**3*                    &
+!                  (5./(LAMS(K)**3*LAMR(K))+                    &
+!                  2./(LAMS(K)**2*LAMR(K)**2)+                  &
+!                  0.5/(LAMS(K)*LAMR(K)**3)))
+
+            mw_pracs(islot,K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                  &				 
+                  0.5/(mw_lamr(islot,k)*mw_lams(islot,k)**3)))
+
+! fix 053011, npracs no longer subtracted from snow
+!            NPRACS(K) = CONS32*RHO(K)*(1.7*(UNR-UNS)**2+            &
+!                0.3*UNR*UNS)**0.5*N0RR(K)*N0S(K)*              &
+!                (1./(LAMR(K)**3*LAMS(K))+                      &
+!                 1./(LAMR(K)**2*LAMS(K)**2)+                   &
+!                 1./(LAMR(K)*LAMS(K)**3))
+
+         END IF
+
+! ADD COLLECTION OF GRAUPEL BY RAIN ABOVE FREEZING
+! ASSUME ALL RAIN COLLECTION BY GRAUPEL ABOVE FREEZING IS SHED
+! ASSUME SHED DROPS ARE 1 MM IN SIZE
+
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qg3d(islot,K).GE.1.E-8) THEN
+
+            UMG = mw_agn(islot,K)*CONS7/(mw_lamg(islot,K)**BG)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNG = mw_agn(islot,K)*CONS8/mw_lamg(islot,K)**BG
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
+
+! SET REASLISTIC LIMITS ON FALLSPEEDS
+! bug fix, 10/08/09
+            dum=(rhosu/mw_rho(islot,k))**0.54
+            UMG=MIN(UMG,20.*dum)
+            UNG=MIN(UNG,20.*dum)
+            UMR=MIN(UMR,9.1*dum)
+            UNR=MIN(UNR,9.1*dum)
+
+! PRACG IS MIXING RATIO OF RAIN PER SEC COLLECTED BY GRAUPEL/HAIL
+            mw_pracg(islot,K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
+                  0.08*UMG*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0g(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+				   &
+				  0.5/(mw_lamr(islot,k)*mw_lamg(islot,k)**3)))
+
+! ASSUME 1 MM DROPS ARE SHED, GET NUMBER SHED PER SEC
+
+            DUM = mw_pracg(islot,K)/5.2E-7
+
+            mw_npracg(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNG)**2+            &
+                0.3*UNR*UNG)**0.5*mw_n0rr(islot,K)*mw_n0g(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lamg(islot,K)**3))
+
+! hm 7/15/13, remove limit so that the number of collected drops can smaller than 
+! number of shed drops
+!            NPRACG(K)=MAX(NPRACG(K)-DUM,0.)
+            mw_npracg(islot,K)=mw_npracg(islot,K)-DUM
+
+	    END IF
+
+!.......................................................................
+! ACCRETION OF CLOUD LIQUID WATER BY RAIN
+! CONTINUOUS COLLECTION EQUATION WITH
+! GRAVITATIONAL COLLECTION KERNEL, DROPLET FALL SPEED NEGLECTED
+
+         IF (mw_qr3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.1.E-8) THEN
+
+! 12/13/06 HM ADD, REPLACE WITH NEWER FORMULA FROM
+! KHAIROUTDINOV AND KOGAN 2000, MWR
+
+           DUM=(mw_qc3d(islot,K)*mw_qr3d(islot,K))
+           mw_pra(islot,K) = 67.*(DUM)**1.15
+           mw_npra(islot,K) = mw_pra(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
+
+         END IF
+!.......................................................................
+! SELF-COLLECTION OF RAIN DROPS
+! FROM BEHENG(1994)
+! FROM NUMERICAL SIMULATION OF THE STOCHASTIC COLLECTION EQUATION
+! AS DESCRINED ABOVE FOR AUTOCONVERSION
+
+         IF (mw_qr3d(islot,K).GE.1.E-8) THEN
+! include breakup add 10/09/09
+            dum1=300.e-6
+            if (1./mw_lamr(islot,k).lt.dum1) then
+            dum=1.
+            else if (1./mw_lamr(islot,k).ge.dum1) then
+            dum=2.-exp(2300.*(1./mw_lamr(islot,k)-dum1))
+            end if
+!            NRAGG(K) = -8.*NR3D(K)*QR3D(K)*RHO(K)
+            mw_nragg(islot,K) = -5.78*dum*mw_nr3d(islot,K)*mw_qr3d(islot,K)*mw_rho(islot,K)
+         END IF
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! CALCULATE EVAP OF RAIN (RUTLEDGE AND HOBBS 1983)
+
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+        EPSR = 2.*PI*mw_n0rr(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                           &
+                   (F1R/(mw_lamr(islot,K)*mw_lamr(islot,K))+                       &
+                    F2R*(mw_arn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS9/                   &
+                (mw_lamr(islot,K)**CONS34))
+      ELSE
+      EPSR = 0.
+      END IF
+
+! NO CONDENSATION ONTO RAIN, ONLY EVAP ALLOWED
+
+           IF (mw_qv3d(islot,K).LT.mw_qvs(islot,K)) THEN
+              mw_pre(islot,K) = EPSR*(mw_qv3d(islot,K)-mw_qvs(islot,K))/mw_ab(islot,K)
+              mw_pre(islot,K) = MIN(mw_pre(islot,K),0.)
+           ELSE
+              mw_pre(islot,K) = 0.
+           END IF
+
+!.......................................................................
+! MELTING OF SNOW
+
+! SNOW MAY PERSITS ABOVE FREEZING, FORMULA FROM RUTLEDGE AND HOBBS, 1984
+! IF WATER SUPERSATURATION, SNOW MELTS TO FORM RAIN
+
+          IF (mw_qni3d(islot,K).GE.1.E-8) THEN
+
+! fix 053011
+! HM, MODIFY FOR V3.2, ADD ACCELERATED MELTING DUE TO COLLISION WITH RAIN
+!             DUM = -CPW/XLF(K)*T3D(K)*PRACS(K)
+             DUM = -CPW/mw_xlf(islot,K)*(mw_t3d(islot,K)-273.15)*mw_pracs(islot,K)
+
+! hm fix 1/20/15
+!             PSMLT(K)=2.*PI*N0S(K)*KAP(K)*(273.15-T3D(K))/       &
+!                    XLF(K)*RHO(K)*(F1S/(LAMS(K)*LAMS(K))+        &
+!                    F2S*(ASN(K)*RHO(K)/MU(K))**0.5*                      &
+!                    SC(K)**(1./3.)*CONS10/                   &
+!                   (LAMS(K)**CONS35))+DUM
+             mw_psmlt(islot,K)=2.*PI*mw_n0s(islot,K)*mw_kap(islot,K)*(273.15-mw_t3d(islot,K))/       &
+                    mw_xlf(islot,K)*(F1S/(mw_lams(islot,K)*mw_lams(islot,K))+        &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+                   (mw_lams(islot,K)**CONS35))+DUM
+
+! IN WATER SUBSATURATION, SNOW MELTS AND EVAPORATES
+
+      IF (mw_qvqvs(islot,K).LT.1.) THEN
+        EPSS = 2.*PI*mw_n0s(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                            &
+                   (F1S/(mw_lams(islot,K)*mw_lams(islot,K))+                       &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+               (mw_lams(islot,K)**CONS35))
+! hm fix 8/4/08
+        mw_evpms(islot,K) = (mw_qv3d(islot,K)-mw_qvs(islot,K))*EPSS/mw_ab(islot,K)    
+        mw_evpms(islot,K) = MAX(mw_evpms(islot,K),mw_psmlt(islot,K))
+        mw_psmlt(islot,K) = mw_psmlt(islot,K)-mw_evpms(islot,K)
+      END IF
+      END IF
+
+!.......................................................................
+! MELTING OF GRAUPEL
+
+! GRAUPEL MAY PERSITS ABOVE FREEZING, FORMULA FROM RUTLEDGE AND HOBBS, 1984
+! IF WATER SUPERSATURATION, GRAUPEL MELTS TO FORM RAIN
+
+          IF (mw_qg3d(islot,K).GE.1.E-8) THEN
+
+! fix 053011
+! HM, MODIFY FOR V3.2, ADD ACCELERATED MELTING DUE TO COLLISION WITH RAIN
+!             DUM = -CPW/XLF(K)*T3D(K)*PRACG(K)
+             DUM = -CPW/mw_xlf(islot,K)*(mw_t3d(islot,K)-273.15)*mw_pracg(islot,K)
+
+! hm fix 1/20/15
+!             PGMLT(K)=2.*PI*N0G(K)*KAP(K)*(273.15-T3D(K))/ 		 &
+!                    XLF(K)*RHO(K)*(F1S/(LAMG(K)*LAMG(K))+                &
+!                    F2S*(AGN(K)*RHO(K)/MU(K))**0.5*                      &
+!                    SC(K)**(1./3.)*CONS11/                   &
+!                   (LAMG(K)**CONS36))+DUM
+             mw_pgmlt(islot,K)=2.*PI*mw_n0g(islot,K)*mw_kap(islot,K)*(273.15-mw_t3d(islot,K))/ 		 &
+                    mw_xlf(islot,K)*(F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+                   (mw_lamg(islot,K)**CONS36))+DUM
+
+! IN WATER SUBSATURATION, GRAUPEL MELTS AND EVAPORATES
+
+      IF (mw_qvqvs(islot,K).LT.1.) THEN
+        EPSG = 2.*PI*mw_n0g(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                                &
+                   (F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                               &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+               (mw_lamg(islot,K)**CONS36))
+! hm fix 8/4/08
+        mw_evpmg(islot,K) = (mw_qv3d(islot,K)-mw_qvs(islot,K))*EPSG/mw_ab(islot,K)
+        mw_evpmg(islot,K) = MAX(mw_evpmg(islot,K),mw_pgmlt(islot,K))
+        mw_pgmlt(islot,K) = mw_pgmlt(islot,K)-mw_evpmg(islot,K)
+      END IF
+      END IF
+
+! HM, V3.2
+! RESET PRACG AND PRACS TO ZERO, THIS IS DONE BECAUSE THERE IS NO
+! TRANSFER OF MASS FROM SNOW AND GRAUPEL TO RAIN DIRECTLY FROM COLLECTION
+! ABOVE FREEZING, IT IS ONLY USED FOR ENHANCEMENT OF MELTING AND SHEDDING
+
+      mw_pracg(islot,K) = 0.
+      mw_pracs(islot,K) = 0.
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+! FOR CLOUD ICE, ONLY PROCESSES OPERATING AT T > 273.15 IS
+! MELTING, WHICH IS ALREADY CONSERVED DURING PROCESS
+! CALCULATION
+
+! CONSERVATION OF QC
+
+      DUM = (mw_prc(islot,K)+mw_pra(islot,K))*DT
+
+      IF (DUM.GT.mw_qc3d(islot,K).AND.mw_qc3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = mw_qc3d(islot,K)/DUM
+
+        mw_prc(islot,K) = mw_prc(islot,K)*RATIO
+        mw_pra(islot,K) = mw_pra(islot,K)*RATIO
+
+        END IF
+
+! CONSERVATION OF SNOW
+
+        DUM = (-mw_psmlt(islot,K)-mw_evpms(islot,K)+mw_pracs(islot,K))*DT
+
+        IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
+
+! NO SOURCE TERMS FOR SNOW AT T > FREEZING
+        RATIO = mw_qni3d(islot,K)/DUM
+
+        mw_psmlt(islot,K) = mw_psmlt(islot,K)*RATIO
+        mw_evpms(islot,K) = mw_evpms(islot,K)*RATIO
+        mw_pracs(islot,K) = mw_pracs(islot,K)*RATIO
+
+        END IF
+
+! CONSERVATION OF GRAUPEL
+
+        DUM = (-mw_pgmlt(islot,K)-mw_evpmg(islot,K)+mw_pracg(islot,K))*DT
+
+        IF (DUM.GT.mw_qg3d(islot,K).AND.mw_qg3d(islot,K).GE.QSMALL) THEN
+
+! NO SOURCE TERM FOR GRAUPEL ABOVE FREEZING
+        RATIO = mw_qg3d(islot,K)/DUM
+
+        mw_pgmlt(islot,K) = mw_pgmlt(islot,K)*RATIO
+        mw_evpmg(islot,K) = mw_evpmg(islot,K)*RATIO
+        mw_pracg(islot,K) = mw_pracg(islot,K)*RATIO
+
+        END IF
+
+! CONSERVATION OF QR
+! HM 12/13/06, ADDED CONSERVATION OF RAIN SINCE PRE IS NEGATIVE
+
+        DUM = (-mw_pracs(islot,K)-mw_pracg(islot,K)-mw_pre(islot,K)-mw_pra(islot,K)-mw_prc(islot,K)+mw_psmlt(islot,K)+ &
+           mw_pgmlt(islot,K))*DT
+
+        IF (DUM.GT.mw_qr3d(islot,K).AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = (mw_qr3d(islot,K)/DT+mw_pracs(islot,K)+mw_pracg(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_psmlt(islot,K)- &
+           mw_pgmlt(islot,K))/ &
+                        (-mw_pre(islot,K))
+        mw_pre(islot,K) = mw_pre(islot,K)*RATIO
+        
+        END IF
+
+!....................................
+
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)+(-mw_pre(islot,K)-mw_evpms(islot,K)-mw_evpmg(islot,K))
+
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+(mw_pre(islot,K)*mw_xxlv(islot,K)+(mw_evpms(islot,K)+mw_evpmg(islot,K))* &
+         mw_xxls(islot,K)+&
+                    (mw_psmlt(islot,K)+mw_pgmlt(islot,K)-mw_pracs(islot,K)-mw_pracg(islot,K))*mw_xlf(islot,K))/mw_cpm(islot,K)
+
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+(-mw_pra(islot,K)-mw_prc(islot,K))
+      mw_qr3dten(islot,K) = mw_qr3dten(islot,K)+(mw_pre(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_psmlt(islot,K)- &
+         mw_pgmlt(islot,K)+mw_pracs(islot,K)+mw_pracg(islot,K))
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+(mw_psmlt(islot,K)+mw_evpms(islot,K)-mw_pracs(islot,K))
+      mw_qg3dten(islot,K) = mw_qg3dten(islot,K)+(mw_pgmlt(islot,K)+mw_evpmg(islot,K)-mw_pracg(islot,K))
+! fix 053011
+!      NS3DTEN(K) = NS3DTEN(K)-NPRACS(K)
+! HM, bug fix 5/12/08, npracg is subtracted from nr not ng
+!      NG3DTEN(K) = NG3DTEN(K)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+ (-mw_npra(islot,K)-mw_nprc(islot,K))
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+ (mw_nprc1(islot,K)+mw_nragg(islot,K)-mw_npracg(islot,K))
+
+! HM ADD, WRF-CHEM, ADD TENDENCIES FOR C2PREC
+
+      IF (mw_pre(islot,K).LT.0.) THEN
+         DUM = mw_pre(islot,K)*DT/mw_qr3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_nsubr(islot,K) = DUM*mw_nr3d(islot,K)/DT
+      END IF
+
+        IF (mw_evpms(islot,K)+mw_psmlt(islot,K).LT.0.) THEN
+         DUM = (mw_evpms(islot,K)+mw_psmlt(islot,K))*DT/mw_qni3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_nsmlts(islot,K) = DUM*mw_ns3d(islot,K)/DT
+        END IF
+        IF (mw_psmlt(islot,K).LT.0.) THEN
+          DUM = mw_psmlt(islot,K)*DT/mw_qni3d(islot,K)
+          DUM = MAX(-1.0,DUM)
+          mw_nsmltr(islot,K) = DUM*mw_ns3d(islot,K)/DT
+        END IF
+        IF (mw_evpmg(islot,K)+mw_pgmlt(islot,K).LT.0.) THEN
+         DUM = (mw_evpmg(islot,K)+mw_pgmlt(islot,K))*DT/mw_qg3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_ngmltg(islot,K) = DUM*mw_ng3d(islot,K)/DT
+        END IF
+        IF (mw_pgmlt(islot,K).LT.0.) THEN
+          DUM = mw_pgmlt(islot,K)*DT/mw_qg3d(islot,K)
+          DUM = MAX(-1.0,DUM)
+          mw_ngmltr(islot,K) = DUM*mw_ng3d(islot,K)/DT
+        END IF
+
+         mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsmlts(islot,K))
+         mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+(mw_ngmltg(islot,K))
+         mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+(mw_nsubr(islot,K)-mw_nsmltr(islot,K)-mw_ngmltr(islot,K))
+
+ 300  CONTINUE
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! NOW CALCULATE SATURATION ADJUSTMENT TO CONDENSE EXTRA VAPOR ABOVE
+! WATER SATURATION
+
+      DUMT = mw_t3d(islot,K)+DT*mw_t3dten(islot,K)
+      DUMQV = mw_qv3d(islot,K)+DT*mw_qv3dten(islot,K)
+! hm, add fix for low pressure, 5/12/10
+      dum=min(0.99*mw_pres(islot,k),POLYSVP(DUMT,0))
+      DUMQSS = EP_2*dum/(mw_pres(islot,K)-dum)
+      DUMQC = mw_qc3d(islot,K)+DT*mw_qc3dten(islot,K)
+      DUMQC = MAX(DUMQC,0.)
+
+! SATURATION ADJUSTMENT FOR LIQUID
+
+      DUMS = DUMQV-DUMQSS
+      mw_pcc(islot,K) = DUMS/(1.+mw_xxlv(islot,K)**2*DUMQSS/(mw_cpm(islot,K)*RV*DUMT**2))/DT
+      IF (mw_pcc(islot,K)*DT+DUMQC.LT.0.) THEN
+           mw_pcc(islot,K) = -DUMQC/DT
+      END IF
+
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)-mw_pcc(islot,K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+mw_pcc(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+mw_pcc(islot,K)
+
+#if (WRF_CHEM == 1)
+      IF( has_wetscav ) THEN
+         mw_evapprod(islot,k) = - mw_pre(islot,K) - mw_evpms(islot,K) - mw_evpmg(islot,K)
+         mw_rainprod(islot,k) = mw_pra(islot,K) + mw_prc(islot,K) + mw_tqimelt(islot,K)
+      END IF
+#endif
+
+!.......................................................................
+! ACTIVATION OF CLOUD DROPLETS
+! ACTIVATION OF DROPLET CURRENTLY NOT CALCULATED
+! DROPLET CONCENTRATION IS SPECIFIED !!!!!
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! SUBLIMATE, MELT, OR EVAPORATE NUMBER CONCENTRATION
+! THIS FORMULATION ASSUMES 1:1 RATIO BETWEEN MASS LOSS AND
+! LOSS OF NUMBER CONCENTRATION
+
+!     IF (PCC(K).LT.0.) THEN
+!        DUM = PCC(K)*DT/QC3D(K)
+!           DUM = MAX(-1.,DUM)
+!        NSUBC(K) = DUM*NC3D(K)/DT
+!     END IF
+
+! UPDATE TENDENCIES
+
+!        NC3DTEN(K) = NC3DTEN(K)+NSUBC(K)
+
+!.....................................................................
+!.....................................................................
+         ELSE  ! TEMPERATURE < 273.15
+
+!......................................................................
+!HM ADD, ALLOW FOR CONSTANT DROPLET NUMBER
+! INUM = 0, PREDICT DROPLET NUMBER
+! INUM = 1, SET CONSTANT DROPLET NUMBER
+
+         IF (iinum.EQ.1) THEN
+! CONVERT NDCNST FROM CM-3 TO KG-1
+            mw_nc3d(islot,K)=NDCNST*1.E6/mw_rho(islot,K)
+         END IF
+
+! CALCULATE SIZE DISTRIBUTION PARAMETERS
+! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
+
+      mw_ni3d(islot,K) = MAX(0.,mw_ni3d(islot,K))
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
+
+!......................................................................
+! CLOUD ICE
+
+      IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+         mw_lami(islot,K) = (CONS12*                 &
+              mw_ni3d(islot,K)/mw_qi3d(islot,K))**(1./DI)
+         mw_n0i(islot,K) = mw_ni3d(islot,K)*mw_lami(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lami(islot,K).LT.LAMMINI) THEN
+
+      mw_lami(islot,K) = LAMMINI
+
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
+
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      ELSE IF (mw_lami(islot,K).GT.LAMMAXI) THEN
+      mw_lami(islot,K) = LAMMAXI
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
+
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! RAIN
+
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
+      mw_n0rr(islot,K) = mw_nr3d(islot,K)*mw_lamr(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
+
+      mw_lamr(islot,K) = LAMMINR
+
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! CLOUD DROPLETS
+
+! MARTIN ET AL. (1994) FORMULA FOR PGAM
+
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
+
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
+
+! CALCULATE LAMC
+
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
+
+! LAMMIN, 60 MICRON DIAMETER
+! LAMMAX, 1 MICRON
+
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
+
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
+
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+
+      END IF
+
+! TO CALCULATE DROPLET FREEZING
+
+        mw_cdist1(islot,K) = mw_nc3d(islot,K)/GAMMA(mw_pgam(islot,K)+1.)
+
+      END IF
+
+!......................................................................
+! SNOW
+
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
+      mw_n0s(islot,K) = mw_ns3d(islot,K)*mw_lams(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
+
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! GRAUPEL
+
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
+      mw_n0g(islot,K) = mw_ng3d(islot,K)*mw_lamg(islot,K)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
+
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+      END IF
+      END IF
+
+!.....................................................................
+! ZERO OUT PROCESS RATES
+
+            mw_mnuccc(islot,K) = 0.
+            mw_nnuccc(islot,K) = 0.
+            mw_prc(islot,K) = 0.
+            mw_nprc(islot,K) = 0.
+            mw_nprc1(islot,K) = 0.
+            mw_nsagg(islot,K) = 0.
+            mw_psacws(islot,K) = 0.
+            mw_npsacws(islot,K) = 0.
+            mw_psacwi(islot,K) = 0.
+            mw_npsacwi(islot,K) = 0.
+            mw_pracs(islot,K) = 0.
+            mw_npracs(islot,K) = 0.
+            mw_nmults(islot,K) = 0.
+            mw_qmults(islot,K) = 0.
+            mw_nmultr(islot,K) = 0.
+            mw_qmultr(islot,K) = 0.
+            mw_nmultg(islot,K) = 0.
+            mw_qmultg(islot,K) = 0.
+            mw_nmultrg(islot,K) = 0.
+            mw_qmultrg(islot,K) = 0.
+            mw_mnuccr(islot,K) = 0.
+            mw_nnuccr(islot,K) = 0.
+            mw_pra(islot,K) = 0.
+            mw_npra(islot,K) = 0.
+            mw_nragg(islot,K) = 0.
+            mw_prci(islot,K) = 0.
+            mw_nprci(islot,K) = 0.
+            mw_prai(islot,K) = 0.
+            mw_nprai(islot,K) = 0.
+            mw_nnuccd(islot,K) = 0.
+            mw_mnuccd(islot,K) = 0.
+            mw_pcc(islot,K) = 0.
+            mw_pre(islot,K) = 0.
+            mw_prd(islot,K) = 0.
+            mw_prds(islot,K) = 0.
+            mw_eprd(islot,K) = 0.
+            mw_eprds(islot,K) = 0.
+            mw_nsubc(islot,K) = 0.
+            mw_nsubi(islot,K) = 0.
+            mw_nsubs(islot,K) = 0.
+            mw_nsubr(islot,K) = 0.
+            mw_piacr(islot,K) = 0.
+            mw_niacr(islot,K) = 0.
+            mw_praci(islot,K) = 0.
+            mw_piacrs(islot,K) = 0.
+            mw_niacrs(islot,K) = 0.
+            mw_pracis(islot,K) = 0.
+! HM: ADD GRAUPEL PROCESSES
+            mw_pracg(islot,K) = 0.
+            mw_psacr(islot,K) = 0.
+	    mw_psacwg(islot,K) = 0.
+	    mw_pgsacw(islot,K) = 0.
+            mw_pgracs(islot,K) = 0.
+	    mw_prdg(islot,K) = 0.
+	    mw_eprdg(islot,K) = 0.
+	    mw_npracg(islot,K) = 0.
+	    mw_npsacwg(islot,K) = 0.
+	    mw_nscng(islot,K) = 0.
+ 	    mw_ngracs(islot,K) = 0.
+	    mw_nsubg(islot,K) = 0.
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! CALCULATION OF MICROPHYSICAL PROCESS RATES
+! ACCRETION/AUTOCONVERSION/FREEZING/MELTING/COAG.
+!.......................................................................
+! FREEZING OF CLOUD DROPLETS
+! ONLY ALLOWED BELOW -4 C
+        IF (mw_qc3d(islot,K).GE.QSMALL .AND. mw_t3d(islot,K).LT.269.15) THEN
+
+! NUMBER OF CONTACT NUCLEI (M^-3) FROM MEYERS ET AL., 1992
+! FACTOR OF 1000 IS TO CONVERT FROM L^-1 TO M^-3
+
+! MEYERS CURVE
+
+           NACNT = EXP(-2.80+0.262*(273.15-mw_t3d(islot,K)))*1000.
+
+! COOPER CURVE
+!        NACNT =  5.*EXP(0.304*(273.15-T3D(K)))
+
+! FLECTHER
+!     NACNT = 0.01*EXP(0.6*(273.15-T3D(K)))
+
+! CONTACT FREEZING
+
+! MEAN FREE PATH
+
+            DUM = 7.37*mw_t3d(islot,K)/(288.*10.*mw_pres(islot,K))/100.
+
+! EFFECTIVE DIFFUSIVITY OF CONTACT NUCLEI
+! BASED ON BROWNIAN DIFFUSION
+
+            mw_dap(islot,K) = CONS37*mw_t3d(islot,K)*(1.+DUM/RIN)/mw_mu(islot,K)
+ 
+           mw_mnuccc(islot,K) = CONS38*mw_dap(islot,K)*NACNT*EXP(LOG(mw_cdist1(islot,K))+   &
+                   LOG(GAMMA(mw_pgam(islot,K)+5.))-4.*LOG(mw_lamc(islot,K)))
+           mw_nnuccc(islot,K) = 2.*PI*mw_dap(islot,K)*NACNT*mw_cdist1(islot,K)*           &
+                    GAMMA(mw_pgam(islot,K)+2.)/                         &
+                    mw_lamc(islot,K)
+
+! IMMERSION FREEZING (BIGG 1953)
+
+!           MNUCCC(K) = MNUCCC(K)+CONS39*                   &
+!                  EXP(LOG(CDIST1(K))+LOG(GAMMA(7.+PGAM(K)))-6.*LOG(LAMC(K)))*             &
+!                   EXP(AIMM*(273.15-T3D(K)))
+
+!           NNUCCC(K) = NNUCCC(K)+                                  &
+!            CONS40*EXP(LOG(CDIST1(K))+LOG(GAMMA(PGAM(K)+4.))-3.*LOG(LAMC(K)))              &
+!                *EXP(AIMM*(273.15-T3D(K)))
+
+! hm 7/15/13 fix for consistency w/ original formula
+           mw_mnuccc(islot,K) = mw_mnuccc(islot,K)+CONS39*                   &
+                  EXP(LOG(mw_cdist1(islot,K))+LOG(GAMMA(7.+mw_pgam(islot,K)))-6.*LOG(mw_lamc(islot,K)))*             &
+                   (EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)
+
+           mw_nnuccc(islot,K) = mw_nnuccc(islot,K)+                                  &
+            CONS40*EXP(LOG(mw_cdist1(islot,K))+LOG(GAMMA(mw_pgam(islot,K)+4.))-3.*LOG(mw_lamc(islot,K)))              &
+                *(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)
+
+! PUT IN A CATCH HERE TO PREVENT DIVERGENCE BETWEEN NUMBER CONC. AND
+! MIXING RATIO, SINCE STRICT CONSERVATION NOT CHECKED FOR NUMBER CONC
+
+           mw_nnuccc(islot,K) = MIN(mw_nnuccc(islot,K),mw_nc3d(islot,K)/DT)
+
+        END IF
+
+!.................................................................
+!.......................................................................
+! AUTOCONVERSION OF CLOUD LIQUID WATER TO RAIN
+! FORMULA FROM BEHENG (1994)
+! USING NUMERICAL SIMULATION OF STOCHASTIC COLLECTION EQUATION
+! AND INITIAL CLOUD DROPLET SIZE DISTRIBUTION SPECIFIED
+! AS A GAMMA DISTRIBUTION
+
+! USE MINIMUM VALUE OF 1.E-6 TO PREVENT FLOATING POINT ERROR
+
+         IF (mw_qc3d(islot,K).GE.1.E-6) THEN
+
+! HM ADD 12/13/06, REPLACE WITH NEWER FORMULA
+! FROM KHAIROUTDINOV AND KOGAN 2000, MWR
+
+                mw_prc(islot,K)=1350.*mw_qc3d(islot,K)**2.47*  &
+           (mw_nc3d(islot,K)/1.e6*mw_rho(islot,K))**(-1.79)
+
+! note: nprc1 is change in Nr,
+! nprc is change in Nc
+
+        mw_nprc1(islot,K) = mw_prc(islot,K)/CONS29
+        mw_nprc(islot,K) = mw_prc(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
+
+! hm bug fix 3/20/12
+                mw_nprc(islot,K) = MIN(mw_nprc(islot,K),mw_nc3d(islot,K)/DT)
+                mw_nprc1(islot,K) = MIN(mw_nprc1(islot,K),mw_nprc(islot,K))
+
+         END IF
+
+!.......................................................................
+! SELF-COLLECTION OF DROPLET NOT INCLUDED IN KK2000 SCHEME
+
+! SNOW AGGREGATION FROM PASSARELLI, 1978, USED BY REISNER, 1998
+! THIS IS HARD-WIRED FOR BS = 0.4 FOR NOW
+
+         IF (mw_qni3d(islot,K).GE.1.E-8) THEN
+             mw_nsagg(islot,K) = CONS15*mw_asn(islot,K)*mw_rho(islot,K)**            &
+            ((2.+BS)/3.)*mw_qni3d(islot,K)**((2.+BS)/3.)*                  &
+            (mw_ns3d(islot,K)*mw_rho(islot,K))**((4.-BS)/3.)/                       &
+            (mw_rho(islot,K))
+         END IF
+
+!.......................................................................
+! ACCRETION OF CLOUD DROPLETS ONTO SNOW/GRAUPEL
+! HERE USE CONTINUOUS COLLECTION EQUATION WITH
+! SIMPLE GRAVITATIONAL COLLECTION KERNEL IGNORING
+
+! SNOW
+
+         IF (mw_qni3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
+
+           mw_psacws(islot,K) = CONS13*mw_asn(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0s(islot,K)/                        &
+                  mw_lams(islot,K)**(BS+3.)
+           mw_npsacws(islot,K) = CONS13*mw_asn(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0s(islot,K)/                        &
+                  mw_lams(islot,K)**(BS+3.)
+
+         END IF
+
+!............................................................................
+! COLLECTION OF CLOUD WATER BY GRAUPEL
+
+         IF (mw_qg3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
+
+           mw_psacwg(islot,K) = CONS14*mw_agn(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0g(islot,K)/                        &
+                  mw_lamg(islot,K)**(BG+3.)
+           mw_npsacwg(islot,K) = CONS14*mw_agn(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0g(islot,K)/                        &
+                  mw_lamg(islot,K)**(BG+3.)
+	    END IF
+
+!.......................................................................
+! HM, ADD 12/13/06
+! CLOUD ICE COLLECTING DROPLETS, ASSUME THAT CLOUD ICE MEAN DIAM > 100 MICRON
+! BEFORE RIMING CAN OCCUR
+! ASSUME THAT RIME COLLECTED ON CLOUD ICE DOES NOT LEAD
+! TO HALLET-MOSSOP SPLINTERING
+
+         IF (mw_qi3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
+
+! PUT IN SIZE DEPENDENT COLLECTION EFFICIENCY BASED ON STOKES LAW
+! FROM THOMPSON ET AL. 2004, MWR
+
+            IF (1./mw_lami(islot,K).GE.100.E-6) THEN
+
+           mw_psacwi(islot,K) = CONS16*mw_ain(islot,K)*mw_qc3d(islot,K)*mw_rho(islot,K)*               &
+                  mw_n0i(islot,K)/                        &
+                  mw_lami(islot,K)**(BI+3.)
+           mw_npsacwi(islot,K) = CONS16*mw_ain(islot,K)*mw_nc3d(islot,K)*mw_rho(islot,K)*              &
+                  mw_n0i(islot,K)/                        &
+                  mw_lami(islot,K)**(BI+3.)
+           END IF
+         END IF
+
+!.......................................................................
+! ACCRETION OF RAIN WATER BY SNOW
+! FORMULA FROM IKAWA AND SAITO, 1991, USED BY REISNER ET AL, 1998
+
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qni3d(islot,K).GE.1.E-8) THEN
+
+            UMS = mw_asn(islot,K)*CONS3/(mw_lams(islot,K)**BS)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNS = mw_asn(islot,K)*CONS5/mw_lams(islot,K)**BS
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
+
+! SET REASLISTIC LIMITS ON FALLSPEEDS
+
+! bug fix, 10/08/09
+            dum=(rhosu/mw_rho(islot,k))**0.54
+            UMS=MIN(UMS,1.2*dum)
+            UNS=MIN(UNS,1.2*dum)
+            UMR=MIN(UMR,9.1*dum)
+            UNR=MIN(UNR,9.1*dum)
+
+            mw_pracs(islot,K) = CONS41*(((1.2*UMR-0.95*UMS)**2+                   &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                  &				 
+                  0.5/(mw_lamr(islot,k)*mw_lams(islot,k)**3)))
+
+            mw_npracs(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNS)**2+            &
+                0.3*UNR*UNS)**0.5*mw_n0rr(islot,K)*mw_n0s(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lams(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lams(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lams(islot,K)**3))
+
+! MAKE SURE PRACS DOESN'T EXCEED TOTAL RAIN MIXING RATIO
+! AS THIS MAY OTHERWISE RESULT IN TOO MUCH TRANSFER OF WATER DURING
+! RIME-SPLINTERING
+
+            mw_pracs(islot,K) = MIN(mw_pracs(islot,K),mw_qr3d(islot,K)/DT)
+
+! COLLECTION OF SNOW BY RAIN - NEEDED FOR GRAUPEL CONVERSION CALCULATIONS
+! ONLY CALCULATE IF SNOW AND RAIN MIXING RATIOS EXCEED 0.1 G/KG
+
+! HM MODIFY FOR WRFV3.1
+!            IF (IHAIL.EQ.0) THEN
+            IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qr3d(islot,K).GE.0.1E-3) THEN
+            mw_psacr(islot,K) = CONS31*(((1.2*UMR-0.95*UMS)**2+              &
+                  0.08*UMS*UMR)**0.5*mw_rho(islot,K)*                     &
+                 mw_n0rr(islot,K)*mw_n0s(islot,K)/mw_lams(islot,K)**3*                               &
+                  (5./(mw_lams(islot,K)**3*mw_lamr(islot,K))+                    &
+                  2./(mw_lams(islot,K)**2*mw_lamr(islot,K)**2)+                  &
+                  0.5/(mw_lams(islot,K)*mw_lamr(islot,K)**3)))            
+            END IF
+!            END IF
+
+         END IF
+
+!.......................................................................
+
+! COLLECTION OF RAINWATER BY GRAUPEL, FROM IKAWA AND SAITO 1990, 
+! USED BY REISNER ET AL 1998
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qg3d(islot,K).GE.1.E-8) THEN
+
+            UMG = mw_agn(islot,K)*CONS7/(mw_lamg(islot,K)**BG)
+            UMR = mw_arn(islot,K)*CONS4/(mw_lamr(islot,K)**BR)
+            UNG = mw_agn(islot,K)*CONS8/mw_lamg(islot,K)**BG
+            UNR = mw_arn(islot,K)*CONS6/mw_lamr(islot,K)**BR
+
+! SET REASLISTIC LIMITS ON FALLSPEEDS
+! bug fix, 10/08/09
+            dum=(rhosu/mw_rho(islot,k))**0.54
+            UMG=MIN(UMG,20.*dum)
+            UNG=MIN(UNG,20.*dum)
+            UMR=MIN(UMR,9.1*dum)
+            UNR=MIN(UNR,9.1*dum)
+
+            mw_pracg(islot,K) = CONS41*(((1.2*UMR-0.95*UMG)**2+                   &
+                  0.08*UMG*UMR)**0.5*mw_rho(islot,K)*                      &
+                  mw_n0rr(islot,K)*mw_n0g(islot,K)/mw_lamr(islot,K)**3*                              &
+                  (5./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                    &
+                  2./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+				   &
+				  0.5/(mw_lamr(islot,k)*mw_lamg(islot,k)**3)))
+
+            mw_npracg(islot,K) = CONS32*mw_rho(islot,K)*(1.7*(UNR-UNG)**2+            &
+                0.3*UNR*UNG)**0.5*mw_n0rr(islot,K)*mw_n0g(islot,K)*              &
+                (1./(mw_lamr(islot,K)**3*mw_lamg(islot,K))+                      &
+                 1./(mw_lamr(islot,K)**2*mw_lamg(islot,K)**2)+                   &
+                 1./(mw_lamr(islot,K)*mw_lamg(islot,K)**3))
+
+! MAKE SURE PRACG DOESN'T EXCEED TOTAL RAIN MIXING RATIO
+! AS THIS MAY OTHERWISE RESULT IN TOO MUCH TRANSFER OF WATER DURING
+! RIME-SPLINTERING
+
+            mw_pracg(islot,K) = MIN(mw_pracg(islot,K),mw_qr3d(islot,K)/DT)
+
+	    END IF
+
+!.......................................................................
+! RIME-SPLINTERING - SNOW
+! HALLET-MOSSOP (1974)
+! NUMBER OF SPLINTERS FORMED IS BASED ON MASS OF RIMED WATER
+
+! DUM1 = MASS OF INDIVIDUAL SPLINTERS
+
+! HM ADD THRESHOLD SNOW AND DROPLET MIXING RATIO FOR RIME-SPLINTERING
+! TO LIMIT RIME-SPLINTERING IN STRATIFORM CLOUDS
+! THESE THRESHOLDS CORRESPOND WITH GRAUPEL THRESHOLDS IN RH 1984
+
+!v1.4
+         IF (mw_qni3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_qc3d(islot,K).GE.0.5E-3.OR.mw_qr3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_psacws(islot,K).GT.0..OR.mw_pracs(islot,K).GT.0.) THEN
+            IF (mw_t3d(islot,K).LT.270.16 .AND. mw_t3d(islot,K).GT.265.16) THEN
+
+               IF (mw_t3d(islot,K).GT.270.16) THEN
+                  FMULT = 0.
+               ELSE IF (mw_t3d(islot,K).LE.270.16.AND.mw_t3d(islot,K).GT.268.16)  THEN
+                  FMULT = (270.16-mw_t3d(islot,K))/2.
+               ELSE IF (mw_t3d(islot,K).GE.265.16.AND.mw_t3d(islot,K).LE.268.16)   THEN
+                  FMULT = (mw_t3d(islot,K)-265.16)/3.
+               ELSE IF (mw_t3d(islot,K).LT.265.16) THEN
+                  FMULT = 0.
+               END IF
+
+! 1000 IS TO CONVERT FROM KG TO G
+
+! SPLINTERING FROM DROPLETS ACCRETED ONTO SNOW
+
+               IF (mw_psacws(islot,K).GT.0.) THEN
+                  mw_nmults(islot,K) = 35.E4*mw_psacws(islot,K)*FMULT*1000.
+                  mw_qmults(islot,K) = mw_nmults(islot,K)*MMULT
+
+! CONSTRAIN SO THAT TRANSFER OF MASS FROM SNOW TO ICE CANNOT BE MORE MASS
+! THAN WAS RIMED ONTO SNOW
+
+                  mw_qmults(islot,K) = MIN(mw_qmults(islot,K),mw_psacws(islot,K))
+                  mw_psacws(islot,K) = mw_psacws(islot,K)-mw_qmults(islot,K)
+
+               END IF
+
+! RIMING AND SPLINTERING FROM ACCRETED RAINDROPS
+
+               IF (mw_pracs(islot,K).GT.0.) THEN
+                   mw_nmultr(islot,K) = 35.E4*mw_pracs(islot,K)*FMULT*1000.
+                   mw_qmultr(islot,K) = mw_nmultr(islot,K)*MMULT
+
+! CONSTRAIN SO THAT TRANSFER OF MASS FROM SNOW TO ICE CANNOT BE MORE MASS
+! THAN WAS RIMED ONTO SNOW
+
+                   mw_qmultr(islot,K) = MIN(mw_qmultr(islot,K),mw_pracs(islot,K))
+
+                   mw_pracs(islot,K) = mw_pracs(islot,K)-mw_qmultr(islot,K)
+
+               END IF
+
+            END IF
+         END IF
+         END IF
+         END IF
+
+!.......................................................................
+! RIME-SPLINTERING - GRAUPEL 
+! HALLET-MOSSOP (1974)
+! NUMBER OF SPLINTERS FORMED IS BASED ON MASS OF RIMED WATER
+
+! DUM1 = MASS OF INDIVIDUAL SPLINTERS
+
+! HM ADD THRESHOLD SNOW MIXING RATIO FOR RIME-SPLINTERING
+! TO LIMIT RIME-SPLINTERING IN STRATIFORM CLOUDS
+
+!         IF (IHAIL.EQ.0) THEN
+! v1.4
+         IF (mw_qg3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_qc3d(islot,K).GE.0.5E-3.OR.mw_qr3d(islot,K).GE.0.1E-3) THEN
+         IF (mw_psacwg(islot,K).GT.0..OR.mw_pracg(islot,K).GT.0.) THEN
+            IF (mw_t3d(islot,K).LT.270.16 .AND. mw_t3d(islot,K).GT.265.16) THEN
+
+               IF (mw_t3d(islot,K).GT.270.16) THEN
+                  FMULT = 0.
+               ELSE IF (mw_t3d(islot,K).LE.270.16.AND.mw_t3d(islot,K).GT.268.16)  THEN
+                  FMULT = (270.16-mw_t3d(islot,K))/2.
+               ELSE IF (mw_t3d(islot,K).GE.265.16.AND.mw_t3d(islot,K).LE.268.16)   THEN
+                  FMULT = (mw_t3d(islot,K)-265.16)/3.
+               ELSE IF (mw_t3d(islot,K).LT.265.16) THEN
+                  FMULT = 0.
+               END IF
+
+! 1000 IS TO CONVERT FROM KG TO G
+
+! SPLINTERING FROM DROPLETS ACCRETED ONTO GRAUPEL
+
+               IF (mw_psacwg(islot,K).GT.0.) THEN
+                  mw_nmultg(islot,K) = 35.E4*mw_psacwg(islot,K)*FMULT*1000.
+                  mw_qmultg(islot,K) = mw_nmultg(islot,K)*MMULT
+
+! CONSTRAIN SO THAT TRANSFER OF MASS FROM GRAUPEL TO ICE CANNOT BE MORE MASS
+! THAN WAS RIMED ONTO GRAUPEL
+
+                  mw_qmultg(islot,K) = MIN(mw_qmultg(islot,K),mw_psacwg(islot,K))
+                  mw_psacwg(islot,K) = mw_psacwg(islot,K)-mw_qmultg(islot,K)
+
+               END IF
+
+! RIMING AND SPLINTERING FROM ACCRETED RAINDROPS
+
+               IF (mw_pracg(islot,K).GT.0.) THEN
+                   mw_nmultrg(islot,K) = 35.E4*mw_pracg(islot,K)*FMULT*1000.
+                   mw_qmultrg(islot,K) = mw_nmultrg(islot,K)*MMULT
+
+! CONSTRAIN SO THAT TRANSFER OF MASS FROM GRAUPEL TO ICE CANNOT BE MORE MASS
+! THAN WAS RIMED ONTO GRAUPEL
+
+                   mw_qmultrg(islot,K) = MIN(mw_qmultrg(islot,K),mw_pracg(islot,K))
+                   mw_pracg(islot,K) = mw_pracg(islot,K)-mw_qmultrg(islot,K)
+
+               END IF
+               END IF
+               END IF
+            END IF
+            END IF
+!         END IF
+
+!........................................................................
+! CONVERSION OF RIMED CLOUD WATER ONTO SNOW TO GRAUPEL/HAIL
+
+!           IF (IHAIL.EQ.0) THEN
+	   IF (mw_psacws(islot,K).GT.0.) THEN
+! ONLY ALLOW CONVERSION IF QNI > 0.1 AND QC > 0.5 G/KG FOLLOWING RUTLEDGE AND HOBBS (1984)
+              IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qc3d(islot,K).GE.0.5E-3) THEN
+
+! PORTION OF RIMING CONVERTED TO GRAUPEL (REISNER ET AL. 1998, ORIGINALLY IS1991)
+	     mw_pgsacw(islot,K) = MIN(mw_psacws(islot,K),CONS17*DT*mw_n0s(islot,K)*mw_qc3d(islot,K)*mw_qc3d(islot,K)* &
+                          mw_asn(islot,K)*mw_asn(islot,K)/ &
+                           (mw_rho(islot,K)*mw_lams(islot,K)**(2.*BS+2.))) 
+
+! MIX RAT CONVERTED INTO GRAUPEL AS EMBRYO (REISNER ET AL. 1998, ORIG M1990)
+	     DUM = MAX(RHOSN/(RHOG-RHOSN)*mw_pgsacw(islot,K),0.) 
+
+! NUMBER CONCENTRAITON OF EMBRYO GRAUPEL FROM RIMING OF SNOW
+	     mw_nscng(islot,K) = DUM/MG0*mw_rho(islot,K)
+! LIMIT MAX NUMBER CONVERTED TO SNOW NUMBER
+             mw_nscng(islot,K) = MIN(mw_nscng(islot,K),mw_ns3d(islot,K)/DT)
+
+! PORTION OF RIMING LEFT FOR SNOW
+             mw_psacws(islot,K) = mw_psacws(islot,K) - mw_pgsacw(islot,K)
+             END IF
+	   END IF
+
+! CONVERSION OF RIMED RAINWATER ONTO SNOW CONVERTED TO GRAUPEL
+
+	   IF (mw_pracs(islot,K).GT.0.) THEN
+! ONLY ALLOW CONVERSION IF QNI > 0.1 AND QR > 0.1 G/KG FOLLOWING RUTLEDGE AND HOBBS (1984)
+              IF (mw_qni3d(islot,K).GE.0.1E-3.AND.mw_qr3d(islot,K).GE.0.1E-3) THEN
+! PORTION OF COLLECTED RAINWATER CONVERTED TO GRAUPEL (REISNER ET AL. 1998)
+	      DUM = CONS18*(4./mw_lams(islot,K))**3*(4./mw_lams(islot,K))**3 &    
+                   /(CONS18*(4./mw_lams(islot,K))**3*(4./mw_lams(islot,K))**3+ &  
+                   CONS19*(4./mw_lamr(islot,K))**3*(4./mw_lamr(islot,K))**3)
+              DUM=MIN(DUM,1.)
+              DUM=MAX(DUM,0.)
+	      mw_pgracs(islot,K) = (1.-DUM)*mw_pracs(islot,K)
+            mw_ngracs(islot,K) = (1.-DUM)*mw_npracs(islot,K)
+! LIMIT MAX NUMBER CONVERTED TO MIN OF EITHER RAIN OR SNOW NUMBER CONCENTRATION
+            mw_ngracs(islot,K) = MIN(mw_ngracs(islot,K),mw_nr3d(islot,K)/DT)
+            mw_ngracs(islot,K) = MIN(mw_ngracs(islot,K),mw_ns3d(islot,K)/DT)
+
+! AMOUNT LEFT FOR SNOW PRODUCTION
+            mw_pracs(islot,K) = mw_pracs(islot,K) - mw_pgracs(islot,K)
+            mw_npracs(islot,K) = mw_npracs(islot,K) - mw_ngracs(islot,K)
+! CONVERSION TO GRAUPEL DUE TO COLLECTION OF SNOW BY RAIN
+            mw_psacr(islot,K)=mw_psacr(islot,K)*(1.-DUM)
+            END IF
+	   END IF
+!           END IF
+
+!.......................................................................
+! FREEZING OF RAIN DROPS
+! FREEZING ALLOWED BELOW -4 C
+
+         IF (mw_t3d(islot,K).LT.269.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+
+! IMMERSION FREEZING (BIGG 1953)
+!            MNUCCR(K) = CONS20*NR3D(K)*EXP(AIMM*(273.15-T3D(K)))/LAMR(K)**3 &
+!                 /LAMR(K)**3
+
+!            NNUCCR(K) = PI*NR3D(K)*BIMM*EXP(AIMM*(273.15-T3D(K)))/LAMR(K)**3
+
+! hm fix 7/15/13 for consistency w/ original formula
+            mw_mnuccr(islot,K) = CONS20*mw_nr3d(islot,K)*(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)/mw_lamr(islot,K)**3 &
+                 /mw_lamr(islot,K)**3
+
+            mw_nnuccr(islot,K) = PI*mw_nr3d(islot,K)*BIMM*(EXP(AIMM*(273.15-mw_t3d(islot,K)))-1.)/mw_lamr(islot,K)**3
+
+! PREVENT DIVERGENCE BETWEEN MIXING RATIO AND NUMBER CONC
+            mw_nnuccr(islot,K) = MIN(mw_nnuccr(islot,K),mw_nr3d(islot,K)/DT)
+
+         END IF
+
+!.......................................................................
+! ACCRETION OF CLOUD LIQUID WATER BY RAIN
+! CONTINUOUS COLLECTION EQUATION WITH
+! GRAVITATIONAL COLLECTION KERNEL, DROPLET FALL SPEED NEGLECTED
+
+         IF (mw_qr3d(islot,K).GE.1.E-8 .AND. mw_qc3d(islot,K).GE.1.E-8) THEN
+
+! 12/13/06 HM ADD, REPLACE WITH NEWER FORMULA FROM
+! KHAIROUTDINOV AND KOGAN 2000, MWR
+
+           DUM=(mw_qc3d(islot,K)*mw_qr3d(islot,K))
+           mw_pra(islot,K) = 67.*(DUM)**1.15
+           mw_npra(islot,K) = mw_pra(islot,K)/(mw_qc3d(islot,K)/mw_nc3d(islot,K))
+
+         END IF
+!.......................................................................
+! SELF-COLLECTION OF RAIN DROPS
+! FROM BEHENG(1994)
+! FROM NUMERICAL SIMULATION OF THE STOCHASTIC COLLECTION EQUATION
+! AS DESCRINED ABOVE FOR AUTOCONVERSION
+
+         IF (mw_qr3d(islot,K).GE.1.E-8) THEN
+! include breakup add 10/09/09
+            dum1=300.e-6
+            if (1./mw_lamr(islot,k).lt.dum1) then
+            dum=1.
+            else if (1./mw_lamr(islot,k).ge.dum1) then
+            dum=2.-exp(2300.*(1./mw_lamr(islot,k)-dum1))
+            end if
+!            NRAGG(K) = -8.*NR3D(K)*QR3D(K)*RHO(K)
+            mw_nragg(islot,K) = -5.78*dum*mw_nr3d(islot,K)*mw_qr3d(islot,K)*mw_rho(islot,K)
+         END IF
+
+!.......................................................................
+! AUTOCONVERSION OF CLOUD ICE TO SNOW
+! FOLLOWING HARRINGTON ET AL. (1995) WITH MODIFICATION
+! HERE IT IS ASSUMED THAT AUTOCONVERSION CAN ONLY OCCUR WHEN THE
+! ICE IS GROWING, I.E. IN CONDITIONS OF ICE SUPERSATURATION
+
+         IF (mw_qi3d(islot,K).GE.1.E-8 .AND.mw_qvqvsi(islot,K).GE.1.) THEN
+
+!           COFFI = 2./LAMI(K)
+!           IF (COFFI.GE.DCS) THEN
+              mw_nprci(islot,K) = CONS21*(mw_qv3d(islot,K)-mw_qvi(islot,K))*mw_rho(islot,K)                         &
+                *mw_n0i(islot,K)*EXP(-mw_lami(islot,K)*DCS)*mw_dv(islot,K)/mw_abi(islot,K)
+              mw_prci(islot,K) = CONS22*mw_nprci(islot,K)
+              mw_nprci(islot,K) = MIN(mw_nprci(islot,K),mw_ni3d(islot,K)/DT)
+
+!           END IF
+         END IF
+
+!.......................................................................
+! ACCRETION OF CLOUD ICE BY SNOW
+! FOR THIS CALCULATION, IT IS ASSUMED THAT THE VS >> VI
+! AND DS >> DI FOR CONTINUOUS COLLECTION
+
+         IF (mw_qni3d(islot,K).GE.1.E-8 .AND. mw_qi3d(islot,K).GE.QSMALL) THEN
+            mw_prai(islot,K) = CONS23*mw_asn(islot,K)*mw_qi3d(islot,K)*mw_rho(islot,K)*mw_n0s(islot,K)/     &
+                     mw_lams(islot,K)**(BS+3.)
+            mw_nprai(islot,K) = CONS23*mw_asn(islot,K)*mw_ni3d(islot,K)*                                       &
+                  mw_rho(islot,K)*mw_n0s(islot,K)/                                 &
+                  mw_lams(islot,K)**(BS+3.)
+            mw_nprai(islot,K)=MIN(mw_nprai(islot,K),mw_ni3d(islot,K)/DT)
+         END IF
+
+!.......................................................................
+! HM, ADD 12/13/06, COLLISION OF RAIN AND ICE TO PRODUCE SNOW OR GRAUPEL
+! FOLLOWS REISNER ET AL. 1998
+! ASSUMED FALLSPEED AND SIZE OF ICE CRYSTAL << THAN FOR RAIN
+
+         IF (mw_qr3d(islot,K).GE.1.E-8.AND.mw_qi3d(islot,K).GE.1.E-8.AND.mw_t3d(islot,K).LE.273.15) THEN
+
+! ALLOW GRAUPEL FORMATION FROM RAIN-ICE COLLISIONS ONLY IF RAIN MIXING RATIO > 0.1 G/KG,
+! OTHERWISE ADD TO SNOW
+
+            IF (mw_qr3d(islot,K).GE.0.1E-3) THEN
+            mw_niacr(islot,K)=CONS24*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_piacr(islot,K)=CONS25*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)/mw_lamr(islot,K)**3*mw_rho(islot,K)
+            mw_praci(islot,K)=CONS24*mw_qi3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K)/ &
+                mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_niacr(islot,K)=MIN(mw_niacr(islot,K),mw_nr3d(islot,K)/DT)
+            mw_niacr(islot,K)=MIN(mw_niacr(islot,K),mw_ni3d(islot,K)/DT)
+            ELSE 
+            mw_niacrs(islot,K)=CONS24*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_piacrs(islot,K)=CONS25*mw_ni3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K) &
+                /mw_lamr(islot,K)**(BR+3.)/mw_lamr(islot,K)**3*mw_rho(islot,K)
+            mw_pracis(islot,K)=CONS24*mw_qi3d(islot,K)*mw_n0rr(islot,K)*mw_arn(islot,K)/ &
+                mw_lamr(islot,K)**(BR+3.)*mw_rho(islot,K)
+            mw_niacrs(islot,K)=MIN(mw_niacrs(islot,K),mw_nr3d(islot,K)/DT)
+            mw_niacrs(islot,K)=MIN(mw_niacrs(islot,K),mw_ni3d(islot,K)/DT)
+            END IF
+         END IF
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! NUCLEATION OF CLOUD ICE FROM HOMOGENEOUS AND HETEROGENEOUS FREEZING ON AEROSOL
+
+         IF (INUC.EQ.0) THEN
+
+! add threshold according to Greg Thomspon
+
+         if ((mw_qvqvs(islot,K).GE.0.999.and.mw_t3d(islot,K).le.265.15).or. &
+              mw_qvqvsi(islot,K).ge.1.08) then
+
+! hm, modify dec. 5, 2006, replace with cooper curve
+      kc2 = 0.005*exp(0.304*(273.15-mw_t3d(islot,K)))*1000. ! convert from L-1 to m-3
+! limit to 500 L-1
+      kc2 = min(kc2,500.e3)
+      kc2=MAX(kc2/mw_rho(islot,k),0.)  ! convert to kg-1
+
+          IF (KC2.GT.mw_ni3d(islot,K)+mw_ns3d(islot,K)+mw_ng3d(islot,K)) THEN
+             mw_nnuccd(islot,K) = (KC2-mw_ni3d(islot,K)-mw_ns3d(islot,K)-mw_ng3d(islot,K))/DT
+             mw_mnuccd(islot,K) = mw_nnuccd(islot,K)*MI0
+          END IF
+
+          END IF
+
+          ELSE IF (INUC.EQ.1) THEN
+
+          IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).GT.1.) THEN
+
+             KC2 = 0.16*1000./mw_rho(islot,K)  ! CONVERT FROM L-1 TO KG-1
+          IF (KC2.GT.mw_ni3d(islot,K)+mw_ns3d(islot,K)+mw_ng3d(islot,K)) THEN
+             mw_nnuccd(islot,K) = (KC2-mw_ni3d(islot,K)-mw_ns3d(islot,K)-mw_ng3d(islot,K))/DT
+             mw_mnuccd(islot,K) = mw_nnuccd(islot,K)*MI0
+          END IF
+          END IF
+
+         END IF
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+ 101      CONTINUE
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! CALCULATE EVAP/SUB/DEP TERMS FOR QI,QNI,QR
+
+! NO VENTILATION FOR CLOUD ICE
+
+        IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+
+         EPSI = 2.*PI*mw_n0i(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)/(mw_lami(islot,K)*mw_lami(islot,K))
+
+      ELSE
+         EPSI = 0.
+      END IF
+
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+        EPSS = 2.*PI*mw_n0s(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                            &
+                   (F1S/(mw_lams(islot,K)*mw_lams(islot,K))+                       &
+                    F2S*(mw_asn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS10/                   &
+               (mw_lams(islot,K)**CONS35))
+      ELSE
+      EPSS = 0.
+      END IF
+
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+        EPSG = 2.*PI*mw_n0g(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                                &
+                   (F1S/(mw_lamg(islot,K)*mw_lamg(islot,K))+                               &
+                    F2S*(mw_agn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS11/                   &
+               (mw_lamg(islot,K)**CONS36))
+
+
+      ELSE
+      EPSG = 0.
+      END IF
+
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+        EPSR = 2.*PI*mw_n0rr(islot,K)*mw_rho(islot,K)*mw_dv(islot,K)*                           &
+                   (F1R/(mw_lamr(islot,K)*mw_lamr(islot,K))+                       &
+                    F2R*(mw_arn(islot,K)*mw_rho(islot,K)/mw_mu(islot,K))**0.5*                      &
+                    mw_sc(islot,K)**(1./3.)*CONS9/                   &
+                (mw_lamr(islot,K)**CONS34))
+      ELSE
+      EPSR = 0.
+      END IF
+
+! ONLY INCLUDE REGION OF ICE SIZE DIST < DCS
+! DUM IS FRACTION OF D*N(D) < DCS
+
+! LOGIC BELOW FOLLOWS THAT OF HARRINGTON ET AL. 1995 (JAS)
+              IF (mw_qi3d(islot,K).GE.QSMALL) THEN              
+              DUM=(1.-EXP(-mw_lami(islot,K)*DCS)*(1.+mw_lami(islot,K)*DCS))
+              mw_prd(islot,K) = EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*DUM
+              ELSE
+              DUM=0.
+              END IF
+! ADD DEPOSITION IN TAIL OF ICE SIZE DIST TO SNOW IF SNOW IS PRESENT
+              IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+              mw_prds(islot,K) = EPSS*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)+ &
+                EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*(1.-DUM)
+! OTHERWISE ADD TO CLOUD ICE
+              ELSE
+              mw_prd(islot,K) = mw_prd(islot,K)+EPSI*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)*(1.-DUM)
+              END IF
+! VAPOR DPEOSITION ON GRAUPEL
+              mw_prdg(islot,K) = EPSG*(mw_qv3d(islot,K)-mw_qvi(islot,K))/mw_abi(islot,K)
+
+! NO CONDENSATION ONTO RAIN, ONLY EVAP
+
+           IF (mw_qv3d(islot,K).LT.mw_qvs(islot,K)) THEN
+              mw_pre(islot,K) = EPSR*(mw_qv3d(islot,K)-mw_qvs(islot,K))/mw_ab(islot,K)
+              mw_pre(islot,K) = MIN(mw_pre(islot,K),0.)
+           ELSE
+              mw_pre(islot,K) = 0.
+           END IF
+
+! MAKE SURE NOT PUSHED INTO ICE SUPERSAT/SUBSAT
+! FORMULA FROM REISNER 2 SCHEME
+
+           DUM = (mw_qv3d(islot,K)-mw_qvi(islot,K))/DT
+
+           FUDGEF = 0.9999
+           SUM_DEP = mw_prd(islot,K)+mw_prds(islot,K)+mw_mnuccd(islot,K)+mw_prdg(islot,K)
+
+           IF( (DUM.GT.0. .AND. SUM_DEP.GT.DUM*FUDGEF) .OR.                      &
+               (DUM.LT.0. .AND. SUM_DEP.LT.DUM*FUDGEF) ) THEN
+               mw_mnuccd(islot,K) = FUDGEF*mw_mnuccd(islot,K)*DUM/SUM_DEP
+               mw_prd(islot,K) = FUDGEF*mw_prd(islot,K)*DUM/SUM_DEP
+               mw_prds(islot,K) = FUDGEF*mw_prds(islot,K)*DUM/SUM_DEP
+	       mw_prdg(islot,K) = FUDGEF*mw_prdg(islot,K)*DUM/SUM_DEP
+           ENDIF
+
+! IF CLOUD ICE/SNOW/GRAUPEL VAP DEPOSITION IS NEG, THEN ASSIGN TO SUBLIMATION PROCESSES
+
+           IF (mw_prd(islot,K).LT.0.) THEN
+              mw_eprd(islot,K)=mw_prd(islot,K)
+              mw_prd(islot,K)=0.
+           END IF
+           IF (mw_prds(islot,K).LT.0.) THEN
+              mw_eprds(islot,K)=mw_prds(islot,K)
+              mw_prds(islot,K)=0.
+           END IF
+           IF (mw_prdg(islot,K).LT.0.) THEN
+              mw_eprdg(islot,K)=mw_prdg(islot,K)
+              mw_prdg(islot,K)=0.
+           END IF
+
+!.......................................................................
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+! CONSERVATION OF WATER
+! THIS IS ADOPTED LOOSELY FROM MM5 RESINER CODE. HOWEVER, HERE WE
+! ONLY ADJUST PROCESSES THAT ARE NEGATIVE, RATHER THAN ALL PROCESSES.
+
+! IF MIXING RATIOS LESS THAN QSMALL, THEN NO DEPLETION OF WATER
+! THROUGH MICROPHYSICAL PROCESSES, SKIP CONSERVATION
+
+! NOTE: CONSERVATION CHECK NOT APPLIED TO NUMBER CONCENTRATION SPECIES. ADDITIONAL CATCH
+! BELOW WILL PREVENT NEGATIVE NUMBER CONCENTRATION
+! FOR EACH MICROPHYSICAL PROCESS WHICH PROVIDES A SOURCE FOR NUMBER, THERE IS A CHECK
+! TO MAKE SURE THAT CAN'T EXCEED TOTAL NUMBER OF DEPLETED SPECIES WITH THE TIME
+! STEP
+
+!****SENSITIVITY - NO ICE
+
+      IF (ILIQ.EQ.1) THEN
+      mw_mnuccc(islot,K)=0.
+      mw_nnuccc(islot,K)=0.
+      mw_mnuccr(islot,K)=0.
+      mw_nnuccr(islot,K)=0.
+      mw_mnuccd(islot,K)=0.
+      mw_nnuccd(islot,K)=0.
+      END IF
+
+! ****SENSITIVITY - NO GRAUPEL
+      IF (IGRAUP.EQ.1) THEN
+            mw_pracg(islot,K) = 0.
+            mw_psacr(islot,K) = 0.
+	    mw_psacwg(islot,K) = 0.
+	    mw_prdg(islot,K) = 0.
+	    mw_eprdg(islot,K) = 0.
+            mw_evpmg(islot,K) = 0.
+            mw_pgmlt(islot,K) = 0.
+	    mw_npracg(islot,K) = 0.
+	    mw_npsacwg(islot,K) = 0.
+	    mw_nscng(islot,K) = 0.
+ 	    mw_ngracs(islot,K) = 0.
+	    mw_nsubg(islot,K) = 0.
+	    mw_ngmltg(islot,K) = 0.
+            mw_ngmltr(islot,K) = 0.
+! fix 053011
+            mw_piacrs(islot,K)=mw_piacrs(islot,K)+mw_piacr(islot,K)
+            mw_piacr(islot,K) = 0.
+! fix 070713
+	    mw_pracis(islot,K)=mw_pracis(islot,K)+mw_praci(islot,K)
+	    mw_praci(islot,K) = 0.
+	    mw_psacws(islot,K)=mw_psacws(islot,K)+mw_pgsacw(islot,K)
+	    mw_pgsacw(islot,K) = 0.
+	    mw_pracs(islot,K)=mw_pracs(islot,K)+mw_pgracs(islot,K)
+	    mw_pgracs(islot,K) = 0.
+       END IF
+
+! CONSERVATION OF QC
+
+      DUM = (mw_prc(islot,K)+mw_pra(islot,K)+mw_mnuccc(islot,K)+mw_psacws(islot,K)+mw_psacwi(islot,K)+mw_qmults(islot,K)+ &
+         mw_psacwg(islot,K)+mw_pgsacw(islot,K)+mw_qmultg(islot,K))*DT
+
+      IF (DUM.GT.mw_qc3d(islot,K).AND.mw_qc3d(islot,K).GE.QSMALL) THEN
+        RATIO = mw_qc3d(islot,K)/DUM
+
+        mw_prc(islot,K) = mw_prc(islot,K)*RATIO
+        mw_pra(islot,K) = mw_pra(islot,K)*RATIO
+        mw_mnuccc(islot,K) = mw_mnuccc(islot,K)*RATIO
+        mw_psacws(islot,K) = mw_psacws(islot,K)*RATIO
+        mw_psacwi(islot,K) = mw_psacwi(islot,K)*RATIO
+        mw_qmults(islot,K) = mw_qmults(islot,K)*RATIO
+        mw_qmultg(islot,K) = mw_qmultg(islot,K)*RATIO
+        mw_psacwg(islot,K) = mw_psacwg(islot,K)*RATIO
+	mw_pgsacw(islot,K) = mw_pgsacw(islot,K)*RATIO
+        END IF
+ 
+! CONSERVATION OF QI
+
+      DUM = (-mw_prd(islot,K)-mw_mnuccc(islot,K)+mw_prci(islot,K)+mw_prai(islot,K)-mw_qmults(islot,K)-mw_qmultg(islot,K)- &
+         mw_qmultr(islot,K)-mw_qmultrg(islot,K) &
+                -mw_mnuccd(islot,K)+mw_praci(islot,K)+mw_pracis(islot,K)-mw_eprd(islot,K)-mw_psacwi(islot,K))*DT
+
+      IF (DUM.GT.mw_qi3d(islot,K).AND.mw_qi3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = (mw_qi3d(islot,K)/DT+mw_prd(islot,K)+mw_mnuccc(islot,K)+mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+ &
+           mw_qmultrg(islot,K)+ &
+                     mw_mnuccd(islot,K)+mw_psacwi(islot,K))/ &
+                      (mw_prci(islot,K)+mw_prai(islot,K)+mw_praci(islot,K)+mw_pracis(islot,K)-mw_eprd(islot,K))
+
+        mw_prci(islot,K) = mw_prci(islot,K)*RATIO
+        mw_prai(islot,K) = mw_prai(islot,K)*RATIO
+        mw_praci(islot,K) = mw_praci(islot,K)*RATIO
+        mw_pracis(islot,K) = mw_pracis(islot,K)*RATIO
+        mw_eprd(islot,K) = mw_eprd(islot,K)*RATIO
+
+        END IF
+
+! CONSERVATION OF QR
+
+      DUM=((mw_pracs(islot,K)-mw_pre(islot,K))+(mw_qmultr(islot,K)+mw_qmultrg(islot,K)-mw_prc(islot,K))+(mw_mnuccr(islot,K)- &
+         mw_pra(islot,K))+ &
+             mw_piacr(islot,K)+mw_piacrs(islot,K)+mw_pgracs(islot,K)+mw_pracg(islot,K))*DT
+
+      IF (DUM.GT.mw_qr3d(islot,K).AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = (mw_qr3d(islot,K)/DT+mw_prc(islot,K)+mw_pra(islot,K))/ &
+             (-mw_pre(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+mw_pracs(islot,K)+mw_mnuccr(islot,K)+mw_piacr(islot,K)+ &
+                mw_piacrs(islot,K)+mw_pgracs(islot,K)+mw_pracg(islot,K))
+
+        mw_pre(islot,K) = mw_pre(islot,K)*RATIO
+        mw_pracs(islot,K) = mw_pracs(islot,K)*RATIO
+        mw_qmultr(islot,K) = mw_qmultr(islot,K)*RATIO
+        mw_qmultrg(islot,K) = mw_qmultrg(islot,K)*RATIO
+        mw_mnuccr(islot,K) = mw_mnuccr(islot,K)*RATIO
+        mw_piacr(islot,K) = mw_piacr(islot,K)*RATIO
+        mw_piacrs(islot,K) = mw_piacrs(islot,K)*RATIO
+        mw_pgracs(islot,K) = mw_pgracs(islot,K)*RATIO
+        mw_pracg(islot,K) = mw_pracg(islot,K)*RATIO
+
+        END IF
+
+! CONSERVATION OF QNI
+! CONSERVATION FOR GRAUPEL SCHEME
+
+        IF (IGRAUP.EQ.0) THEN
+
+      DUM = (-mw_prds(islot,K)-mw_psacws(islot,K)-mw_prai(islot,K)-mw_prci(islot,K)-mw_pracs(islot,K)-mw_eprds(islot,K)+ &
+         mw_psacr(islot,K)-mw_piacrs(islot,K)-mw_pracis(islot,K))*DT
+
+      IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = (mw_qni3d(islot,K)/DT+mw_prds(islot,K)+mw_psacws(islot,K)+mw_prai(islot,K)+mw_prci(islot,K)+mw_pracs(islot,K)+ &
+           mw_piacrs(islot,K)+mw_pracis(islot,K))/(-mw_eprds(islot,K)+mw_psacr(islot,K))
+
+       mw_eprds(islot,K) = mw_eprds(islot,K)*RATIO
+       mw_psacr(islot,K) = mw_psacr(islot,K)*RATIO
+
+       END IF
+
+! FOR NO GRAUPEL, NEED TO INCLUDE FREEZING OF RAIN FOR SNOW
+       ELSE IF (IGRAUP.EQ.1) THEN
+
+      DUM = (-mw_prds(islot,K)-mw_psacws(islot,K)-mw_prai(islot,K)-mw_prci(islot,K)-mw_pracs(islot,K)-mw_eprds(islot,K)+ &
+         mw_psacr(islot,K)-mw_piacrs(islot,K)-mw_pracis(islot,K)-mw_mnuccr(islot,K))*DT
+
+      IF (DUM.GT.mw_qni3d(islot,K).AND.mw_qni3d(islot,K).GE.QSMALL) THEN
+
+       RATIO = (mw_qni3d(islot,K)/DT+mw_prds(islot,K)+mw_psacws(islot,K)+mw_prai(islot,K)+mw_prci(islot,K)+mw_pracs(islot,K)+ &
+          mw_piacrs(islot,K)+mw_pracis(islot,K)+mw_mnuccr(islot,K))/(-mw_eprds(islot,K)+mw_psacr(islot,K))
+
+       mw_eprds(islot,K) = mw_eprds(islot,K)*RATIO
+       mw_psacr(islot,K) = mw_psacr(islot,K)*RATIO
+
+       END IF
+
+       END IF
+
+! CONSERVATION OF QG
+
+      DUM = (-mw_psacwg(islot,K)-mw_pracg(islot,K)-mw_pgsacw(islot,K)-mw_pgracs(islot,K)-mw_prdg(islot,K)-mw_mnuccr(islot,K)- &
+         mw_eprdg(islot,K)-mw_piacr(islot,K)-mw_praci(islot,K)-mw_psacr(islot,K))*DT
+
+      IF (DUM.GT.mw_qg3d(islot,K).AND.mw_qg3d(islot,K).GE.QSMALL) THEN
+
+        RATIO = (mw_qg3d(islot,K)/DT+mw_psacwg(islot,K)+mw_pracg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+mw_prdg(islot,K)+ &
+           mw_mnuccr(islot,K)+mw_psacr(islot,K)+&
+                  mw_piacr(islot,K)+mw_praci(islot,K))/(-mw_eprdg(islot,K))
+
+       mw_eprdg(islot,K) = mw_eprdg(islot,K)*RATIO
+
+      END IF
+
+! TENDENCIES
+
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)+(-mw_pre(islot,K)-mw_prd(islot,K)-mw_prds(islot,K)-mw_mnuccd(islot,K)- &
+         mw_eprd(islot,K)-mw_eprds(islot,K)-mw_prdg(islot,K)-mw_eprdg(islot,K))
+
+! BUG FIX HM, 3/1/11, INCLUDE PIACR AND PIACRS
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+(mw_pre(islot,K)                                 &
+               *mw_xxlv(islot,K)+(mw_prd(islot,K)+mw_prds(islot,K)+                            &
+                mw_mnuccd(islot,K)+mw_eprd(islot,K)+mw_eprds(islot,K)+mw_prdg(islot,K)+mw_eprdg(islot,K))* &
+                   mw_xxls(islot,K)+         &
+               (mw_psacws(islot,K)+mw_psacwi(islot,K)+mw_mnuccc(islot,K)+mw_mnuccr(islot,K)+                      &
+                mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+mw_pracs(islot,K) &
+                +mw_psacwg(islot,K)+mw_pracg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+mw_piacr(islot,K)+ &
+                   mw_piacrs(islot,K))*mw_xlf(islot,K))/mw_cpm(islot,K)
+
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+                                      &
+                 (-mw_pra(islot,K)-mw_prc(islot,K)-mw_mnuccc(islot,K)+mw_pcc(islot,K)-                  &
+                  mw_psacws(islot,K)-mw_psacwi(islot,K)-mw_qmults(islot,K)-mw_qmultg(islot,K)-mw_psacwg(islot,K)-mw_pgsacw(islot,K))
+      mw_qi3dten(islot,K) = mw_qi3dten(islot,K)+                                      &
+         (mw_prd(islot,K)+mw_eprd(islot,K)+mw_psacwi(islot,K)+mw_mnuccc(islot,K)-mw_prci(islot,K)-                                 &
+                  mw_prai(islot,K)+mw_qmults(islot,K)+mw_qmultg(islot,K)+mw_qmultr(islot,K)+mw_qmultrg(islot,K)+ &
+                     mw_mnuccd(islot,K)-mw_praci(islot,K)-mw_pracis(islot,K))
+      mw_qr3dten(islot,K) = mw_qr3dten(islot,K)+                                      &
+                 (mw_pre(islot,K)+mw_pra(islot,K)+mw_prc(islot,K)-mw_pracs(islot,K)-mw_mnuccr(islot,K)-mw_qmultr(islot,K)- &
+                    mw_qmultrg(islot,K) &
+             -mw_piacr(islot,K)-mw_piacrs(islot,K)-mw_pracg(islot,K)-mw_pgracs(islot,K))
+
+      IF (IGRAUP.EQ.0) THEN
+
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+                                    &
+           (mw_prai(islot,K)+mw_psacws(islot,K)+mw_prds(islot,K)+mw_pracs(islot,K)+mw_prci(islot,K)+mw_eprds(islot,K)- &
+              mw_psacr(islot,K)+mw_piacrs(islot,K)+mw_pracis(islot,K))
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsagg(islot,K)+mw_nprci(islot,K)-mw_nscng(islot,K)-mw_ngracs(islot,K)+ &
+         mw_niacrs(islot,K))
+      mw_qg3dten(islot,K) = mw_qg3dten(islot,K)+(mw_pracg(islot,K)+mw_psacwg(islot,K)+mw_pgsacw(islot,K)+mw_pgracs(islot,K)+ &
+                    mw_prdg(islot,K)+mw_eprdg(islot,K)+mw_mnuccr(islot,K)+mw_piacr(islot,K)+mw_praci(islot,K)+mw_psacr(islot,K))
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+(mw_nscng(islot,K)+mw_ngracs(islot,K)+mw_nnuccr(islot,K)+mw_niacr(islot,K))
+
+! FOR NO GRAUPEL, NEED TO INCLUDE FREEZING OF RAIN FOR SNOW
+      ELSE IF (IGRAUP.EQ.1) THEN
+
+      mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+                                    &
+           (mw_prai(islot,K)+mw_psacws(islot,K)+mw_prds(islot,K)+mw_pracs(islot,K)+mw_prci(islot,K)+mw_eprds(islot,K)- &
+              mw_psacr(islot,K)+mw_piacrs(islot,K)+mw_pracis(islot,K)+mw_mnuccr(islot,K))
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+(mw_nsagg(islot,K)+mw_nprci(islot,K)-mw_nscng(islot,K)-mw_ngracs(islot,K)+ &
+         mw_niacrs(islot,K)+mw_nnuccr(islot,K))
+
+      END IF
+
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+(-mw_nnuccc(islot,K)-mw_npsacws(islot,K)                &
+            -mw_npra(islot,K)-mw_nprc(islot,K)-mw_npsacwi(islot,K)-mw_npsacwg(islot,K))
+
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+                                      &
+       (mw_nnuccc(islot,K)-mw_nprci(islot,K)-mw_nprai(islot,K)+mw_nmults(islot,K)+mw_nmultg(islot,K)+mw_nmultr(islot,K)+ &
+          mw_nmultrg(islot,K)+ &
+               mw_nnuccd(islot,K)-mw_niacr(islot,K)-mw_niacrs(islot,K))
+
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+(mw_nprc1(islot,K)-mw_npracs(islot,K)-mw_nnuccr(islot,K)      &
+                   +mw_nragg(islot,K)-mw_niacr(islot,K)-mw_niacrs(islot,K)-mw_npracg(islot,K)-mw_ngracs(islot,K))
+
+! HM ADD, WRF-CHEM, ADD TENDENCIES FOR C2PREC
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! NOW CALCULATE SATURATION ADJUSTMENT TO CONDENSE EXTRA VAPOR ABOVE
+! WATER SATURATION
+
+      DUMT = mw_t3d(islot,K)+DT*mw_t3dten(islot,K)
+      DUMQV = mw_qv3d(islot,K)+DT*mw_qv3dten(islot,K)
+! hm, add fix for low pressure, 5/12/10
+      dum=min(0.99*mw_pres(islot,k),POLYSVP(DUMT,0))
+      DUMQSS = EP_2*dum/(mw_pres(islot,K)-dum)
+      DUMQC = mw_qc3d(islot,K)+DT*mw_qc3dten(islot,K)
+      DUMQC = MAX(DUMQC,0.)
+
+! SATURATION ADJUSTMENT FOR LIQUID
+
+      DUMS = DUMQV-DUMQSS
+      mw_pcc(islot,K) = DUMS/(1.+mw_xxlv(islot,K)**2*DUMQSS/(mw_cpm(islot,K)*RV*DUMT**2))/DT
+      IF (mw_pcc(islot,K)*DT+DUMQC.LT.0.) THEN
+           mw_pcc(islot,K) = -DUMQC/DT
+      END IF
+
+      mw_qv3dten(islot,K) = mw_qv3dten(islot,K)-mw_pcc(islot,K)
+      mw_t3dten(islot,K) = mw_t3dten(islot,K)+mw_pcc(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+      mw_qc3dten(islot,K) = mw_qc3dten(islot,K)+mw_pcc(islot,K)
+
+!.......................................................................
+! ACTIVATION OF CLOUD DROPLETS
+! ACTIVATION OF DROPLET CURRENTLY NOT CALCULATED
+! DROPLET CONCENTRATION IS SPECIFIED !!!!!
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! SUBLIMATE, MELT, OR EVAPORATE NUMBER CONCENTRATION
+! THIS FORMULATION ASSUMES 1:1 RATIO BETWEEN MASS LOSS AND
+! LOSS OF NUMBER CONCENTRATION
+
+!     IF (PCC(K).LT.0.) THEN
+!        DUM = PCC(K)*DT/QC3D(K)
+!           DUM = MAX(-1.,DUM)
+!        NSUBC(K) = DUM*NC3D(K)/DT
+!     END IF
+
+      IF (mw_eprd(islot,K).LT.0.) THEN
+         DUM = mw_eprd(islot,K)*DT/mw_qi3d(islot,K)
+            DUM = MAX(-1.,DUM)
+         mw_nsubi(islot,K) = DUM*mw_ni3d(islot,K)/DT
+      END IF
+      IF (mw_eprds(islot,K).LT.0.) THEN
+         DUM = mw_eprds(islot,K)*DT/mw_qni3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_nsubs(islot,K) = DUM*mw_ns3d(islot,K)/DT
+      END IF
+      IF (mw_pre(islot,K).LT.0.) THEN
+         DUM = mw_pre(islot,K)*DT/mw_qr3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_nsubr(islot,K) = DUM*mw_nr3d(islot,K)/DT
+      END IF
+      IF (mw_eprdg(islot,K).LT.0.) THEN
+         DUM = mw_eprdg(islot,K)*DT/mw_qg3d(islot,K)
+           DUM = MAX(-1.,DUM)
+         mw_nsubg(islot,K) = DUM*mw_ng3d(islot,K)/DT
+      END IF
+
+!        nsubr(k)=0.
+!        nsubs(k)=0.
+!        nsubg(k)=0.
+
+! UPDATE TENDENCIES
+
+!        NC3DTEN(K) = NC3DTEN(K)+NSUBC(K)
+         mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+mw_nsubi(islot,K)
+         mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+mw_nsubs(islot,K)
+         mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+mw_nsubg(islot,K)
+         mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+mw_nsubr(islot,K)
+
+#if (WRF_CHEM == 1)
+      IF( has_wetscav ) THEN
+         mw_evapprod(islot,k) = - mw_pre(islot,K) - mw_eprds(islot,K) - mw_eprdg(islot,K) 
+         mw_rainprod(islot,k) = mw_pra(islot,K) + mw_prc(islot,K) + mw_psacws(islot,K) + mw_psacwg(islot,K) + mw_pgsacw(islot,K) & 
+                       + mw_prai(islot,K) + mw_prci(islot,K) + mw_praci(islot,K) + mw_pracis(islot,K)  &
+                       + mw_prds(islot,K) + mw_prdg(islot,K)
+      ENDIF
+#endif
+
+         END IF !!!!!! TEMPERATURE
+
+! SWITCH LTRUE TO 1, SINCE HYDROMETEORS ARE PRESENT
+         LTRUE = 1
+
+ 200     CONTINUE
+
+        END DO
+
+! INITIALIZE PRECIP AND SNOW RATES
+      PRECRT = 0.
+      SNOWRT = 0.
+! hm added 7/13/13
+      SNOWPRT = 0.
+      GRPLPRT = 0.
+
+! IF THERE ARE NO HYDROMETEORS, THEN SKIP TO END OF SUBROUTINE
+
+        IF (LTRUE.EQ.0) GOTO 400
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+!.......................................................................
+! CALCULATE SEDIMENATION
+! THE NUMERICS HERE FOLLOW FROM REISNER ET AL. (1998)
+! FALLOUT TERMS ARE CALCULATED ON SPLIT TIME STEPS TO ENSURE NUMERICAL
+! STABILITY, I.E. COURANT# < 1
+
+!.......................................................................
+
+      NSTEP = 1
+
+      DO K = KTE,KTS,-1
+
+        mw_dumi(islot,K) = mw_qi3d(islot,K)+mw_qi3dten(islot,K)*DT
+        mw_dumqs(islot,K) = mw_qni3d(islot,K)+mw_qni3dten(islot,K)*DT
+        mw_dumr(islot,K) = mw_qr3d(islot,K)+mw_qr3dten(islot,K)*DT
+        mw_dumfni(islot,K) = mw_ni3d(islot,K)+mw_ni3dten(islot,K)*DT
+        mw_dumfns(islot,K) = mw_ns3d(islot,K)+mw_ns3dten(islot,K)*DT
+        mw_dumfnr(islot,K) = mw_nr3d(islot,K)+mw_nr3dten(islot,K)*DT
+        mw_dumc(islot,K) = mw_qc3d(islot,K)+mw_qc3dten(islot,K)*DT
+        mw_dumfnc(islot,K) = mw_nc3d(islot,K)+mw_nc3dten(islot,K)*DT
+	mw_dumg(islot,K) = mw_qg3d(islot,K)+mw_qg3dten(islot,K)*DT
+	mw_dumfng(islot,K) = mw_ng3d(islot,K)+mw_ng3dten(islot,K)*DT
+
+! SWITCH FOR CONSTANT DROPLET NUMBER
+        IF (iinum.EQ.1) THEN
+        mw_dumfnc(islot,K) = mw_nc3d(islot,K)
+        END IF
+
+! GET DUMMY LAMDA FOR SEDIMENTATION CALCULATIONS
+
+! MAKE SURE NUMBER CONCENTRATIONS ARE POSITIVE
+      mw_dumfni(islot,K) = MAX(0.,mw_dumfni(islot,K))
+      mw_dumfns(islot,K) = MAX(0.,mw_dumfns(islot,K))
+      mw_dumfnc(islot,K) = MAX(0.,mw_dumfnc(islot,K))
+      mw_dumfnr(islot,K) = MAX(0.,mw_dumfnr(islot,K))
+      mw_dumfng(islot,K) = MAX(0.,mw_dumfng(islot,K))
+
+!......................................................................
+! CLOUD ICE
+
+      IF (mw_dumi(islot,K).GE.QSMALL) THEN
+        DLAMI = (CONS12*mw_dumfni(islot,K)/mw_dumi(islot,K))**(1./DI)
+        DLAMI=MAX(DLAMI,LAMMINI)
+        DLAMI=MIN(DLAMI,LAMMAXI)
+      END IF
+!......................................................................
+! RAIN
+
+      IF (mw_dumr(islot,K).GE.QSMALL) THEN
+        DLAMR = (PI*RHOW*mw_dumfnr(islot,K)/mw_dumr(islot,K))**(1./3.)
+        DLAMR=MAX(DLAMR,LAMMINR)
+        DLAMR=MIN(DLAMR,LAMMAXR)
+      END IF
+!......................................................................
+! CLOUD DROPLETS
+
+      IF (mw_dumc(islot,K).GE.QSMALL) THEN
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
+
+        DLAMC = (CONS26*mw_dumfnc(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/(mw_dumc(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
+        LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+        LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
+        DLAMC=MAX(DLAMC,LAMMIN)
+        DLAMC=MIN(DLAMC,LAMMAX)
+      END IF
+!......................................................................
+! SNOW
+
+      IF (mw_dumqs(islot,K).GE.QSMALL) THEN
+        DLAMS = (CONS1*mw_dumfns(islot,K)/ mw_dumqs(islot,K))**(1./DS)
+        DLAMS=MAX(DLAMS,LAMMINS)
+        DLAMS=MIN(DLAMS,LAMMAXS)
+      END IF
+!......................................................................
+! GRAUPEL
+
+      IF (mw_dumg(islot,K).GE.QSMALL) THEN
+        DLAMG = (CONS2*mw_dumfng(islot,K)/ mw_dumg(islot,K))**(1./DG)
+        DLAMG=MAX(DLAMG,LAMMING)
+        DLAMG=MIN(DLAMG,LAMMAXG)
+      END IF
+
+!......................................................................
+! CALCULATE NUMBER-WEIGHTED AND MASS-WEIGHTED TERMINAL FALL SPEEDS
+
+! CLOUD WATER
+
+      IF (mw_dumc(islot,K).GE.QSMALL) THEN
+      UNC =  mw_acn(islot,K)*GAMMA(1.+BC+mw_pgam(islot,K))/ (DLAMC**BC*GAMMA(mw_pgam(islot,K)+1.))
+      UMC = mw_acn(islot,K)*GAMMA(4.+BC+mw_pgam(islot,K))/  (DLAMC**BC*GAMMA(mw_pgam(islot,K)+4.))
+      ELSE
+      UMC = 0.
+      UNC = 0.
+      END IF
+
+      IF (mw_dumi(islot,K).GE.QSMALL) THEN
+      UNI =  mw_ain(islot,K)*CONS27/DLAMI**BI
+      UMI = mw_ain(islot,K)*CONS28/(DLAMI**BI)
+      ELSE
+      UMI = 0.
+      UNI = 0.
+      END IF
+
+      IF (mw_dumr(islot,K).GE.QSMALL) THEN
+      UNR = mw_arn(islot,K)*CONS6/DLAMR**BR
+      UMR = mw_arn(islot,K)*CONS4/(DLAMR**BR)
+      ELSE
+      UMR = 0.
+      UNR = 0.
+      END IF
+
+      IF (mw_dumqs(islot,K).GE.QSMALL) THEN
+      UMS = mw_asn(islot,K)*CONS3/(DLAMS**BS)
+      UNS = mw_asn(islot,K)*CONS5/DLAMS**BS
+      ELSE
+      UMS = 0.
+      UNS = 0.
+      END IF
+
+      IF (mw_dumg(islot,K).GE.QSMALL) THEN
+      UMG = mw_agn(islot,K)*CONS7/(DLAMG**BG)
+      UNG = mw_agn(islot,K)*CONS8/DLAMG**BG
+      ELSE
+      UMG = 0.
+      UNG = 0.
+      END IF
+
+! SET REALISTIC LIMITS ON FALLSPEED
+
+! bug fix, 10/08/09
+        dum=(rhosu/mw_rho(islot,k))**0.54
+        UMS=MIN(UMS,1.2*dum)
+        UNS=MIN(UNS,1.2*dum)
+! fix 053011
+! fix for correction by AA 4/6/11
+        UMI=MIN(UMI,1.2*(rhosu/mw_rho(islot,k))**0.35)
+        UNI=MIN(UNI,1.2*(rhosu/mw_rho(islot,k))**0.35)
+        UMR=MIN(UMR,9.1*dum)
+        UNR=MIN(UNR,9.1*dum)
+        UMG=MIN(UMG,20.*dum)
+        UNG=MIN(UNG,20.*dum)
+
+      mw_fr(islot,K) = UMR
+      mw_fi(islot,K) = UMI
+      mw_fni(islot,K) = UNI
+      mw_fs(islot,K) = UMS
+      mw_fns(islot,K) = UNS
+      mw_fnr(islot,K) = UNR
+      mw_fc(islot,K) = UMC
+      mw_fnc(islot,K) = UNC
+      mw_fg(islot,K) = UMG
+      mw_fng(islot,K) = UNG
+
+! V3.3 MODIFY FALLSPEED BELOW LEVEL OF PRECIP
+
+	IF (K.LE.KTE-1) THEN
+        IF (mw_fr(islot,K).LT.1.E-10) THEN
+	mw_fr(islot,K)=mw_fr(islot,K+1)
+	END IF
+        IF (mw_fi(islot,K).LT.1.E-10) THEN
+	mw_fi(islot,K)=mw_fi(islot,K+1)
+	END IF
+        IF (mw_fni(islot,K).LT.1.E-10) THEN
+	mw_fni(islot,K)=mw_fni(islot,K+1)
+	END IF
+        IF (mw_fs(islot,K).LT.1.E-10) THEN
+	mw_fs(islot,K)=mw_fs(islot,K+1)
+	END IF
+        IF (mw_fns(islot,K).LT.1.E-10) THEN
+	mw_fns(islot,K)=mw_fns(islot,K+1)
+	END IF
+        IF (mw_fnr(islot,K).LT.1.E-10) THEN
+	mw_fnr(islot,K)=mw_fnr(islot,K+1)
+	END IF
+        IF (mw_fc(islot,K).LT.1.E-10) THEN
+	mw_fc(islot,K)=mw_fc(islot,K+1)
+	END IF
+        IF (mw_fnc(islot,K).LT.1.E-10) THEN
+	mw_fnc(islot,K)=mw_fnc(islot,K+1)
+	END IF
+        IF (mw_fg(islot,K).LT.1.E-10) THEN
+	mw_fg(islot,K)=mw_fg(islot,K+1)
+	END IF
+        IF (mw_fng(islot,K).LT.1.E-10) THEN
+	mw_fng(islot,K)=mw_fng(islot,K+1)
+	END IF
+	END IF ! K LE KTE-1
+
+! CALCULATE NUMBER OF SPLIT TIME STEPS
+
+      RGVM = MAX(mw_fr(islot,K),mw_fi(islot,K),mw_fs(islot,K),mw_fc(islot,K),mw_fni(islot,K),mw_fnr(islot,K),mw_fns(islot,K), &
+         mw_fnc(islot,K),mw_fg(islot,K),mw_fng(islot,K))
+! VVT CHANGED IFIX -> INT (GENERIC FUNCTION)
+      NSTEP = MAX(INT(RGVM*DT/mw_dzq(islot,K)+1.),NSTEP)
+
+! MULTIPLY VARIABLES BY RHO
+      mw_dumr(islot,k) = mw_dumr(islot,k)*mw_rho(islot,K)
+      mw_dumi(islot,k) = mw_dumi(islot,k)*mw_rho(islot,K)
+      mw_dumfni(islot,k) = mw_dumfni(islot,K)*mw_rho(islot,K)
+      mw_dumqs(islot,k) = mw_dumqs(islot,K)*mw_rho(islot,K)
+      mw_dumfns(islot,k) = mw_dumfns(islot,K)*mw_rho(islot,K)
+      mw_dumfnr(islot,k) = mw_dumfnr(islot,K)*mw_rho(islot,K)
+      mw_dumc(islot,k) = mw_dumc(islot,K)*mw_rho(islot,K)
+      mw_dumfnc(islot,k) = mw_dumfnc(islot,K)*mw_rho(islot,K)
+      mw_dumg(islot,k) = mw_dumg(islot,K)*mw_rho(islot,K)
+      mw_dumfng(islot,k) = mw_dumfng(islot,K)*mw_rho(islot,K)
+
+      END DO
+
+      DO N = 1,NSTEP
+
+      DO K = KTS,KTE
+      mw_faloutr(islot,K) = mw_fr(islot,K)*mw_dumr(islot,K)
+      mw_falouti(islot,K) = mw_fi(islot,K)*mw_dumi(islot,K)
+      mw_faloutni(islot,K) = mw_fni(islot,K)*mw_dumfni(islot,K)
+      mw_falouts(islot,K) = mw_fs(islot,K)*mw_dumqs(islot,K)
+      mw_faloutns(islot,K) = mw_fns(islot,K)*mw_dumfns(islot,K)
+      mw_faloutnr(islot,K) = mw_fnr(islot,K)*mw_dumfnr(islot,K)
+      mw_faloutc(islot,K) = mw_fc(islot,K)*mw_dumc(islot,K)
+      mw_faloutnc(islot,K) = mw_fnc(islot,K)*mw_dumfnc(islot,K)
+      mw_faloutg(islot,K) = mw_fg(islot,K)*mw_dumg(islot,K)
+      mw_faloutng(islot,K) = mw_fng(islot,K)*mw_dumfng(islot,K)
+      END DO
+
+! TOP OF MODEL
+
+      K = KTE
+      FALTNDR = mw_faloutr(islot,K)/mw_dzq(islot,k)
+      FALTNDI = mw_falouti(islot,K)/mw_dzq(islot,k)
+      FALTNDNI = mw_faloutni(islot,K)/mw_dzq(islot,k)
+      FALTNDS = mw_falouts(islot,K)/mw_dzq(islot,k)
+      FALTNDNS = mw_faloutns(islot,K)/mw_dzq(islot,k)
+      FALTNDNR = mw_faloutnr(islot,K)/mw_dzq(islot,k)
+      FALTNDC = mw_faloutc(islot,K)/mw_dzq(islot,k)
+      FALTNDNC = mw_faloutnc(islot,K)/mw_dzq(islot,k)
+      FALTNDG = mw_faloutg(islot,K)/mw_dzq(islot,k)
+      FALTNDNG = mw_faloutng(islot,K)/mw_dzq(islot,k)
+! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
+
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)-FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)-FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)-FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)-FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)-FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)-FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)-FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)-FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)-FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)-FALTNDNG/NSTEP/mw_rho(islot,k)
+
+      mw_dumr(islot,K) = mw_dumr(islot,K)-FALTNDR*DT/NSTEP
+      mw_dumi(islot,K) = mw_dumi(islot,K)-FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)-FALTNDNI*DT/NSTEP
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)-FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)-FALTNDNS*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)-FALTNDNR*DT/NSTEP
+      mw_dumc(islot,K) = mw_dumc(islot,K)-FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)-FALTNDNC*DT/NSTEP
+      mw_dumg(islot,K) = mw_dumg(islot,K)-FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)-FALTNDNG*DT/NSTEP
+
+      DO K = KTE-1,KTS,-1
+      FALTNDR = (mw_faloutr(islot,K+1)-mw_faloutr(islot,K))/mw_dzq(islot,K)
+      FALTNDI = (mw_falouti(islot,K+1)-mw_falouti(islot,K))/mw_dzq(islot,K)
+      FALTNDNI = (mw_faloutni(islot,K+1)-mw_faloutni(islot,K))/mw_dzq(islot,K)
+      FALTNDS = (mw_falouts(islot,K+1)-mw_falouts(islot,K))/mw_dzq(islot,K)
+      FALTNDNS = (mw_faloutns(islot,K+1)-mw_faloutns(islot,K))/mw_dzq(islot,K)
+      FALTNDNR = (mw_faloutnr(islot,K+1)-mw_faloutnr(islot,K))/mw_dzq(islot,K)
+      FALTNDC = (mw_faloutc(islot,K+1)-mw_faloutc(islot,K))/mw_dzq(islot,K)
+      FALTNDNC = (mw_faloutnc(islot,K+1)-mw_faloutnc(islot,K))/mw_dzq(islot,K)
+      FALTNDG = (mw_faloutg(islot,K+1)-mw_faloutg(islot,K))/mw_dzq(islot,K)
+      FALTNDNG = (mw_faloutng(islot,K+1)-mw_faloutng(islot,K))/mw_dzq(islot,K)
+
+! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
+
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)+FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)+FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)+FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)+FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)+FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+FALTNDNG/NSTEP/mw_rho(islot,k)
+
+      mw_dumr(islot,K) = mw_dumr(islot,K)+FALTNDR*DT/NSTEP
+      mw_dumi(islot,K) = mw_dumi(islot,K)+FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)+FALTNDNI*DT/NSTEP
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)+FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)+FALTNDNS*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)+FALTNDNR*DT/NSTEP
+      mw_dumc(islot,K) = mw_dumc(islot,K)+FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)+FALTNDNC*DT/NSTEP
+      mw_dumg(islot,K) = mw_dumg(islot,K)+FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)+FALTNDNG*DT/NSTEP
+
+! FOR WRF-CHEM, NEED PRECIP RATES (UNITS OF KG/M^2/S)
+      END DO
+
+! GET PRECIPITATION AND SNOWFALL ACCUMULATION DURING THE TIME STEP
+! FACTOR OF 1000 CONVERTS FROM M TO MM, BUT DIVISION BY DENSITY
+! OF LIQUID WATER CANCELS THIS FACTOR OF 1000
+
+        PRECRT = PRECRT+(mw_faloutr(islot,KTS)+mw_faloutc(islot,KTS)+mw_falouts(islot,KTS)+mw_falouti(islot,KTS)+ &
+           mw_faloutg(islot,KTS))  &
+                     *DT/NSTEP
+        SNOWRT = SNOWRT+(mw_falouts(islot,KTS)+mw_falouti(islot,KTS)+mw_faloutg(islot,KTS))*DT/NSTEP
+! hm added 7/13/13
+        SNOWPRT = SNOWPRT+(mw_falouti(islot,KTS)+mw_falouts(islot,KTS))*DT/NSTEP
+        GRPLPRT = GRPLPRT+(mw_faloutg(islot,KTS))*DT/NSTEP
+
+      END DO
+
+        DO K=KTS,KTE
+
+! ADD ON SEDIMENTATION TENDENCIES FOR MIXING RATIO TO REST OF TENDENCIES
+
+        mw_qr3dten(islot,K)=mw_qr3dten(islot,K)+mw_qrsten(islot,K)
+        mw_qi3dten(islot,K)=mw_qi3dten(islot,K)+mw_qisten(islot,K)
+        mw_qc3dten(islot,K)=mw_qc3dten(islot,K)+mw_qcsten(islot,K)
+        mw_qg3dten(islot,K)=mw_qg3dten(islot,K)+mw_qgsten(islot,K)
+        mw_qni3dten(islot,K)=mw_qni3dten(islot,K)+mw_qnisten(islot,K)
+
+! PUT ALL CLOUD ICE IN SNOW CATEGORY IF MEAN DIAMETER EXCEEDS 2 * dcs
+
+!hm 4/7/09 bug fix
+!        IF (QI3D(K).GE.QSMALL.AND.T3D(K).LT.273.15) THEN
+        IF (mw_qi3d(islot,K).GE.QSMALL.AND.mw_t3d(islot,K).LT.273.15.AND.mw_lami(islot,K).GE.1.E-10) THEN
+        IF (1./mw_lami(islot,K).GE.2.*DCS) THEN
+           mw_qni3dten(islot,K) = mw_qni3dten(islot,K)+mw_qi3d(islot,K)/DT+ mw_qi3dten(islot,K)
+           mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+mw_ni3d(islot,K)/DT+   mw_ni3dten(islot,K)
+           mw_qi3dten(islot,K) = -mw_qi3d(islot,K)/DT
+           mw_ni3dten(islot,K) = -mw_ni3d(islot,K)/DT
+        END IF
+        END IF
+
+! hm add tendencies here, then call sizeparameter
+! to ensure consisitency between mixing ratio and number concentration
+
+          mw_qc3d(islot,k)        = mw_qc3d(islot,k)+mw_qc3dten(islot,k)*DT
+          mw_qi3d(islot,k)        = mw_qi3d(islot,k)+mw_qi3dten(islot,k)*DT
+          mw_qni3d(islot,k)        = mw_qni3d(islot,k)+mw_qni3dten(islot,k)*DT
+          mw_qr3d(islot,k)        = mw_qr3d(islot,k)+mw_qr3dten(islot,k)*DT
+          mw_nc3d(islot,k)        = mw_nc3d(islot,k)+mw_nc3dten(islot,k)*DT
+          mw_ni3d(islot,k)        = mw_ni3d(islot,k)+mw_ni3dten(islot,k)*DT
+          mw_ns3d(islot,k)        = mw_ns3d(islot,k)+mw_ns3dten(islot,k)*DT
+          mw_nr3d(islot,k)        = mw_nr3d(islot,k)+mw_nr3dten(islot,k)*DT
+
+          IF (IGRAUP.EQ.0) THEN
+          mw_qg3d(islot,k)        = mw_qg3d(islot,k)+mw_qg3dten(islot,k)*DT
+          mw_ng3d(islot,k)        = mw_ng3d(islot,k)+mw_ng3dten(islot,k)*DT
+          END IF
+
+! ADD TEMPERATURE AND WATER VAPOR TENDENCIES FROM MICROPHYSICS
+          mw_t3d(islot,K)         = mw_t3d(islot,K)+mw_t3dten(islot,k)*DT
+          mw_qv3d(islot,K)        = mw_qv3d(islot,K)+mw_qv3dten(islot,k)*DT
+
+! SATURATION VAPOR PRESSURE AND MIXING RATIO
+
+! hm, add fix for low pressure, 5/12/10
+            mw_evs(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),0))   ! PA
+            mw_eis(islot,K) = min(0.99*mw_pres(islot,k),POLYSVP(mw_t3d(islot,K),1))   ! PA
+
+! MAKE SURE ICE SATURATION DOESN'T EXCEED WATER SAT. NEAR FREEZING
+
+            IF (mw_eis(islot,K).GT.mw_evs(islot,K)) mw_eis(islot,K) = mw_evs(islot,K)
+
+            mw_qvs(islot,K) = EP_2*mw_evs(islot,K)/(mw_pres(islot,K)-mw_evs(islot,K))
+            mw_qvi(islot,K) = EP_2*mw_eis(islot,K)/(mw_pres(islot,K)-mw_eis(islot,K))
+
+            mw_qvqvs(islot,K) = mw_qv3d(islot,K)/mw_qvs(islot,K)
+            mw_qvqvsi(islot,K) = mw_qv3d(islot,K)/mw_qvi(islot,K)
+
+! AT SUBSATURATION, REMOVE SMALL AMOUNTS OF CLOUD/PRECIP WATER
+! hm 7/9/09 change limit to 1.e-8
+
+             IF (mw_qvqvs(islot,K).LT.0.9) THEN
+               IF (mw_qr3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qr3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qr3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qr3d(islot,K)=0.
+               END IF
+               IF (mw_qc3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qc3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qc3d(islot,K)*mw_xxlv(islot,K)/mw_cpm(islot,K)
+                  mw_qc3d(islot,K)=0.
+               END IF
+             END IF
+
+             IF (mw_qvqvsi(islot,K).LT.0.9) THEN
+               IF (mw_qi3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qi3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qi3d(islot,K)=0.
+               END IF
+               IF (mw_qni3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qni3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qni3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qni3d(islot,K)=0.
+               END IF
+               IF (mw_qg3d(islot,K).LT.1.E-8) THEN
+                  mw_qv3d(islot,K)=mw_qv3d(islot,K)+mw_qg3d(islot,K)
+                  mw_t3d(islot,K)=mw_t3d(islot,K)-mw_qg3d(islot,K)*mw_xxls(islot,K)/mw_cpm(islot,K)
+                  mw_qg3d(islot,K)=0.
+               END IF
+             END IF
+
+!..................................................................
+! IF MIXING RATIO < QSMALL SET MIXING RATIO AND NUMBER CONC TO ZERO
+
+       IF (mw_qc3d(islot,K).LT.QSMALL) THEN
+         mw_qc3d(islot,K) = 0.
+         mw_nc3d(islot,K) = 0.
+       END IF
+       IF (mw_qr3d(islot,K).LT.QSMALL) THEN
+         mw_qr3d(islot,K) = 0.
+         mw_nr3d(islot,K) = 0.
+       END IF
+       IF (mw_qi3d(islot,K).LT.QSMALL) THEN
+         mw_qi3d(islot,K) = 0.
+         mw_ni3d(islot,K) = 0.
+       END IF
+       IF (mw_qni3d(islot,K).LT.QSMALL) THEN
+         mw_qni3d(islot,K) = 0.
+         mw_ns3d(islot,K) = 0.
+       END IF
+       IF (mw_qg3d(islot,K).LT.QSMALL) THEN
+         mw_qg3d(islot,K) = 0.
+         mw_ng3d(islot,K) = 0.
+       END IF
+
+!..................................
+! IF THERE IS NO CLOUD/PRECIP WATER, THEN SKIP CALCULATIONS
+
+            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
+                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) GOTO 500
+
+!CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+! CALCULATE INSTANTANEOUS PROCESSES
+
+! ADD MELTING OF CLOUD ICE TO FORM RAIN
+
+        IF (mw_qi3d(islot,K).GE.QSMALL.AND.mw_t3d(islot,K).GE.273.15) THEN
+           mw_qr3d(islot,K) = mw_qr3d(islot,K)+mw_qi3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)-mw_qi3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+#if (WRF_CHEM == 1)
+           mw_tqimelt(islot,K)=mw_qi3d(islot,K)/DT
+#endif
+           mw_qi3d(islot,K) = 0.
+           mw_nr3d(islot,K) = mw_nr3d(islot,K)+mw_ni3d(islot,K)
+           mw_ni3d(islot,K) = 0.
+        END IF
+
+! ****SENSITIVITY - NO ICE
+        IF (ILIQ.EQ.1) GOTO 778
+
+! HOMOGENEOUS FREEZING OF CLOUD WATER
+
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qc3d(islot,K).GE.QSMALL) THEN
+           mw_qi3d(islot,K)=mw_qi3d(islot,K)+mw_qc3d(islot,K)
+           mw_t3d(islot,K)=mw_t3d(islot,K)+mw_qc3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qc3d(islot,K)=0.
+           mw_ni3d(islot,K)=mw_ni3d(islot,K)+mw_nc3d(islot,K)
+           mw_nc3d(islot,K)=0.
+        END IF
+
+! HOMOGENEOUS FREEZING OF RAIN
+
+        IF (IGRAUP.EQ.0) THEN
+
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+           mw_qg3d(islot,K) = mw_qg3d(islot,K)+mw_qr3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)+mw_qr3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qr3d(islot,K) = 0.
+           mw_ng3d(islot,K) = mw_ng3d(islot,K)+ mw_nr3d(islot,K)
+           mw_nr3d(islot,K) = 0.
+        END IF
+
+        ELSE IF (IGRAUP.EQ.1) THEN
+
+        IF (mw_t3d(islot,K).LE.233.15.AND.mw_qr3d(islot,K).GE.QSMALL) THEN
+           mw_qni3d(islot,K) = mw_qni3d(islot,K)+mw_qr3d(islot,K)
+           mw_t3d(islot,K) = mw_t3d(islot,K)+mw_qr3d(islot,K)*mw_xlf(islot,K)/mw_cpm(islot,K)
+           mw_qr3d(islot,K) = 0.
+           mw_ns3d(islot,K) = mw_ns3d(islot,K)+mw_nr3d(islot,K)
+           mw_nr3d(islot,K) = 0.
+        END IF
+
+        END IF
+
+ 778    CONTINUE
+
+! MAKE SURE NUMBER CONCENTRATIONS AREN'T NEGATIVE
+
+      mw_ni3d(islot,K) = MAX(0.,mw_ni3d(islot,K))
+      mw_ns3d(islot,K) = MAX(0.,mw_ns3d(islot,K))
+      mw_nc3d(islot,K) = MAX(0.,mw_nc3d(islot,K))
+      mw_nr3d(islot,K) = MAX(0.,mw_nr3d(islot,K))
+      mw_ng3d(islot,K) = MAX(0.,mw_ng3d(islot,K))
+
+!......................................................................
+! CLOUD ICE
+
+      IF (mw_qi3d(islot,K).GE.QSMALL) THEN
+         mw_lami(islot,K) = (CONS12*                 &
+              mw_ni3d(islot,K)/mw_qi3d(islot,K))**(1./DI)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lami(islot,K).LT.LAMMINI) THEN
+
+      mw_lami(islot,K) = LAMMINI
+
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
+
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      ELSE IF (mw_lami(islot,K).GT.LAMMAXI) THEN
+      mw_lami(islot,K) = LAMMAXI
+      mw_n0i(islot,K) = mw_lami(islot,K)**4*mw_qi3d(islot,K)/CONS12
+
+      mw_ni3d(islot,K) = mw_n0i(islot,K)/mw_lami(islot,K)
+      END IF
+      END IF
+
+!......................................................................
+! RAIN
+
+      IF (mw_qr3d(islot,K).GE.QSMALL) THEN
+      mw_lamr(islot,K) = (PI*RHOW*mw_nr3d(islot,K)/mw_qr3d(islot,K))**(1./3.)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lamr(islot,K).LT.LAMMINR) THEN
+
+      mw_lamr(islot,K) = LAMMINR
+
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      ELSE IF (mw_lamr(islot,K).GT.LAMMAXR) THEN
+      mw_lamr(islot,K) = LAMMAXR
+      mw_n0rr(islot,K) = mw_lamr(islot,K)**4*mw_qr3d(islot,K)/(PI*RHOW)
+
+      mw_nr3d(islot,K) = mw_n0rr(islot,K)/mw_lamr(islot,K)
+      END IF
+
+      END IF
+
+!......................................................................
+! CLOUD DROPLETS
+
+! MARTIN ET AL. (1994) FORMULA FOR PGAM
+
+      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
+
+         DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
+         mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
+         mw_pgam(islot,K)=1./(mw_pgam(islot,K)**2)-1.
+         mw_pgam(islot,K)=MAX(mw_pgam(islot,K),2.)
+         mw_pgam(islot,K)=MIN(mw_pgam(islot,K),10.)
+
+! CALCULATE LAMC
+
+      mw_lamc(islot,K) = (CONS26*mw_nc3d(islot,K)*GAMMA(mw_pgam(islot,K)+4.)/   &
+                 (mw_qc3d(islot,K)*GAMMA(mw_pgam(islot,K)+1.)))**(1./3.)
+
+! LAMMIN, 60 MICRON DIAMETER
+! LAMMAX, 1 MICRON
+
+      LAMMIN = (mw_pgam(islot,K)+1.)/60.E-6
+      LAMMAX = (mw_pgam(islot,K)+1.)/1.E-6
+
+      IF (mw_lamc(islot,K).LT.LAMMIN) THEN
+      mw_lamc(islot,K) = LAMMIN
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+
+      ELSE IF (mw_lamc(islot,K).GT.LAMMAX) THEN
+      mw_lamc(islot,K) = LAMMAX
+      mw_nc3d(islot,K) = EXP(3.*LOG(mw_lamc(islot,K))+LOG(mw_qc3d(islot,K))+              &
+                LOG(GAMMA(mw_pgam(islot,K)+1.))-LOG(GAMMA(mw_pgam(islot,K)+4.)))/CONS26
+
+      END IF
+
+      END IF
+
+!......................................................................
+! SNOW
+
+      IF (mw_qni3d(islot,K).GE.QSMALL) THEN
+      mw_lams(islot,K) = (CONS1*mw_ns3d(islot,K)/mw_qni3d(islot,K))**(1./DS)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lams(islot,K).LT.LAMMINS) THEN
+      mw_lams(islot,K) = LAMMINS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+
+      ELSE IF (mw_lams(islot,K).GT.LAMMAXS) THEN
+
+      mw_lams(islot,K) = LAMMAXS
+      mw_n0s(islot,K) = mw_lams(islot,K)**4*mw_qni3d(islot,K)/CONS1
+      mw_ns3d(islot,K) = mw_n0s(islot,K)/mw_lams(islot,K)
+      END IF
+
+      END IF
+
+!......................................................................
+! GRAUPEL
+
+      IF (mw_qg3d(islot,K).GE.QSMALL) THEN
+      mw_lamg(islot,K) = (CONS2*mw_ng3d(islot,K)/mw_qg3d(islot,K))**(1./DG)
+
+! CHECK FOR SLOPE
+
+! ADJUST VARS
+
+      IF (mw_lamg(islot,K).LT.LAMMING) THEN
+      mw_lamg(islot,K) = LAMMING
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+
+      ELSE IF (mw_lamg(islot,K).GT.LAMMAXG) THEN
+
+      mw_lamg(islot,K) = LAMMAXG
+      mw_n0g(islot,K) = mw_lamg(islot,K)**4*mw_qg3d(islot,K)/CONS2
+
+      mw_ng3d(islot,K) = mw_n0g(islot,K)/mw_lamg(islot,K)
+      END IF
+
+      END IF
+
+ 500  CONTINUE
+
+! CALCULATE EFFECTIVE RADIUS
+
+! HM ADD 1/10/06, ADD UPPER BOUND ON ICE NUMBER, THIS IS NEEDED
+! TO PREVENT VERY LARGE ICE NUMBER DUE TO HOMOGENEOUS FREEZING
+! OF DROPLETS, ESPECIALLY WHEN INUM = 1, SET MAX AT 10 CM-3
+!          NI3D(K) = MIN(NI3D(K),10.E6/RHO(K))
+! HM, 12/28/12, LOWER MAXIMUM ICE CONCENTRATION TO ADDRESS PROBLEM
+! OF EXCESSIVE AND PERSISTENT ANVIL
+! NOTE: THIS MAY CHANGE/REDUCE SENSITIVITY TO AEROSOL/CCN CONCENTRATION
+          mw_ni3d(islot,K) = MIN(mw_ni3d(islot,K),0.3E6/mw_rho(islot,K))
+
+! ADD BOUND ON DROPLET NUMBER - CANNOT EXCEED AEROSOL CONCENTRATION
+          IF (iinum.EQ.0.AND.IACT.EQ.2) THEN
+          mw_nc3d(islot,K) = MIN(mw_nc3d(islot,K),(NANEW1+NANEW2)/mw_rho(islot,K))
+          END IF
+! SWITCH FOR CONSTANT DROPLET NUMBER
+          IF (iinum.EQ.1) THEN 
+! CHANGE NDCNST FROM CM-3 TO KG-1
+             mw_nc3d(islot,K) = NDCNST*1.E6/mw_rho(islot,K)
+          END IF
+
+      END DO !!! K LOOP
+
+ 400         CONTINUE
+
+! ALL DONE !!!!!!!!!!!
+      RETURN
+      END SUBROUTINE MORR_TWO_MOMENT_MICRO_DEV
+
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 
       REAL FUNCTION POLYSVP (T,TYPE)
+!$acc routine seq
 
 !-------------------------------------------
 
@@ -4078,23 +7680,19 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
       IMPLICIT NONE
 
       REAL DUM
-      REAL T
-      INTEGER TYPE
+      REAL, VALUE :: T
+      INTEGER, VALUE :: TYPE
 ! ice
-      real a0i,a1i,a2i,a3i,a4i,a5i,a6i,a7i,a8i 
-      data a0i,a1i,a2i,a3i,a4i,a5i,a6i,a7i,a8i /&
-	6.11147274, 0.503160820, 0.188439774e-1, &
-        0.420895665e-3, 0.615021634e-5,0.602588177e-7, &
-        0.385852041e-9, 0.146898966e-11, 0.252751365e-14/	
+      real, parameter :: a0i = 6.11147274, a1i = 0.503160820, a2i = 0.188439774e-1, &
+        a3i = 0.420895665e-3, a4i = 0.615021634e-5, a5i = 0.602588177e-7, &
+        a6i = 0.385852041e-9, a7i = 0.146898966e-11, a8i = 0.252751365e-14
 
 ! liquid
-      real a0,a1,a2,a3,a4,a5,a6,a7,a8 
+      real, parameter :: a0 = 6.11239921, a1 = 0.443987641, a2 = 0.142986287e-1, &
+        a3 = 0.264847430e-3, a4 = 0.302950461e-5, a5 = 0.206739458e-7, &
+        a6 = 0.640689451e-10, a7 = -0.952447341e-13, a8 = -0.976195544e-15
 
 ! V1.7
-      data a0,a1,a2,a3,a4,a5,a6,a7,a8 /&
-	6.11239921, 0.443987641, 0.142986287e-1, &
-        0.264847430e-3, 0.302950461e-5, 0.206739458e-7, &
-        0.640689451e-10,-0.952447341e-13,-0.976195544e-15/
       real dt
 
 ! ICE
@@ -4151,6 +7749,7 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !------------------------------------------------------------------------------
 
       REAL FUNCTION GAMMA(X)
+!$acc routine seq
 !----------------------------------------------------------------------
 !
 ! THIS ROUTINE CALCULATES THE GAMMA FUNCTION FOR A REAL ARGUMENT X.
@@ -4244,44 +7843,45 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
       INTEGER I,N
       LOGICAL PARITY
       REAL                                                          &
-          CONV,EPS,FACT,HALF,ONE,RES,SUM,TWELVE,                    &
-          TWO,X,XBIG,XDEN,XINF,XMININ,XNUM,Y,Y1,YSQ,Z,ZERO
-      REAL, DIMENSION(7) :: C
-      REAL, DIMENSION(8) :: P
-      REAL, DIMENSION(8) :: Q
+          FACT,RES,SUM,                                             &
+          XDEN,XNUM,Y,Y1,YSQ,Z
+      REAL, VALUE :: X
 !----------------------------------------------------------------------
 !  MATHEMATICAL CONSTANTS
 !----------------------------------------------------------------------
-      DATA ONE,HALF,TWELVE,TWO,ZERO/1.0E0,0.5E0,12.0E0,2.0E0,0.0E0/
+      REAL, PARAMETER :: ONE = 1.0E0, HALF = 0.5E0, TWELVE = 12.0E0, TWO = 2.0E0, ZERO = 0.0E0
 
 
 !----------------------------------------------------------------------
 !  MACHINE DEPENDENT PARAMETERS
 !----------------------------------------------------------------------
-      DATA XBIG,XMININ,EPS/35.040E0,1.18E-38,1.19E-7/,XINF/3.4E38/
+      REAL, PARAMETER :: XBIG = 35.040E0, XMININ = 1.18E-38, EPS = 1.19E-7
+      REAL, PARAMETER :: XINF = 3.4E38
 !----------------------------------------------------------------------
 !  NUMERATOR AND DENOMINATOR COEFFICIENTS FOR RATIONAL MINIMAX
 !     APPROXIMATION OVER (1,2).
 !----------------------------------------------------------------------
-      DATA P/-1.71618513886549492533811E+0,2.47656508055759199108314E+1,  &
-             -3.79804256470945635097577E+2,6.29331155312818442661052E+2,  &
-             8.66966202790413211295064E+2,-3.14512729688483675254357E+4,  &
-             -3.61444134186911729807069E+4,6.64561438202405440627855E+4/
-      DATA Q/-3.08402300119738975254353E+1,3.15350626979604161529144E+2,  &
-             -1.01515636749021914166146E+3,-3.10777167157231109440444E+3, &
-              2.25381184209801510330112E+4,4.75584627752788110767815E+3,  &
-            -1.34659959864969306392456E+5,-1.15132259675553483497211E+5/
+      REAL, DIMENSION(8), PARAMETER :: P = (/ &
+             -1.71618513886549492533811E+0, 2.47656508055759199108314E+1, &
+             -3.79804256470945635097577E+2, 6.29331155312818442661052E+2, &
+             8.66966202790413211295064E+2, -3.14512729688483675254357E+4, &
+             -3.61444134186911729807069E+4, 6.64561438202405440627855E+4 /)
+      REAL, DIMENSION(8), PARAMETER :: Q = (/ &
+             -3.08402300119738975254353E+1, 3.15350626979604161529144E+2, &
+             -1.01515636749021914166146E+3, -3.10777167157231109440444E+3, &
+             2.25381184209801510330112E+4, 4.75584627752788110767815E+3, &
+             -1.34659959864969306392456E+5, -1.15132259675553483497211E+5 /)
 !----------------------------------------------------------------------
 !  COEFFICIENTS FOR MINIMAX APPROXIMATION OVER (12, INF).
 !----------------------------------------------------------------------
-      DATA C/-1.910444077728E-03,8.4171387781295E-04,                      &
-           -5.952379913043012E-04,7.93650793500350248E-04,				   &
-           -2.777777777777681622553E-03,8.333333333333333331554247E-02,	   &
-            5.7083835261E-03/
+      REAL, DIMENSION(7), PARAMETER :: C = (/ &
+             -1.910444077728E-03, 8.4171387781295E-04, &
+             -5.952379913043012E-04, 7.93650793500350248E-04, &
+             -2.777777777777681622553E-03, 8.333333333333333331554247E-02, &
+             5.7083835261E-03 /)
 !----------------------------------------------------------------------
 !  STATEMENT FUNCTIONS FOR CONVERSION BETWEEN INTEGER AND FLOAT
 !----------------------------------------------------------------------
-      CONV(I) = REAL(I)
       PARITY=.FALSE.
       FACT=ONE
       N=0
@@ -4328,7 +7928,7 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !  1.0 .LT. ARGUMENT .LT. 12.0, REDUCE ARGUMENT IF NECESSARY
 !----------------------------------------------------------------------
           N=INT(Y)-1
-          Y=Y-CONV(N)
+          Y=Y-REAL(N)
           Z=Y-ONE
         ENDIF
 !----------------------------------------------------------------------

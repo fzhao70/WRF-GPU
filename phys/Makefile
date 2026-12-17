@@ -618,6 +618,8 @@ module_bl_mynnedmf_gpu.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxreg
 module_cu_gfl_deep.o module_cu_gfl_sh.o: FCOPTIM := -O2 $(GPU_TP)
 # phase38 track: register cap for the Thompson kernel (254 regs = 8 warps/SM on A100).
 module_mp_thompson.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:96 -Minfo=accel
+# phase58 step 6 tuning: register cap for the Morrison kernel
+module_mp_morr_two_moment.o: FCOPTIM := -O2 $(GPU_TP) -acc=gpu $(GPU_TARGET),maxregcount:128 -Minfo=accel
 # H100 register caps (REGCAP_* from the WRF_GPU_ARCH switch in configure.wrf; empty on every other
 # target, so no override exists there).  YSU's column kernels live in physics_mmm/ but are
 # compiled here as physics_mmm/bl_ysu.o.  'private' keeps the cap off prerequisites.
