@@ -705,6 +705,45 @@ submodules :
 		echo No action required for TEMPO submodule ; \
 	fi
 
+# phase 60: Community Fire Behavior Model (CFBM, ifire = 1), sources as phys/fire_behavior/CMakeLists.txt lists
+# them for WRF (no nuopc/, tests/ or driver/fire_behavior.F90).  Order follows the USE statements.  Built
+# only through the top-level 'cfbm' target (WRF_CFBM=1 at configure time), before frame/.
+CFBM_MODULES = \
+	fire_behavior/share/constants_mod.o \
+	fire_behavior/share/proj_lc_mod.o \
+	fire_behavior/share/datetime_mod.o \
+	fire_behavior/share/emis_mod.o \
+	fire_behavior/io/stderrout_mod.o \
+	fire_behavior/share/fuel_mod.o \
+	fire_behavior/share/ros_mod.o \
+	fire_behavior/share/fmc_mod.o \
+	fire_behavior/share/interp_mod.o \
+	fire_behavior/share/mpi_mod.o \
+	fire_behavior/share/mpi_dev_mod.o \
+	fire_behavior/io/netcdf_mod.o \
+	fire_behavior/io/namelist_mod.o \
+	fire_behavior/io/coupling_mod.o \
+	fire_behavior/io/geogrid_mod.o \
+	fire_behavior/io/wrfdata_mod.o \
+	fire_behavior/io/wrf_mod.o \
+	fire_behavior/state/tiles_mod.o \
+	fire_behavior/state/ignition_line_mod.o \
+	fire_behavior/state/state_mod.o \
+	fire_behavior/physics/fmc_wrffire_mod.o \
+	fire_behavior/state/state_restart_submod.o \
+	fire_behavior/physics/fuel_anderson_mod.o \
+	fire_behavior/physics/ros_wrffire_mod.o \
+	fire_behavior/physics/level_set_mod.o \
+	fire_behavior/physics/fire_physics_mod.o \
+	fire_behavior/physics/fire_model_mod.o \
+	fire_behavior/physics/fire_driver_mod.o \
+	fire_behavior/driver/advance_mod.o \
+	fire_behavior/driver/initialize_mod.o
+
+cfbm : $(CFBM_MODULES)
+	$(AR) $(ARFLAGS) ../main/$(LIBWRFLIB) $(CFBM_MODULES)
+	$(RANLIB) ../main/$(LIBWRFLIB)
+
 clean:
 	@ echo 'use the clean script'
 
@@ -876,3 +915,29 @@ noahmp/src/GpuSurfaceAlbedoGlacierMod.o: noahmp/utility/Machine.o noahmp/src/Gpu
 noahmp/src/GpuEnergyMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/GpuConfigSoaVarType.o noahmp/src/GpuEnergySoaVarType.o noahmp/src/GpuForcingSoaVarType.o noahmp/src/GpuWaterSoaVarType.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuGlacierPhaseChangeMod.o noahmp/src/GpuGroundRoughnessPropertyGlacierMod.o noahmp/src/GpuGlacierTemperatureMainMod.o noahmp/src/GpuPsychrometricVariableGlacierMod.o noahmp/src/GpuResistanceGroundEvaporationGlacierMod.o noahmp/src/GpuSnowCoverGlacierMod.o noahmp/src/GpuGroundThermalPropertyGlacierMod.o noahmp/src/GpuSurfaceEmissivityGlacierMod.o noahmp/src/GpuSurfaceRadiationGlacierMod.o noahmp/src/GpuSurfaceEnergyFluxGlacierMod.o noahmp/src/GpuSurfaceAlbedoGlacierMod.o noahmp/src/GpuStatusMod.o
 noahmp/src/GpuMainGlacierMod.o: noahmp/utility/Machine.o noahmp/src/ConstantDefineMod.o noahmp/src/GpuVarType.o noahmp/src/GpuAtmosForcingMod.o noahmp/src/GpuBalanceErrorCheckGlacierMod.o noahmp/src/GpuGeneralInitGlacierMod.o noahmp/src/GpuPrecipitationHeatAdvectGlacierMod.o noahmp/src/GpuWaterMainGlacierMod.o noahmp/src/GpuEnergyMainGlacierMod.o noahmp/src/GpuStatusMod.o
 noahmp/drivers/wrf/NoahmpDriverMainMod.o: noahmp/utility/Machine.o noahmp/drivers/wrf/NoahmpIOVarType.o noahmp/drivers/wrf/NoahmpGpuDriverMod.o noahmp/src/NoahmpVarType.o noahmp/drivers/wrf/BiochemVarInTransferMod.o noahmp/drivers/wrf/BiochemVarOutTransferMod.o noahmp/drivers/wrf/ConfigVarInTransferMod.o noahmp/drivers/wrf/ConfigVarOutTransferMod.o noahmp/drivers/wrf/EnergyVarInTransferMod.o noahmp/drivers/wrf/EnergyVarOutTransferMod.o noahmp/drivers/wrf/ForcingVarInTransferMod.o noahmp/drivers/wrf/ForcingVarOutTransferMod.o noahmp/drivers/wrf/WaterVarInTransferMod.o noahmp/drivers/wrf/WaterVarOutTransferMod.o noahmp/src/BiochemVarInitMod.o noahmp/src/ConfigVarInitMod.o noahmp/src/EnergyVarInitMod.o noahmp/src/ForcingVarInitMod.o noahmp/src/WaterVarInitMod.o noahmp/src/NoahmpMainGlacierMod.o noahmp/src/NoahmpMainMod.o module_ra_gfdleta.o
+
+# phase 60: CFBM prerequisites derived from USE statements (serial build).
+fire_behavior/share/fuel_mod.o: fire_behavior/io/stderrout_mod.o
+fire_behavior/share/ros_mod.o: fire_behavior/share/fuel_mod.o
+fire_behavior/share/fmc_mod.o: fire_behavior/share/fuel_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/share/interp_mod.o: fire_behavior/share/proj_lc_mod.o
+fire_behavior/io/netcdf_mod.o: fire_behavior/share/mpi_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/share/mpi_dev_mod.o: fire_behavior/share/mpi_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/io/namelist_mod.o: fire_behavior/share/emis_mod.o fire_behavior/share/fmc_mod.o fire_behavior/share/fuel_mod.o fire_behavior/share/interp_mod.o fire_behavior/share/mpi_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/io/coupling_mod.o: fire_behavior/share/interp_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/io/geogrid_mod.o: fire_behavior/io/netcdf_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/io/wrfdata_mod.o: fire_behavior/io/coupling_mod.o fire_behavior/share/datetime_mod.o fire_behavior/share/interp_mod.o fire_behavior/io/namelist_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/io/wrf_mod.o: fire_behavior/share/constants_mod.o fire_behavior/io/coupling_mod.o fire_behavior/share/emis_mod.o fire_behavior/io/namelist_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/io/stderrout_mod.o fire_behavior/share/interp_mod.o
+fire_behavior/state/tiles_mod.o: fire_behavior/io/stderrout_mod.o
+fire_behavior/state/ignition_line_mod.o: fire_behavior/io/namelist_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/state/state_mod.o: fire_behavior/share/constants_mod.o fire_behavior/share/datetime_mod.o fire_behavior/share/fmc_mod.o fire_behavior/share/fuel_mod.o fire_behavior/io/geogrid_mod.o fire_behavior/state/ignition_line_mod.o fire_behavior/share/interp_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/namelist_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o fire_behavior/state/tiles_mod.o fire_behavior/io/wrfdata_mod.o
+fire_behavior/physics/fmc_wrffire_mod.o: fire_behavior/share/fmc_mod.o fire_behavior/share/fuel_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/state/state_restart_submod.o: fire_behavior/state/state_mod.o fire_behavior/physics/fmc_wrffire_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/netcdf_mod.o
+fire_behavior/physics/fuel_anderson_mod.o: fire_behavior/share/fuel_mod.o
+fire_behavior/physics/ros_wrffire_mod.o: fire_behavior/share/constants_mod.o fire_behavior/share/fuel_mod.o fire_behavior/io/namelist_mod.o fire_behavior/share/ros_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/physics/level_set_mod.o: fire_behavior/share/constants_mod.o fire_behavior/state/ignition_line_mod.o fire_behavior/share/mpi_mod.o fire_behavior/share/mpi_dev_mod.o fire_behavior/share/ros_mod.o fire_behavior/physics/ros_wrffire_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/physics/fire_physics_mod.o: fire_behavior/share/constants_mod.o fire_behavior/share/emis_mod.o fire_behavior/io/namelist_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/physics/fire_model_mod.o: fire_behavior/physics/fire_physics_mod.o fire_behavior/state/ignition_line_mod.o fire_behavior/physics/level_set_mod.o fire_behavior/share/mpi_mod.o fire_behavior/share/mpi_dev_mod.o fire_behavior/io/namelist_mod.o fire_behavior/share/ros_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/physics/fire_driver_mod.o: fire_behavior/physics/fire_model_mod.o fire_behavior/share/fmc_mod.o fire_behavior/physics/fmc_wrffire_mod.o fire_behavior/physics/fuel_anderson_mod.o fire_behavior/share/fuel_mod.o fire_behavior/physics/level_set_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/namelist_mod.o fire_behavior/share/ros_mod.o fire_behavior/physics/ros_wrffire_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/driver/advance_mod.o: fire_behavior/physics/fire_driver_mod.o fire_behavior/io/namelist_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
+fire_behavior/driver/initialize_mod.o: fire_behavior/physics/fire_driver_mod.o fire_behavior/io/geogrid_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/namelist_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o fire_behavior/io/wrfdata_mod.o

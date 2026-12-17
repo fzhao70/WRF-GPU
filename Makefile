@@ -29,6 +29,9 @@ deflt :
 
 include ./configure.wrf
 
+# phase 60: CFBM is built when ./configure ran with WRF_CFBM=1 (-DWRF_CFBM in ENVCOMPDEFS); empty otherwise.
+CFBM_ON = $(findstring -DWRF_CFBM,$(ENVCOMPDEFS))
+
 EM_MODULE_DIR = -I../dyn_em
 EM_MODULES =  $(EM_MODULE_DIR)
 
@@ -103,6 +106,7 @@ framework_only : configcheck
 	$(MAKE) MODULE_DIRS="$(ALL_MODULES)" ext
 	$(MAKE) MODULE_DIRS="$(ALL_MODULES)" toolsdir
 	/bin/rm -f main/libwrflib.a main/libwrflib.lib
+	if [ -n "$(CFBM_ON)" ] ; then $(MAKE) MODULE_DIRS="$(ALL_MODULES)" cfbm ; fi
 	$(MAKE) MODULE_DIRS="$(ALL_MODULES)" framework
 	$(MAKE) MODULE_DIRS="$(ALL_MODULES)" shared
 
@@ -1051,6 +1055,12 @@ shared :
 	   ( cd share ; $(MAKE) $(J) PERTMOD="$(MODPT)" ) ;  \
 	  fi \
 	fi
+
+# phase 60: CFBM (phys/fire_behavior) objects go into main/libwrflib.a before frame/ is compiled:
+# frame/module_domain_type.F and frame/module_configure.F use state_mod and namelist_mod under WRF_CFBM.
+cfbm :
+	@ echo '----------cfbm----------------------------'
+	( cd phys ; $(MAKE) cfbm )
 
 wrf_hydro :
 	@ echo '----------wrf_hydro-----------------------'

@@ -99,14 +99,14 @@
     subroutine Convert_mpi_comm_to_f08 (comm_old, comm_new)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
 
       implicit none
 
       integer, intent (in) :: comm_old
 #ifdef DM_PARALLEL
-      type(MPI_Comm), intent (out) :: comm_new
+      integer, intent (out) :: comm_new  ! phase 60: mpi_f08 -> mpi
 #else
       integer, intent (out) :: comm_new
 #endif
@@ -287,12 +287,12 @@
     subroutine Distribute_global_var2d_real64 (cfbm_comm, nx, ny, ifps, ifpe, jfps, jfpe, var2d_global, var2d_local)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
       implicit none
 
 #ifdef DM_PARALLEL
-      type (MPI_Comm) :: cfbm_comm_f08
+      integer :: cfbm_comm_f08  ! phase 60: mpi_f08 -> mpi
 #endif
       integer, intent (in) :: cfbm_comm, nx, ny, ifps, ifpe, jfps, jfpe
       real (kind = REAL64), dimension(:, :), allocatable, intent (in out) :: var2d_global
@@ -677,13 +677,13 @@
     subroutine Do_halo_exchange_with_corners_real64 (patch, ims, ime, jms, jme, ips, ipe, jps, jpe, nghost, cart_comm)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
 
       implicit none
 
 #ifdef DM_PARALLEL
-      type (MPI_Comm) :: cart_comm_f08
+      integer :: cart_comm_f08  ! phase 60: mpi_f08 -> mpi
 #endif
       integer, intent (in) :: cart_comm, ims, ime, jms, jme, ips, ipe, jps, jpe, nghost
       real (kind = REAL64), dimension(ims:ime, jms:jme), intent (inout) :: patch
@@ -691,7 +691,7 @@
       integer :: ierr, nbr_left, nbr_right, nbr_up, nbr_down, tag_base
       integer :: nx, ny, rank, i, j, k
 #ifdef DM_PARALLEL
-      type (MPI_Request), dimension(8) :: reqs
+      integer, dimension(8) :: reqs  ! phase 60: mpi_f08 -> mpi
 #endif
       integer, dimension(2) :: coords
       real (kind = REAL64), dimension(:), allocatable :: sendbuf_right, recvbuf_left, sendbuf_left, recvbuf_right
@@ -841,7 +841,7 @@
     subroutine Gather_var2d_real32 (cfbm_comm, nx, ny, ifps, ifpe, jfps, jfpe, var2d_local, var2d_global)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
 
       implicit none
@@ -855,7 +855,7 @@
 
       integer, dimension(4) :: metadata
 #ifdef DM_PARALLEL
-      type(MPI_Comm) :: cfbm_comm_f08
+      integer :: cfbm_comm_f08  ! phase 60: mpi_f08 -> mpi
 #endif
 
 
@@ -899,7 +899,7 @@
     subroutine Gather_var2d_real64 (cfbm_comm, nx, ny, ifps, ifpe, jfps, jfpe, var2d_local, var2d_global)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
 
       implicit none
@@ -913,7 +913,7 @@
 
       integer, dimension(4) :: metadata
 #ifdef DM_PARALLEL
-      type(MPI_Comm) :: cfbm_comm_f08
+      integer :: cfbm_comm_f08  ! phase 60: mpi_f08 -> mpi
 #endif
 
 

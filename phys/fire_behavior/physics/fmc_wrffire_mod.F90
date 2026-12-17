@@ -29,6 +29,9 @@
     public :: fmc_wrffire_t, NAME_VAR_FMC_GC, NAME_ATT_FMOIST_LASTTIME, NAME_ATT_FMOIST_NEXTTIME
     public :: NAME_ATT_FMC_INITIALIZED, NAME_ATT_FMC_INITTIME
 
+      ! phase 60 GPU port: device path of Advance_fmc_model (selected by the caller, fire_driver_mod)
+    public :: Advance_fmc_model_d
+
     integer, parameter :: MOISTURE_CLASSES = 5, NUM_FMEP = 2
     real, parameter :: FMEP_DECAY_TLAG = 999999 ! time constant of assimilated adjustments of equilibria decay
     character (len = *), parameter :: NAME_DIM_MOISTURE_CLASS = 'moisture_class'
@@ -571,5 +574,481 @@
       end subroutine Copy2old
 
     end subroutine Advance_moisture_classes
+
+      ! phase 60 GPU port (OpenACC): device path of Advance_fmc_model. Host wrappers keep the scalar logic and
+      ! the type-bound access to this%; kernels see only dummy arrays and local scalars; every compute construct
+      ! is async(1); the fatal checks are device counts, and when a count is nonzero the host routine is rerun on
+      ! the same input to print its own message and stop.
+
+    subroutine Advance_fmc_model_d (this, fmoist_freq, fmoist_dt, itimestep, dt, ifms, ifme, jfms, jfme, i_start, i_end, &
+            j_start, j_end, num_tiles, fire_rain, fire_t2, fire_q2, fire_psfc, fire_rain_old, fire_t2_old, fire_q2_old, &
+            fire_psfc_old, fire_rh_fire, fuelmc_g, fmc_g, nfuel_cat, fuels)
+
+      ! device copy of Advance_fmc_model: same arguments except ros_param. The last step of the host routine,
+      ! ros_param%Set_params over the tiles, is done by the caller with Set_params_d (ros_wrffire_mod) when
+      ! this%run_advance_moisture is .true. (ros_wrffire_mod compiles after this module).
+
+      implicit none
+
+      class (fmc_wrffire_t), intent (in out) :: this
+      class (fuel_t), intent (in) :: fuels
+      integer, intent (in) :: fmoist_freq, itimestep, ifms, ifme, jfms, jfme, num_tiles
+      integer, dimension(num_tiles) :: i_start, i_end, j_start, j_end
+      real, intent (in) ::  fmoist_dt, dt, fuelmc_g
+      real, dimension (ifms:ifme, jfms:jfme), intent (in) :: nfuel_cat
+      real, dimension (ifms:ifme, jfms:jfme), intent (in out) :: fire_rain, fire_t2, fire_q2, fire_psfc, fire_rain_old, fire_t2_old, &
+          fire_q2_old, fire_psfc_old, fire_rh_fire, fmc_g
+
+      integer :: ij
+      real :: time_start, moisture_time
+      logical :: initialize
+
+
+      time_start = itimestep * dt
+      moisture_time = time_start
+      initialize = .not. this%initialized
+
+      this%run_advance_moisture = .false.
+      if (fmoist_freq > 0) then
+        if (mod (itimestep, fmoist_freq) == 0) this%run_advance_moisture = .true.
+      else
+        if (.not. moisture_time < this%fmoist_nexttime) this%run_advance_moisture = .true.
+      end if
+
+      ! Establish class state at the first call's model timestamp, even when
+      ! the first scheduled update is later. Initialization has no elapsed time.
+      if (initialize) this%run_advance_moisture = .true.
+      if (this%run_advance_moisture) then
+        if (initialize) then
+          this%dt_moisture = 0.0
+          this%initialization_time = moisture_time
+        else
+          this%dt_moisture = moisture_time - this%fmoist_lasttime
+          if (this%dt_moisture <= 0.0) call Stop_simulation ('FMC advance requires increasing moisture time')
+        end if
+        this%fmoist_lasttime = moisture_time
+        if (fmoist_freq > 0)then
+            continue
+          else
+            this%fmoist_nexttime = moisture_time + fmoist_dt
+        end if
+      end if
+
+      if (this%run_advance_moisture) then
+        do ij = 1, num_tiles
+          call Advance_moisture_classes_d (this, initialize, ifms, ifme, jfms, jfme, i_start(ij), i_end(ij), j_start(ij), j_end(ij), &
+              fire_rain, fire_t2, fire_q2, fire_psfc, fire_rain_old, fire_t2_old, fire_q2_old, fire_psfc_old, fire_rh_fire, fuelmc_g)
+        end do
+        this%initialized = .true.
+
+        ! Validate the completed update before averaging (device count; the host check prints and stops).
+        do ij = 1, num_tiles
+          if (Count_bad_moisture_classes_d (ifms, ifme, jfms, jfme, i_start(ij), i_end(ij), j_start(ij), j_end(ij), &
+              this%fmc_gc, nfuel_cat, fuels%no_fuel_cat) > 0) then
+            call this%Check_moisture_classes (ifms, ifme, jfms, jfme, i_start(ij), i_end(ij), j_start(ij), j_end(ij), &
+                nfuel_cat, fuels%no_fuel_cat, 'Computed')
+            call Stop_simulation ('Computed fmc_gc must be finite and nonnegative (device check)')
+          end if
+        end do
+
+        do ij = 1, num_tiles
+          call Average_moisture_classes_d (ifms, ifme, jfms, jfme, i_start(ij), i_end(ij), j_start(ij), j_end(ij), &
+              size (this%fmc_gw, 1), this%fmc_gw, this%fmc_gc, nfuel_cat, fmc_g)
+        end do
+      end if
+
+    end subroutine Advance_fmc_model_d
+
+    subroutine Advance_moisture_classes_d (this, initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+        rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old, rh_fire, fuelmc_g)
+
+      ! host wrapper of the device copy of Advance_moisture_classes, same arguments. Validate_forcing becomes a
+      ! device count (Count_bad_forcing_d, which waits); if it is nonzero the host routine is rerun on the same
+      ! input: its Validate_forcing calls precede every write, so it stops with its own message.
+
+      implicit none
+
+      class (fmc_wrffire_t), intent (in out) :: this
+      logical, intent (in) :: initialize
+      integer, intent (in) :: ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte
+      real, intent (in) :: fuelmc_g
+      real, dimension (ifms:ifme, jfms:jfme), intent (in) :: t2, q2, psfc, rain
+      real, dimension (ifms:ifme, jfms:jfme), intent (in out) :: t2_old, q2_old, psfc_old, rain_old
+      real, intent (out), dimension (ifms:ifme, jfms:jfme) :: rh_fire
+
+
+      if (Count_bad_forcing_d (initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+          rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old) > 0) then
+        call this%Advance_moisture_classes (initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+            rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old, rh_fire, fuelmc_g)
+        call Stop_simulation ('FMC requires valid atmospheric forcing (device check)')
+      end if
+
+      call Advance_moisture_classes_d_core (initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+          this%dt_moisture, this%rec_drying_lag_sec, this%rec_wetting_lag_sec, this%fmc_gc_initial_value, &
+          this%fmc_gc, this%fmep, this%fmc_equi, this%fmc_lag, &
+          rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old, rh_fire, fuelmc_g)
+
+    end subroutine Advance_moisture_classes_d
+
+    function Count_bad_forcing_d (initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+        rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old) result (return_value)
+
+      ! device count of the cells at which Validate_forcing (internal to Advance_moisture_classes) would stop:
+      ! the new forcing, and the old forcing when not initializing (the host validates the old forcing only
+      ! then). Same three tests as the host, written without array constructors; the sign tests are on the
+      ! bit pattern so that they hold for subnormal values under device flush-to-zero. Waits before returning.
+
+      implicit none
+
+      logical, intent (in) :: initialize
+      integer, intent (in) :: ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte
+      real, dimension (ifms:ifme, jfms:jfme), intent (in) :: t2, q2, psfc, rain, t2_old, q2_old, psfc_old, rain_old
+      integer :: return_value
+
+      integer :: i, j, nbad
+
+
+      nbad = 0
+      !$acc parallel loop gang vector collapse(2) default(present) async(1) reduction(+:nbad)
+      do j = jfts, jfte
+        do i = ifts, ifte
+          if (Forcing_is_bad_d (rain(i, j), t2(i, j), q2(i, j), psfc(i, j))) nbad = nbad + 1
+          if (.not. initialize) then
+            if (Forcing_is_bad_d (rain_old(i, j), t2_old(i, j), q2_old(i, j), psfc_old(i, j))) nbad = nbad + 1
+          end if
+        end do
+      end do
+      !$acc wait(1)
+
+      return_value = nbad
+
+    end function Count_bad_forcing_d
+
+    pure function Forcing_is_bad_d (rain_in, t_in, q_in, p_in) result (return_value)
+
+      ! .true. where one of the three Validate_forcing tests would stop the host routine
+
+      !$acc routine seq
+
+      implicit none
+
+      real, value :: rain_in, t_in, q_in, p_in
+      logical :: return_value
+
+
+      return_value = .false.
+      if (.not. (Fmc_is_finite_d (rain_in) .and. Fmc_is_finite_d (t_in) .and. Fmc_is_finite_d (q_in) .and. &
+          Fmc_is_finite_d (p_in))) return_value = .true.
+      if (rain_in >= NF90_FILL_FLOAT .or. t_in >= NF90_FILL_FLOAT .or. q_in >= NF90_FILL_FLOAT .or. &
+          p_in >= NF90_FILL_FLOAT) return_value = .true.
+      if (Fmc_is_nonpositive_d (t_in) .or. Fmc_is_nonpositive_d (p_in) .or. Fmc_is_negative_d (q_in) .or. &
+          Fmc_is_negative_d (rain_in)) return_value = .true.
+
+    end function Forcing_is_bad_d
+
+    pure function Fmc_is_finite_d (x) result (return_value)
+
+      ! = ieee_is_finite (x): the exponent field is not all ones
+
+      !$acc routine seq
+
+      implicit none
+
+      real, value :: x
+      logical :: return_value
+
+      integer (INT32) :: ix
+
+
+      ix = transfer (x, ix)
+      return_value = (iand (ix, 2139095040_INT32) /= 2139095040_INT32)
+
+    end function Fmc_is_finite_d
+
+    pure function Fmc_is_negative_d (x) result (return_value)
+
+      ! = (x < 0.0) for every non-NaN x, subnormals included: sign bit set and x is not -0.0
+
+      !$acc routine seq
+
+      implicit none
+
+      real, value :: x
+      logical :: return_value
+
+      integer (INT32) :: ix
+
+
+      ix = transfer (x, ix)
+      return_value = (ix < 0_INT32 .and. ix /= -huge (ix) - 1_INT32)
+
+    end function Fmc_is_negative_d
+
+    pure function Fmc_is_nonpositive_d (x) result (return_value)
+
+      ! = (x <= 0.0) for every non-NaN x, subnormals included: +0.0 or sign bit set
+
+      !$acc routine seq
+
+      implicit none
+
+      real, value :: x
+      logical :: return_value
+
+      integer (INT32) :: ix
+
+
+      ix = transfer (x, ix)
+      return_value = (ix <= 0_INT32)
+
+    end function Fmc_is_nonpositive_d
+
+    function Count_bad_moisture_classes_d (ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, fmc_gc, nfuel_cat, &
+        no_fuel_cat) result (return_value)
+
+      ! device count of the points at which Check_moisture_classes would stop (same tests: fmc_gc not finite,
+      ! or negative, skipping no-fuel cells); the class loop is sequential inside the cell. Waits before returning.
+
+      implicit none
+
+      integer, intent (in) :: ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, no_fuel_cat
+      real, dimension(ifms:ifme, MOISTURE_CLASSES, jfms:jfme), intent (in) :: fmc_gc
+      real, dimension(ifms:ifme, jfms:jfme), intent (in) :: nfuel_cat
+      integer :: return_value
+
+      integer :: i, j, k, nbad
+
+
+      nbad = 0
+      !$acc parallel loop gang vector collapse(2) default(present) async(1) reduction(+:nbad)
+      do j = jfts, jfte
+        do i = ifts, ifte
+          if (int (nfuel_cat(i, j)) /= no_fuel_cat) then
+            !$acc loop seq
+            do k = 1, MOISTURE_CLASSES
+              if (.not. Fmc_is_finite_d (fmc_gc(i, k, j))) then
+                nbad = nbad + 1
+              else if (Fmc_is_negative_d (fmc_gc(i, k, j))) then
+                nbad = nbad + 1
+              end if
+            end do
+          end if
+        end do
+      end do
+      !$acc wait(1)
+
+      return_value = nbad
+
+    end function Count_bad_moisture_classes_d
+
+    subroutine Average_moisture_classes_d (ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, nfc, fmc_gw, fmc_gc, &
+        nfuel_cat, fmc_g)
+
+      ! device copy of Average_moisture_classes: this%fmc_gw, this%fmc_gc are dummies. One kernel over the
+      ! cells; per cell the same statements in the same order (zero, then k = 1..MOISTURE_CLASSES).
+
+      implicit none
+
+      integer, intent (in) :: ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, nfc
+      real, dimension(nfc, MOISTURE_CLASSES), intent (in) :: fmc_gw
+      real, dimension(ifms:ifme, MOISTURE_CLASSES, jfms:jfme), intent (in) :: fmc_gc
+      real, dimension(ifms:ifme, jfms:jfme), intent (in) :: nfuel_cat
+      real, dimension(ifms:ifme, jfms:jfme), intent (out) :: fmc_g
+
+      integer :: i, j, k, n
+
+
+      !$acc parallel loop gang vector collapse(2) default(present) async(1) copyin(fmc_gw) private(n)
+      do j = jfts, jfte
+        do i = ifts, ifte
+          fmc_g(i, j) = 0.0
+          !$acc loop seq
+          do k = 1, MOISTURE_CLASSES
+            n = nfuel_cat(i, j)
+            fmc_g(i, j) = fmc_g(i, j) + fmc_gw(n, k) * fmc_gc(i, k, j)
+          end do
+        end do
+      end do
+
+    end subroutine Average_moisture_classes_d
+
+    subroutine Advance_moisture_classes_d_core (initialize, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+        dt_moisture, rec_drying_lag_sec, rec_wetting_lag_sec, fmc_gc_initial_value, fmc_gc, fmep, fmc_equi, fmc_lag, &
+        rain, t2, q2, psfc, rain_old, t2_old, q2_old, psfc_old, rh_fire, fuelmc_g)
+
+      ! device copy of the body of Advance_moisture_classes after Validate_forcing: this%x are dummies. One kernel
+      ! over the cells; per cell, in the host order: Copy2old if initializing, the class loop, the fmep decay,
+      ! Copy2old (every statement reads and writes only its own cell). The three Stop_simulation calls in the
+      ! loop are counts, checked on the host after the wait. rhmax/rhmin/rainmax/rainmin are not computed
+      ! (never read).
+
+      implicit none
+
+      logical, intent (in) :: initialize
+      integer, intent (in) :: ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte
+      real, intent (in) :: fuelmc_g, dt_moisture
+      real, dimension(MOISTURE_CLASSES), intent (in) :: rec_drying_lag_sec, rec_wetting_lag_sec, fmc_gc_initial_value
+      real, dimension(ifms:ifme, MOISTURE_CLASSES, jfms:jfme), intent (in out) :: fmc_gc, fmc_equi, fmc_lag
+      real, dimension(ifms:ifme, NUM_FMEP, jfms:jfme), intent (in out) :: fmep
+      real, dimension (ifms:ifme, jfms:jfme), intent (in) :: t2, q2, psfc, rain
+      real, dimension (ifms:ifme, jfms:jfme), intent (in out) :: t2_old, q2_old, psfc_old, rain_old
+      real, intent (out), dimension (ifms:ifme, jfms:jfme) :: rh_fire
+
+      integer :: i, j, k, nrh, nnan, ninit
+      real :: rain_int, T, P, Q, RH, EMC_d, EMC_w, R, rain_diff, fmc, rlag, equi, &
+          d, w, change, fmc_old, H, deltaS, deltaE
+      real, parameter :: TOL = 1e-2 ! relative change larger than that will switch to exponential ode solver
+      logical, parameter :: CHECK_RH = .false.
+      real :: epsilon, Pws, Pw
+
+
+      nrh = 0
+      nnan = 0
+      ninit = 0
+      !$acc parallel loop gang vector collapse(2) default(present) async(1) &
+      !$acc copyin(rec_drying_lag_sec, rec_wetting_lag_sec, fmc_gc_initial_value) reduction(+:nrh, nnan, ninit) &
+      !$acc private(k, rain_int, T, P, Q, RH, EMC_d, EMC_w, R, rain_diff, fmc, rlag, equi, d, w, change, fmc_old, &
+      !$acc H, deltaS, deltaE, epsilon, Pws, Pw)
+      Loop_j: do j = jfts, jfte
+        Loop_i: do i = ifts, ifte
+          if (initialize) then
+              ! Copy2old ()
+            rain_old(i, j) = rain(i, j)
+            t2_old(i, j) = t2(i, j)
+            q2_old(i, j) = q2(i, j)
+            psfc_old(i, j) = psfc(i, j)
+          end if
+
+          !$acc loop seq
+          Loop_fmc_classes: do k = 1, MOISTURE_CLASSES
+              ! old fuel moisture contents
+              ! compute the rain intensity from the difference of accumulated rain
+            rain_diff = rain(i, j) - rain_old(i, j)
+            if (dt_moisture > 0.0)then
+              rain_int = 3600.0 * rain_diff / dt_moisture
+            else
+              rain_int = 0.0
+            endif
+            r = rain_int - rain_threshold(k)
+
+              ! average the inputs for second order accuracy
+            t = 0.5 * (t2_old(i,j) + t2(i,j))
+            p = 0.5 * (psfc_old(i,j) + psfc(i,j))
+            q = 0.5 * (q2_old(i,j) + q2(i,j))
+
+              ! compute the relative humidity
+              ! function rh_from_q from Adam Kochanski following Murphy and Koop, Q.J.R. Meteorol. Soc (2005) 131 1539-1565 eq. (10)
+            epsilon = 0.622 ! Molecular weight of water (18.02 g/mol) to molecular weight of dry air (28.97 g/mol)
+              ! vapor pressure [Pa]
+            pw = q * p / (epsilon + (1.0 - epsilon) * q)
+              ! saturation vapor pressure [Pa]
+            pws = exp (54.842763 - 6763.22 / t - 4.210 * log (t) + 0.000367 * t + &
+                tanh (0.0415 * (t - 218.8)) * (53.878 - 1331.22 / t - 9.44523 * log (t) + 0.014025 * t))
+            rh = pw / pws
+            rh_fire(i, j) = rh
+
+            deltae = fmep(i, 1, j)
+            deltas = fmep(i, 2, j)
+
+            if (.not. CHECK_RH) then
+              rh = min (rh, 1.0)
+            else
+              if (rh < 0.0 .or. rh > 1.0 .or. rh .ne. rh ) then
+                nrh = nrh + 1
+              end if
+            end if
+
+            if (r > 0.0) then
+              select case (wetting_model(k))
+                  ! saturation_moisture=2.5 wetting_lag=14h saturation_rain=8 mm/h calibrated to VanWagner&Pickett 1985 per 24 hours
+                case (1)
+                  emc_w = saturation_moisture(k) + deltas
+                  emc_d = saturation_moisture(k) + deltas
+                  rlag = rec_wetting_lag_sec(k) * (1.0 - exp(-r / saturation_rain(k)))
+              end select
+            else
+                ! not raining
+              select case (drying_model(k))
+                  ! Van Wagner and Pickett (1972) per Viney (1991) eq (7) (8)
+                case (1)
+                  h = rh * 100.0
+                    ! equilibrium moisture for drying
+                  d = 0.942 * h ** 0.679 + 0.000499 * exp (0.1 * h) + 0.18 * (21.1 + 273.15 - t) * (1.0 - exp(-0.115 * h))
+                    ! equilibrium moisture for adsorbtion
+                  w = 0.618 * H ** 0.753 + 0.000454 * exp (0.1 * h) + 0.18 * (21.1 + 273.15 - t) * (1.0 - exp(-0.115 * h))
+                  if (d .ne. d .or. w .ne. w) nnan = nnan + 1
+                  d = d * 0.01
+                  w = w * 0.01
+                  emc_d = max (max (d, w) + deltae, 0.0)
+                  emc_w = max (min (d, w) + deltae, 0.0)
+                  rlag = rec_drying_lag_sec(k)
+              end select
+            end if
+              !*** MODELS THAT ARE NOT OF THE EXPONENTIAL TIME LAG KIND
+              ! ARE RESPONSIBLE FOR THEIR OWN LOGIC, THESE MODELS
+              ! SHOULD COMPUTE fmc_gc(i,k,j) DIRECTLY AND SET TLAG < 0
+            If_rlag:  if (rlag > 0.0) then
+                ! take old from before, no initialization
+              if (.not. initialize .or. fmc_gc_initialization(k) == 0) then
+                fmc_old = fmc_gc(i, k, j)
+              else if (fmc_gc_initialization(k) == 1) then
+                   ! from scalar fuelmc_g
+                fmc_old = fuelmc_g
+              else if (fmc_gc_initialization(k) == 2)then
+                  ! from computed equilibrium
+                fmc_old = 0.5 * (emc_d + emc_w)
+              else if (fmc_gc_initialization(k) == 3)then
+                  ! from scalar parameter
+                fmc_old = fmc_gc_initial_value(k)
+              else
+                ninit = ninit + 1
+              end if
+                 ! take lower or upper equilibrium value
+              equi = max (min (fmc_old, emc_d), emc_w)
+
+              change = dt_moisture * rlag
+
+              if (change < TOL)then
+                   ! 2nd order Taylor (midpoint method)
+                 fmc = fmc_old + (equi - fmc_old) * change * (1.0 - 0.5 * change)
+              else
+                  ! exponential method
+                fmc = fmc_old + (equi - fmc_old) * (1 - exp (-change))
+              end if
+              fmc_gc(i, k, j) = fmc
+
+                ! diagnostics out
+              fmc_equi(i, k, j) = equi
+              fmc_lag(i, k, j) = 1.0 / (3600.0 * rlag)
+
+            end if If_rlag
+          end do Loop_fmc_classes
+
+            ! assimilated differences decay
+          !$acc loop seq
+          do k = 1, NUM_FMEP
+            change = dt_moisture / (FMEP_DECAY_TLAG * 3600.0)
+            if (change < TOL) then
+              fmep(i, k, j) = fmep(i, k, j) * (1.0 - change * (1.0 - 0.5 * change))
+            else
+              fmep(i, k, j) = fmep(i, k, j) * exp (-change)
+            end if
+          end do
+
+            ! Copy2old ()
+          rain_old(i, j) = rain(i, j)
+          t2_old(i, j) = t2(i, j)
+          q2_old(i, j) = q2(i, j)
+          psfc_old(i, j) = psfc(i, j)
+        end do Loop_i
+      end do Loop_j
+      !$acc wait(1)
+
+      if (nrh > 0) call Stop_simulation ('Relative humidity must be between 0 and 1, saturated water contents must be >0')
+      if (nnan > 0) call Stop_simulation ('equilibrium moisture calculation failed, result is NaN')
+      if (ninit > 0) call Stop_simulation ('bad value of fmc_gc_initialization(k), must be between 0 and 2')
+
+    end subroutine Advance_moisture_classes_d_core
 
   end module fmc_wrffire_mod

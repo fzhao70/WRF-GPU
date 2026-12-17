@@ -1,7 +1,7 @@
   module namelist_mod
 
 #ifdef DM_PARALLEL
-    use mpi_f08
+    use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
       ! Get access to default options
     use interp_mod, only : HINTERP_BILINEAR, VINTERP_WINDS_FROM_3D_WINDS
@@ -186,7 +186,7 @@
       class (namelist_t), intent (in out) :: this
       integer, intent (in) :: mpi_comm_cfbm
 #ifdef DM_PARALLEL
-      type(MPI_Comm) :: mpi_comm_cfbm_f08
+      integer :: mpi_comm_cfbm_f08  ! phase 60: mpi_f08 -> mpi
 
 
       call Convert_mpi_comm_to_f08 (mpi_comm_cfbm, mpi_comm_cfbm_f08)

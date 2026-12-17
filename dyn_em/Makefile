@@ -127,6 +127,13 @@ endif
 cio.o :
 	$(CC) -c $(CFLAGS) cio.c
 
+# phase 60: CFBM modules used directly under -DWRF_CFBM (objects built first by the top-level 'cfbm' target).
+ifneq ($(findstring -DWRF_CFBM,$(ENVCOMPDEFS)),)
+start_em.o : ../phys/fire_behavior/driver/initialize_mod.o
+module_first_rk_step_part1.o : ../phys/fire_behavior/driver/advance_mod.o ../phys/fire_behavior/io/wrf_mod.o \
+                               ../phys/fire_behavior/share/interp_mod.o ../phys/fire_behavior/io/coupling_mod.o
+endif
+
 clean:
 	@ echo 'use the clean script'
 

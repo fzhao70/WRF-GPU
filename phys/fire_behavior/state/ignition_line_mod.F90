@@ -9,6 +9,9 @@
 
     public :: ignition_line_t
 
+      ! phase 60 GPU port: device copy of Ignite_fire (host wrapper + one kernel) and its point routine
+    public :: Ignite_fire_d, Nearest_d
+
     integer :: fire_num_ignitions
 
     type :: ignition_line_t
@@ -168,6 +171,135 @@
       end subroutine Nearest
 
     end subroutine Ignite_fire
+
+    subroutine Ignite_fire_d (this, ifms, ifme, jfms, jfme, ifts, ifte, jfts, jfte, &
+        n_line, start_ts, end_ts, coord_xf, coord_yf, unit_xf, unit_yf, lfn, tign)
+
+    ! phase 60 GPU port (OpenACC): device copy of Ignite_fire. The line's scalars and the time-window test
+    ! stay on the host (same statements); the per-cell loop is one async(1) kernel that sees only the dummy
+    ! arrays and those scalars. Not computed because nothing reads them: the count ignited (its only caller
+    ! discards it) and the locals dmax, dmin. The internal Nearest becomes the module routine Nearest_d.
+
+      implicit none
+
+      class (ignition_line_t), intent (in) :: this
+      integer, intent (in) :: ifts, ifte, jfts, jfte, ifms, ifme, jfms, jfme, n_line
+      real, intent (in) :: unit_xf, unit_yf
+        ! the time step start and end
+      real, intent (in) :: start_ts, end_ts
+      real, dimension (ifms:ifme, jfms:jfme), intent (in) :: coord_xf, coord_yf
+      real, dimension (ifms:ifme, jfms:jfme), intent (in out) :: lfn, tign
+
+      integer :: i, j
+      real :: lfn_new, time_ign, ax, ay, rele, d, sx, sy, ex, ey, st, et, cx2, cy2, &
+           end_x, end_y, radius, start_time, end_time, ros, tos
+
+
+      sx = this%start_x(n_line)
+      sy = this%start_y(n_line)
+      end_x = this%end_x(n_line)
+      end_y = this%end_y(n_line)
+      start_time = this%start_time(n_line)
+      end_time = this%end_time(n_line)
+      radius = this%radius(n_line)
+      ros = this%ros(n_line)
+
+      tos = radius / ros          ! time of spread to the given radius
+      st = start_time             ! the start time of ignition considered in this time step
+      et = min (end_ts, end_time) ! the end time of the ignition segment in this time step
+
+        ! (start_ts, end_ts) must be subset (start_time, end_time + tos)
+      if (start_ts > et + tos .or. end_ts < st) return
+
+      if (start_time < end_time) then  ! we really want to test start_time .ne. end_time, but avoiding test of floats on equality
+        rele =  (et - start_time) / (end_time - start_time)    ! relative position of et in the segment (start,end)
+        ex = sx + rele * (end_x - sx)
+        ey = sy + rele * (end_y - sy)
+      else
+        ex = end_x
+        ey = end_y
+      end if
+
+      cx2 = unit_xf * unit_xf
+      cy2 = unit_yf * unit_yf
+
+      !$acc parallel loop gang vector collapse(2) default(present) async(1) private(ax, ay, d, time_ign, lfn_new)
+      do j = jfts, jfte
+        do i = ifts, ifte
+          ax = coord_xf(i, j)
+          ay = coord_yf(i, j)
+            ! get d= distance from the nearest point on the ignition segment
+            ! and time_ign = the ignition time there
+          call Nearest_d (d, time_ign, ax, ay, sx, sy, st, ex, ey, et, cx2, cy2)
+            ! lft at end_ts
+          lfn_new = d - min (radius, ros * (end_ts - time_ign))
+
+          if (lfn(i, j) > 0.0 .and. .not. lfn_new > 0.0) then
+              ! newly ignited now
+            tign(i, j) = time_ign + d / ros
+            tign(i, j) = min (max (tign(i, j), start_ts), end_ts)
+          end if
+          lfn(i, j) = min (lfn(i, j), lfn_new)
+        end do
+      end do
+
+    end subroutine Ignite_fire_d
+
+    subroutine Nearest_d (d, t, ax, ay, sx, sy, st, ex, ey, et, cx2, cy2)
+
+      ! phase 60 GPU port: device copy of the internal Nearest of Ignite_fire (same statements), inputs by VALUE
+
+      !$acc routine seq
+
+      implicit none
+
+      real, value :: ax, ay, sx, sy, st, ex, ey, et, cx2, cy2
+      real, intent (out) :: d, t
+
+      real :: mx, my, dam2, dames, am_es, cos2, dmc2, mcrel, mid_t, dif_t, des2, cx, cy
+
+
+        ! midpoint m = (mx,my)
+      mx = (sx + ex) * 0.5
+      my = (sy + ey) * 0.5
+        ! |a-m|^2
+      dam2 = (ax - mx) * (ax - mx) * cx2 + (ay - my) * (ay - my) * cy2
+        ! des2 = |e-s|^2
+      des2 = (ex - sx) * (ex - sx) * cx2 + (ey - sy) * (ey - sy) * cy2
+      dames = dam2 * des2
+        ! am_es = (a-m).(e-s)
+      am_es = (ax - mx) * (ex - sx) * cx2 + (ay - my) * (ey - sy) * cy2
+      if (dames > 0.0) then
+          ! cos2 = cos^2 (a-m,e-s)
+        cos2 = (am_es * am_es) / dames
+      else ! point a already is the midpoint
+        cos2 = 0.0
+      end if
+        ! dmc2 = |m-c|^2
+      dmc2 = dam2 * cos2
+      if (4.0 * dmc2 < des2) then
+          ! if |m-c|<=|e-s|/2
+          ! d = sqrt(max(dam2 - dmc2,0.))     ! d=|a-m|^2 - |m-c|^2, guard rounding
+          ! relative distance of c from m
+        mcrel = sign (sqrt (4.0 * dmc2 / des2), am_es)
+      else if (am_es > 0) then
+          ! if cos > 0, closest is e
+        mcrel = 1.0
+      else
+         ! closest is s
+        mcrel = -1.0
+      end if
+        ! interpolate to c by going from m
+      cx = (ex + sx) * 0.5 + mcrel * (ex - sx) * 0.5
+      cy = (ey + sy) * 0.5 + mcrel * (ey - sy) * 0.5
+
+        ! output:
+        ! 1) |a-c|^2
+      d = sqrt ((ax - cx) * (ax - cx) * cx2 + (ay - cy) * (ay - cy) * cy2)
+        ! 2) interpolate to c by going from m
+      t = (et + st) * 0.5 + mcrel * (et - st) * 0.5
+
+    end subroutine Nearest_d
 
     subroutine Initialization (this, config_flags)
 

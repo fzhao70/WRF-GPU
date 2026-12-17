@@ -39,7 +39,7 @@
     subroutine Init_fire_state (grid, config_flags, wrf)
 
 #ifdef DM_PARALLEL
-      use mpi_f08
+      use mpi  ! phase 60: mpi_f08 -> mpi
 #endif
 
       implicit none
@@ -54,7 +54,7 @@
 
       integer :: rank, ierr
 #ifdef DM_PARALLEL
-      type(MPI_Comm) :: cfbm_comm_f08
+      integer :: cfbm_comm_f08  ! phase 60: mpi_f08 -> mpi
 #endif
 
 
