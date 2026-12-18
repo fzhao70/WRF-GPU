@@ -256,6 +256,10 @@ MODULE MODULE_MP_MORR_TWO_MOMENT
      INTEGER, PRIVATE, SAVE :: morr_ws_nslot = 0, morr_ws_kts = 0, morr_ws_kte = -1
 ! PHASE 58 TUNE PERM: COLUMN ORDER OF THE DEVICE PATH (HEAVY COLUMNS FIRST), AS THOMPSON thom_key/thom_perm
      INTEGER, ALLOCATABLE, PRIVATE, SAVE :: morr_key(:), morr_perm(:)
+! THE ORDER IS RECOMPUTED EVERY morr_perm_every-TH CALL AND WHENEVER THE COLUMN COUNT CHANGES (morr_perm_n = COUNT
+! THE STORED ORDER WAS MADE FOR). AN OLDER ORDER IS STILL A PERMUTATION OF 1..NCOL: ONLY THE SPEED DEPENDS ON IT.
+     INTEGER, PRIVATE, SAVE :: morr_ncall = 0, morr_perm_n = -1
+     INTEGER, PARAMETER, PRIVATE :: morr_perm_every = 8
 !$acc declare create(morr_key, morr_perm)
 
 ! NOTE: ONE POOL PER PROCESS. MP_MORR_TWO_MOMENT IS NOT SAFE FOR CONCURRENT CALLS ON SEVERAL OPENMP TILES
@@ -1338,7 +1342,8 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    INTEGER islot
    LOGICAL morr_gpu
    INTEGER ni_, ncol, c0, nb, ic, lin
-   INTEGER, PARAMETER :: MORR_NBIN_MAX = 512
+   INTEGER, PARAMETER :: MORR_NBIN_MAX = 8192
+   INTEGER kbt
    INTEGER :: binpos(0:MORR_NBIN_MAX), nbin, kb, ncnt, nk
 
    REAL DT
@@ -1563,24 +1568,34 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    ni_ = ite-its+1
    ncol = ni_*(jte-jts+1)
    CALL morr_ws_alloc(kts, kte, MIN(ncol, morr_nslot_max))
-! PHASE 58 TUNE PERM: KEY = NUMBER OF LEVELS WITH ANY HYDROMETEOR >= QSMALL; COUNTING SORT (DESCENDING KEY, RASTER
+! PHASE 58 TUNE PERM: KEY = (HIGHEST, LOWEST) LEVEL WITH ANY HYDROMETEOR >= QSMALL, HIGHEST TOP FIRST, THEN LOWEST
+! BOTTOM FIRST, SO THAT NEIGHBOURING THREADS LOOP OVER THE SAME LEVELS; COUNTING SORT (DESCENDING KEY, RASTER
 ! ORDER WITHIN A KEY) GIVES morr_perm; THREAD IC OF A BATCH DOES COLUMN morr_perm(C0+IC-1). EACH COLUMN
 ! ARITHMETIC IS UNCHANGED; ONLY WHICH THREAD (AND POOL SLOT) DOES IT.
    IF (ALLOCATED(morr_perm)) THEN
-      IF (SIZE(morr_perm) < ncol) DEALLOCATE(morr_key, morr_perm)
+      IF (SIZE(morr_perm) < ncol) THEN
+         DEALLOCATE(morr_key, morr_perm)
+         morr_perm_n = -1
+      ENDIF
    ENDIF
    IF (.NOT. ALLOCATED(morr_perm)) ALLOCATE(morr_key(ncol), morr_perm(ncol))
-   nbin = kte - kts + 1
+   nbin = (kte - kts + 1)*(kte - kts + 3)
+   IF (MOD(morr_ncall, morr_perm_every) == 0 .OR. morr_perm_n /= ncol) THEN
    IF (nbin <= MORR_NBIN_MAX) THEN
-!$acc parallel loop gang vector private(i, j, k, nk)
+!$acc parallel loop gang vector private(i, j, k, nk, kbt)
       DO lin = 1, ncol
          j = jts + (lin-1)/ni_
          i = its + MOD(lin-1, ni_)
          nk = 0
+         kbt = 0
          DO k = kts, kte
             IF (QC(i,k,j).GE.QSMALL .OR. QI(i,k,j).GE.QSMALL .OR. QS(i,k,j).GE.QSMALL .OR.          &
-                QR(i,k,j).GE.QSMALL .OR. QG(i,k,j).GE.QSMALL) nk = nk + 1
+                QR(i,k,j).GE.QSMALL .OR. QG(i,k,j).GE.QSMALL) THEN
+               nk = k - kts + 1
+               IF (kbt == 0) kbt = k - kts + 1
+            ENDIF
          ENDDO
+         IF (nk > 0) nk = nk*(kte-kts+2) + (kte-kts+2-kbt)
          morr_key(lin) = nk
       ENDDO
 !$acc update self(morr_key(1:ncol))
@@ -1605,6 +1620,9 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
       ENDDO
    ENDIF
 !$acc update device(morr_perm(1:ncol))
+   morr_perm_n = ncol
+   ENDIF
+   morr_ncall = morr_ncall + 1
    DO c0 = 1, ncol, morr_nslot_max
       nb = MIN(morr_nslot_max, ncol-c0+1)
 !$acc parallel loop gang vector default(present) &
@@ -4844,6 +4862,9 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! COUNTING/INDEX VARIABLES
 
      INTEGER K,NSTEP,N ! ,I
+! PHASE 58: KTOP1 = HIGHEST LEVEL THE FIRST K LOOP DID NOT SKIP (KTS-1: NONE). KSR,KSI,KSS,KSC,KSG = HIGHEST
+! LEVEL WITH A NONZERO FALLOUT FLUX OF RAIN, CLOUD ICE, SNOW, CLOUD WATER, GRAUPEL (KTS-1: NONE)
+     INTEGER KTOP1, KSR, KSI, KSS, KSC, KSG
 
 ! LTRUE IS ONLY USED TO SPEED UP THE CODE !!
 ! LTRUE, SWITCH = 0, NO HYDROMETEORS IN COLUMN, 
@@ -4898,6 +4919,7 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! SET LTRUE INITIALLY TO 0
 
          LTRUE = 0
+         KTOP1 = KTS-1
 
 ! ATMOSPHERIC PARAMETERS THAT VARY IN TIME AND HEIGHT
          DO K = KTS,KTE
@@ -5037,6 +5059,25 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 !..................................................................
 ! MICROPHYSICS PARAMETERS VARYING IN TIME/HEIGHT
 
+
+!hm 4/7/09 bug fix, initialize lami to prevent later division by zero
+            mw_lami(islot,K)=0.
+
+!..................................
+! IF THERE IS NO CLOUD/PRECIP WATER, AND IF SUBSATURATED, THEN SKIP MICROPHYSICS
+! FOR THIS LEVEL
+
+            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
+                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) THEN
+                 IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).LT.0.999) GOTO 200
+                 IF (mw_t3d(islot,K).GE.273.15.AND.mw_qvqvs(islot,K).LT.0.999) GOTO 200
+            END IF
+
+! PHASE 58: THIS LEVEL IS NOT SKIPPED. ABOVE KTOP1 EVERY HYDROMETEOR, NUMBER AND TENDENCY IS ZERO
+            KTOP1 = K
+
+! PHASE 58: VISCOSITY AND FALL SPEED PARAMETERS ARE COMPUTED HERE, BELOW THE LEVEL-SKIP TEST: THEY ARE ONLY
+! READ AT LEVELS THAT HOLD A HYDROMETEOR, WHICH ARE NEVER SKIPPED
 ! fix 053011
             mw_mu(islot,K) = 1.496E-6*mw_t3d(islot,K)**1.5/(mw_t3d(islot,K)+120.)
 
@@ -5055,19 +5096,6 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
             mw_acn(islot,K) = G*RHOW/(18.*mw_mu(islot,K))
 ! HM ADD GRAUPEL 8/28/06
             mw_agn(islot,K) = DUM*AG
-
-!hm 4/7/09 bug fix, initialize lami to prevent later division by zero
-            mw_lami(islot,K)=0.
-
-!..................................
-! IF THERE IS NO CLOUD/PRECIP WATER, AND IF SUBSATURATED, THEN SKIP MICROPHYSICS
-! FOR THIS LEVEL
-
-            IF (mw_qc3d(islot,K).LT.QSMALL.AND.mw_qi3d(islot,K).LT.QSMALL.AND.mw_qni3d(islot,K).LT.QSMALL &
-                 .AND.mw_qr3d(islot,K).LT.QSMALL.AND.mw_qg3d(islot,K).LT.QSMALL) THEN
-                 IF (mw_t3d(islot,K).LT.273.15.AND.mw_qvqvsi(islot,K).LT.0.999) GOTO 200
-                 IF (mw_t3d(islot,K).GE.273.15.AND.mw_qvqvs(islot,K).LT.0.999) GOTO 200
-            END IF
 
 ! THERMAL CONDUCTIVITY FOR AIR
 
@@ -6995,7 +7023,33 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
       NSTEP = 1
 
-      DO K = KTE,KTS,-1
+! PHASE 58: THE LEVELS ABOVE KTOP1 HOLD NOTHING, SO THE LOOP STARTS AT KTOP1. LEVEL KTOP1+1 GETS THE ZERO FALL
+! SPEEDS AND CONTENTS THE FULL LOOP WOULD STORE THERE (READ BY LEVEL KTOP1 BELOW AND BY THE FALLOUT LOOPS)
+      IF (KTOP1.LT.KTE) THEN
+      K = KTOP1+1
+      mw_fr(islot,K) = 0.
+      mw_fi(islot,K) = 0.
+      mw_fni(islot,K) = 0.
+      mw_fs(islot,K) = 0.
+      mw_fns(islot,K) = 0.
+      mw_fnr(islot,K) = 0.
+      mw_fc(islot,K) = 0.
+      mw_fnc(islot,K) = 0.
+      mw_fg(islot,K) = 0.
+      mw_fng(islot,K) = 0.
+      mw_dumr(islot,K) = 0.
+      mw_dumi(islot,K) = 0.
+      mw_dumfni(islot,K) = 0.
+      mw_dumqs(islot,K) = 0.
+      mw_dumfns(islot,K) = 0.
+      mw_dumfnr(islot,K) = 0.
+      mw_dumc(islot,K) = 0.
+      mw_dumfnc(islot,K) = 0.
+      mw_dumg(islot,K) = 0.
+      mw_dumfng(islot,K) = 0.
+      END IF
+
+      DO K = KTOP1,KTS,-1
 
         mw_dumi(islot,K) = mw_qi3d(islot,K)+mw_qi3dten(islot,K)*DT
         mw_dumqs(islot,K) = mw_qni3d(islot,K)+mw_qni3dten(islot,K)*DT
@@ -7198,96 +7252,143 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
       END DO
 
+! PHASE 58: PER SPECIES, HIGHEST LEVEL WITH A NONZERO FALLOUT FLUX (MASS OR NUMBER). A FLUX ONLY MOVES CONTENT
+! DOWNWARD, SO ABOVE THAT LEVEL THE FLUX STAYS ZERO IN EVERY SUBSTEP AND THE UPDATES THERE WOULD ADD ZERO
+      KSR = KTS-1; KSI = KTS-1; KSS = KTS-1; KSC = KTS-1; KSG = KTS-1
+      DO K = KTS,KTOP1
+      IF (mw_fr(islot,K)*mw_dumr(islot,K).NE.0. .OR. mw_fnr(islot,K)*mw_dumfnr(islot,K).NE.0.) KSR = K
+      IF (mw_fi(islot,K)*mw_dumi(islot,K).NE.0. .OR. mw_fni(islot,K)*mw_dumfni(islot,K).NE.0.) KSI = K
+      IF (mw_fs(islot,K)*mw_dumqs(islot,K).NE.0. .OR. mw_fns(islot,K)*mw_dumfns(islot,K).NE.0.) KSS = K
+      IF (mw_fc(islot,K)*mw_dumc(islot,K).NE.0. .OR. mw_fnc(islot,K)*mw_dumfnc(islot,K).NE.0.) KSC = K
+      IF (mw_fg(islot,K)*mw_dumg(islot,K).NE.0. .OR. mw_fng(islot,K)*mw_dumfng(islot,K).NE.0.) KSG = K
+      END DO
+! THE PRECIPITATION SUMS BELOW READ THE LOWEST-LEVEL MASS FLUX OF EVERY SPECIES, ALSO OF ONE WITHOUT FLUX
+      IF (KSR.LT.KTS) mw_faloutr(islot,KTS) = 0.
+      IF (KSI.LT.KTS) mw_falouti(islot,KTS) = 0.
+      IF (KSS.LT.KTS) mw_falouts(islot,KTS) = 0.
+      IF (KSC.LT.KTS) mw_faloutc(islot,KTS) = 0.
+      IF (KSG.LT.KTS) mw_faloutg(islot,KTS) = 0.
       DO N = 1,NSTEP
 
-      DO K = KTS,KTE
+      IF (KSR.GE.KTS) THEN
+      DO K = KTS,MIN(KSR+1,KTE)
       mw_faloutr(islot,K) = mw_fr(islot,K)*mw_dumr(islot,K)
+      mw_faloutnr(islot,K) = mw_fnr(islot,K)*mw_dumfnr(islot,K)
+      END DO
+      IF (KSR.EQ.KTE) THEN
+      K = KTE
+      FALTNDR = mw_faloutr(islot,K)/mw_dzq(islot,k)
+      FALTNDNR = mw_faloutnr(islot,K)/mw_dzq(islot,k)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)-FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)-FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_dumr(islot,K) = mw_dumr(islot,K)-FALTNDR*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)-FALTNDNR*DT/NSTEP
+      END IF
+      DO K = MIN(KSR,KTE-1),KTS,-1
+      FALTNDR = (mw_faloutr(islot,K+1)-mw_faloutr(islot,K))/mw_dzq(islot,K)
+      FALTNDNR = (mw_faloutnr(islot,K+1)-mw_faloutnr(islot,K))/mw_dzq(islot,K)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)+FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_dumr(islot,K) = mw_dumr(islot,K)+FALTNDR*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)+FALTNDNR*DT/NSTEP
+      END DO
+      END IF
+
+      IF (KSI.GE.KTS) THEN
+      DO K = KTS,MIN(KSI+1,KTE)
       mw_falouti(islot,K) = mw_fi(islot,K)*mw_dumi(islot,K)
       mw_faloutni(islot,K) = mw_fni(islot,K)*mw_dumfni(islot,K)
+      END DO
+      IF (KSI.EQ.KTE) THEN
+      K = KTE
+      FALTNDI = mw_falouti(islot,K)/mw_dzq(islot,k)
+      FALTNDNI = mw_faloutni(islot,K)/mw_dzq(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)-FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)-FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_dumi(islot,K) = mw_dumi(islot,K)-FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)-FALTNDNI*DT/NSTEP
+      END IF
+      DO K = MIN(KSI,KTE-1),KTS,-1
+      FALTNDI = (mw_falouti(islot,K+1)-mw_falouti(islot,K))/mw_dzq(islot,K)
+      FALTNDNI = (mw_faloutni(islot,K+1)-mw_faloutni(islot,K))/mw_dzq(islot,K)
+      mw_qisten(islot,K) = mw_qisten(islot,K)+FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_dumi(islot,K) = mw_dumi(islot,K)+FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)+FALTNDNI*DT/NSTEP
+      END DO
+      END IF
+
+      IF (KSS.GE.KTS) THEN
+      DO K = KTS,MIN(KSS+1,KTE)
       mw_falouts(islot,K) = mw_fs(islot,K)*mw_dumqs(islot,K)
       mw_faloutns(islot,K) = mw_fns(islot,K)*mw_dumfns(islot,K)
-      mw_faloutnr(islot,K) = mw_fnr(islot,K)*mw_dumfnr(islot,K)
+      END DO
+      IF (KSS.EQ.KTE) THEN
+      K = KTE
+      FALTNDS = mw_falouts(islot,K)/mw_dzq(islot,k)
+      FALTNDNS = mw_faloutns(islot,K)/mw_dzq(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)-FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)-FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)-FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)-FALTNDNS*DT/NSTEP
+      END IF
+      DO K = MIN(KSS,KTE-1),KTS,-1
+      FALTNDS = (mw_falouts(islot,K+1)-mw_falouts(islot,K))/mw_dzq(islot,K)
+      FALTNDNS = (mw_faloutns(islot,K+1)-mw_faloutns(islot,K))/mw_dzq(islot,K)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)+FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)+FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)+FALTNDNS*DT/NSTEP
+      END DO
+      END IF
+
+      IF (KSC.GE.KTS) THEN
+      DO K = KTS,MIN(KSC+1,KTE)
       mw_faloutc(islot,K) = mw_fc(islot,K)*mw_dumc(islot,K)
       mw_faloutnc(islot,K) = mw_fnc(islot,K)*mw_dumfnc(islot,K)
+      END DO
+      IF (KSC.EQ.KTE) THEN
+      K = KTE
+      FALTNDC = mw_faloutc(islot,K)/mw_dzq(islot,k)
+      FALTNDNC = mw_faloutnc(islot,K)/mw_dzq(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)-FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)-FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_dumc(islot,K) = mw_dumc(islot,K)-FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)-FALTNDNC*DT/NSTEP
+      END IF
+      DO K = MIN(KSC,KTE-1),KTS,-1
+      FALTNDC = (mw_faloutc(islot,K+1)-mw_faloutc(islot,K))/mw_dzq(islot,K)
+      FALTNDNC = (mw_faloutnc(islot,K+1)-mw_faloutnc(islot,K))/mw_dzq(islot,K)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)+FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_dumc(islot,K) = mw_dumc(islot,K)+FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)+FALTNDNC*DT/NSTEP
+      END DO
+      END IF
+
+      IF (KSG.GE.KTS) THEN
+      DO K = KTS,MIN(KSG+1,KTE)
       mw_faloutg(islot,K) = mw_fg(islot,K)*mw_dumg(islot,K)
       mw_faloutng(islot,K) = mw_fng(islot,K)*mw_dumfng(islot,K)
       END DO
-
-! TOP OF MODEL
-
+      IF (KSG.EQ.KTE) THEN
       K = KTE
-      FALTNDR = mw_faloutr(islot,K)/mw_dzq(islot,k)
-      FALTNDI = mw_falouti(islot,K)/mw_dzq(islot,k)
-      FALTNDNI = mw_faloutni(islot,K)/mw_dzq(islot,k)
-      FALTNDS = mw_falouts(islot,K)/mw_dzq(islot,k)
-      FALTNDNS = mw_faloutns(islot,K)/mw_dzq(islot,k)
-      FALTNDNR = mw_faloutnr(islot,K)/mw_dzq(islot,k)
-      FALTNDC = mw_faloutc(islot,K)/mw_dzq(islot,k)
-      FALTNDNC = mw_faloutnc(islot,K)/mw_dzq(islot,k)
       FALTNDG = mw_faloutg(islot,K)/mw_dzq(islot,k)
       FALTNDNG = mw_faloutng(islot,K)/mw_dzq(islot,k)
-! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
-
-      mw_qrsten(islot,K) = mw_qrsten(islot,K)-FALTNDR/NSTEP/mw_rho(islot,k)
-      mw_qisten(islot,K) = mw_qisten(islot,K)-FALTNDI/NSTEP/mw_rho(islot,k)
-      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)-FALTNDNI/NSTEP/mw_rho(islot,k)
-      mw_qnisten(islot,K) = mw_qnisten(islot,K)-FALTNDS/NSTEP/mw_rho(islot,k)
-      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)-FALTNDNS/NSTEP/mw_rho(islot,k)
-      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)-FALTNDNR/NSTEP/mw_rho(islot,k)
-      mw_qcsten(islot,K) = mw_qcsten(islot,K)-FALTNDC/NSTEP/mw_rho(islot,k)
-      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)-FALTNDNC/NSTEP/mw_rho(islot,k)
       mw_qgsten(islot,K) = mw_qgsten(islot,K)-FALTNDG/NSTEP/mw_rho(islot,k)
       mw_ng3dten(islot,K) = mw_ng3dten(islot,K)-FALTNDNG/NSTEP/mw_rho(islot,k)
-
-      mw_dumr(islot,K) = mw_dumr(islot,K)-FALTNDR*DT/NSTEP
-      mw_dumi(islot,K) = mw_dumi(islot,K)-FALTNDI*DT/NSTEP
-      mw_dumfni(islot,K) = mw_dumfni(islot,K)-FALTNDNI*DT/NSTEP
-      mw_dumqs(islot,K) = mw_dumqs(islot,K)-FALTNDS*DT/NSTEP
-      mw_dumfns(islot,K) = mw_dumfns(islot,K)-FALTNDNS*DT/NSTEP
-      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)-FALTNDNR*DT/NSTEP
-      mw_dumc(islot,K) = mw_dumc(islot,K)-FALTNDC*DT/NSTEP
-      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)-FALTNDNC*DT/NSTEP
       mw_dumg(islot,K) = mw_dumg(islot,K)-FALTNDG*DT/NSTEP
       mw_dumfng(islot,K) = mw_dumfng(islot,K)-FALTNDNG*DT/NSTEP
-
-      DO K = KTE-1,KTS,-1
-      FALTNDR = (mw_faloutr(islot,K+1)-mw_faloutr(islot,K))/mw_dzq(islot,K)
-      FALTNDI = (mw_falouti(islot,K+1)-mw_falouti(islot,K))/mw_dzq(islot,K)
-      FALTNDNI = (mw_faloutni(islot,K+1)-mw_faloutni(islot,K))/mw_dzq(islot,K)
-      FALTNDS = (mw_falouts(islot,K+1)-mw_falouts(islot,K))/mw_dzq(islot,K)
-      FALTNDNS = (mw_faloutns(islot,K+1)-mw_faloutns(islot,K))/mw_dzq(islot,K)
-      FALTNDNR = (mw_faloutnr(islot,K+1)-mw_faloutnr(islot,K))/mw_dzq(islot,K)
-      FALTNDC = (mw_faloutc(islot,K+1)-mw_faloutc(islot,K))/mw_dzq(islot,K)
-      FALTNDNC = (mw_faloutnc(islot,K+1)-mw_faloutnc(islot,K))/mw_dzq(islot,K)
+      END IF
+      DO K = MIN(KSG,KTE-1),KTS,-1
       FALTNDG = (mw_faloutg(islot,K+1)-mw_faloutg(islot,K))/mw_dzq(islot,K)
       FALTNDNG = (mw_faloutng(islot,K+1)-mw_faloutng(islot,K))/mw_dzq(islot,K)
-
-! ADD FALLOUT TERMS TO EULERIAN TENDENCIES
-
-      mw_qrsten(islot,K) = mw_qrsten(islot,K)+FALTNDR/NSTEP/mw_rho(islot,k)
-      mw_qisten(islot,K) = mw_qisten(islot,K)+FALTNDI/NSTEP/mw_rho(islot,k)
-      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+FALTNDNI/NSTEP/mw_rho(islot,k)
-      mw_qnisten(islot,K) = mw_qnisten(islot,K)+FALTNDS/NSTEP/mw_rho(islot,k)
-      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+FALTNDNS/NSTEP/mw_rho(islot,k)
-      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+FALTNDNR/NSTEP/mw_rho(islot,k)
-      mw_qcsten(islot,K) = mw_qcsten(islot,K)+FALTNDC/NSTEP/mw_rho(islot,k)
-      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+FALTNDNC/NSTEP/mw_rho(islot,k)
       mw_qgsten(islot,K) = mw_qgsten(islot,K)+FALTNDG/NSTEP/mw_rho(islot,k)
       mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+FALTNDNG/NSTEP/mw_rho(islot,k)
-
-      mw_dumr(islot,K) = mw_dumr(islot,K)+FALTNDR*DT/NSTEP
-      mw_dumi(islot,K) = mw_dumi(islot,K)+FALTNDI*DT/NSTEP
-      mw_dumfni(islot,K) = mw_dumfni(islot,K)+FALTNDNI*DT/NSTEP
-      mw_dumqs(islot,K) = mw_dumqs(islot,K)+FALTNDS*DT/NSTEP
-      mw_dumfns(islot,K) = mw_dumfns(islot,K)+FALTNDNS*DT/NSTEP
-      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)+FALTNDNR*DT/NSTEP
-      mw_dumc(islot,K) = mw_dumc(islot,K)+FALTNDC*DT/NSTEP
-      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)+FALTNDNC*DT/NSTEP
       mw_dumg(islot,K) = mw_dumg(islot,K)+FALTNDG*DT/NSTEP
       mw_dumfng(islot,K) = mw_dumfng(islot,K)+FALTNDNG*DT/NSTEP
-
-! FOR WRF-CHEM, NEED PRECIP RATES (UNITS OF KG/M^2/S)
       END DO
+      END IF
 
 ! GET PRECIPITATION AND SNOWFALL ACCUMULATION DURING THE TIME STEP
 ! FACTOR OF 1000 CONVERTS FROM M TO MM, BUT DIVISION BY DENSITY
@@ -7303,7 +7404,9 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
       END DO
 
-        DO K=KTS,KTE
+! PHASE 58: ONLY UP TO KTOP1. ABOVE IT THE TENDENCIES ARE ZERO AND THE LOOP WOULD LEAVE QV, T, THE HYDROMETEORS
+! AND THEIR NUMBERS AS THEY ARE
+        DO K=KTS,KTOP1
 
 ! ADD ON SEDIMENTATION TENDENCIES FOR MIXING RATIO TO REST OF TENDENCIES
 
@@ -7546,8 +7649,10 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 ! CLOUD DROPLETS
 
 ! MARTIN ET AL. (1994) FORMULA FOR PGAM
+! PHASE 58: ONLY FOR PREDICTED DROPLET NUMBER (iinum = 0). WITH iinum = 1 THE BLOCK ONLY CHANGES PGAM, LAMC (NOT
+! READ AFTERWARDS) AND NC3D, WHICH IS RESET TO THE CONSTANT AT THE END OF THIS LOOP
 
-      IF (mw_qc3d(islot,K).GE.QSMALL) THEN
+      IF (iinum.EQ.0 .AND. mw_qc3d(islot,K).GE.QSMALL) THEN
 
          DUM = mw_pres(islot,K)/(287.15*mw_t3d(islot,K))
          mw_pgam(islot,K)=0.0005714*(mw_nc3d(islot,K)/1.E6*DUM)+0.2714
