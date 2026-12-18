@@ -78,7 +78,7 @@ namelist options are listed there.
 | **Land surface** | Slab and Noah LSM | `phys/` |
 |  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `phys/noahmp` |
 | **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `hydro/`, `phys/module_sf_noahdrv.F` |
-| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
+| **WRF-Fire** | Level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
 |  | **CFBM** (`WRF_CFBM=1` build; branch `phase60_cfbm`): atmosphere-fire interpolation, level set, ignition, fuel, heat and smoke release, fuel moisture model, fire-atmosphere feedback, halo exchange, fire_output packing | `phys/fire_behavior/` (`physics/level_set_mod.F90`, `io/wrf_mod.F90`, `share/mpi_dev_mod.F90`, `io/fire_output_d_mod.F90`), `dyn_em/module_first_rk_step_part1.F` |
 | **Lake** | **CLM lake model** | `phys/module_sf_lake.F` |
 | **Nudging (FDDA)** | **Spectral nudging** | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
@@ -197,7 +197,7 @@ it and changed the FFMA fusion (not byte identical, +21 ms); the kept change lea
 
 ### Phase 47: WRF-Fire on the GPU (2026-10-20/21; in production `f01e2f83`)
 
-`diagnostics/phase47_wrffire_20261020/` (tracks `PORT`, `OPT`, `OPT2`). Legacy SFIRE (`ifire = 2`): level set (all
+`diagnostics/phase47_wrffire_20261020/` (tracks `PORT`, `OPT`, `OPT2`). WRF-Fire (`ifire = 2`): level set (all
 `fire_upwinding` values, `fire_upwind_split = 0`, `1`), ignition, fuel, heat and smoke release (incl. Truncated Gaussian
 `fire_sfc_flx = 1` / `fire_smk_scheme = 1`, with three upstream defects fixed: uninitialised `z_w`, `canqfx` used for
 heat, dummy bounds), fuel moisture (`fmoist_run`) and firebrand spotting (upstream UNPACK overrun and level-0 reads
