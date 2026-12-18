@@ -94,6 +94,7 @@ list(APPEND _io_files io/namelist_mod.F90
                       io/wrf_mod.F90
                       io/wrfdata_mod.F90
 		      io/netcdf_mod.F90
+                      io/fire_output_d_mod.F90
                       io/stderrout_mod.F90)
 
 

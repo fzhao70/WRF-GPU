@@ -1100,6 +1100,7 @@
       real :: alfg_i, alfc_i
 
       real :: hfx_k, qfx_k, hfx_km1, qfx_km1
+      real :: negzero
 
 
       !$acc parallel loop gang vector collapse(3) async(1) default(present)
@@ -1113,6 +1114,7 @@
       enddo
 
       if (fire_atm_feedback <= 0.0) return
+      negzero = sign (0.0, -1.0)
 
     ! --- set some local constants
 
@@ -1139,6 +1141,17 @@
       !$acc private(k, z_w, fact_g, fact_c, rho_i, hfx_k, qfx_k, hfx_km1, qfx_km1)
       do j = j_st,j_en
         do i = i_st,i_en
+            ! phase 60 (stage 12): exact early-out. With the four fluxes zero, hfx_k and qfx_k are the same signed zero
+            ! at every level (fact_g, fact_c >= +0, fire_atm_feedback > 0), so every difference is +0 and every
+            ! tendency below is -(positive * positive * (+0) / positive) = -0.0: store that constant.
+          if (grnhfx(i,j) == 0.0 .and. grnqfx(i,j) == 0.0 .and. canhfx(i,j) == 0.0 .and. canqfx(i,j) == 0.0) then
+            !$acc loop seq
+            do k = k_st + 1, k_en
+              rthfrten(i,k-1,j) = negzero
+              rqvfrten(i,k-1,j) = negzero
+            end do
+            cycle
+          end if
           hfx_km1 = 0.0
           qfx_km1 = 0.0
           !$acc loop seq
@@ -1239,6 +1252,9 @@
           aod5502d_smoke(i, j) = 0.0
           !$acc loop seq
           Loop_k_aod : do k = kts, min (kte, kde - 1)
+              ! phase 60 (stage 12): exact early-out. A level without smoke adds +-0 (finite coefficient, rho, dz8w)
+              ! to the column sum, which leaves the sum unchanged: skip its relative humidity and power.
+            if (smoke_tracer(i, k, j) == 0.0) cycle Loop_k_aod
             rh = CONVERT_PERCENT_TO_UNITLESS * Calc_rh_d (p_phy(i, k, j), t_phy(i, k, j), qv(i, k, j))
             rh = min (rh, RH_MAX)
             if (rh > RH_CRIT) then

@@ -73,6 +73,7 @@ CONTAINS
         cfbm_tab_i, cfbm_tab_j, cfbm_tab_di, cfbm_tab_dj
     use interp_mod, only : VINTERP_WINDS_FROM_3D_WINDS, VINTERP_WINDS_FROM_10M_WINDS
     use coupling_mod, only : Interp_horizontal
+    use fire_output_d_mod, only : Cfbm_output_on_device, Handle_output_d
 #endif
 
     IMPLICIT NONE
@@ -1655,7 +1656,13 @@ BENCH_END(pbl_driver_tim)
            call wrf_error_fatal ('num_tiles in WRF and CFBM should match')
          endif
 
-         call grid%fire_state%Handle_output (grid%cfbm_namelist)
+         ! phase 60 (stage 12): fire_output on the device path (one netCDF define, fields packed on the device and
+         ! copied once) unless WRF_CFBM_HOST or WRF_CFBM_HOST_OUTPUT is set; the host path is state_mod Handle_output.
+         if (Cfbm_output_on_device ()) then
+           call Handle_output_d (grid%fire_state, grid%cfbm_namelist)
+         else
+           call grid%fire_state%Handle_output (grid%cfbm_namelist)
+         end if
 
          ! Write matching fire state when WRF schedules a restart checkpoint.
          if (present (restart_flag)) then

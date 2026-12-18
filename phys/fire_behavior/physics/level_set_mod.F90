@@ -1,6 +1,7 @@
   module level_set_mod
 
     use, intrinsic :: iso_fortran_env, only : REAL64
+    use, intrinsic :: iso_c_binding, only : c_ptr, c_size_t, c_f_pointer, c_associated
 
   ! References:
   !
@@ -44,6 +45,21 @@
       ! phase 60 GPU port: cached path selection and persistent device scratch (tend of Prop_level_set_d)
     logical, save :: ls_dev_checked = .false., ls_dev_selected = .true.
     real, dimension(:, :), allocatable, save :: ls_tend_scr
+      ! phase 60 (stage 12): reduction targets of Prop_level_set_d_core (C malloc, device copy; Cfbm_red_buffers)
+    integer, save :: ls_red_tiles = 0
+    type (c_ptr), save :: ls_red_rp, ls_red_ip
+    real, dimension(:, :, :), pointer, contiguous, save :: ls_red_r => null ()
+    integer, dimension(:, :, :), pointer, contiguous, save :: ls_red_i => null ()
+    interface
+      type (c_ptr) function Ls_c_malloc (n) bind (C, name = 'malloc')
+        import :: c_ptr, c_size_t
+        integer (c_size_t), value :: n
+      end function Ls_c_malloc
+      subroutine Ls_c_free (q) bind (C, name = 'free')
+        import :: c_ptr
+        type (c_ptr), value :: q
+      end subroutine Ls_c_free
+    end interface
 
   contains
 
@@ -2396,8 +2412,8 @@
 
       ! extend 2D array beyond domain boundaries (device copy of Extrapol_var_at_bdys). The four strips
       ! and the corners write disjoint points outside the domain and read only points inside it, so they
-      ! run as loops of one compute region; a strip that is not on this tile has an empty trip count
-      ! (host: an if around the loop).
+      ! run as one loop over the perimeter points (stage 12; before: five loops of one compute region);
+      ! a strip that is not on this tile has an empty trip count (host: an if around the loop).
 
       implicit none
 
@@ -2406,7 +2422,7 @@
 
       integer :: i, j
       integer :: ifts1, ifte1, jfts1, jfte1
-      integer :: jx1, jx2, iy1, iy2, ic, nc
+      integer :: jx1, jx2, iy1, iy2, ic, m, n1, n2, n3, n4
       logical :: c11, c12, c21, c22
 
         ! only 1 is needed since ENO1 is
@@ -2438,41 +2454,37 @@
       c12 = ifts == ifds .and. jfte == jfde
       c21 = ifte == ifde .and. jfts == jfds
       c22 = ifte == ifde .and. jfte == jfde
-      nc = 4
 
-        ! vector_length(128): without it nvfortran gave the 4-trip corner loop vector(32), launched the
-        ! region with 32 threads per gang and the vector(128) strip loops then ran only lanes 0-31 of each
-        ! 128 chunk (phase 60 gate D: ghost cells j = 33-128, 161-256, 289-384 never written)
-      !$acc parallel default(present) async(1) vector_length(128)
-      !$acc loop gang vector
-      do j = jfts1, jx1
-        var(ifds - 1, j) = Extrapol_d (var(ifds, j), var(ifds + 1, j))
+        ! strip lengths, then one thread per point: strips x = ifds - 1, x = ifde + 1, y = jfds - 1, y = jfde + 1
+        ! (each in the order of its host loop), then the four corners. One loop, no inner loop: the vector
+        ! length defect of stage 5 (a 4-trip loop setting the region's vector length) cannot occur.
+      n1 = max (jx1 - jfts1 + 1, 0)
+      n2 = max (jx2 - jfts1 + 1, 0)
+      n3 = max (iy1 - ifts1 + 1, 0)
+      n4 = max (iy2 - ifts1 + 1, 0)
+      !$acc parallel loop gang vector default(present) async(1) private(i, j, ic)
+      do m = 1, n1 + n2 + n3 + n4 + 4
+        if (m <= n1) then
+          j = jfts1 + m - 1
+          var(ifds - 1, j) = Extrapol_d (var(ifds, j), var(ifds + 1, j))
+        else if (m <= n1 + n2) then
+          j = jfts1 + (m - n1) - 1
+          var(ifde + 1, j) = Extrapol_d (var(ifde, j), var(ifde - 1, j))
+        else if (m <= n1 + n2 + n3) then
+          i = ifts1 + (m - n1 - n2) - 1
+          var(i, jfds - 1) = Extrapol_d (var(i, jfds), var(i, jfds + 1))
+        else if (m <= n1 + n2 + n3 + n4) then
+          i = ifts1 + (m - n1 - n2 - n3) - 1
+          var(i, jfde + 1) = Extrapol_d (var(i, jfde), var(i, jfde - 1))
+        else
+            ! corners
+          ic = m - (n1 + n2 + n3 + n4)
+          if (ic == 1 .and. c11) var(ifds - 1, jfds - 1) = Extrapol_d (var(ifds, jfds), var(ifds + 1, jfds + 1))
+          if (ic == 2 .and. c12) var(ifds - 1, jfde + 1) = Extrapol_d (var(ifds, jfde), var(ifds + 1, jfde - 1))
+          if (ic == 3 .and. c21) var(ifde + 1, jfds - 1) = Extrapol_d (var(ifde, jfds), var(ifde - 1, jfds + 1))
+          if (ic == 4 .and. c22) var(ifde + 1, jfde + 1) = Extrapol_d (var(ifde, jfde), var(ifde - 1, jfde - 1))
+        end if
       end do
-
-      !$acc loop gang vector
-      do j = jfts1, jx2
-        var(ifde + 1, j) = Extrapol_d (var(ifde, j), var(ifde - 1, j))
-      end do
-
-      !$acc loop gang vector
-      do i = ifts1, iy1
-        var(i, jfds - 1) = Extrapol_d (var(i, jfds), var(i, jfds + 1))
-      end do
-
-      !$acc loop gang vector
-      do i = ifts1, iy2
-        var(i, jfde + 1) = Extrapol_d (var(i, jfde), var(i, jfde - 1))
-      end do
-
-        ! corners
-      !$acc loop gang vector
-      do ic = 1, nc
-        if (ic == 1 .and. c11) var(ifds - 1, jfds - 1) = Extrapol_d (var(ifds, jfds), var(ifds + 1, jfds + 1))
-        if (ic == 2 .and. c12) var(ifds - 1, jfde + 1) = Extrapol_d (var(ifds, jfde), var(ifds + 1, jfde - 1))
-        if (ic == 3 .and. c21) var(ifde + 1, jfds - 1) = Extrapol_d (var(ifde, jfds), var(ifde - 1, jfds + 1))
-        if (ic == 4 .and. c22) var(ifde + 1, jfde + 1) = Extrapol_d (var(ifde, jfde), var(ifde - 1, jfde - 1))
-      end do
-      !$acc end parallel
 
     end subroutine Extrapol_var_at_bdys_d
 
@@ -2551,6 +2563,18 @@
       !$acc         fuel_left_ff, fire_area_ff, fuel_frac_end)
       do jcl = jts, jte
         do icl = its, ite
+            ! phase 60 (stage 12): exact early-out. With lfn > 0 at the 3 x 3 nodes the four subcells interpolate from,
+            ! every subcell corner value lff is positive (a sum of non-negative terms, one of them positive), so
+            ! ps = aps, fire_frac_area = (-ps / aps + 1) / 2 = 0, fuel_frac_left = 1, no check fires, helpsum1 = 4,
+            ! helpsum2 = 0, fuel_frac_end = 1: the statements below give exactly the values stored here.
+          if (lfn(icl - 1, jcl - 1) > 0.0 .and. lfn(icl, jcl - 1) > 0.0 .and. lfn(icl + 1, jcl - 1) > 0.0 .and. &
+              lfn(icl - 1, jcl) > 0.0 .and. lfn(icl, jcl) > 0.0 .and. lfn(icl + 1, jcl) > 0.0 .and. &
+              lfn(icl - 1, jcl + 1) > 0.0 .and. lfn(icl, jcl + 1) > 0.0 .and. lfn(icl + 1, jcl + 1) > 0.0) then
+            fire_area(icl, jcl) = 0.0
+            fuel_frac_burnt_dt(icl, jcl) = fuel_frac(icl, jcl) - 1.0_REAL64
+            fuel_frac(icl, jcl) = 1.0_REAL64
+            cycle
+          end if
           helpsum1 = 0.0
           helpsum2 = 0.0
             ! Loop over subcells in cell #(icl,jcl)
@@ -3224,55 +3248,46 @@
 
     end subroutine Advance_ls_reinit_d
 
-    subroutine Calc_tend_ls_d (ids, ide, jds, jde, its, ite, jts, jte, ifms, ifme, jfms, jfme, &
+    subroutine Calc_tend_ls_rk_d (ids, ide, jds, jde, its, ite, jts, jte, ifms, ifme, jfms, jfme, &
         t, dt, dx, dy, fire_upwinding, fire_viscosity, fire_viscosity_bg, &
-        fire_viscosity_band, fire_viscosity_ngp, fire_lsm_band_ngp, lfn, tbound, tend, ros, uf, vf, dzdxf, dzdyf, &
-        ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local, np_band_local)
+        fire_viscosity_band, fire_viscosity_ngp, fire_lsm_band_ngp, lfn, tend, ros, uf, vf, dzdxf, dzdyf, &
+        ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, tbmax, gsq, gsq_band, npb, nerr, coef, lfn_base, lfn_next)
 
-      ! compute the right hand side of the level set equation
+      ! phase 60 (stage 12): device right hand side of the level set equation (Calc_tend_ls) with the Runge-Kutta
+      ! update that follows it, lfn_next = lfn_base + coef * tend, in the same kernel. The compute construct and the
+      ! loop nest are those of the former Calc_tend_ls_d, verbatim (statements, order, reductions); the update is
+      ! appended. A kernel body that differed more (local tendency, no reductions) made nvcc contract one sum of
+      ! products differently (stage12_speed1/RESULT.md). No wait: the reduction targets are elements of the caller's
+      ! device-resident buffer (present, so the reductions stay on the device), zeroed on the device by the caller
+      ! and copied to the host once per step after the last stage. The caller extrapolates lfn at the boundary first.
 
       implicit none
 
       integer, intent (in) :: ifms, ifme, jfms, jfme, its, ite, jts, jte, ids, ide, jds, jde, &
           fire_upwinding,fire_viscosity_ngp, fire_lsm_band_ngp
-      integer, intent (out) :: np_band_local
-      real, intent (in) :: fire_viscosity, fire_viscosity_bg, fire_viscosity_band, t, dt, dx, dy
+      real, intent (in) :: fire_viscosity, fire_viscosity_bg, fire_viscosity_band, t, dt, dx, dy, coef
       real, dimension(ifms:ifme, jfms:jfme), intent (in) :: uf, vf, dzdxf, dzdyf
       real, dimension(ifms:ifme, jfms:jfme), intent (in out) :: lfn
       real, dimension(ifms:ifme, jfms:jfme), intent (out) :: tend, ros, grad_norm_ls
-      real, intent (out) :: tbound, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local
-      real, dimension(ifms:ifme, jfms:jfme), intent (in) :: ischap, bbb, betafl, phiwc, r_0
+      real, dimension(ifms:ifme, jfms:jfme), intent (in) :: ischap, bbb, betafl, phiwc, r_0, lfn_base
+      real, dimension(ifms:ifme, jfms:jfme), intent (in out) :: lfn_next
+        ! reduction targets: device-resident elements of the caller's buffer (already zero on the device)
+      real, intent (in out) :: tbmax, gsq, gsq_band
+      integer, intent (in out) :: npb, nerr
 
-      real, parameter :: EPS = epsilon (0.0), TOL = 100.0 * EPS
+      real, parameter :: EPS = epsilon (0.0)
       real :: difflx, diffly, diffrx, diffry, diffcx, diffcy, &
          diff2x, diff2y, grad, mask, diff2x_eno, diff2y_eno, &
          diff2x_weno, diff2y_weno, transition_width, band_width, &
          scale, nvx, nvy, a_valor, signo_x, signo_y, threshold_hll, &
          threshold_hlu, threshold_av, fire_viscosity_var
       integer :: i, j
-      character (len = 128) :: msg
-        ! phase 60: device reduction variables (copied to the dummies after the wait)
-      real :: tbmax, gsq, gsq_band
-      integer :: npb, nerr
-      logical, parameter :: DEBUG_LOCAL = .false.
 
-
-      if (DEBUG_LOCAL) call Print_message ('Entering subroutine Calc_tend_ls')
 
       threshold_hll = -fire_lsm_band_ngp * dx
       threshold_hlu = fire_lsm_band_ngp * dx
       threshold_av = fire_viscosity_ngp * dx
 
-      if (DEBUG_LOCAL) call Print_message ('calling Extrapol_var_at_bdys')
-      call Extrapol_var_at_bdys_d (ifms, ifme, jfms, jfme, ids, ide, jds, jde, &
-          its, ite, jts, jte, lfn)
-
-      if (DEBUG_LOCAL) call Print_message ('starting ij loops')
-      tbmax = 0.0
-      gsq = 0.0
-      gsq_band = 0.0
-      npb = 0
-      nerr = 0
       !$acc parallel loop gang vector collapse(2) default(present) async(1) &
       !$acc reduction(max:tbmax) reduction(+:gsq, gsq_band, npb, nerr) &
       !$acc private(difflx, diffly, diffrx, diffry, diffcx, diffcy, diff2x, diff2y, grad, mask, &
@@ -3482,25 +3497,12 @@
           end if
 
           tend(i, j) = tend(i, j) + fire_viscosity_var * abs (ros(i, j)) * ((diffrx - difflx) + (diffry - diffly))
+
+          lfn_next(i, j) = lfn_base(i, j) + coef * tend(i, j)
         end do
       end do
 
-      !$acc wait(1)
-      if (nerr > 0) then
-        write (msg, '(a, i2)') 'Unknown upwinding option in level set : ', fire_upwinding
-        call Stop_simulation (msg)
-      end if
-      tbound = tbmax
-      grad_norm_residual_sq_sum_local = gsq
-      grad_norm_residual_sq_sum_band_local = gsq_band
-      np_band_local = npb
-
-        ! final CFL bound
-      tbound = 1.0 / (tbound + TOL)
-
-      if (DEBUG_LOCAL) call Print_message ('Leaving subroutine Calc_tend_ls')
-
-    end subroutine Calc_tend_ls_d
+    end subroutine Calc_tend_ls_rk_d
 
     subroutine Prop_level_set_d_core (ifds, ifde, jfds, jfde, ifms, ifme, jfms, jfme, &
         num_tiles, i_start, i_end, j_start, j_end, ts, dt, dx, dy, fire_upwinding, fire_viscosity, &
@@ -3510,9 +3512,16 @@
         grad_norm_residual_rms_band, tend)
 
       ! Purpose: Advance the level set function from time ts to time ts + dt
+      ! phase 60 (stage 12): device path with the Runge-Kutta update inside the tendency kernel (Calc_tend_ls_rk_d) and
+      ! one wait per step: 1 copy kernel, 3 x (boundary extrapolation + tendency/update kernel + its reduction kernel),
+      ! 1 zeroing kernel, 1 update host, 1 wait (before stage 12: 3 x (extrapolation + tendency + reduction kernel +
+      ! update), 3 waits, 15 scalar copies). The reductions of every tile and stage go to separate elements of the
+      ! device buffer ls_red_r / ls_red_i; after the wait the host forms, in the order of the former code, the CFL
+      ! bound of every stage (min over tiles of 1/(tbmax + TOL)), its min over the stages, and the diagnostic sums of
+      ! stage 3 (those of stages 1 and 2 were overwritten before anything read them).
 
       implicit none
-      
+
       integer, intent(in) :: ifms, ifme, jfms, jfme, ifds, ifde, jfds, jfde, num_tiles, &
           fire_upwinding, fire_viscosity_ngp, fire_lsm_band_ngp, cart_comm, ifps, ifpe, jfps, jfpe
       integer, dimension (num_tiles), intent (in) :: i_start, i_end, j_start, j_end
@@ -3526,14 +3535,19 @@
 
         ! to store tendency (rhs of the level set pde)
       real, dimension(ifms:ifme, jfms:jfme), intent (in out) :: tend ! phase 60: persistent device scratch
-      real :: tbound2, tbound3, tbound_thread, tbound_min, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local, &
-          np_band, gmin, gsum
-      integer :: i, j, ij, ifts, ifte, jfts, jfte, np_band_local
+      real, parameter :: EPS = epsilon (0.0), TOL = 100.0 * EPS
+      real :: tbound_thread, tbound_min, tbound_stage(3), np_band, gmin, gsum
+      integer :: i, j, ij, ifts, ifte, jfts, jfte, k
       character (len = 128) :: msg
-      logical, parameter :: DEBUG_LOCAL = .false., PRINT_ERRORS = .false.
+      logical, parameter :: PRINT_ERRORS = .false.
 
 
-      if (DEBUG_LOCAL) call Print_message ('Entering sub Prop_level_set...')
+        ! illegal fire_upwinding: the host Calc_tend_ls stops with this message (its select case default); the
+        ! device count of the same cells is checked after the wait
+      if (fire_upwinding < 0 .or. fire_upwinding > 10) then
+        write (msg, '(a, i2)') 'Unknown upwinding option in level set : ', fire_upwinding
+        call Stop_simulation (msg)
+      end if
 
       do ij = 1, num_tiles
         ifts = i_start(ij)
@@ -3552,156 +3566,88 @@
       call Do_halo_exchange_d (lfn_0, ifms, ifme, jfms, jfme, ifps, ifpe, jfps, jfpe, N_POINTS_IN_HALO, cart_comm)
 #endif
 
-        ! Runge-Kutta step 1
-      if (DEBUG_LOCAL) call Print_message ('call Calc_tend_ls 1...')
+        ! reduction targets of every tile and stage: device buffer, zero (the initial values of the former code)
+      call Cfbm_red_buffers (num_tiles)
+      call Zero_red_d (ls_red_r, ls_red_i, num_tiles)
 
-      tbound_min = huge (tbound_min)
-      grad_norm_residual_sq_sum = 0.0
-      grad_norm_residual_sq_sum_band = 0.0
-      np_band = 0.0
+        ! Runge-Kutta step 1: lfn_1 = lfn_0 + dt / 3 tend(lfn_0)
       do ij = 1, num_tiles
         ifts = i_start(ij)
         ifte = i_end(ij)
         jfts = j_start(ij)
         jfte = j_end(ij)
-
-        call Calc_tend_ls_d (ifds, ifde, jfds, jfde, ifts, ifte, jfts, jfte, &
+        call Extrapol_var_at_bdys_d (ifms, ifme, jfms, jfme, ifds, ifde, jfds, jfde, &
+            ifts, ifte, jfts, jfte, lfn_0)
+        call Calc_tend_ls_rk_d (ifds, ifde, jfds, jfde, ifts, ifte, jfts, jfte, &
             ifms, ifme, jfms, jfme, ts, dt, dx, dy, fire_upwinding, &
             fire_viscosity, fire_viscosity_bg, fire_viscosity_band, &
-            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_0, tbound_thread, tend, ros, uf, vf, dzdxf, dzdyf, &
-            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local, np_band_local)
-
-        tbound_min = min(tbound_min, tbound_thread)
-        grad_norm_residual_sq_sum = grad_norm_residual_sq_sum + grad_norm_residual_sq_sum_local
-        grad_norm_residual_sq_sum_band = grad_norm_residual_sq_sum_band + grad_norm_residual_sq_sum_band_local
-        np_band = np_band + real (np_band_local)
-      end do
-
-      ! phase 60 (stage 5b): no MPI reduction here. The three diagnostic sums of RK stages 1 and 2 are overwritten
-      ! in stage 3 before anything reads them (PRINT_ERRORS is a .false. parameter), and the CFL bound is reduced once,
-      ! after stage 3, as the global min of the three local stage minima (min is exact: same value as the min of
-      ! the three global minima the host forms).
-
-      tbound = tbound_min
-      grad_norm_residual_sq_sum = sqrt (grad_norm_residual_sq_sum * dx * dy)
-      grad_norm_residual_sq_sum_band = sqrt (grad_norm_residual_sq_sum_band * dx * dy)
-      if (np_band > 0.0) then
-        grad_norm_residual_rms_band = sqrt (grad_norm_residual_sq_sum_band / np_band)
-      else
-        grad_norm_residual_rms_band = 0.0
-      end if
-
-      if (PRINT_ERRORS) then
-        write (msg, '(a, 3f12.6)') 'grad_norm_residual_sq_sum rk1, band, rms_band = ', grad_norm_residual_sq_sum, &
-            grad_norm_residual_sq_sum_band, grad_norm_residual_rms_band
-        call Print_message (msg)
-      end if
-
-      do ij = 1, num_tiles
-        ifts = i_start(ij)
-        ifte = i_end(ij)
-        jfts = j_start(ij)
-        jfte = j_end(ij)
-
-        !$acc parallel loop gang vector collapse(2) default(present) async(1)
-        do j = jfts, jfte
-          do i = ifts, ifte
-            lfn_1(i, j) = lfn_0(i, j) + (dt / 3.0) * tend(i, j)
-          end do
-        end do
+            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_0, tend, ros, uf, vf, dzdxf, dzdyf, &
+            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, ls_red_r(1, ij, 1), ls_red_r(2, ij, 1), &
+            ls_red_r(3, ij, 1), ls_red_i(1, ij, 1), ls_red_i(2, ij, 1), dt / 3.0, lfn_0, lfn_1)
       end do
 
 #ifdef DM_PARALLEL
       call Do_halo_exchange_d (lfn_1, ifms, ifme, jfms, jfme, ifps, ifpe, jfps, jfpe, N_POINTS_IN_HALO, cart_comm)
 #endif
 
-
-        ! Runge-Kutta step 2
-      if (DEBUG_LOCAL) call Print_message ('call Calc_tend_ls 2...')
-
-      tbound_min = huge (tbound_min)
-      grad_norm_residual_sq_sum = 0.0
-      grad_norm_residual_sq_sum_band = 0.0
-      np_band = 0.0
+        ! Runge-Kutta step 2: lfn_2 = lfn_0 + dt / 2 tend(lfn_1)
       do ij = 1, num_tiles
         ifts = i_start(ij)
         ifte = i_end(ij)
         jfts = j_start(ij)
         jfte = j_end(ij)
-
-        call Calc_tend_ls_d (ifds, ifde, jfds, jfde, ifts, ifte, jfts, jfte, &
-            ifms,ifme,jfms,jfme, ts + dt, dt, dx, dy, fire_upwinding, &
+        call Extrapol_var_at_bdys_d (ifms, ifme, jfms, jfme, ifds, ifde, jfds, jfde, &
+            ifts, ifte, jfts, jfte, lfn_1)
+        call Calc_tend_ls_rk_d (ifds, ifde, jfds, jfde, ifts, ifte, jfts, jfte, &
+            ifms, ifme, jfms, jfme, ts + dt, dt, dx, dy, fire_upwinding, &
             fire_viscosity, fire_viscosity_bg, fire_viscosity_band, &
-            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_1, tbound_thread, tend, ros, uf, vf, dzdxf, dzdyf, &
-            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local, np_band_local)
-
-        tbound_min = min(tbound_min, tbound_thread)
-        grad_norm_residual_sq_sum = grad_norm_residual_sq_sum + grad_norm_residual_sq_sum_local
-        grad_norm_residual_sq_sum_band = grad_norm_residual_sq_sum_band + grad_norm_residual_sq_sum_band_local
-        np_band = np_band + real (np_band_local)
-      end do
-
-      ! phase 60 (stage 5b): no MPI reduction here. The three diagnostic sums of RK stages 1 and 2 are overwritten
-      ! in stage 3 before anything reads them (PRINT_ERRORS is a .false. parameter), and the CFL bound is reduced once,
-      ! after stage 3, as the global min of the three local stage minima (min is exact: same value as the min of
-      ! the three global minima the host forms).
-
-      tbound2 = tbound_min
-      grad_norm_residual_sq_sum = sqrt (grad_norm_residual_sq_sum * dx * dy)
-      grad_norm_residual_sq_sum_band = sqrt (grad_norm_residual_sq_sum_band * dx * dy)
-      if (np_band > 0.0) then
-        grad_norm_residual_rms_band = sqrt (grad_norm_residual_sq_sum_band / np_band)
-      else
-        grad_norm_residual_rms_band = 0.0
-      end if
-
-      if (PRINT_ERRORS) then
-        write (msg, '(a, 3f12.6)') 'grad_norm_residual_sq_sum rk2, band, rms_band = ', grad_norm_residual_sq_sum, &
-            grad_norm_residual_sq_sum_band, grad_norm_residual_rms_band
-        call Print_message (msg)
-      end if
-
-      do ij = 1, num_tiles
-        ifts = i_start(ij)
-        ifte = i_end(ij)
-        jfts = j_start(ij)
-        jfte = j_end(ij)
-
-        !$acc parallel loop gang vector collapse(2) default(present) async(1)
-        do j = jfts, jfte
-          do i = ifts, ifte
-            lfn_2(i, j) = lfn_0(i, j) + (dt / 2.0) * tend(i, j)
-          end do
-        end do
+            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_1, tend, ros, uf, vf, dzdxf, dzdyf, &
+            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, ls_red_r(1, ij, 2), ls_red_r(2, ij, 2), &
+            ls_red_r(3, ij, 2), ls_red_i(1, ij, 2), ls_red_i(2, ij, 2), dt / 2.0, lfn_0, lfn_2)
       end do
 
 #ifdef DM_PARALLEL
       call Do_halo_exchange_d (lfn_2, ifms, ifme, jfms, jfme, ifps, ifpe, jfps, jfpe, N_POINTS_IN_HALO, cart_comm)
 #endif
 
-        ! Runge-Kutta step 3
-      if (DEBUG_LOCAL) call Print_message ('call Calc_tend_ls 3...')
-
-      tbound_min = huge (tbound_min)
-      grad_norm_residual_sq_sum = 0.0
-      grad_norm_residual_sq_sum_band = 0.0
-      np_band = 0.0
+        ! Runge-Kutta step 3: lfn_out = lfn_0 + dt tend(lfn_2)
       do ij = 1, num_tiles
         ifts = i_start(ij)
         ifte = i_end(ij)
         jfts = j_start(ij)
         jfte = j_end(ij)
-
-        call Calc_tend_ls_d (ifds,ifde,jfds,jfde, ifts, ifte, jfts, jfte, &
+        call Extrapol_var_at_bdys_d (ifms, ifme, jfms, jfme, ifds, ifde, jfds, jfde, &
+            ifts, ifte, jfts, jfte, lfn_2)
+        call Calc_tend_ls_rk_d (ifds, ifde, jfds, jfde, ifts, ifte, jfts, jfte, &
             ifms, ifme, jfms, jfme, ts + dt, dt, dx, dy, fire_upwinding, &
             fire_viscosity, fire_viscosity_bg, fire_viscosity_band, &
-            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_2, tbound_thread, tend, ros, uf, vf, dzdxf, dzdyf, &
-            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, grad_norm_residual_sq_sum_local, grad_norm_residual_sq_sum_band_local, np_band_local)
+            fire_viscosity_ngp, fire_lsm_band_ngp, lfn_2, tend, ros, uf, vf, dzdxf, dzdyf, &
+            ischap, bbb, betafl, phiwc, r_0, grad_norm_ls, ls_red_r(1, ij, 3), ls_red_r(2, ij, 3), &
+            ls_red_r(3, ij, 3), ls_red_i(1, ij, 3), ls_red_i(2, ij, 3), dt, lfn_0, lfn_out)
+      end do
 
-        tbound_min = min(tbound_min, tbound_thread)
-        grad_norm_residual_sq_sum = grad_norm_residual_sq_sum + grad_norm_residual_sq_sum_local
-        grad_norm_residual_sq_sum_band = grad_norm_residual_sq_sum_band + grad_norm_residual_sq_sum_band_local
-        np_band = np_band + real (np_band_local)
+      !$acc update host(ls_red_r, ls_red_i) async(1)
+      !$acc wait(1)
+
+        ! per stage, in the former order: device stop count, CFL bound (min over tiles), diagnostic sums
+      do k = 1, 3
+        tbound_min = huge (tbound_min)
+        grad_norm_residual_sq_sum = 0.0
+        grad_norm_residual_sq_sum_band = 0.0
+        np_band = 0.0
+        do ij = 1, num_tiles
+          if (ls_red_i(2, ij, k) > 0) then
+            write (msg, '(a, i2)') 'Unknown upwinding option in level set : ', fire_upwinding
+            call Stop_simulation (msg)
+          end if
+          tbound_thread = ls_red_r(1, ij, k)
+          tbound_thread = 1.0 / (tbound_thread + TOL)
+          tbound_min = min(tbound_min, tbound_thread)
+          grad_norm_residual_sq_sum = grad_norm_residual_sq_sum + ls_red_r(2, ij, k)
+          grad_norm_residual_sq_sum_band = grad_norm_residual_sq_sum_band + ls_red_r(3, ij, k)
+          np_band = np_band + real (ls_red_i(1, ij, k))
+        end do
+        tbound_stage(k) = tbound_min
       end do
 
 #ifdef DM_PARALLEL
@@ -3713,10 +3659,8 @@
 
       call Sum_across_mpi_tasks (np_band, cart_comm, gsum)
       np_band = gsum
-      ! phase 60 (stage 5b): the CFL bound min across tasks is formed once, below
 #endif
 
-      tbound3 = tbound_min
       grad_norm_residual_sq_sum = sqrt (grad_norm_residual_sq_sum * dx * dy)
       grad_norm_residual_sq_sum_band = sqrt (grad_norm_residual_sq_sum_band * dx * dy)
       if (np_band > 0.0) then
@@ -3730,26 +3674,8 @@
         call Print_message (msg)
       end if
 
-      do ij = 1, num_tiles
-        ifts = i_start(ij)
-        ifte = i_end(ij)
-        jfts = j_start(ij)
-        jfte = j_end(ij)
-        !$acc parallel loop gang vector collapse(2) default(present) async(1)
-        do j = jfts, jfte
-          do i = ifts, ifte
-            lfn_out(i, j) = lfn_0(i, j) + dt * tend(i, j)
-!            lfn_2(i,j) = lfn_out(i,j) ! lfn_2=lfn_out (needed for reinitialization purposes)
-          end do
-        end do
-      end do
-
-!#ifdef DM_PARALLEL
-!      include "HALO_FIRE_LFN_2.inc"
-!#endif
-
         ! CFL check, tbound is the max allowed time step
-      tbound = min(min(tbound, tbound2), tbound3)
+      tbound = min(min(tbound_stage(1), tbound_stage(2)), tbound_stage(3))
 #ifdef DM_PARALLEL
         ! phase 60 (stage 5b): one MPI min of the local bound replaces the three per-stage mins
       call Min_across_mpi_tasks (tbound, cart_comm, gmin)
@@ -3760,10 +3686,62 @@
         write (msg, '(a, f10.2, a, f10.2)') 'CFL violation: time step ', dt, ' > bound =', tbound
         call Stop_simulation (msg)
       end if
-    
-      if (DEBUG_LOCAL) call Print_message ('leaving sub Prop_level_set...')
 
     end subroutine Prop_level_set_d_core
+
+    subroutine Cfbm_red_buffers (num_tiles)
+
+      ! phase 60 (stage 12): reduction targets of Prop_level_set_d_core, (3 or 2, num_tiles, 3 stages), allocated with C
+      ! malloc (not managed memory) and mapped on the device; (re)allocated only when num_tiles changes
+
+      implicit none
+
+      integer, intent (in) :: num_tiles
+
+
+      if (ls_red_tiles == num_tiles) return
+      if (ls_red_tiles > 0) then
+        !$acc wait(1)
+        !$acc exit data delete(ls_red_r, ls_red_i)
+        call Ls_c_free (ls_red_rp)
+        call Ls_c_free (ls_red_ip)
+      end if
+      ls_red_rp = Ls_c_malloc (int (9 * num_tiles, c_size_t) * int (storage_size (1.0) / 8, c_size_t))
+      ls_red_ip = Ls_c_malloc (int (6 * num_tiles, c_size_t) * int (storage_size (1) / 8, c_size_t))
+      if (.not. (c_associated (ls_red_rp) .and. c_associated (ls_red_ip))) &
+          call Stop_simulation ('Cfbm_red_buffers: allocation failed')
+      call c_f_pointer (ls_red_rp, ls_red_r, [3, num_tiles, 3])
+      call c_f_pointer (ls_red_ip, ls_red_i, [2, num_tiles, 3])
+      !$acc enter data create(ls_red_r, ls_red_i)
+      ls_red_tiles = num_tiles
+
+    end subroutine Cfbm_red_buffers
+
+    subroutine Zero_red_d (r, ir, num_tiles)
+
+      ! phase 60 (stage 12): zero the reduction targets on the device (queue 1)
+
+      implicit none
+
+      integer, intent (in) :: num_tiles
+      real, dimension(3, num_tiles, 3), intent (out) :: r
+      integer, dimension(2, num_tiles, 3), intent (out) :: ir
+
+      integer :: k, ij
+
+
+      !$acc parallel loop gang vector collapse(2) default(present) async(1)
+      do k = 1, 3
+        do ij = 1, num_tiles
+          r(1, ij, k) = 0.0
+          r(2, ij, k) = 0.0
+          r(3, ij, k) = 0.0
+          ir(1, ij, k) = 0
+          ir(2, ij, k) = 0
+        end do
+      end do
+
+    end subroutine Zero_red_d
 
     subroutine Reinit_level_set_d (num_tiles, i_start, i_end, j_start, j_end, ifms, ifme, jfms, jfme, &
         ifds, ifde, jfds, jfde, ts, dt, dx, dy, fire_upwinding_reinit, &

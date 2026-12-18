@@ -131,7 +131,8 @@ cio.o :
 ifneq ($(findstring -DWRF_CFBM,$(ENVCOMPDEFS)),)
 start_em.o : ../phys/fire_behavior/driver/initialize_mod.o
 module_first_rk_step_part1.o : ../phys/fire_behavior/driver/advance_mod.o ../phys/fire_behavior/io/wrf_mod.o \
-                               ../phys/fire_behavior/share/interp_mod.o ../phys/fire_behavior/io/coupling_mod.o
+                               ../phys/fire_behavior/share/interp_mod.o ../phys/fire_behavior/io/coupling_mod.o \
+                               ../phys/fire_behavior/io/fire_output_d_mod.o
 endif
 
 clean:

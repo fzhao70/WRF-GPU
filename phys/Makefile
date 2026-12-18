@@ -729,6 +729,7 @@ CFBM_MODULES = \
 	fire_behavior/state/tiles_mod.o \
 	fire_behavior/state/ignition_line_mod.o \
 	fire_behavior/state/state_mod.o \
+	fire_behavior/io/fire_output_d_mod.o \
 	fire_behavior/physics/fmc_wrffire_mod.o \
 	fire_behavior/state/state_restart_submod.o \
 	fire_behavior/physics/fuel_anderson_mod.o \
@@ -931,6 +932,7 @@ fire_behavior/io/wrf_mod.o: fire_behavior/share/constants_mod.o fire_behavior/io
 fire_behavior/state/tiles_mod.o: fire_behavior/io/stderrout_mod.o
 fire_behavior/state/ignition_line_mod.o: fire_behavior/io/namelist_mod.o fire_behavior/io/stderrout_mod.o
 fire_behavior/state/state_mod.o: fire_behavior/share/constants_mod.o fire_behavior/share/datetime_mod.o fire_behavior/share/fmc_mod.o fire_behavior/share/fuel_mod.o fire_behavior/io/geogrid_mod.o fire_behavior/state/ignition_line_mod.o fire_behavior/share/interp_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/namelist_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/share/proj_lc_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o fire_behavior/state/tiles_mod.o fire_behavior/io/wrfdata_mod.o
+fire_behavior/io/fire_output_d_mod.o: fire_behavior/share/mpi_mod.o fire_behavior/io/namelist_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/state/state_mod.o fire_behavior/io/stderrout_mod.o
 fire_behavior/physics/fmc_wrffire_mod.o: fire_behavior/share/fmc_mod.o fire_behavior/share/fuel_mod.o fire_behavior/io/netcdf_mod.o fire_behavior/share/ros_mod.o fire_behavior/io/stderrout_mod.o
 fire_behavior/state/state_restart_submod.o: fire_behavior/state/state_mod.o fire_behavior/physics/fmc_wrffire_mod.o fire_behavior/share/mpi_mod.o fire_behavior/io/netcdf_mod.o
 fire_behavior/physics/fuel_anderson_mod.o: fire_behavior/share/fuel_mod.o
