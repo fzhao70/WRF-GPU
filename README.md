@@ -30,7 +30,8 @@
 finished demo run on one GPU.
 
 This is WRF v4.8.1 with the dynamical core and the main physics ported to GPUs with OpenACC, including WRF-Solar,
-WRF-Hydro, WRF-Fire and WRF-LES ([What is ported](#what-is-ported)). It runs real cases with specified lateral
+WRF-Hydro, WRF-Fire and WRF-LES ([What is ported](#what-is-ported)); the Community Fire Behavior Model (CFBM,
+`ifire = 1`) is ported on branch `phase60_cfbm` only. It runs real cases with specified lateral
 boundaries at 5, 2.5 and 1 km. One GPU node (4 A100) is 3.4–3.5x faster than one CPU node at 5 km, and two GPU nodes
 are 4.49x faster than four CPU nodes in a CONUS 6 km application ([README_Performance.md](README_Performance.md)).
 These numbers, and the check that the results differ from CPU WRF only by round-off growth over 7-day runs, come from
@@ -111,7 +112,8 @@ verification) are in [README.GPU.md](README.GPU.md#schematics-of-the-port).
 | **Land surface** | Slab and Noah LSM | `sf_surface_physics = 1`, `2` (land-ice / irrigation columns run on the CPU) |
 |  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `sf_surface_physics = 4` |
 | **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `WRF_HYDRO=1` build; `rt_option = 1`; `channel_option = 1`, `2`, `3` (not ported: `rt_option = 2`, reservoirs, `GWBASESWCRT = 3`, hydro file I/O) |
-| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1` not ported |
+| **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `ifire = 2` (all `fire_upwinding` values, `fire_upwind_split = 0`, `1`; `fire_sfc_flx = 0`, `1`; `fire_smk_scheme = 0`, `1`; `fmoist_run`; `fs_firebrand_gen_lim > 0`); `ifire = 1`: next row |
+|  | **CFBM** (Community Fire Behavior Model): atmosphere-fire interpolation, level set, ignition, fuel, heat and smoke release, fuel moisture model, fire-atmosphere feedback | `ifire = 1` with `namelist.cfbm`, `WRF_CFBM=1` build; branch `phase60_cfbm` only (not in production or a release); perimeter ignition not supported when coupled ([README.GPU.md](README.GPU.md), Phase 60) |
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` |
 | **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` |
 |  | **Analysis (grid) nudging** | `grid_fdda = 1` (not surface nudging `grid_sfdda >= 1`) |

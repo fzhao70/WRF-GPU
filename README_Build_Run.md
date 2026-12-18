@@ -86,6 +86,13 @@ cp hydro/arc/Makefile.mpp hydro/Makefile.comm
 
 Batch script: `diagnostics/phase50_integration_20261021/infra/build_hydro.pbs` (production `bin_hydro/wrf_hydro.exe`).
 
+CFBM (Community Fire Behavior Model, `ifire = 1`, same `wrf.exe`; branch `phase60_cfbm`, not in production; tested on
+A100 only): after step 1 and before step 2
+
+```bash
+export WRF_CFBM=1                                # ./configure adds -DWRF_CFBM; without it the build is unchanged
+```
+
 ## Run
 
 Always launch `wrf.exe` through the binder of your machine and GPU: it gives each MPI rank its own GPU.
@@ -117,6 +124,10 @@ Run-directory and namelist requirements:
 - Noah-MP `opt_runsrf = 6` (VIC) runs on the CPU.
 - WRF-Hydro `rt_option = 2` runs on the CPU (its GPU port has no valid test case yet); `HYDRO_GPU_FORCE_HOST=1` runs
   all hydro routing on the CPU.
+- CFBM (`ifire = 1`, `WRF_CFBM=1` build): a `namelist.cfbm` in the run directory, Lambert conformal projection, one
+  fire domain, CFBM `dt` equal to the WRF dt, CFBM `num_tiles`/`tile_strategy` equal to WRF's, `restart_interval = -1`
+  in `namelist.cfbm`. `WRF_CFBM_HOST=1` runs all of CFBM on the CPU; `WRF_CFBM_HOST_LS`, `_PHYS`, `_COUPLING`, `_HALO`,
+  `_OUTPUT` one group. Details and limits: [README.GPU.md](README.GPU.md) section "Phase 60".
 
 ### MedicineBow: every GPU type
 
@@ -159,4 +170,5 @@ any of these GPUs, so the step times are not a GPU comparison.
 | pool threshold, PnetCDF file names | §4e, §4f |
 | correctness gates, Noah-MP options kept on the CPU | §5, §5a |
 | WRF-Hydro build | §3b |
+| CFBM build and run (`ifire = 1`) | §3c |
 | how to time a change | §6 |

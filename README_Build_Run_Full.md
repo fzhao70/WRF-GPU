@@ -301,6 +301,36 @@ edit them for another GPU. It drops upstream's `.IGNORE:`, so a hydro compile er
 `diagnostics/phase50_integration_20261021/infra/build_hydro.pbs` from the frozen `configure.wrf` with `-DWRF_HYDRO`.
 At run time, `HYDRO_GPU_FORCE_HOST=1` runs the original host routing code; `rt_option = 2` always runs on the host.
 
+### 3c. CFBM build (`ifire = 1`, phase 60)
+
+The Community Fire Behavior Model (`phys/fire_behavior`) is compiled into `wrf.exe` only when `WRF_CFBM=1` is set at
+configure time; its GPU port is on branch `phase60_cfbm` (not installed as production, not merged, not in a release
+tag) and was tested on A100 only. WRF's CMake route (`-DENABLE_CFBM=ON`, `doc/README.cfbm`) carries no OpenACC/GPU
+flags.
+
+```bash
+export WRF_GPU_ARCH=a100; source run/environment_derecho.sh
+export WRF_CFBM=1                   # ./configure adds -DWRF_CFBM to ENVCOMPDEFS (registry and cpp)
+./configure                         # option 86, nesting 1
+./compile -j 1 em_real > compile.log 2>&1
+grep -c 'DWRF_CFBM' compile.log     # non-zero; CFBM objects are archived into libwrflib.a before frame/
+```
+
+Without `WRF_CFBM=1` the build is unchanged (same `configure.wrf`, same compile lines), and an `ifire = 1` run stops
+with the upstream message "CFBM requires compilation with CMake".
+
+Run: `ifire = 1` in `namelist.input` and a `namelist.cfbm` in the run directory (example in `doc/README.cfbm`).
+Requirements (each stops the run when not met, except `interval_output`, which is not checked): Lambert conformal
+projection (`MAP_PROJ = 1` in wrfinput), one fire domain, CFBM `dt` equal to the WRF dt, CFBM `num_tiles`/
+`tile_strategy` equal to WRF's, `restart_interval = -1` in `namelist.cfbm` (CFBM restart files follow the WRF restart
+alarm), `interval_output` a positive multiple of dt. WRF's dt/dx check
+(default `reasonable_time_step_ratio` 6 s/km) applies to Lambert input; the 50 m test case (dt 0.5 s) sets
+`reasonable_time_step_ratio = 11` in `&domains`.
+Fuel moisture (`fmoist_run`) needs surface physics (T2, PSFC > 0). Run-time switches (environment, read once, logged
+per rank in rsl.out): `WRF_CFBM_HOST=1` runs all of CFBM on the host (the original code); `WRF_CFBM_HOST_LS`,
+`WRF_CFBM_HOST_PHYS`, `WRF_CFBM_HOST_COUPLING`, `WRF_CFBM_HOST_HALO`, `WRF_CFBM_HOST_OUTPUT` put one group on the
+host. Gates, timing and limits: [README.GPU.md](README.GPU.md) section "Phase 60".
+
 ## 4. Running — the two things that silently void a run
 
 ### 4a. `LD_LIBRARY_PATH` needs lib64 too

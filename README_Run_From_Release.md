@@ -33,7 +33,8 @@ Release tags are named `wrf-gpu-v<WRF version>.<n>`, for example `wrf-gpu-v4.8.0
 - No patch step is needed. The GPU versions of Noah-MP and of the MMM physics (WSM6, YSU, revised MM5 surface
   layer, New Tiedtke) are committed in `phys/noahmp` and `phys/physics_mmm`.
 - `phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are ordinary directories
-  holding unchanged upstream code (commits: [README.GPU.md](README.GPU.md#noah-mp-and-mmm-physics-sources)).
+  holding unchanged upstream code (commits: [README.GPU.md](README.GPU.md#noah-mp-and-mmm-physics-sources));
+  on branch `phase60_cfbm`, `phys/fire_behavior` also holds the CFBM GPU port.
 
 ## 3. Build
 

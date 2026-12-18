@@ -12,6 +12,9 @@ in production `f01e2f83` since 2026-10-21 (WRF-Hydro: separate `bin_hydro/wrf_hy
 below. The combined build passed every per-phase test with the per-phase checksums, the 5 km production-physics gate and
 the 7-day ocean/coast runs byte identical to the phase 44 build (`diagnostics/phase50_integration_20261021/RESULT.md`);
 the installed binary passed the same gates (`INSTALL_f01e2f83.md` in that folder).
+The Community Fire Behavior Model (**CFBM**, `ifire = 1`, phase 60, separate `WRF_CFBM=1` build) is ported too. It is
+committed and pushed on branch `phase60_cfbm` only: it is not installed as production, not merged into `gpu-porting`
+and not in a release tag (section "Phase 60" below).
 The 7-day scripts' built-in references predate the phase 38 device `TH2` loop and differ from every build in `TH2` only.
 
 ## Schematics of the port
@@ -76,6 +79,7 @@ namelist options are listed there.
 |  | **Noah-MP LSM**, incl. urban, glacier and sea-ice columns | `phys/noahmp` |
 | **WRF-Hydro** | Coupled WRF/WRF-Hydro: coupling and disaggregation, subsurface and overland routing, gridded and reach channel routing with level-pool lakes, groundwater buckets, hydro init, Noah-MP and Noah LSM hydro exchange | `hydro/`, `phys/module_sf_noahdrv.F` |
 | **WRF-Fire** | SFIRE level set, ignition, fuel, heat and smoke release (incl. Truncated Gaussian), fuel moisture model, firebrand spotting | `phys/module_fr_fire_*.F`, `phys/module_firebrand_spotting.F` |
+|  | **CFBM** (`WRF_CFBM=1` build; branch `phase60_cfbm`): atmosphere-fire interpolation, level set, ignition, fuel, heat and smoke release, fuel moisture model, fire-atmosphere feedback, halo exchange, fire_output packing | `phys/fire_behavior/` (`physics/level_set_mod.F90`, `io/wrf_mod.F90`, `share/mpi_dev_mod.F90`, `io/fire_output_d_mod.F90`), `dyn_em/module_first_rk_step_part1.F` |
 | **Lake** | **CLM lake model** | `phys/module_sf_lake.F` |
 | **Nudging (FDDA)** | **Spectral nudging** | `phys/module_fdda_spnudging.F`, `phys/module_fddagd_driver.F`, `dyn_em/module_big_step_utilities_em.F`, `dyn_em/module_first_rk_step_part1.F`, `external/RSL_LITE/f_xpose.F90` |
 |  | **Analysis (grid) nudging** | `phys/module_fdda_psufddagd.F`, `phys/module_fddagd_driver.F` |
@@ -143,7 +147,8 @@ Every variable except `TH2` is bit identical to the previous binaries; `TH2` (di
 WRF-Fire, WRF-LES, WRF-Hydro) are in production `f01e2f83` since 2026-10-21 (branch `phase50_integration`, one
 commit per phase; records in `diagnostics/phase4*_*/tracks/*/RESULT.md`, install record
 `diagnostics/phase50_integration_20261021/INSTALL_f01e2f83.md`); WRF-Hydro is the separate
-`real_case_multires_derecho_build/bin_hydro/wrf_hydro.exe`. Options whose GPU results
+`real_case_multires_derecho_build/bin_hydro/wrf_hydro.exe`. The CFBM row (phase 60) is not in production: it is on
+branch `phase60_cfbm` only. Options whose GPU results
 differ from their CPU code beyond 1 ULP (device `exp`/`log`/`pow`, FMA) are gated GPU-vs-GPU: repeat identity, the
 output of every other option byte identical, and a shared-libm oracle or a CPU comparison (user decision 2026-10-21).
 
@@ -196,7 +201,7 @@ it and changed the FFMA fusion (not byte identical, +21 ms); the kept change lea
 `fire_upwinding` values, `fire_upwind_split = 0`, `1`), ignition, fuel, heat and smoke release (incl. Truncated Gaussian
 `fire_sfc_flx = 1` / `fire_smk_scheme = 1`, with three upstream defects fixed: uninitialised `z_w`, `canqfx` used for
 heat, dummy bounds), fuel moisture (`fmoist_run`) and firebrand spotting (upstream UNPACK overrun and level-0 reads
-fixed). `ifire = 1` (CFBM) is CMake-only and not ported. Fire costs +101 ms -> +0.8 ms per step (hill_simple, 1 A100);
+fixed). `ifire = 1` (CFBM) is ported in phase 60 (below). Fire costs +101 ms -> +0.8 ms per step (hill_simple, 1 A100);
 before heat release the atmosphere is byte identical to the CPU fire, burned area and ground heat flux agree to 4
 digits. The profile found that open lateral boundaries forced all advection onto the CPU (`adv_gpu`); with the open-BC
 strips on the GPU, hill_big (403x403, fire 1612^2, 4 A100) runs 0.421 -> 0.073 s per step, output byte identical, CONUS
@@ -234,6 +239,100 @@ bitwise, Muskingum-Cunge gated (its secant solver stops on step size; the CPU co
 toggled). `rt_option = 2` matches the host path bitwise except NaN payloads, but upstream produces NaN surface heads on the
 synthetic case (also all-CPU), so a valid test case is still open; until then the installed build runs `rt_option = 2`
 on the original host code (user decision 2026-10-21, commit e47cf2c61).
+
+### Phase 60: CFBM (`ifire = 1`) on the GPU (2026-12-15/17; branch `phase60_cfbm`, not installed)
+
+`diagnostics/phase60_cfbm_20261215/` (stages 0-12; start with `stage8_final/SUMMARY.md`). Three commits on top of
+`1b5cd3c75` (tag `wrf-gpu-v4.8.1.1`): `bd49fae61` (port), `8067a09a5` (host-only build fixes; path, scale and speed
+records), `b856b6d0b` (speed batch 1). Pushed on branch `phase60_cfbm`; not installed as production, not merged into
+`gpu-porting`, not in a release tag.
+
+The Community Fire Behavior Model (`phys/fire_behavior/`, upstream NCAR/fire_behavior `f456cd5f`, CMake-only upstream)
+now builds in the configure/compile OpenACC build, and its per-step work runs on the GPU: atmosphere -> fire
+interpolation (index/weight tables built once at init), level set (tendency with all upwinding/ENO/WENO options, RK
+stages, reinitialisation, boundary extrapolation, ignition times, fuel left, CFL bound; `physics/level_set_mod.F90`),
+spread-rate parameters, flame length, fluxes, smoke emissions, line ignition, fuel moisture model, fire -> atmosphere
+feedback (`Fire_tendency`, smoke AOD; `io/wrf_mod.F90`), the 11 halo exchanges per step (device pack/unpack, persistent
+buffers, GPU-aware MPI; new `share/mpi_dev_mod.F90`) and the Print_summary statistics. Since speed batch 1 the
+fire_output fields are packed on the device and copied to the host once per file, with one NetCDF open/define/close
+(new `io/fire_output_d_mod.F90`; the file layout differs in attribute order only). The host routines are kept and
+selected at run time. The WRF call site in `dyn_em/module_first_rk_step_part1.F` is all inside
+`#ifdef WRF_CFBM`. CFBM's `use mpi_f08` became `use mpi` (Cray MPICH for NVHPC has no `mpi_f08` module). On the host:
+initialisation, restart I/O, the NetCDF write of fire_output (rank-0 gather), `fast_dist_reinit_opt = 1`,
+`check_isolated_neg_lfn = 1`, perimeter ignition, the MPI reductions of host scalars.
+
+**Build.** `export WRF_CFBM=1` before `./configure` (86, 1), then `./compile -j 1 em_real`: configure adds `-DWRF_CFBM`
+to `ENVCOMPDEFS` (seen by the registry and cpp) and the CFBM objects go into `libwrflib.a` before `frame/` (31 objects,
+1656 accelerator regions). Without the variable the build is unchanged: same `configure.wrf`, same 1075 compile lines,
+1607 accelerator regions; such a build stops an `ifire = 1` run with the upstream message "CFBM requires compilation
+with CMake". WRF's CMake route carries no OpenACC/GPU flags.
+
+**Run.** `ifire = 1` in `namelist.input` and a `namelist.cfbm` in the run directory. Requirements: Lambert conformal
+projection (`MAP_PROJ = 1` in wrfinput), one fire domain, CFBM `dt` = WRF dt, `num_tiles`/`tile_strategy` equal to
+WRF's, `restart_interval = -1` in `namelist.cfbm` (CFBM restart files follow the WRF restart alarm), `interval_output`
+a positive multiple of dt. The fire grid is `e_we*sr_x` by `e_sn*sr_y`. Test case: the phase 47 ideal hill (103x103x51,
+dx 50 m, dt 0.5 s, `sr_x = sr_y = 4`, fire grid 412x412) with a Lambert-patched wrfinput
+(`stage1_case/make_wrfinput_lc.py`, sets NFUEL_CAT); with dx 50 m WRF's Lambert dt/dx check needs
+`reasonable_time_step_ratio = 11` in `&domains`. Run-time switches (environment, read once, one line per rank in
+rsl.out): the default is everything on the device; `WRF_CFBM_HOST=1` runs all of CFBM on the host (the original code);
+`WRF_CFBM_HOST_LS`, `WRF_CFBM_HOST_PHYS`, `WRF_CFBM_HOST_COUPLING`, `WRF_CFBM_HOST_HALO` and `WRF_CFBM_HOST_OUTPUT` put
+one group on the host. In a build without OpenACC every switch returns host and the upstream routines run.
+
+**Gates.** Fire off (`ifire = 0`): CFBM build = default build, byte identical; the v4.8.1.1 em_les release demo byte
+identical. Host path (`WRF_CFBM_HOST=1`) = host reference, byte identical (stages 8, 11, 12). Device path: repeats byte
+identical; 1 GPU = 2x2 = 1x4 = 4x1 ranks in every variable with the strong fire (10634 burning cells) crossing the rank
+boundaries; host halos = device halos; 4 tiles = 1 tile; restart at 300 s = uninterrupted run (1 and 4 GPUs). Scale
+(stage 9): bit identical at 1, 2, 4 and 8 ranks on the 412x412 fire grid and 1, 4 and 8 ranks on 1612x1612 (8 ranks = 8
+A100 on two nodes), 1 and 4 tiles, device and host halos. Device vs host: bit identical before ignition except <= 2 ULP
+in the interpolated winds; after ignition the burned area agrees to 6-7 digits and the total heat flux to 5-6 digits
+over 1200 steps, burning cells equal in every frame (single-frame heat-flux spikes up to ~1e-2 at lfn zero crossings
+occur host vs host as well). Options (stages 7, 9): fuel moisture (incl. rain wetting over 60 min), `wind_vinterp_opt`,
+`hinterp_opt`, `fire_lsm_zcoupling`, all `fire_upwinding` and reinitialisation variants, emissions, feedback off, tracer
+off, sr 2 and 10, dt 0.25 s, periodic domains, the boundary stop, 14 error paths; a 60-min strong fire stays inside the
+host path's own 1-ULP envelope. Speed batch 1: every wrfout byte identical and every fire_output variable bit identical
+to `8067a09a5` (default, strong fire, 1612x1612; 1, 4 and 8 A100; 29 option runs incl. restart). Upstream tests
+(standalone CMake, host only): nvfortran 90/90 serial, 95/95 MPI; GNU 90/90 + 4/4 and 95/95 + 8/8; output byte identical
+to the upstream base.
+
+**Timing** (A100, strong fire; CFBM block of one ordinary step by a block timer and one fire_output write, private
+timer builds of each source; stage 12):
+
+| | hill 412x412, 1 GPU | hill_big 1612x1612, 1 GPU | hill, 4 GPUs | hill_big, 4 GPUs |
+| --- | ---: | ---: | ---: | ---: |
+| CFBM block, `8067a09a5` (ms) | 0.900 | 3.505 | 1.763 | 2.304 |
+| CFBM block, `b856b6d0b` (ms) | 0.690 | 2.839 | 1.598 | 2.042 |
+| one fire_output write, `8067a09a5` (ms) | 351 | 904 | 322 | 931 |
+| one fire_output write, `b856b6d0b` (ms) | 80 | 306 | 61 | 315 |
+| median ordinary step, `b856b6d0b` (s) | 0.0328 | 0.1920 | 0.0327 | 0.0729 |
+
+Whole step, default fire on the hill, binary of `bd49fae61` (stage 8, mean s/step): 1 A100 fire off 0.0354, host CFBM
+2.964, device CFBM 0.0401; 4 A100 0.0345, 0.832, 0.0394. Fire cost (device minus fire off, median ordinary step, binary
+of `bd49fae61`, stage 9): 1612x1612 4.20 ms (1 GPU), 1.15 ms (4), 0.40-1.29 ms (8 on two nodes, two runs); 412x412
+1.02, 0.84 and 1.58-1.79 ms: on the small grid a fixed per-step part (launches, waits, halo and reduction latency)
+dominates. CFBM adds 768 / 512 MiB per GPU at 1612x1612 on 1 / 4 GPUs; the 3224x3224 fire grid (sr 8) runs on one A100
+(8819 MiB peak). The CFBM wrfout fields add 1.0-1.1 s per wrfout on hill_big (unchanged by speed batch 1).
+
+**Limits and what was not tested.** Perimeter ignition (`fire_is_real_perim`) is not supported when coupled: upstream
+stops at initialisation, so the device-side perimeter code is unreachable and was not run. The fire grid does not wrap
+on periodic domains (CFBM's communicator is not periodic; as upstream); a periodic 1x4 run is not decomposition
+invariant even with the fire off (a WRF property, stage 9). Fuel moisture (`fmoist_run`) needs surface physics (it stops
+when T2 or PSFC is 0). The fast-sweeping reinitialisation (`fast_dist_reinit_opt = 1`, host only) is not bit for bit
+across rank layouts (a few ULP at the first call, host and device alike; its source comment says so). `num_tiles = 4`
+costs about 0.06 s/step more than 1 tile. Not tested: a real-data (WPS) case (no fuel dataset on disk), more than two
+nodes, the 21-variable fire_output (`output_level > 0`) of the new writer. Not done: items 4-8 of
+`stage10_speed/SPEED_PLAN.md` (estimated, expected bit identical: CFBM block about 0.27 ms on hill and 1.9 ms on
+hill_big; only a narrow-band level set, which changes results, goes lower). The wrfout cost of the CFBM fields is
+left as it is by user decision (2026-12-17): it was measured with synchronous history output and does not block the
+computation when history is written asynchronously.
+
+**Upstream defects found** (not fixed; none in the device path): host `Calc_tend_ls` writes to an unallocated `msg` for
+an illegal `fire_upwinding` (FIO-F-219 instead of the stop message); `check_isolated_neg_lfn = 1` stops at the first
+cells of a progressive line ignition; under constant forcing fuel moisture changes only at the first call; a newly
+ignited cell can get a negative heat flux (`Calc_fuel_left` is not monotone in time); an ignition outside the domain is
+silent and `fire_upwinding_reinit` is not validated. Compiler: nvfortran 25.9 at host `-O2` drops a VALUE argument
+forwarded to a second inlined function, which made the first port's fuel-moisture forcing checks flag every cell in
+host-only builds (reproducer `stage11_fixes/repro/r4.F90`); the checks now call no other routine, and in a build without
+OpenACC every device switch returns host.
 
 ### ACCQ: OpenACC queue concurrency experiment (2026-10-17, MedicineBow H100; off by default)
 
@@ -725,9 +824,11 @@ last column is unchanged from upstream.
 | `phys/physics_mmm` | [NCAR/MMM-physics](https://github.com/NCAR/MMM-physics) | `d524bc9b` | 5 changed files: `sf_sfclayrev.F90`, `mp_wsm6.F90`, `mp_wsm6_effectRad.F90`, `cu_ntiedtke.F90`, `bl_ysu.F90` |
 | `phys/noahmp` | [NCAR/noahmp](https://github.com/NCAR/noahmp) | `e7b26ca4` | 5 changed, 161 new files (incl. urban, glacier, sea-ice columns and the WRF-Hydro exchange) |
 
-`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are unchanged upstream code. They
-were git submodules until 2026-12-01 and are now ordinary directories with the files of the commits WRF v4.8.1 pins
-(each directory has the same git tree hash as its upstream commit):
+`phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO` and `phys/GFL` are unchanged upstream code. They were git submodules
+until 2026-12-01 and are now ordinary directories with the files of the commits WRF v4.8.1 pins (each directory has
+the same git tree hash as its upstream commit). `phys/fire_behavior` came in the same way and is unchanged in release
+`wrf-gpu-v4.8.1.1`; on branch `phase60_cfbm` it is that commit plus the CFBM GPU port (phase 60: 12 changed files, 2 new
+files, `share/mpi_dev_mod.F90` and `io/fire_output_d_mod.F90`):
 
 | directory | upstream | commit |
 | --- | --- | --- |
@@ -735,7 +836,7 @@ were git submodules until 2026-12-01 and are now ordinary directories with the f
 | `phys/MYNN-SFC` | [NCAR/MYNN-SFC](https://github.com/NCAR/MYNN-SFC) | `b66187f5` |
 | `phys/TEMPO` | [NCAR/TEMPO](https://github.com/NCAR/TEMPO) | `881614f6` |
 | `phys/GFL` | [NOAA-GSL/GFL](https://github.com/NOAA-GSL/GFL) | `873b4146` |
-| `phys/fire_behavior` | [NCAR/fire_behavior](https://github.com/NCAR/fire_behavior) | `f456cd5f` |
+| `phys/fire_behavior` | [NCAR/fire_behavior](https://github.com/NCAR/fire_behavior) | `f456cd5f` (modified on branch `phase60_cfbm`) |
 
 The build does not call `git` and needs no network access; a release archive builds as it is. The only submodule left
 is `.ci/hpc-workflows` (upstream WRF's CI scripts, not used by the build). How `phys/noahmp` and `phys/physics_mmm` got

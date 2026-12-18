@@ -33,3 +33,41 @@ This is an example of the namelist.cfbm:
  fire_ignition_end_time1 = 60.0,
 /
 
+WRF-GPU (this code line): configure/compile build with CFBM on the GPU
+----------------------------------------------------------------------
+The text above describes the upstream CMake route. That route carries no
+OpenACC/GPU flags. In WRF-GPU (phase 60, branch phase60_cfbm; not installed as
+production, not merged, not in a release tag; tested on NVIDIA A100 only) CFBM
+is built by the configure/compile build and its per-step work runs on the GPU:
+
+export WRF_CFBM=1          # after sourcing run/environment_<machine>.sh
+./configure                # option 86, nesting 1; adds -DWRF_CFBM to ENVCOMPDEFS
+./compile -j 1 em_real
+
+Without WRF_CFBM=1 the build is unchanged and ifire = 1 stops with
+"CFBM requires compilation with CMake".
+
+Run requirements in addition to the ones above: CFBM dt equal to the WRF time
+step, num_tiles and tile_strategy in namelist.cfbm equal to WRF's,
+restart_interval = -1 in namelist.cfbm (CFBM restart files follow the WRF
+restart alarm), interval_output a positive multiple of dt.
+
+Run-time switches (environment variables, read once, logged in rsl.out):
+ WRF_CFBM_HOST=1            all of CFBM on the host (the original code)
+ WRF_CFBM_HOST_LS=1         level set on the host
+ WRF_CFBM_HOST_PHYS=1       fire physics on the host
+ WRF_CFBM_HOST_COUPLING=1   atmosphere-fire coupling on the host
+ WRF_CFBM_HOST_HALO=1       fire-grid halo exchange on the host
+ WRF_CFBM_HOST_OUTPUT=1     fire_output written by the original host writer
+In a build without OpenACC every switch selects the host routines.
+
+Limits when coupled to WRF (upstream behaviour, host and GPU alike):
+ - perimeter ignition (fire_is_real_perim) is not supported: the run stops
+   at initialisation;
+ - the fire grid does not wrap on periodic domains;
+ - the fuel moisture model (fmoist_run) needs surface physics: it stops when
+   T2 or PSFC is 0;
+ - the fast-sweeping reinitialisation (fast_dist_reinit_opt = 1) is not bit
+   for bit across MPI rank layouts.
+
+Gates, timing and the remaining limits: README.GPU.md, section "Phase 60".
