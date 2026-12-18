@@ -687,6 +687,8 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! Tiedtke (cu_physics=16) audited and enabled (adds only the device set_tend of RTHFTEN in rk_tendency).
 ! Scalars (2026-10-11, diagnostics/conus_perf_attribution_20261011/tracks/F2_audit.md): Thompson (mp_physics=8: qni, qnr)
 ! audited and enabled without have_bcs_scalar or nesting; chem and tracer species stay excluded.
+! PHASE 58: Morrison (mp_physics=10: qni, qns, qnr, qng) runs the same scalar loops and is enabled under the same
+! two conditions.
 ! IDLE (2026-10-17): periodic_x/periodic_y (not polar) and pert_coriolis audited for the ideal LES
 ! (em_les: doubly periodic, pert_coriolis, WSM6, diff_opt=2/km_opt=4, damp_opt=3) and enabled.  Periodic
 ! boundaries only change loop limits (i_start/i_end, im1/ip1 limits), select the device (async(1))
@@ -706,7 +708,8 @@ SUBROUTINE solve_em ( grid , config_flags  &
         .AND. config_flags%perturb_bdy == 0 .AND. config_flags%use_q_diabatic /= 1                     &
         .AND. config_flags%km_opt /= 2 .AND. config_flags%km_opt /= 5                                  &
         .AND. num_3d_c < PARAM_FIRST_SCALAR .AND. num_tracer < PARAM_FIRST_SCALAR                      &
-        .AND. ( num_3d_s < PARAM_FIRST_SCALAR .OR. ( config_flags%mp_physics == THOMPSON               &
+        .AND. ( num_3d_s < PARAM_FIRST_SCALAR .OR. ( ( config_flags%mp_physics == THOMPSON .OR.        &
+                config_flags%mp_physics == MORR_TWO_MOMENT )                                           &
                 .AND. .NOT. config_flags%have_bcs_scalar .AND. .NOT. config_flags%nested ) )           &
         .AND. .NOT. ( config_flags%cu_physics == GDSCHEME    .OR. config_flags%cu_physics == G3SCHEME     .OR. &
                       config_flags%cu_physics == GFLSCHEME   .OR. config_flags%cu_physics == MSKFSCHEME )
