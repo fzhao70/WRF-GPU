@@ -2274,6 +2274,7 @@ SUBROUTINE advance_ppt(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,           &
 
    INTEGER :: i,j,k,i_start,i_end,j_start,j_end,k_start,k_end
    INTEGER :: NCUTOP, NCUBOT
+   LOGICAL :: kfeta_dev, l_qi, l_qs
 
 !-----------------------------------------------------------------
 
@@ -2359,6 +2360,33 @@ SUBROUTINE advance_ppt(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,           &
 
    CASE (KFETASCHEME, MSKFSCHEME, KFCUPSCHEME)!BSINGH - added KFCUPSCHEME for CuP
 
+! PHASE 58: KF-Eta runs on the device and its tendency arrays live there. The reset of the tendencies of a column
+! whose convection ends is done here in a device kernel, with the test and the stores of the host loop below and
+! before that loop changes NCA; the host loop then skips it. Done on the host, the reset pulled the touched pages
+! of six 3-D arrays off the device in every step with ending convection.
+        kfeta_dev = config_flags%cu_physics == KFETASCHEME
+        l_qi = P_QI .ge. PARAM_FIRST_SCALAR
+        l_qs = P_QS .ge. PARAM_FIRST_SCALAR
+        IF ( kfeta_dev ) THEN
+        !$acc parallel loop gang vector collapse(2) private(k)
+        DO J = j_start,j_end
+        DO i = i_start,i_end
+           IF ( NCA(I,J) .GT. 0 ) THEN
+              IF ( NINT(NCA(I,J) / DT) .LE. 1 ) THEN
+                 DO k = k_start,k_end
+                    RTHCUTEN(i,k,j)=0.
+                    RQVCUTEN(i,k,j)=0.
+                    RQCCUTEN(i,k,j)=0.
+                    RQRCUTEN(i,k,j)=0.
+                    if (l_qi) RQICUTEN(i,k,j)=0.
+                    if (l_qs) RQSCUTEN(i,k,j)=0.
+                 ENDDO
+              ENDIF
+           ENDIF
+        ENDDO
+        ENDDO
+        ENDIF
+
         DO J = j_start,j_end
         DO i = i_start,i_end
 
@@ -2374,7 +2402,7 @@ SUBROUTINE advance_ppt(RTHCUTEN,RQVCUTEN,RQCCUTEN,RQRCUTEN,           &
 
            IF ( NCA(I,J) .GT. 0 ) THEN
 
-              IF ( NINT(NCA(I,J) / DT) .LE. 1 ) THEN
+              IF ( .NOT. kfeta_dev .AND. NINT(NCA(I,J) / DT) .LE. 1 ) THEN
 
               ! set tendency to zero
 !                PRATEC(I,J)=0.
