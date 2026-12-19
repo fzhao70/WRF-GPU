@@ -434,6 +434,15 @@ if [ -n "$WRF_HYDRO" ] ; then
   fi
 fi
 
+# phase 60: Community Fire Behavior Model (ifire = 1).  WRF_CFBM=1 puts -DWRF_CFBM in ENVCOMPDEFS,
+# which the registry, cpp and the Makefiles (CFBM objects, dependencies) all key off.
+if [ -n "$WRF_CFBM" ] ; then
+  if [ $WRF_CFBM = 1 ] ; then
+      echo building WRF with the Community Fire Behavior Model, CFBM
+      compileflags="${compileflags}!-DWRF_CFBM"
+  fi
+fi
+
 # compile options that come from the environment, such as chemistry
 # the "!" is removed by Config.pl
 if [ -n "$WRF_MARS" ] ; then

@@ -208,6 +208,12 @@ module_internal_header_util.o :
 clean:
 	@ echo 'use the clean script'
 
+# phase 60: with -DWRF_CFBM, module_domain_type.F and module_configure.F use CFBM's state_mod and namelist_mod
+# (built first by the top-level 'cfbm' target); a CFBM edit then rebuilds frame/ and everything that uses it.
+ifneq ($(findstring -DWRF_CFBM,$(ENVCOMPDEFS)),)
+module_domain_type.o module_configure.o : ../phys/fire_behavior/state/state_mod.o ../phys/fire_behavior/io/namelist_mod.o
+endif
+
 module_state_description.F : ../Registry/$(REGISTRY)
 		  ( cd .. ; tools/registry $(ARCHFLAGS) $(ENVCOMPDEFS) -DNEW_BDYS Registry/$(REGISTRY) ; true ) ; 
 
