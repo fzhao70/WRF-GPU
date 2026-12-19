@@ -261,6 +261,17 @@ MODULE MODULE_MP_MORR_TWO_MOMENT
      INTEGER, PRIVATE, SAVE :: morr_ncall = 0, morr_perm_n = -1
      INTEGER, PARAMETER, PRIVATE :: morr_perm_every = 8
 !$acc declare create(morr_key, morr_perm)
+! PHASE 58: WHAT THE DEVICE KERNELS OF ONE BATCH PASS TO EACH OTHER PER POOL SLOT (WRITTEN AND READ ON THE DEVICE
+! ONLY, WITHIN THE SAME BATCH): morr_l1(SLOT,LEVEL) RESULT FLAGS OF THE FIRST K LOOP; morr_kt TOP LEVEL KTOP1;
+! morr_ks(SLOT,SPECIES) FLUX TOPS; morr_ns NUMBER OF SUBSTEPS (0 NONE, -1 DONE IN THE PREPARATION CALL);
+! morr_pf(SLOT,SUBSTEP,SPECIES) LOWEST-LEVEL MASS FLUX (FOR morr_ns = -1: THE FOUR PRECIPITATION SUMS IN (,1:4,1)).
+! COLUMNS WITH MORE THAN morr_nsmax SUBSTEPS DO THEM IN THE PREPARATION CALL.
+     INTEGER, PARAMETER, PRIVATE :: morr_nsmax = 48
+     INTEGER, ALLOCATABLE, PRIVATE, SAVE :: morr_ns(:), morr_kt(:), morr_ks(:,:)
+     REAL, ALLOCATABLE, PRIVATE, SAVE :: morr_pf(:,:,:)
+!$acc declare create(morr_ns, morr_kt, morr_ks, morr_pf)
+     INTEGER, ALLOCATABLE, PRIVATE, SAVE :: morr_l1(:,:)
+!$acc declare create(morr_l1)
 
 ! NOTE: ONE POOL PER PROCESS. MP_MORR_TWO_MOMENT IS NOT SAFE FOR CONCURRENT CALLS ON SEVERAL OPENMP TILES
 ! (THE BUILD HAS OPENMP OFF; THOMPSON USES THE SAME PATTERN).
@@ -1341,7 +1352,7 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    INTEGER I,K,J
    INTEGER islot
    LOGICAL morr_gpu
-   INTEGER ni_, ncol, c0, nb, ic, lin
+   INTEGER ni_, ncol, c0, nb, ic, lin, isp, kl
    INTEGER, PARAMETER :: MORR_NBIN_MAX = 8192
    INTEGER kbt
    INTEGER :: binpos(0:MORR_NBIN_MAX), nbin, kb, ncnt, nk
@@ -1562,12 +1573,25 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    end do
    end do   
    ELSE
-! DEVICE PATH: ONE THREAD PER COLUMN, POOL SLOT ISLOT = THREAD INDEX WITHIN A BATCH OF AT MOST morr_nslot_max
+! DEVICE PATH: POOL SLOT ISLOT = INDEX OF THE COLUMN WITHIN A BATCH OF AT MOST morr_nslot_max COLUMNS. PER BATCH FIVE
+! KERNELS RUN ONE AFTER THE OTHER: GATHER (ONE THREAD PER COLUMN), FIRST K LOOP (PER LEVEL AND COLUMN), SEDIMENTATION
+! PREPARATION (PER COLUMN), FALLOUT SUBSTEPS (PER SPECIES AND COLUMN), PRECIPITATION SUMS + FINAL K LOOP + SCATTER
+! (PER COLUMN). SEE iphase IN MORR_TWO_MOMENT_MICRO_DEV.
 ! COLUMNS. GATHER, MICRO, SCATTER AND PRECIPITATION ACCUMULATION ARE THE HOST STATEMENTS ABOVE (NO QNDROP,
 ! QLSINK, PREC* OR WRF-CHEM OUTPUTS ON THIS PATH).
    ni_ = ite-its+1
    ncol = ni_*(jte-jts+1)
    CALL morr_ws_alloc(kts, kte, MIN(ncol, morr_nslot_max))
+   IF (ALLOCATED(morr_ns)) THEN
+      IF (SIZE(morr_ns) < MIN(ncol, morr_nslot_max)) DEALLOCATE(morr_ns, morr_kt, morr_ks, morr_pf)
+   ENDIF
+   IF (.NOT. ALLOCATED(morr_ns)) ALLOCATE(morr_ns(MIN(ncol, morr_nslot_max)), morr_kt(MIN(ncol, morr_nslot_max)), &
+      morr_ks(MIN(ncol, morr_nslot_max),5), morr_pf(MIN(ncol, morr_nslot_max),MAX(morr_nsmax,4),5))
+   IF (ALLOCATED(morr_l1)) THEN
+      IF (SIZE(morr_l1,1) < MIN(ncol, morr_nslot_max) .OR. LBOUND(morr_l1,2) /= kts .OR. &
+          UBOUND(morr_l1,2) /= kte) DEALLOCATE(morr_l1)
+   ENDIF
+   IF (.NOT. ALLOCATED(morr_l1)) ALLOCATE(morr_l1(MIN(ncol, morr_nslot_max), kts:kte))
 ! PHASE 58 TUNE PERM: KEY = (HIGHEST, LOWEST) LEVEL WITH ANY HYDROMETEOR >= QSMALL, HIGHEST TOP FIRST, THEN LOWEST
 ! BOTTOM FIRST, SO THAT NEIGHBOURING THREADS LOOP OVER THE SAME LEVELS; COUNTING SORT (DESCENDING KEY, RASTER
 ! ORDER WITHIN A KEY) GIVES morr_perm; THREAD IC OF A BATCH DOES COLUMN morr_perm(C0+IC-1). EACH COLUMN
@@ -1625,6 +1649,7 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
    morr_ncall = morr_ncall + 1
    DO c0 = 1, ncol, morr_nslot_max
       nb = MIN(morr_nslot_max, ncol-c0+1)
+! GATHER
 !$acc parallel loop gang vector default(present) &
 !$acc& private(i, j, k, islot, lin, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
       DO ic = 1, nb
@@ -1673,12 +1698,77 @@ SUBROUTINE MP_MORR_TWO_MOMENT(ITIMESTEP,                       &
          mw_nc3d(islot,k)=0. ! temporary placeholder, set to constant in microphysics subroutine
          iinum=1
       ENDDO
+      ENDDO
+! FIRST K LOOP: ONE THREAD PER LEVEL AND COLUMN (THE LOOP BODY ONLY USES LEVEL K OF THE POOL)
+!$acc parallel loop gang vector collapse(2) default(present) &
+!$acc& private(islot, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
+      DO kl = kts, kte
+      DO ic = 1, nb
+      islot = ic
+      iinum = 1
       call MORR_TWO_MOMENT_MICRO_DEV(PRECPRT1D,SNOWRT1D,                                 &
        SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
        DT,                                                                               &
                                             IMS,IME, JMS,JME, KMS,KME,                   &
                                             ITS,ITE, JTS,JTE, KTS,KTE,                   &
-                                  iinum, islot                                           & !wrf-chem
+                                  iinum, islot, 4, 0, kl                                  & !wrf-chem
+#if (WRF_CHEM == 1)
+                                  ,has_wetscav & !wrf-chem
+#endif
+                       )
+      ENDDO
+      ENDDO
+! SEDIMENTATION PREPARATION (AND THE SUBSTEPS OF COLUMNS WITH MORE THAN morr_nsmax OF THEM)
+!$acc parallel loop gang vector default(present) &
+!$acc& private(islot, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
+      DO ic = 1, nb
+      islot = ic
+      iinum = 1
+      call MORR_TWO_MOMENT_MICRO_DEV(PRECPRT1D,SNOWRT1D,                                 &
+       SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
+       DT,                                                                               &
+                                            IMS,IME, JMS,JME, KMS,KME,                   &
+                                            ITS,ITE, JTS,JTE, KTS,KTE,                   &
+                                  iinum, islot, 5, 0, 0                                  & !wrf-chem
+#if (WRF_CHEM == 1)
+                                  ,has_wetscav & !wrf-chem
+#endif
+                       )
+      ENDDO
+! FALLOUT SUBSTEPS: ONE THREAD PER SPECIES AND COLUMN
+!$acc parallel loop gang vector collapse(2) default(present) &
+!$acc& private(islot, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
+      DO isp = 1, 5
+      DO ic = 1, nb
+      islot = ic
+      iinum = 1
+      call MORR_TWO_MOMENT_MICRO_DEV(PRECPRT1D,SNOWRT1D,                                 &
+       SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
+       DT,                                                                               &
+                                            IMS,IME, JMS,JME, KMS,KME,                   &
+                                            ITS,ITE, JTS,JTE, KTS,KTE,                   &
+                                  iinum, islot, 2, isp, 0                                  & !wrf-chem
+#if (WRF_CHEM == 1)
+                                  ,has_wetscav & !wrf-chem
+#endif
+                       )
+      ENDDO
+      ENDDO
+! PRECIPITATION SUMS, FINAL K LOOP, SCATTER
+!$acc parallel loop gang vector default(present) &
+!$acc& private(i, j, k, islot, lin, iinum, PRECPRT1D, SNOWRT1D, SNOWPRT1D, GRPLPRT1D)
+      DO ic = 1, nb
+      islot = ic
+      lin = morr_perm(c0 + ic - 1)
+      j = jts + (lin-1)/ni_
+      i = its + MOD(lin-1, ni_)
+      iinum = 1
+      call MORR_TWO_MOMENT_MICRO_DEV(PRECPRT1D,SNOWRT1D,                                 &
+       SNOWPRT1D,GRPLPRT1D,                 & ! hm added 7/13/13
+       DT,                                                                               &
+                                            IMS,IME, JMS,JME, KMS,KME,                   &
+                                            ITS,ITE, JTS,JTE, KTS,KTE,                   &
+                                  iinum, islot, 3, 0, 0                                  & !wrf-chem
 #if (WRF_CHEM == 1)
                                   ,has_wetscav & !wrf-chem
 #endif
@@ -4728,7 +4818,7 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
        DT,                                                   &
                                             IMS,IME, JMS,JME, KMS,KME,           &
                                             ITS,ITE, JTS,JTE, KTS,KTE,           &
-                        iinum, islot & ! wrf-chem
+                        iinum, islot, iphase, isp, klev & ! wrf-chem
 #if (WRF_CHEM == 1)
         ,has_wetscav &
 #endif
@@ -4771,6 +4861,16 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! below for wrf-chem
       integer, intent(in) :: iinum
+! PHASE 58: THE COLUMN IS DONE IN FOUR CALLS FROM FOUR DEVICE KERNELS (SEE MP_MORR_TWO_MOMENT). iphase =
+!   4  FIRST K LOOP FOR THE SINGLE LEVEL klev (ITS BODY ONLY USES LEVEL K OF THE WORK POOL)
+!   5  SEDIMENTATION PREPARATION (FALL SPEEDS, NSTEP, FLUX TOPS) FROM THE RESULTS OF ALL LEVELS
+!   2  FALLOUT SUBSTEPS OF SPECIES isp (1 RAIN, 2 CLOUD ICE, 3 SNOW, 4 CLOUD WATER, 5 GRAUPEL)
+!   3  PRECIPITATION SUMS AND FINAL K LOOP
+! THE VALUES 0 (WHOLE COLUMN IN ONE CALL) AND 1 (4 AND 5 IN ONE CALL) RUN THE SAME STATEMENTS AND ARE NOT USED.
+! WHAT ONE CALL LEAVES FOR THE NEXT IS IN THE WORK POOL AND IN morr_l1, morr_kt, morr_ks, morr_ns, morr_pf.
+      INTEGER, INTENT(IN) :: iphase, isp
+      INTEGER, INTENT(IN) :: klev
+      INTEGER KLO, KHI
 
 ! HM ADDED GRAUPEL VARIABLES
 
@@ -4918,11 +5018,21 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! SET LTRUE INITIALLY TO 0
 
+         IF (iphase.EQ.2) GOTO 620
+         IF (iphase.EQ.3) GOTO 630
          LTRUE = 0
          KTOP1 = KTS-1
 
 ! ATMOSPHERIC PARAMETERS THAT VARY IN TIME AND HEIGHT
-         DO K = KTS,KTE
+! PHASE 58: iphase 4 DOES THE SINGLE LEVEL klev, iphase 5 STARTS BEHIND THE LOOP
+         KLO = KTS
+         KHI = KTE
+         IF (iphase.EQ.4) THEN
+         KLO = klev
+         KHI = klev
+         END IF
+         IF (iphase.EQ.5) GOTO 610
+         DO K = KLO,KHI
 
 ! NC3DTEN LOCAL ARRAY INITIALIZED
                mw_nc3dten(islot,K) = 0.
@@ -7000,6 +7110,20 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
  200     CONTINUE
 
         END DO
+! PHASE 58: THE LOOP LEAVES TWO RESULTS FOR THE REST OF THE COLUMN, LTRUE AND KTOP1. iphase 4 STORES THEM PER LEVEL
+! (BIT 0: LTRUE, BIT 1: THIS LEVEL WAS NOT SKIPPED) AND STOPS; iphase 5 COLLECTS THEM OVER THE LEVELS.
+        IF (iphase.EQ.4) THEN
+        morr_l1(islot,klev) = LTRUE
+        IF (KTOP1.GE.KTS) morr_l1(islot,klev) = LTRUE + 2
+        GOTO 400
+        END IF
+ 610    CONTINUE
+        IF (iphase.EQ.5) THEN
+        DO K = KTS,KTE
+        IF (morr_l1(islot,K).GE.2) KTOP1 = K
+        IF (MOD(morr_l1(islot,K),2).EQ.1) LTRUE = 1
+        END DO
+        END IF
 
 ! INITIALIZE PRECIP AND SNOW RATES
       PRECRT = 0.
@@ -7010,6 +7134,11 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
 
 ! IF THERE ARE NO HYDROMETEORS, THEN SKIP TO END OF SUBROUTINE
 
+! PHASE 58: A COLUMN WITHOUT HYDROMETEORS HAS NO LEVEL FOR THE LATER CALLS (KTOP1 = KTS-1, NO SUBSTEP)
+        IF ((iphase.EQ.1.OR.iphase.EQ.5) .AND. LTRUE.EQ.0) THEN
+        morr_kt(islot) = KTS-1
+        morr_ns(islot) = 0
+        END IF
         IF (LTRUE.EQ.0) GOTO 400
 
 !CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
@@ -7268,6 +7397,21 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
       IF (KSS.LT.KTS) mw_falouts(islot,KTS) = 0.
       IF (KSC.LT.KTS) mw_faloutc(islot,KTS) = 0.
       IF (KSG.LT.KTS) mw_faloutg(islot,KTS) = 0.
+! PHASE 58: iphase 5 STOPS HERE AND LEAVES THE SUBSTEPS TO THE CALLS WITH iphase 2, ONE PER SPECIES. A COLUMN WITH
+! MORE THAN morr_nsmax SUBSTEPS (morr_pf HOLDS morr_nsmax FLUXES PER SPECIES) DOES THEM HERE INSTEAD, WITH THE
+! UNCHANGED LOOP BELOW, AND IS MARKED BY morr_ns = -1.
+      IF ((iphase.EQ.1.OR.iphase.EQ.5)) THEN
+      morr_kt(islot) = KTOP1
+      morr_ks(islot,1) = KSR
+      morr_ks(islot,2) = KSI
+      morr_ks(islot,3) = KSS
+      morr_ks(islot,4) = KSC
+      morr_ks(islot,5) = KSG
+      IF (NSTEP.LE.morr_nsmax) THEN
+      morr_ns(islot) = NSTEP
+      GOTO 400
+      END IF
+      END IF
       DO N = 1,NSTEP
 
       IF (KSR.GE.KTS) THEN
@@ -7403,6 +7547,16 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
         GRPLPRT = GRPLPRT+(mw_faloutg(islot,KTS))*DT/NSTEP
 
       END DO
+! PHASE 58: A COLUMN THAT DID ITS SUBSTEPS HERE PASSES THE FOUR PRECIPITATION SUMS TO THE CALL WITH iphase 3
+      IF ((iphase.EQ.1.OR.iphase.EQ.5)) THEN
+      morr_pf(islot,1,1) = PRECRT
+      morr_pf(islot,2,1) = SNOWRT
+      morr_pf(islot,3,1) = SNOWPRT
+      morr_pf(islot,4,1) = GRPLPRT
+      morr_ns(islot) = -1
+      GOTO 400
+      END IF
+ 640  CONTINUE
 
 ! PHASE 58: ONLY UP TO KTOP1. ABOVE IT THE TENDENCIES ARE ZERO AND THE LOOP WOULD LEAVE QV, T, THE HYDROMETEORS
 ! AND THEIR NUMBERS AS THEY ARE
@@ -7760,6 +7914,208 @@ END SUBROUTINE MP_MORR_TWO_MOMENT
           END IF
 
       END DO !!! K LOOP
+      GOTO 400
+
+! PHASE 58, iphase 2: THE SUBSTEPS OF SPECIES isp FOR THIS COLUMN, WITH THE STATEMENTS OF THE LOOP ABOVE. A SPECIES
+! ONLY READS AND WRITES ITS OWN FALL SPEED, CONTENT, FALLOUT AND TENDENCY ROWS (AND READS DZQ, RHO), SO THE FIVE
+! SPECIES OF A COLUMN CAN RUN AT THE SAME TIME. THE LOWEST-LEVEL MASS FLUX OF EVERY SUBSTEP IS KEPT FOR THE SUMS.
+ 620  CONTINUE
+      NSTEP = morr_ns(islot)
+      IF (NSTEP.LT.1) GOTO 400
+      IF (isp.EQ.1) THEN
+      KSR = morr_ks(islot,1)
+      IF (KSR.LT.KTS) THEN
+      DO N = 1,NSTEP
+      morr_pf(islot,N,1) = 0.
+      END DO
+      ELSE
+      DO N = 1,NSTEP
+      DO K = KTS,MIN(KSR+1,KTE)
+      mw_faloutr(islot,K) = mw_fr(islot,K)*mw_dumr(islot,K)
+      mw_faloutnr(islot,K) = mw_fnr(islot,K)*mw_dumfnr(islot,K)
+      END DO
+      IF (KSR.EQ.KTE) THEN
+      K = KTE
+      FALTNDR = mw_faloutr(islot,K)/mw_dzq(islot,k)
+      FALTNDNR = mw_faloutnr(islot,K)/mw_dzq(islot,k)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)-FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)-FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_dumr(islot,K) = mw_dumr(islot,K)-FALTNDR*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)-FALTNDNR*DT/NSTEP
+      END IF
+      DO K = MIN(KSR,KTE-1),KTS,-1
+      FALTNDR = (mw_faloutr(islot,K+1)-mw_faloutr(islot,K))/mw_dzq(islot,K)
+      FALTNDNR = (mw_faloutnr(islot,K+1)-mw_faloutnr(islot,K))/mw_dzq(islot,K)
+      mw_qrsten(islot,K) = mw_qrsten(islot,K)+FALTNDR/NSTEP/mw_rho(islot,k)
+      mw_nr3dten(islot,K) = mw_nr3dten(islot,K)+FALTNDNR/NSTEP/mw_rho(islot,k)
+      mw_dumr(islot,K) = mw_dumr(islot,K)+FALTNDR*DT/NSTEP
+      mw_dumfnr(islot,K) = mw_dumfnr(islot,K)+FALTNDNR*DT/NSTEP
+      END DO
+      morr_pf(islot,N,1) = mw_faloutr(islot,KTS)
+      END DO
+      END IF
+      END IF
+      IF (isp.EQ.2) THEN
+      KSI = morr_ks(islot,2)
+      IF (KSI.LT.KTS) THEN
+      DO N = 1,NSTEP
+      morr_pf(islot,N,2) = 0.
+      END DO
+      ELSE
+      DO N = 1,NSTEP
+      DO K = KTS,MIN(KSI+1,KTE)
+      mw_falouti(islot,K) = mw_fi(islot,K)*mw_dumi(islot,K)
+      mw_faloutni(islot,K) = mw_fni(islot,K)*mw_dumfni(islot,K)
+      END DO
+      IF (KSI.EQ.KTE) THEN
+      K = KTE
+      FALTNDI = mw_falouti(islot,K)/mw_dzq(islot,k)
+      FALTNDNI = mw_faloutni(islot,K)/mw_dzq(islot,k)
+      mw_qisten(islot,K) = mw_qisten(islot,K)-FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)-FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_dumi(islot,K) = mw_dumi(islot,K)-FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)-FALTNDNI*DT/NSTEP
+      END IF
+      DO K = MIN(KSI,KTE-1),KTS,-1
+      FALTNDI = (mw_falouti(islot,K+1)-mw_falouti(islot,K))/mw_dzq(islot,K)
+      FALTNDNI = (mw_faloutni(islot,K+1)-mw_faloutni(islot,K))/mw_dzq(islot,K)
+      mw_qisten(islot,K) = mw_qisten(islot,K)+FALTNDI/NSTEP/mw_rho(islot,k)
+      mw_ni3dten(islot,K) = mw_ni3dten(islot,K)+FALTNDNI/NSTEP/mw_rho(islot,k)
+      mw_dumi(islot,K) = mw_dumi(islot,K)+FALTNDI*DT/NSTEP
+      mw_dumfni(islot,K) = mw_dumfni(islot,K)+FALTNDNI*DT/NSTEP
+      END DO
+      morr_pf(islot,N,2) = mw_falouti(islot,KTS)
+      END DO
+      END IF
+      END IF
+      IF (isp.EQ.3) THEN
+      KSS = morr_ks(islot,3)
+      IF (KSS.LT.KTS) THEN
+      DO N = 1,NSTEP
+      morr_pf(islot,N,3) = 0.
+      END DO
+      ELSE
+      DO N = 1,NSTEP
+      DO K = KTS,MIN(KSS+1,KTE)
+      mw_falouts(islot,K) = mw_fs(islot,K)*mw_dumqs(islot,K)
+      mw_faloutns(islot,K) = mw_fns(islot,K)*mw_dumfns(islot,K)
+      END DO
+      IF (KSS.EQ.KTE) THEN
+      K = KTE
+      FALTNDS = mw_falouts(islot,K)/mw_dzq(islot,k)
+      FALTNDNS = mw_faloutns(islot,K)/mw_dzq(islot,k)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)-FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)-FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)-FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)-FALTNDNS*DT/NSTEP
+      END IF
+      DO K = MIN(KSS,KTE-1),KTS,-1
+      FALTNDS = (mw_falouts(islot,K+1)-mw_falouts(islot,K))/mw_dzq(islot,K)
+      FALTNDNS = (mw_faloutns(islot,K+1)-mw_faloutns(islot,K))/mw_dzq(islot,K)
+      mw_qnisten(islot,K) = mw_qnisten(islot,K)+FALTNDS/NSTEP/mw_rho(islot,k)
+      mw_ns3dten(islot,K) = mw_ns3dten(islot,K)+FALTNDNS/NSTEP/mw_rho(islot,k)
+      mw_dumqs(islot,K) = mw_dumqs(islot,K)+FALTNDS*DT/NSTEP
+      mw_dumfns(islot,K) = mw_dumfns(islot,K)+FALTNDNS*DT/NSTEP
+      END DO
+      morr_pf(islot,N,3) = mw_falouts(islot,KTS)
+      END DO
+      END IF
+      END IF
+      IF (isp.EQ.4) THEN
+      KSC = morr_ks(islot,4)
+      IF (KSC.LT.KTS) THEN
+      DO N = 1,NSTEP
+      morr_pf(islot,N,4) = 0.
+      END DO
+      ELSE
+      DO N = 1,NSTEP
+      DO K = KTS,MIN(KSC+1,KTE)
+      mw_faloutc(islot,K) = mw_fc(islot,K)*mw_dumc(islot,K)
+      mw_faloutnc(islot,K) = mw_fnc(islot,K)*mw_dumfnc(islot,K)
+      END DO
+      IF (KSC.EQ.KTE) THEN
+      K = KTE
+      FALTNDC = mw_faloutc(islot,K)/mw_dzq(islot,k)
+      FALTNDNC = mw_faloutnc(islot,K)/mw_dzq(islot,k)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)-FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)-FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_dumc(islot,K) = mw_dumc(islot,K)-FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)-FALTNDNC*DT/NSTEP
+      END IF
+      DO K = MIN(KSC,KTE-1),KTS,-1
+      FALTNDC = (mw_faloutc(islot,K+1)-mw_faloutc(islot,K))/mw_dzq(islot,K)
+      FALTNDNC = (mw_faloutnc(islot,K+1)-mw_faloutnc(islot,K))/mw_dzq(islot,K)
+      mw_qcsten(islot,K) = mw_qcsten(islot,K)+FALTNDC/NSTEP/mw_rho(islot,k)
+      mw_nc3dten(islot,K) = mw_nc3dten(islot,K)+FALTNDNC/NSTEP/mw_rho(islot,k)
+      mw_dumc(islot,K) = mw_dumc(islot,K)+FALTNDC*DT/NSTEP
+      mw_dumfnc(islot,K) = mw_dumfnc(islot,K)+FALTNDNC*DT/NSTEP
+      END DO
+      morr_pf(islot,N,4) = mw_faloutc(islot,KTS)
+      END DO
+      END IF
+      END IF
+      IF (isp.EQ.5) THEN
+      KSG = morr_ks(islot,5)
+      IF (KSG.LT.KTS) THEN
+      DO N = 1,NSTEP
+      morr_pf(islot,N,5) = 0.
+      END DO
+      ELSE
+      DO N = 1,NSTEP
+      DO K = KTS,MIN(KSG+1,KTE)
+      mw_faloutg(islot,K) = mw_fg(islot,K)*mw_dumg(islot,K)
+      mw_faloutng(islot,K) = mw_fng(islot,K)*mw_dumfng(islot,K)
+      END DO
+      IF (KSG.EQ.KTE) THEN
+      K = KTE
+      FALTNDG = mw_faloutg(islot,K)/mw_dzq(islot,k)
+      FALTNDNG = mw_faloutng(islot,K)/mw_dzq(islot,k)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)-FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)-FALTNDNG/NSTEP/mw_rho(islot,k)
+      mw_dumg(islot,K) = mw_dumg(islot,K)-FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)-FALTNDNG*DT/NSTEP
+      END IF
+      DO K = MIN(KSG,KTE-1),KTS,-1
+      FALTNDG = (mw_faloutg(islot,K+1)-mw_faloutg(islot,K))/mw_dzq(islot,K)
+      FALTNDNG = (mw_faloutng(islot,K+1)-mw_faloutng(islot,K))/mw_dzq(islot,K)
+      mw_qgsten(islot,K) = mw_qgsten(islot,K)+FALTNDG/NSTEP/mw_rho(islot,k)
+      mw_ng3dten(islot,K) = mw_ng3dten(islot,K)+FALTNDNG/NSTEP/mw_rho(islot,k)
+      mw_dumg(islot,K) = mw_dumg(islot,K)+FALTNDG*DT/NSTEP
+      mw_dumfng(islot,K) = mw_dumfng(islot,K)+FALTNDNG*DT/NSTEP
+      END DO
+      morr_pf(islot,N,5) = mw_faloutg(islot,KTS)
+      END DO
+      END IF
+      END IF
+      GOTO 400
+
+! PHASE 58, iphase 3: THE PRECIPITATION SUMS OF THE SUBSTEP LOOP, SUBSTEP BY SUBSTEP AND WITH THE SPECIES IN THE SAME
+! ORDER AS THERE (morr_pf(,N,1..5) = LOWEST-LEVEL FLUX OF RAIN, CLOUD ICE, SNOW, CLOUD WATER, GRAUPEL), THEN THE
+! FINAL K LOOP.
+ 630  CONTINUE
+      KTOP1 = morr_kt(islot)
+      PRECRT = 0.
+      SNOWRT = 0.
+      SNOWPRT = 0.
+      GRPLPRT = 0.
+      IF (KTOP1.LT.KTS) GOTO 400
+      NSTEP = morr_ns(islot)
+      IF (NSTEP.LT.0) THEN
+      PRECRT = morr_pf(islot,1,1)
+      SNOWRT = morr_pf(islot,2,1)
+      SNOWPRT = morr_pf(islot,3,1)
+      GRPLPRT = morr_pf(islot,4,1)
+      ELSE
+      DO N = 1,NSTEP
+        PRECRT = PRECRT+(morr_pf(islot,N,1)+morr_pf(islot,N,4)+morr_pf(islot,N,3)+morr_pf(islot,N,2)+ &
+           morr_pf(islot,N,5))  &
+                     *DT/NSTEP
+        SNOWRT = SNOWRT+(morr_pf(islot,N,3)+morr_pf(islot,N,2)+morr_pf(islot,N,5))*DT/NSTEP
+        SNOWPRT = SNOWPRT+(morr_pf(islot,N,2)+morr_pf(islot,N,3))*DT/NSTEP
+        GRPLPRT = GRPLPRT+(morr_pf(islot,N,5))*DT/NSTEP
+      END DO
+      END IF
+      GOTO 640
 
  400         CONTINUE
 
