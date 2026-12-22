@@ -51,7 +51,9 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
    INTEGER                         :: num_3d_c, num_3d_m, num_3d_s
    REAL                            :: mu_factor
 
+#ifndef WRF_OPENACC
    REAL, DIMENSION(grid%sm31:grid%em31,grid%sm32:grid%em32,grid%sm33:grid%em33) :: mutf_2, muth_2, muut_2, muvt_2, muwt_2
+#endif
 
 !  De-reference dimension information stored in the grid data structure.
    IF ( .NOT. grid%active_this_task ) RETURN
@@ -115,6 +117,16 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
 
    !  computations go out one row and column to avoid having to communicate before solver
 
+#ifdef WRF_OPENACC
+   CALL couple_or_uncouple_em_acc ( couple,                                                         &
+          ( config_flags%nested .or. config_flags%specified .or. config_flags%polar ),             &
+          config_flags%periodic_x,                                                                  &
+          ids, ide, jds, jde, ims, ime, jms, jme, kms, kme, ips, ipe, jps, jpe, kps, kpe,         &
+          grid%c1f, grid%c2f, grid%c1h, grid%c2h, grid%mub, grid%mu_2,                              &
+          grid%msfty, grid%msfuy, grid%msfvx,                                                       &
+          grid%ph_2, grid%w_2, grid%t_2, grid%u_2, grid%v_2,                                        &
+          moist, num_3d_m, chem, num_3d_c, scalar, num_3d_s, tracer, num_tracer )
+#else
    IF( couple ) THEN
 
 !     write(6,*) ' coupling: setting mu arrays '
@@ -350,6 +362,7 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
      ENDDO
    ENDDO
    !$OMP END PARALLEL DO
+#endif
 
    IF ( config_flags%periodic_x .OR. config_flags%periodic_y ) THEN
      CALL set_physical_bc3d( grid%ph_1, 'w',        &
@@ -474,6 +487,231 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
 
 END SUBROUTINE couple_or_uncouple_em
 
+#ifdef WRF_OPENACC
+SUBROUTINE couple_or_uncouple_em_acc ( couple, bdy_special, periodic_x,                            &
+           ids, ide, jds, jde, ims, ime, jms, jme, kms, kme, ips, ipe, jps, jpe, kps, kpe,       &
+           c1f, c2f, c1h, c2h, mub, mu_2, msfty, msfuy, msfvx,                                  &
+           ph_2, w_2, t_2, u_2, v_2,                                                            &
+           moist, n_moist, chem, n_chem, scalar, n_scalar, tracer, n_tracer )
+   USE module_state_description, ONLY : PARAM_FIRST_SCALAR
+   USE module_ysu_gpu_workspace, ONLY : ysu_mul_rounded
+   IMPLICIT NONE
+
+   ! Evaluation order reproduces the host -O2 code of the original loops (S0 object).
+   ! General u/v: ((B + round(c1h*mu_2(i,j))) + c1h*mu_2(i-1 or j-1)) + A.
+   ! Uncouple muth: 1/(A + round(c1h*mu_2)).
+
+   LOGICAL, INTENT(IN) :: couple, bdy_special, periodic_x
+   INTEGER, INTENT(IN) :: ids, ide, jds, jde, ims, ime, jms, jme, kms, kme, &
+                          ips, ipe, jps, jpe, kps, kpe
+   INTEGER, INTENT(IN) :: n_moist, n_chem, n_scalar, n_tracer
+   REAL, INTENT(IN) :: c1f(kms:kme), c2f(kms:kme), c1h(kms:kme), c2h(kms:kme)
+   REAL, INTENT(IN) :: mub(ims:ime,jms:jme), mu_2(ims:ime,jms:jme), &
+                       msfty(ims:ime,jms:jme), msfuy(ims:ime,jms:jme), msfvx(ims:ime,jms:jme)
+   REAL, INTENT(INOUT) :: ph_2(ims:ime,kms:kme,jms:jme), w_2(ims:ime,kms:kme,jms:jme), &
+                          t_2(ims:ime,kms:kme,jms:jme), u_2(ims:ime,kms:kme,jms:jme), &
+                          v_2(ims:ime,kms:kme,jms:jme)
+   REAL, INTENT(INOUT) :: moist(ims:ime,kms:kme,jms:jme,n_moist), &
+                          chem(ims:ime,kms:kme,jms:jme,n_chem), &
+                          scalar(ims:ime,kms:kme,jms:jme,n_scalar), &
+                          tracer(ims:ime,kms:kme,jms:jme,n_tracer)
+
+   LOGICAL :: cpl, bspec, perx
+   INTEGER :: i, j, k, im, jbs, jbe1, jbev, ibs, ibe1, ibeu
+   INTEGER :: ide_l, jde_l, kps_l, kpe_l, pfs
+   INTEGER :: n_moist_l, n_chem_l, n_scalar_l, n_tracer_l
+   REAL :: fm, fw, fh, fu, fv, rc1, rm2
+
+   cpl = couple
+   bspec = bdy_special
+   perx = periodic_x
+   jbs = max(jds,jps)
+   jbe1 = min(jde-1,jpe)
+   jbev = min(jde,jpe)
+   ibs = max(ids,ips)
+   ibe1 = min(ide-1,ipe)
+   ibeu = min(ide,ipe)
+   ide_l = ide
+   jde_l = jde
+   kps_l = kps
+   kpe_l = kpe
+   pfs = PARAM_FIRST_SCALAR
+   n_moist_l = n_moist
+   n_chem_l = n_chem
+   n_scalar_l = n_scalar
+   n_tracer_l = n_tracer
+
+   !$acc parallel loop gang vector collapse(3) async(1) private(fm,fw)
+   DO j = jbs,jbe1
+   DO k = kps_l,kpe_l
+   DO i = ibs,ibe1
+     IF (cpl) THEN
+       fm = (c1f(k)*mub(i,j)+c2f(k)) + (c1f(k)*mu_2(i,j))
+       fw = ((c1f(k)*mub(i,j)+c2f(k)) + (c1f(k)*mu_2(i,j)))/msfty(i,j)
+     ELSE
+       fm = 1./((c1f(k)*mub(i,j)+c2f(k)) + (c1f(k)*mu_2(i,j)))
+       fw = msfty(i,j)/((c1f(k)*mub(i,j)+c2f(k)) + (c1f(k)*mu_2(i,j)))
+     END IF
+     ph_2(i,k,j) = ph_2(i,k,j)*fm
+     w_2(i,k,j) = w_2(i,k,j)*fw
+   END DO
+   END DO
+   END DO
+
+   !$acc parallel loop gang vector collapse(3) async(1) private(fh,rc1,rm2)
+   DO j = jbs,jbe1
+   DO k = kps_l,kpe_l-1
+   DO i = ibs,ibe1
+     IF (cpl) THEN
+       fh = (c1h(k)*mub(i,j)+c2h(k)) + (c1h(k)*mu_2(i,j))
+     ELSE
+       ! ysu_mul_rounded reproduces the separately rounded host product c1h(k)*mu_2(i,j).
+       rc1 = c1h(k)
+       rm2 = mu_2(i,j)
+       fh = 1./((c1h(k)*mub(i,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2))
+     END IF
+     t_2(i,k,j) = t_2(i,k,j)*fh
+   END DO
+   END DO
+   END DO
+
+   IF (n_moist >= pfs) THEN
+     !$acc parallel loop gang vector collapse(4) async(1) private(fh,rc1,rm2)
+     DO im = pfs,n_moist_l
+     DO j = jbs,jbe1
+     DO k = kps_l,kpe_l-1
+     DO i = ibs,ibe1
+       IF (cpl) THEN
+         fh = (c1h(k)*mub(i,j)+c2h(k)) + (c1h(k)*mu_2(i,j))
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fh = 1./((c1h(k)*mub(i,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2))
+       END IF
+       moist(i,k,j,im) = moist(i,k,j,im)*fh
+     END DO
+     END DO
+     END DO
+     END DO
+   END IF
+
+   IF (n_chem >= pfs) THEN
+     !$acc parallel loop gang vector collapse(4) async(1) private(fh,rc1,rm2)
+     DO im = pfs,n_chem_l
+     DO j = jbs,jbe1
+     DO k = kps_l,kpe_l-1
+     DO i = ibs,ibe1
+       IF (cpl) THEN
+         fh = (c1h(k)*mub(i,j)+c2h(k)) + (c1h(k)*mu_2(i,j))
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fh = 1./((c1h(k)*mub(i,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2))
+       END IF
+       chem(i,k,j,im) = chem(i,k,j,im)*fh
+     END DO
+     END DO
+     END DO
+     END DO
+   END IF
+
+   IF (n_scalar >= pfs) THEN
+     !$acc parallel loop gang vector collapse(4) async(1) private(fh,rc1,rm2)
+     DO im = pfs,n_scalar_l
+     DO j = jbs,jbe1
+     DO k = kps_l,kpe_l-1
+     DO i = ibs,ibe1
+       IF (cpl) THEN
+         fh = (c1h(k)*mub(i,j)+c2h(k)) + (c1h(k)*mu_2(i,j))
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fh = 1./((c1h(k)*mub(i,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2))
+       END IF
+       scalar(i,k,j,im) = scalar(i,k,j,im)*fh
+     END DO
+     END DO
+     END DO
+     END DO
+   END IF
+
+   IF (n_tracer >= pfs) THEN
+     !$acc parallel loop gang vector collapse(4) async(1) private(fh,rc1,rm2)
+     DO im = pfs,n_tracer_l
+     DO j = jbs,jbe1
+     DO k = kps_l,kpe_l-1
+     DO i = ibs,ibe1
+       IF (cpl) THEN
+         fh = (c1h(k)*mub(i,j)+c2h(k)) + (c1h(k)*mu_2(i,j))
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fh = 1./((c1h(k)*mub(i,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2))
+       END IF
+       tracer(i,k,j,im) = tracer(i,k,j,im)*fh
+     END DO
+     END DO
+     END DO
+     END DO
+   END IF
+
+   !$acc parallel loop gang vector collapse(3) async(1) private(fu,rc1,rm2)
+   DO j = jbs,jbe1
+   DO k = kps_l,kpe_l-1
+   DO i = ibs,ibeu
+     IF (i == ide_l .AND. bspec .AND. .NOT. perx) THEN
+       IF (cpl) THEN
+         fu = ((c1h(k)*mub(i-1,j)+c2h(k)) + (c1h(k)*mu_2(i-1,j)))/msfuy(i,j)
+       ELSE
+         fu = msfuy(i,j)/((c1h(k)*mub(i-1,j)+c2h(k)) + (c1h(k)*mu_2(i-1,j)))
+       END IF
+     ELSE
+       IF (cpl) THEN
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fu = 0.5*((((c1h(k)*mub(i-1,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2)) + c1h(k)*mu_2(i-1,j)) + (c1h(k)*mub(i,j)+c2h(k)))/msfuy(i,j)
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fu = 2.*msfuy(i,j)/((((c1h(k)*mub(i-1,j)+c2h(k)) + ysu_mul_rounded(rc1, rm2)) + c1h(k)*mu_2(i-1,j)) + (c1h(k)*mub(i,j)+c2h(k)))
+       END IF
+     END IF
+     u_2(i,k,j) = u_2(i,k,j)*fu
+   END DO
+   END DO
+   END DO
+
+   !$acc parallel loop gang vector collapse(3) async(1) private(fv,rc1,rm2)
+   DO j = jbs,jbev
+   DO k = kps_l,kpe_l-1
+   DO i = ibs,ibe1
+     IF (j == jde_l .AND. bspec) THEN
+       IF (cpl) THEN
+         fv = ((c1h(k)*mub(i,j-1)+c2h(k)) + (c1h(k)*mu_2(i,j-1)))/msfvx(i,j)
+       ELSE
+         fv = msfvx(i,j)/((c1h(k)*mub(i,j-1)+c2h(k)) + (c1h(k)*mu_2(i,j-1)))
+       END IF
+     ELSE
+       IF (cpl) THEN
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fv = 0.5*((((c1h(k)*mub(i,j-1)+c2h(k)) + ysu_mul_rounded(rc1, rm2)) + c1h(k)*mu_2(i,j-1)) + (c1h(k)*mub(i,j)+c2h(k)))/msfvx(i,j)
+       ELSE
+         rc1 = c1h(k)
+         rm2 = mu_2(i,j)
+         fv = 2.*msfvx(i,j)/((((c1h(k)*mub(i,j-1)+c2h(k)) + ysu_mul_rounded(rc1, rm2)) + c1h(k)*mu_2(i,j-1)) + (c1h(k)*mub(i,j)+c2h(k)))
+       END IF
+     END IF
+     v_2(i,k,j) = v_2(i,k,j)*fv
+   END DO
+   END DO
+   END DO
+
+   !$acc wait(1)
+   RETURN
+END SUBROUTINE couple_or_uncouple_em_acc
+
+#endif
 LOGICAL FUNCTION cd_feedback_mask( pig, ips_save, ipe_save , pjg, jps_save, jpe_save, xstag, ystag )
    IMPLICIT NONE
    INTEGER, INTENT(IN) :: pig, ips_save, ipe_save , pjg, jps_save, jpe_save
