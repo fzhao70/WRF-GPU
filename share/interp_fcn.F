@@ -17,6 +17,95 @@ CONTAINS
 #endif
    END SUBROUTINE interp_info_init
 END MODULE module_interp_info
+#ifdef WRF_OPENACC
+MODULE module_bdy_interp_acc
+   IMPLICIT NONE
+CONTAINS
+   REAL FUNCTION sintb_pass(ym2, ym1, y0, yp1, yp2, a)
+!$acc routine seq
+     IMPLICIT NONE
+     REAL, VALUE, INTENT(IN) :: ym2, ym1, y0, yp1, yp2, a
+     REAL, PARAMETER :: one12 = 1./12., one24 = 1./24., ep = 1.E-10
+     REAL, EXTERNAL :: sint_mul_rounded
+!$acc routine(sint_mul_rounded) seq
+     REAL :: s, smax, sminneg, a2, a3, a4, c1, c2n, c3n, c4
+     REAL :: fl0, fl1, w, mxm, mn, sp, sm, dp, dm, i1, i2, i3, i4
+     REAL :: f0, f1, pp0, pn0, pp1, pn1, ov, un, rov, run, g0, g1
+
+     s       = SIGN(1., a)
+     smax    = AMAX1(0., s)
+     sminneg = -AMIN1(0., s)
+     a2  = a*a
+     a3  = a*a2
+     a4  = a*a3
+     c1  = a*one12
+     c2n = a2*(-one24)
+     c3n = a3*(-one12)
+     c4  = a4*one24
+     fl0 = (ym1*smax + y0*sminneg)*a          ! DONOR(Y(-1),Y(0),A)
+     fl1 = (y0*smax + yp1*sminneg)*a          ! DONOR(Y(0),Y(1),A)
+     w   = y0 - (fl1 - fl0)
+     mxm = AMAX1(ym1, y0, yp1, w)
+     mn  = AMIN1(ym1, y0, yp1, w)
+     ! F(0) = TR4(Y(-2),Y(-1),Y(0),Y(1),A)
+     sp = y0 + ym1
+     sm = yp1 + ym2
+     dp = y0 - ym1
+     dm = yp1 - ym2
+     i1 = 7.*sp - sm
+     i2 = 15.*dp - dm
+     i3 = sp - sm
+     i4 = 3.*dp - dm
+     f0 = (c4*i4 + (c3n*i3 + (c1*i1 + sint_mul_rounded(c2n, i2)))) - fl0
+     ! F(1) = TR4(Y(-1),Y(0),Y(1),Y(2),A)
+     sp = yp1 + y0
+     sm = yp2 + ym1
+     dp = yp1 - y0
+     dm = yp2 - ym1
+     i1 = 7.*sp - sm
+     i2 = 15.*dp - dm
+     i3 = sp - sm
+     i4 = 3.*dp - dm
+     f1 = (c4*i4 + (c3n*i3 + (c1*i1 + sint_mul_rounded(c2n, i2)))) - fl1
+     pp0 = AMAX1(0., f0)
+     pn0 = AMIN1(0., f0)
+     pp1 = AMAX1(0., f1)
+     pn1 = AMIN1(0., f1)
+     ov  = (mxm - w)/((pp0 - pn1) + ep)
+     un  = (w - mn)/((pp1 - pn0) + ep)
+     rov = AMIN1(1., ov)
+     run = AMIN1(1., un)
+     g0  = pn0*run + sint_mul_rounded(pp0, rov)
+     g1  = pn1*rov + sint_mul_rounded(pp1, run)
+     sintb_pass = w - (g1 - g0)
+   END FUNCTION sintb_pass
+
+   REAL FUNCTION sintb_point(cfld, cims, cime, ckms, ckme, cjms, cjme, k, ii, jj, iim, nf, xstag, ystag)
+!$acc routine seq
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, k, ii, jj, iim, nf
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL, INTENT(IN) :: cfld(cims:cime, ckms:ckme, cjms:cjme)
+     INTEGER :: rr, jm1, im1
+     REAL :: rioff, rjoff, xig, xjg, zm2, zm1, z0, zp1, zp2
+
+     rr = NINT(SQRT(FLOAT(nf)))
+     rioff = 0. ; rjoff = 0.
+     IF (xstag .AND. (MOD(rr,2) .EQ. 0)) rioff = 1.
+     IF (ystag .AND. (MOD(rr,2) .EQ. 0)) rjoff = 1.
+     jm1 = MOD(iim-1, rr)          ! = J-1 of SINTB XIG(J+(I-1)*rr)
+     im1 = (iim-1)/rr              ! = I-1
+     xig = (FLOAT(rr)-1.-rioff)/FLOAT(2*rr) - FLOAT(jm1)*1./FLOAT(rr)
+     xjg = (FLOAT(rr)-1.-rjoff)/FLOAT(2*rr) - FLOAT(im1)*1./FLOAT(rr)
+     zm2 = sintb_pass(cfld(ii-2,k,jj-2), cfld(ii-1,k,jj-2), cfld(ii,k,jj-2), cfld(ii+1,k,jj-2), cfld(ii+2,k,jj-2), xig)
+     zm1 = sintb_pass(cfld(ii-2,k,jj-1), cfld(ii-1,k,jj-1), cfld(ii,k,jj-1), cfld(ii+1,k,jj-1), cfld(ii+2,k,jj-1), xig)
+     z0  = sintb_pass(cfld(ii-2,k,jj), cfld(ii-1,k,jj), cfld(ii,k,jj), cfld(ii+1,k,jj), cfld(ii+2,k,jj), xig)
+     zp1 = sintb_pass(cfld(ii-2,k,jj+1), cfld(ii-1,k,jj+1), cfld(ii,k,jj+1), cfld(ii+1,k,jj+1), cfld(ii+2,k,jj+1), xig)
+     zp2 = sintb_pass(cfld(ii-2,k,jj+2), cfld(ii-1,k,jj+2), cfld(ii,k,jj+2), cfld(ii+1,k,jj+2), cfld(ii+2,k,jj+2), xig)
+     sintb_point = sintb_pass(zm2, zm1, z0, zp1, zp2, xjg)
+   END FUNCTION sintb_point
+END MODULE module_bdy_interp_acc
+#endif
 
 !WRF:MEDIATION_LAYER:INTERPOLATIONFUNCTION
 !
@@ -2482,9 +2571,11 @@ END MODULE module_interp_info
      INTEGER nfx, ior
      PARAMETER (ior=2)
      INTEGER nf
+#ifndef WRF_OPENACC
      REAL psca1(cims:cime,cjms:cjme,nri*nrj)
      REAL psca(cims:cime,cjms:cjme,nri*nrj)
      LOGICAL icmask( cims:cime, cjms:cjme )
+#endif
      INTEGER i,j,k
      INTEGER shw
      INTEGER spec_zone 
@@ -2518,6 +2609,13 @@ END MODULE module_interp_info
 
      nfx = nri * nrj
 
+#ifdef WRF_OPENACC
+     CALL bdy_interp1_acc( cfld, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,               &
+                           nfld, nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme,   &
+                           nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,              &
+                           xstag, ystag, ipos, jpos, nri, nrj, nfx, rdt,                        &
+                           bdy_xs, bdy_xe, bdy_ys, bdy_ye, bdy_txs, bdy_txe, bdy_tys, bdy_tye )
+#else
    !$OMP PARALLEL DO   &
    !$OMP PRIVATE ( i,j,k,ni,nj,ni1,nj1,ci,cj,ip,jp,nk,ck,nf,icmask,psca,psca1 )
      DO k = ckts, ckte
@@ -2620,10 +2718,103 @@ END MODULE module_interp_info
         ENDDO
      ENDDO
    !$OMP END PARALLEL DO
+#endif
                   
      RETURN
 
    END SUBROUTINE bdy_interp1
+#ifdef WRF_OPENACC
+   SUBROUTINE bdy_interp1_acc( cfld, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,         &
+                               nfld, nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme, &
+                               nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,            &
+                               xstag, ystag, ipos, jpos, nri, nrj, nfx, rdt,                      &
+                               bdy_xs, bdy_xe, bdy_ys, bdy_ye, bdy_txs, bdy_txe, bdy_tys, bdy_tye )
+     USE module_bdy_interp_acc, ONLY : sintb_point
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,                &
+                            nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme,   &
+                            nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,       &
+                            ipos, jpos, nri, nrj, nfx
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL*8, INTENT(IN) :: rdt
+     REAL, INTENT(IN) :: cfld(cims:cime, ckms:ckme, cjms:cjme)
+     REAL, INTENT(IN) :: nfld(nims:nime, nkms:nkme, njms:njme)
+     REAL, INTENT(INOUT) :: bdy_xs(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_txs(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_xe(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_txe(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_ys(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_tys(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_ye(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_tye(nims:nime,nkms:nkme,spec_bdy_width)
+     INTEGER :: k, nj1, ni1, ci, cj, ip, jp, ni, nj, nj1s, nj1e, ni1s, ni1e
+     LOGICAL :: inw, ins, ine, inn
+     REAL :: v, fn
+
+     nj1s = MAX(njds,njts-1) ; nj1e = MIN(njde+joff,njte+joff+1)
+     ni1s = MAX(nids,nits-1) ; ni1e = MIN(nide+ioff,nite+ioff+1)
+     ! One thread per (k,nj1,ni1) of the original loop; sintb_point recomputes psca(ci,cj,ip+1+jp*nri).
+     ! Every output element is written by exactly one thread; wait(1) precedes the next host p2c / bdy_interp.
+!$acc parallel loop gang vector collapse(3) async(1) private(k,nj1,ni1,ci,cj,ip,jp,ni,nj,inw,ins,ine,inn,v,fn)
+     DO k = ckts, ckte
+     DO nj1 = nj1s, nj1e
+     DO ni1 = ni1s, ni1e
+        cj = jpos + (nj1-1) / nrj
+        jp = mod ( nj1-1 , nrj )
+        ci = ipos + (ni1-1) / nri
+        ip = mod ( ni1-1 , nri )
+        ni = ni1-ioff
+        nj = nj1-joff
+        IF ( ( ni .GE. nids ) .AND. ( nj .GE. njds ) ) THEN
+          inw = ( ni .ge. nids .and. ni .lt. nids + sz )
+          ins = ( nj .ge. njds .and. nj .lt. njds + sz )
+          IF ( xstag ) THEN
+            ine = ( ni .ge. nide - sz + 1 .AND. ni .le. nide )
+          ELSE
+            ine = ( ni .ge. nide - sz .AND. ni .le. nide-1 )
+          ENDIF
+          IF ( ystag ) THEN
+            inn = ( nj .ge. njde - sz + 1 .AND. nj .le. njde )
+          ELSE
+            inn = ( nj .ge. njde - sz .AND. nj .le. njde-1 )
+          ENDIF
+          IF ( inw .OR. ins .OR. ine .OR. inn ) THEN
+            v  = sintb_point( cfld, cims, cime, ckms, ckme, cjms, cjme, k, ci, cj, ip+1+jp*nri, nfx, xstag, ystag )
+            fn = nfld(ni,k,nj)
+            IF ( inw ) THEN
+              bdy_txs( nj,k,ni ) = rdt*(v-fn)
+              bdy_xs( nj,k,ni ) = fn
+            ENDIF
+            IF ( ins ) THEN
+              bdy_tys( ni,k,nj ) = rdt*(v-fn)
+              bdy_ys( ni,k,nj ) = fn
+            ENDIF
+            IF ( ine ) THEN
+              IF ( xstag ) THEN
+                bdy_txe( nj,k,nide-ni+1 ) = rdt*(v-fn)
+                bdy_xe( nj,k,nide-ni+1 ) = fn
+              ELSE
+                bdy_txe( nj,k,nide-ni ) = rdt*(v-fn)
+                bdy_xe( nj,k,nide-ni ) = fn
+              ENDIF
+            ENDIF
+            IF ( inn ) THEN
+              IF ( ystag ) THEN
+                bdy_tye( ni,k,njde-nj+1 ) = rdt*(v-fn)
+                bdy_ye( ni,k,njde-nj+1 ) = fn
+              ELSE
+                bdy_tye( ni,k,njde-nj ) = rdt*(v-fn)
+                bdy_ye( ni,k,njde-nj ) = fn
+              ENDIF
+            ENDIF
+          ENDIF
+        ENDIF
+     ENDDO
+     ENDDO
+     ENDDO
+!$acc wait(1)
+   END SUBROUTINE bdy_interp1_acc
+#endif
 
 !==================================
 

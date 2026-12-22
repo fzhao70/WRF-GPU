@@ -347,3 +347,13 @@
       END                                                               
                                                                         
 
+#ifdef WRF_OPENACC
+! Phase 62 S1B: a*b rounded to REAL before the caller uses it. Lives in this file (not in interp_fcn.F) so the device
+! compiler cannot inline it and fuse the product into the following add; reproduces the separately rounded host products.
+      REAL FUNCTION sint_mul_rounded(a, b)
+!$acc routine seq
+      IMPLICIT NONE
+      REAL, INTENT(IN) :: a, b
+      sint_mul_rounded = a*b
+      END FUNCTION sint_mul_rounded
+#endif
