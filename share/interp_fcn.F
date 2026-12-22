@@ -1080,6 +1080,102 @@ END MODULE module_bdy_interp_acc
    !$OMP END PARALLEL DO
 
    END SUBROUTINE interp_fcn_sint
+#ifdef WRF_OPENACC
+   SUBROUTINE interp_fcn_sint_acc ( cfld,                                 &  ! CD field
+                           cids, cide, ckds, ckde, cjds, cjde,   &
+                           cims, cime, ckms, ckme, cjms, cjme,   &
+                           cits, cite, ckts, ckte, cjts, cjte,   &
+                           nfld,                                 &  ! ND field
+                           nids, nide, nkds, nkde, njds, njde,   &
+                           nims, nime, nkms, nkme, njms, njme,   &
+                           nits, nite, nkts, nkte, njts, njte,   &
+                           shw,                                  &  ! stencil half width for interp
+                           imask,                                &  ! interpolation mask
+                           xstag, ystag,                         &  ! staggering of field
+                           ipos, jpos,                           &  ! Position of lower left of nest in CD
+                           nri, nrj                             )   ! nest ratios
+     USE module_bdy_interp_acc, ONLY : sintb_point
+
+     IMPLICIT NONE
+
+     INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
+                            cims, cime, ckms, ckme, cjms, cjme,   &
+                            cits, cite, ckts, ckte, cjts, cjte,   &
+                            nids, nide, nkds, nkde, njds, njde,   &
+                            nims, nime, nkms, nkme, njms, njme,   &
+                            nits, nite, nkts, nkte, njts, njte,   &
+                            shw,                                  &
+                            ipos, jpos,                           &
+                            nri, nrj
+     LOGICAL, INTENT(IN) :: xstag, ystag
+
+     REAL, DIMENSION ( cims:cime, ckms:ckme, cjms:cjme ) :: cfld
+     REAL, DIMENSION ( nims:nime, nkms:nkme, njms:njme ) :: nfld
+     INTEGER, DIMENSION ( nims:nime, njms:njme ) :: imask
+
+     INTEGER k, ni, nj, ci, cj, ip, jp, ioff, joff, nioff, njoff, nrio2, nrjo2, nfx, ni0, nj0, njs, nje, nis, nie
+     LOGICAL icm
+     REAL v
+
+     ioff = 0 ; joff = 0 ; nioff = 0 ; njoff = 0
+     IF ( xstag ) THEN
+       ioff = (nri-1)/2
+       nioff = nri
+     ENDIF
+     IF ( ystag ) THEN
+       joff = (nrj-1)/2
+       njoff = nrj
+     ENDIF
+     nrio2 = nri/2 ; nrjo2 = nrj/2 ; nfx = nri * nrj
+     njs = njts ; nje = njte+joff ; nis = nits ; nie = nite+ioff
+
+     ! One thread per output point of the original loop, with unique writes.
+     ! psca(ci,cj,nf) = sintb_point where the original icmask(ci,cj) is true and
+     ! (ci,cj) is in the SINT range cits-1..cite+1 x cjts-1..cjte+1;
+     ! otherwise use the unmodified copy cfld(ci,k,cj). Wait(1) before the host continues.
+!$acc parallel loop gang vector collapse(3) async(1) private(k,ni,nj,ci,cj,ip,jp,ni0,nj0,icm,v)
+     DO k = ckts, ckte
+     DO nj = njs, nje
+     DO ni = nis, nie
+        cj = jpos + (nj-1) / nrj
+        jp = mod ( nj-1 , nrj )
+        ci = ipos + (ni-1) / nri
+        ip = mod ( ni-1 , nri )
+        IF ( ( ni-ioff .ge. nits ) .and. ( nj-joff .ge. njts ) ) THEN
+          IF ( imask ( ni, nj ) .eq. 1 .or. imask ( ni-ioff, nj-joff ) .eq. 1 ) THEN
+            ! original icmask(ci,cj) (interp_fcn_sint first loop, i=ci, j=cj)
+            icm = .FALSE.
+            ni0 = (ci-ipos) * nri + ( nrio2 + 1 )
+            nj0 = (cj-jpos) * nrj + ( nrjo2 + 1 )
+            IF ( ni0 .ge. nits-nioff-nrio2 .and. ni0 .le. nite+nioff+nrio2 .and. &
+                 nj0 .ge. njts-njoff-nrjo2 .and. nj0 .le. njte+njoff+nrjo2 ) THEN
+              IF ( ni0.ge.nims.and.ni0.le.nime.and.nj0.ge.njms.and.nj0.le.njme ) THEN
+                IF ( imask(ni0,nj0) .eq. 1 ) icm = .TRUE.
+              ENDIF
+              IF ( ni0-nioff.ge.nims.and.ni0.le.nime.and.nj0-njoff.ge.njms.and.nj0.le.njme ) THEN
+                IF ( ni0 .ge. nits-nioff .and. nj0 .ge. njts-njoff ) THEN
+                  IF ( imask(ni0-nioff,nj0-njoff) .eq. 1 ) icm = .TRUE.
+                ENDIF
+              ENDIF
+            ENDIF
+            ! SINT range (its..ite = cits-1..cite+1, jts..jte = cjts-1..cjte+1)
+            ! and the icmask loop range cims..cime x cjms..cjme.
+            IF ( ci .lt. cits-1 .or. ci .gt. cite+1 .or. cj .lt. cjts-1 .or. cj .gt. cjte+1 ) icm = .FALSE.
+            IF ( ci .lt. cims .or. ci .gt. cime .or. cj .lt. cjms .or. cj .gt. cjme ) icm = .FALSE.
+            IF ( icm ) THEN
+              v = sintb_point( cfld, cims, cime, ckms, ckme, cjms, cjme, k, ci, cj, ip+1+jp*nri, nfx, xstag, ystag )
+            ELSE
+              v = cfld(ci,k,cj)
+            ENDIF
+            nfld( ni-ioff, k, nj-joff ) = v
+          ENDIF
+        ENDIF
+     ENDDO
+     ENDDO
+     ENDDO
+!$acc wait(1)
+   END SUBROUTINE interp_fcn_sint_acc
+#endif
 
 !=========================================================================
 
@@ -2260,6 +2356,9 @@ END MODULE module_bdy_interp_acc
                     nri, nrj                              &  ! nest ratios
                     )   
      USE module_configure
+#ifdef WRF_OPENACC
+     USE module_interp_info
+#endif
      IMPLICIT NONE
 
      INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
@@ -2278,6 +2377,25 @@ END MODULE module_bdy_interp_acc
      REAL, DIMENSION ( nims:nime, nkms:nkme, njms:njme ) :: nfld
      INTEGER, DIMENSION ( nims:nime, njms:njme ) :: imask
 
+#ifdef WRF_OPENACC
+     IF ( interp_method_type .EQ. NOT_DEFINED_YET ) THEN
+        interp_method_type = SINT
+     END IF
+     IF ( MOD(interp_method_type,10) .EQ. SINT ) THEN
+     CALL  interp_fcn_sint_acc  (cfld,                             &  ! CD field
+                        cids, cide, ckds, ckde, cjds, cjde,   &
+                        cims, cime, ckms, ckme, cjms, cjme,   &
+                        cits, cite, ckts, ckte, cjts, cjte,   &
+                        nfld,                             &  ! ND field
+                        nids, nide, nkds, nkde, njds, njde,   &
+                        nims, nime, nkms, nkme, njms, njme,   &
+                        nits, nite, nkts, nkte, njts, njte,   &
+                        shw,                                  &  ! stencil half width for interp
+                        imask,                                &  ! interpolation mask
+                        xstag, ystag,                         &  ! staggering of field
+                        ipos, jpos,                           &  ! Position of lower left of nest in CD
+                        nri, nrj                             )   ! nest ratios
+     ELSE
      CALL  interp_fcn  (cfld,                             &  ! CD field
                         cids, cide, ckds, ckde, cjds, cjde,   &
                         cims, cime, ckms, ckme, cjms, cjme,   &
@@ -2291,6 +2409,22 @@ END MODULE module_bdy_interp_acc
                         xstag, ystag,                         &  ! staggering of field
                         ipos, jpos,                           &  ! Position of lower left of nest in CD
                         nri, nrj                             )   ! nest ratios
+     END IF
+#else
+     CALL  interp_fcn  (cfld,                             &  ! CD field
+                        cids, cide, ckds, ckde, cjds, cjde,   &
+                        cims, cime, ckms, ckme, cjms, cjme,   &
+                        cits, cite, ckts, ckte, cjts, cjte,   &
+                        nfld,                             &  ! ND field
+                        nids, nide, nkds, nkde, njds, njde,   &
+                        nims, nime, nkms, nkme, njms, njme,   &
+                        nits, nite, nkts, nkte, njts, njte,   &
+                        shw,                                  &  ! stencil half width for interp
+                        imask,                                &  ! interpolation mask
+                        xstag, ystag,                         &  ! staggering of field
+                        ipos, jpos,                           &  ! Position of lower left of nest in CD
+                        nri, nrj                             )   ! nest ratios
+#endif
 
    END SUBROUTINE p2c
 
