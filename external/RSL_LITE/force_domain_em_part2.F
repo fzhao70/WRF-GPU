@@ -304,6 +304,9 @@ endif
                                
 
 #include "HALO_FORCE_DOWN.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 
       ! code here to interpolate the data into the nested domain
 # include "nest_forcedown_interp.inc"

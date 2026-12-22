@@ -61,6 +61,9 @@
                                 ips, ipe, jps, jpe, kps, kpe     )
 #ifdef DM_PARALLEL
 # include "HALO_EM_HORIZ_INTERP.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 #endif
 
       CALL get_ijk_from_grid (  grid ,                   &
@@ -313,6 +316,9 @@
                                 ips, ipe, jps, jpe, kps, kpe    )
 
 #include "HALO_INTERP_DOWN.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 
       CALL interp_fcn_bl ( grid%ph_2,                                           &       
                            cids, cide, ckds, ckde, cjds, cjde,                  &         
@@ -399,6 +405,9 @@
 
 #ifdef DM_PARALLEL
 #include "HALO_INTERP_UP.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 #endif
 
       CALL pop_communicators_for_domain

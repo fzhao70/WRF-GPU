@@ -108,6 +108,9 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
 #ifdef DM_PARALLEL
 # include "HALO_EM_COUPLE_A.inc"
 # include "PERIOD_EM_COUPLE_A.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 #endif
 
    !  computations go out one row and column to avoid having to communicate before solver
@@ -464,6 +467,9 @@ SUBROUTINE couple_or_uncouple_em ( grid , config_flags , couple &
 #ifdef DM_PARALLEL
 # include "HALO_EM_COUPLE_B.inc"
 # include "PERIOD_EM_COUPLE_B.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 #endif
 
 END SUBROUTINE couple_or_uncouple_em

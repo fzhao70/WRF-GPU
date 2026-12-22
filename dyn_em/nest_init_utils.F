@@ -1025,6 +1025,9 @@ SUBROUTINE update_after_feedback_em ( grid  &
   CALL wrf_debug( 500, "before HALO_EM_FEEDBACK.inc in update_after_feedback_em" )
 #ifdef DM_PARALLEL
 #include "HALO_EM_FEEDBACK.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 #endif
   CALL wrf_debug( 500, "leaving update_after_feedback_em" )
 

@@ -652,6 +652,9 @@ SUBROUTINE med_nest_initial ( parent , nest , config_flags )
 
    END INTERFACE
 
+#ifdef WRF_OPENACC
+!$acc wait
+#endif
    CALL interp_init
 
    CALL domain_clock_get( parent, start_time=strt_time, current_time=cur_time )
@@ -1002,6 +1005,9 @@ SUBROUTINE med_nest_force ( parent , nest )
      END SUBROUTINE med_interp_domain
    END INTERFACE
 
+#ifdef WRF_OPENACC
+!$acc wait
+#endif
    IF ( .NOT. WRFU_ClockIsStopTime(nest%domain_clock ,rc=rc) ) THEN
 ! initialize nest with interpolated data from the parent
      IF ( nest%active_this_task ) THEN
@@ -1048,6 +1054,9 @@ SUBROUTINE med_nest_feedback ( parent , nest , config_flags )
 
 ! feedback nest to the parent
     IF ( config_flags%feedback .NE. 0 ) THEN
+#ifdef WRF_OPENACC
+!$acc wait
+#endif
       CALL med_feedback_domain( parent, nest )
 #ifdef MOVE_NESTS
       IF ( parent%active_this_task) THEN
