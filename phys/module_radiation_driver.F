@@ -26,6 +26,8 @@ MODULE module_radiation_driver
 ! the per-call ALLOCATE/DEALLOCATE of tauaer_sw/ssaaer_sw/asyaer_sw; RRTMG SW bands 1:14);
 ! gt_aod_resident tables (same literals as gt_aod's rh_arr / lookup_tabl); icloud = 3 device column size.
   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE, TARGET :: rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw
+! PHASE 62 S1D: vertical extent the RRTMG LW/SW device pools and the SW staging were first sized for (-1 = not yet).
+  INTEGER, SAVE, PRIVATE :: rad_rrtmg_kts = -1, rad_rrtmg_kte = -1
   INTEGER, PARAMETER, PRIVATE :: cf3_kmax = 128
   REAL, DIMENSION(8), PARAMETER, PRIVATE :: gt_rh_arr = (/10., 60., 70., 80., 85., 90., 95., 99.8/)
   REAL, DIMENSION(8,4,3), PARAMETER, PRIVATE :: gt_lookup_tabl = RESHAPE( (/ &
@@ -1016,6 +1018,7 @@ CONTAINS
    REAL    ::    next_rad_time, DTaccum
    LOGICAL ::    run_param , doing_adapt_dt , decided
    LOGICAL :: residency_supported
+   CHARACTER(LEN=320) :: rad_geom_msg
    LOGICAL ::    flg_lw, flg_sw
 !ZCX
    REAL    ::    cldji,cldlji
@@ -1293,6 +1296,17 @@ CONTAINS
       IF (idcor .LT. 0 .OR. idcor .GT. 1) THEN
          CALL wrf_error_fatal('idcor must be 0 or 1 for RRTMG')
       END IF
+! PHASE 62 S1D: the RRTMG LW pools (rtrnmc/cldprmc/scratch, keyed on the slot count only) and the SW staging keep the
+! vertical extent of the first call. All domains must have the same e_vert; anything else is stopped here.
+      IF (rad_rrtmg_kte == -1) THEN
+         rad_rrtmg_kts = kts
+         rad_rrtmg_kte = kte
+      ELSE IF (kts /= rad_rrtmg_kts .OR. kte /= rad_rrtmg_kte) THEN
+         WRITE(rad_geom_msg, '(A,I0,A,I0,A,I0,A,I0,A,I0,A)') 'RRTMG: domain ', id, ' has kts:kte = ', kts, ':', kte, &
+              ' but the RRTMG LW/SW pools were sized for kts:kte = ', rad_rrtmg_kts, ':', rad_rrtmg_kte, &
+              '; all domains must use the same e_vert (vertical nesting is not supported with RRTMG on the GPU)'
+         CALL wrf_error_fatal(TRIM(rad_geom_msg))
+      END IF
    END IF
 
 ! amontornes-bcodina (2014-05-02) :: improving the namelist settings consistency for the FLG scheme
@@ -1405,6 +1419,9 @@ CONTAINS
 ! PHASE 38 radthom: Thompson (mp_physics = 8) added. It reaches the same loops as WSM6 (F_QC/F_QI/F_QS,
 ! icloud = 1, cal_cldfra1 on the device); its re_cloud/re_ice/re_snow are written by the Thompson device
 ! kernel (mp_gt_driver, thom_gpu) and read only by the RRTMG device kernels, as before.
+! PHASE 62 S1D: the id == 1 term is removed; nested domains (id > 1) use the same residency path. The resident path keeps
+! no per-domain state across calls: the rad_* module arrays are per-call scratch re-allocated when the memory bounds
+! change, and the RRTMG LW/SW pools are shared with the host path. A different vertical extent is rejected above (RRTMG checks).
    residency_supported = .false.
 #if (EM_CORE == 1) && (WRF_CHEM == 0) && (WRF_CMAQ == 0)
 ! PHASE 46 S2RAD: also mp_physics = 28 (Thompson aerosol-aware; re_* from the Thompson kernel as for 8),
@@ -1422,7 +1439,7 @@ CONTAINS
                          (solar_opt_local == 0 .or. solar_opt_local == 1) .and. &
                          sw_eclipse == 0 .and. icloud_cu == 0 .and. aercu_opt == 0 .and. &
                          (aer_opt == 0 .or. aer_opt == 1 .or. aer_opt == 2 .or. aer_opt == 3) .and. &
-                         id == 1 .and. num_tiles == 1 .and. kts == 1
+                         num_tiles == 1 .and. kts == 1
    if (aer_opt == 2 .or. aer_opt == 3) then
       if (.not.(present(aod5502d) .and. present(angexp2d) .and. present(aerssa2d) .and. &
                 present(aerasy2d))) residency_supported = .false.
