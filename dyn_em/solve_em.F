@@ -5290,6 +5290,15 @@ BENCH_END(bc_2d_tim)
 
 !  Max values of CFL for adaptive time step scheme
 
+#ifdef DM_PARALLEL
+!  The restart file holds one value of max_vert_cfl and max_horiz_cfl for all
+!  tasks: make them the domain maxima, which adapt_timestep forms anyway.
+   IF ( config_flags%use_adaptive_time_step .AND. restart_flag ) THEN
+     CALL wrf_dm_maxval(grid%max_vert_cfl, idex, jdex)
+     CALL wrf_dm_maxval(grid%max_horiz_cfl, idex, jdex)
+   ENDIF
+#endif
+
    DEALLOCATE(max_vert_cfl_tmp)
    DEALLOCATE(max_horiz_cfl_tmp)
 

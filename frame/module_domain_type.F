@@ -223,10 +223,8 @@ MODULE module_domain_type
 ! T. Hutchinson, WSI  1/11/07
 !
       REAL :: max_cfl_val
-      REAL :: last_max_vert_cfl
-      REAL :: last_max_horiz_cfl
-      REAL :: max_vert_cfl
-      REAL :: max_horiz_cfl
+      ! last_max_vert_cfl, last_max_horiz_cfl, max_vert_cfl and max_horiz_cfl
+      ! are Registry state (Registry.EM_COMMON) so that they are in the restart file
       Type(WRFU_TimeInterval) :: last_dtInterval
 
       ! Time series location information

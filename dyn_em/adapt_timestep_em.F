@@ -169,12 +169,15 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
 
   endif
 
-  ! Limit the increase of dtInterval to the specified input limit
+  ! Limit the increase of dtInterval to the specified input limit.
+  ! On a restart the first step continues the run that wrote the restart
+  ! file, so the limit applies there too.
 
   num = NINT( max_increase_factor * precision )
   den = precision
   tmpTimeInterval = last_dtInterval * num / den
-  if ( (domain_get_current_time ( grid ) .ne. domain_get_start_time ( grid )) &
+  if ( ( (domain_get_current_time ( grid ) .ne. domain_get_start_time ( grid )) &
+         .or. config_flags%restart ) &
        .and. (dtInterval .gt. tmpTimeInterval ) ) then
      dtInterval = tmpTimeInterval
   endif
@@ -421,7 +424,8 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
 
   !
   ! Now, set adapt_step_using_child only if we are not stepping to an
-  !   output time, or, it's not the start of the model run.
+  !   output time, or, it's not the start of the model run (the first
+  !   step after a restart is not the start of the model run).
   ! Note:  adapt_step_using_child is updated just before recursive call to
   !    adapt_timestep--see end of this function.
   !
@@ -430,8 +434,8 @@ RECURSIVE SUBROUTINE adapt_timestep(grid, config_flags)
      if ((grid%adaptation_domain > 1) .and. &
           (grid%max_dom == 2) .and. &
           (.not. grid%stepping_to_time) .and. &
-          (domain_get_current_time(grid) .ne. &
-          domain_get_start_time(grid)) &
+          ((domain_get_current_time(grid) .ne. &
+          domain_get_start_time(grid)) .or. config_flags%restart) &
           ) then
         
         grid%adapt_step_using_child = .TRUE.
