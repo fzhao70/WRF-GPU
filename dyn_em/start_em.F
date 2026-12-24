@@ -974,10 +974,12 @@
 
       grid%dt = grid%starting_time_step
 
-!     Initialize max cfl values
+!     Initialize max cfl values (on a restart they come from the restart file)
       
-      grid%last_max_vert_cfl = 0
-      grid%last_max_horiz_cfl = 0
+      IF ( .NOT. config_flags%restart ) THEN
+         grid%last_max_vert_cfl = 0
+         grid%last_max_horiz_cfl = 0
+      END IF
 
 !     Check to assure that time_step_sound is to be dynamically set.
 

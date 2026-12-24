@@ -373,6 +373,10 @@ state    integer last_dt_sec_num        - misc    -         -      r     "last_d
 state    integer last_dt_sec_den        - misc    -         -      r     "last_dt_sec_den"          "Fractional secs, denominator"     "sec"
 state    integer last_dt_yr             - misc    -         -      r     "last_dt_yr"               "Relative year"                    "years"
 state    integer last_dt_mm             - misc    -         -      r     "last_dt_mm"               "Relative month"                   "months"
+state    real    last_max_vert_cfl      - misc    -         -      r     "last_max_vert_cfl"        "Max vertical CFL for the step after a step to an output or bc time"    ""
+state    real    last_max_horiz_cfl     - misc    -         -      r     "last_max_horiz_cfl"       "Max horizontal CFL for the step after a step to an output or bc time"  ""
+state    real    max_vert_cfl           - misc    -         -      r     "max_vert_cfl"             "Max vertical CFL of the last time step"           ""
+state    real    max_horiz_cfl          - misc    -         -      r     "max_horiz_cfl"            "Max horizontal CFL of the last time step"         ""
 
 # hydrostatic pressure vars
 state    real   p_hyd           ikj     dyn_em      1         -      irh       "p_hyd"       "hydrostatic pressure"         "Pa"
