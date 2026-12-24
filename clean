@@ -3,7 +3,7 @@
 set nonomatch
 
 
-foreach dir ( frame chem share dyn_em phys phys/physics_mmm cmaq main tools wrftladj phys/noahmp/drivers/wrf phys/noahmp/src phys/noahmp/utility)
+foreach dir ( frame chem share dyn_em phys phys/physics_mmm cmaq main tools wrftladj phys/noahmp/drivers/wrf phys/noahmp/src phys/noahmp/utility phys/fire_behavior/share phys/fire_behavior/io phys/fire_behavior/state phys/fire_behavior/physics phys/fire_behavior/driver)
   if ( -d $dir ) then
      if ( $dir == cmaq ) then
         ( cd $dir ; echo $dir ; /bin/rm -f *.o *.mod ) >& /dev/null

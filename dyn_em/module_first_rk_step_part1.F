@@ -68,8 +68,12 @@ CONTAINS
       ! CFBM modules
     use advance_mod, only : Advance_state
     use wrf_mod, only : Interp_wrfwinds_to_cfbm, Provide_atm_feedback
+    use wrf_mod, only : Cfbm_coupling_on_device, Init_cfbm_interp_tables, Interp_wrf2dvars_to_cfbm_d, &
+        Interp_wrfwinds_to_cfbm_d, Interp_wrf10mwinds_to_cfbm_d, Provide_atm_feedback_d, &
+        cfbm_tab_i, cfbm_tab_j, cfbm_tab_di, cfbm_tab_dj
     use interp_mod, only : VINTERP_WINDS_FROM_3D_WINDS, VINTERP_WINDS_FROM_10M_WINDS
     use coupling_mod, only : Interp_horizontal
+    use fire_output_d_mod, only : Cfbm_output_on_device, Handle_output_d
 #endif
 
     IMPLICIT NONE
@@ -1415,6 +1419,70 @@ BENCH_END(pbl_driver_tim)
 #ifdef DM_PARALLEL
 #     include "HALO_EM_CFBM.inc"
 #endif
+         Cfbm_atm_to_fire: if (Cfbm_coupling_on_device ()) then
+         ! phase 60 GPU port (stage 3): atmosphere -> fire on the device, kernels on queue 1 after the async(1)
+         ! halo unpacks (no wait). Interpolation tables (indices/weights of proj%Calc_ij) are built on the host
+         ! at the first call only. WRF_CFBM_HOST or WRF_CFBM_HOST_COUPLING selects the host path below.
+         call Init_cfbm_interp_tables (grid%fire_state%proj, ims, ime, jms, jme, &
+             ids, ide - 1, jds, jde - 1, &
+             grid%fire_state%ifms, grid%fire_state%ifme, grid%fire_state%jfms, grid%fire_state%jfme, &
+             grid%fire_state%num_tiles, grid%fire_state%i_start, grid%fire_state%i_end, grid%fire_state%j_start, &
+             grid%fire_state%j_end, grid%cfbm_namelist%hinterp_opt, grid%fire_state%lats, grid%fire_state%lons)
+
+         call Interp_wrf2dvars_to_cfbm_d (grid%znt, grid%t2, grid%q2, grid%psfc, grid%rainc, grid%rainnc, &
+             ims, ime, jms, jme, ids, ide - 1, jds, jde - 1, &
+             grid%fire_state%ifms, grid%fire_state%ifme, grid%fire_state%jfms, grid%fire_state%jfme, &
+             grid%fire_state%num_tiles, grid%fire_state%i_start, grid%fire_state%i_end, grid%fire_state%j_start, &
+             grid%fire_state%j_end, grid%cfbm_namelist%hinterp_opt, &
+             cfbm_tab_i, cfbm_tab_j, cfbm_tab_di, cfbm_tab_dj, &
+             grid%fire_state%fz0, grid%fire_state%fire_t2, grid%fire_state%fire_q2, grid%fire_state%fire_psfc, &
+             grid%fire_state%fire_rain)
+
+         Select_vinterp_opt_d: select case  (grid%cfbm_namelist%wind_vinterp_opt)
+           case (VINTERP_WINDS_FROM_3D_WINDS)
+#ifdef DM_PARALLEL
+#     include "HALO_EM_CFBM_WINDS.inc"
+#endif
+             call Interp_wrfwinds_to_cfbm_d (grid%u_phy, grid%v_phy, grid%z_at_w, ims, ime, kms, kme, jms, jme, &
+                 ids, ide - 1, jds, jde - 1, &
+                 grid%fire_state%ifms, grid%fire_state%ifme, grid%fire_state%jfms, grid%fire_state%jfme, &
+                 grid%fire_state%kfds, grid%fire_state%kfde, &
+                 grid%fire_state%num_tiles, grid%fire_state%i_start, grid%fire_state%i_end, &
+                 grid%fire_state%j_start, grid%fire_state%j_end, grid%cfbm_namelist%hinterp_opt, &
+                 cfbm_tab_i, cfbm_tab_j, cfbm_tab_di, cfbm_tab_dj, grid%fire_state%fz0, &
+                 grid%cfbm_namelist%fire_lsm_zcoupling, grid%cfbm_namelist%fire_lsm_zcoupling_ref, &
+                 grid%cfbm_namelist%fire_wind_height, grid%fire_state%uf, grid%fire_state%vf)
+
+           case (VINTERP_WINDS_FROM_10M_WINDS)
+             call Interp_wrf10mwinds_to_cfbm_d (grid%u10, grid%v10, ims, ime, jms, jme, &
+                 ids, ide - 1, jds, jde - 1, &
+                 grid%fire_state%ifms, grid%fire_state%ifme, grid%fire_state%jfms, grid%fire_state%jfme, &
+                 grid%fire_state%num_tiles, grid%fire_state%i_start, grid%fire_state%i_end, grid%fire_state%j_start, &
+                 grid%fire_state%j_end, grid%cfbm_namelist%hinterp_opt, &
+                 cfbm_tab_i, cfbm_tab_j, cfbm_tab_di, cfbm_tab_dj, grid%fire_state%nfuel_cat, size (grid%fire_state%fuels%waf), &
+                 grid%fire_state%fuels%waf, grid%fire_state%uf, grid%fire_state%vf)
+
+           case default
+             call wrf_error_fatal ('The vertical wind interpolation option does not exist in CFBM')
+
+         end select Select_vinterp_opt_d
+
+         ! Host code in Advance_state that reads the interpolated fields before the level set's first
+         ! !$acc wait(1): only the fuel moisture model (fire_rain, fire_t2, fire_q2, fire_psfc).
+         ! With the level set on the host (WRF_CFBM_HOST_LS), Advance_fire_model waits before it.
+         if (grid%cfbm_namelist%fmoist_run) then
+#ifdef WRF_OPENACC
+           !$acc wait(1)
+#endif
+         end if
+
+         else Cfbm_atm_to_fire
+#ifdef WRF_OPENACC
+         ! phase 60: CFBM runs on the host.  Drain queue 1 so it never reads atmosphere fields (znt, t2, q2,
+         ! psfc, rainc, rainnc, u10, v10, p_phy, t_phy, moist, rho, dz8w, z_at_w, mut) that async device kernels,
+         ! or the async(1) halo unpack just above, are still writing.
+         !$acc wait(1)
+#endif
          ! Mass-field domain ends are inclusive; pass memory bounds separately.
          call Interp_horizontal (grid%znt, grid%fire_state%proj, ims, ime, jms, jme, &
              ids, ide - 1, jds, jde - 1, &
@@ -1458,6 +1526,10 @@ BENCH_END(pbl_driver_tim)
 #ifdef DM_PARALLEL
 #     include "HALO_EM_CFBM_WINDS.inc"
 #endif
+#ifdef WRF_OPENACC
+             ! phase 60: the async(1) unpack of HALO_EM_CFBM_WINDS writes u_phy, v_phy, z_at_w halo cells.
+             !$acc wait(1)
+#endif
              call Interp_wrfwinds_to_cfbm (grid%u_phy, grid%v_phy, grid%z_at_w, ims, ime, kms, kme, jms, jme, &
                  ids, ide - 1, jds, jde - 1, &
                  grid%fire_state%ifms, grid%fire_state%ifme, grid%fire_state%jfms, grid%fire_state%jfme, &
@@ -1492,10 +1564,48 @@ BENCH_END(pbl_driver_tim)
 
          end select Select_vinterp_opt
 
+         end if Cfbm_atm_to_fire
+
          call Advance_state (grid = grid%fire_state, config_flags = grid%cfbm_namelist)
 
          if (grid%fire_state%num_tiles == grid%num_tiles .and. &
             grid%cfbm_namelist%tile_strategy == config_flags%tile_strategy) then
+           Cfbm_fire_to_atm: if (Cfbm_coupling_on_device ()) then
+           ! phase 60 GPU port (stage 6): fire -> atmosphere on the device (queue 1), one set of kernels per tile.
+           ! The smoke tracer is passed by its first element (no array-section temporary on the host).
+           do ij = 1, grid%num_tiles
+             call Provide_atm_feedback_d (grid%cfbm_namelist%fire_atm_feedback, &
+               grid%fire_state%ifms, grid%fire_state%ifme,             &
+               grid%fire_state%jfms, grid%fire_state%jfme,             &
+               grid%fire_state%i_start(ij), grid%fire_state%i_end(ij), &
+               grid%fire_state%j_start(ij), grid%fire_state%j_end(ij), &
+               grid%fire_state%ifps, grid%fire_state%ifpe,             &
+               grid%fire_state%jfps, grid%fire_state%jfpe,             &
+               ids, ide, kds, kde, jds, jde,                           &
+               ims, ime, kms, kme, jms, jme,                           &
+               grid%i_start(ij), grid%i_end(ij),                       &
+               k_start, k_end,                                         &
+               grid%j_start(ij), grid%j_end(ij),                       &
+               grid%sr_x, grid%sr_y,                                   &
+               grid%fire_state%emis_smoke, tracer(ims,kms,jms,p_fire_smoke), &
+               config_flags%tracer_opt,                                &
+               p_phy, t_phy, moist(ims,kms,jms,P_QV),                  &
+               grid%aod5502d_smoke,                                    &
+               grid%fire_state%fgrnhfx, grid%fire_state%fgrnqfx,       &
+               grid%grnhfx, grid%grnqfx, grid%canhfx, grid%canqfx,     &
+               grid%grnsmk,                                            &
+               ! obsolete WRF flags
+               config_flags%fire_ext_grnd,config_flags%fire_ext_crwn,  &
+               config_flags%fire_crwn_hgt, grid%rho, dz8w,             &
+               grid%z_at_w, grid%mut, grid%c1h, grid%c2h,              &
+               grid%rthfrten, grid%rqvfrten)          ! theta and Qv tendencies
+           end do
+           else Cfbm_fire_to_atm
+#ifdef WRF_OPENACC
+           ! phase 60: the host feedback reads fgrnhfx, fgrnqfx, emis_smoke, which the device CFBM path
+           ! (WRF_CFBM_HOST_COUPLING with the level set on the device) may still be writing on queue 1.
+           !$acc wait(1)
+#endif
            !$OMP PARALLEL DO   &
            !$OMP PRIVATE (ij)
            do ij = 1, grid%num_tiles
@@ -1526,17 +1636,33 @@ BENCH_END(pbl_driver_tim)
                grid%rthfrten, grid%rqvfrten)          ! theta and Qv tendencies
            end do
            !$OMP END PARALLEL DO
+           end if Cfbm_fire_to_atm
 
            if (config_flags%tracer_opt == 3) then
 #ifdef DM_PARALLEL
 #     include "HALO_EM_TRACER_E_5.inc"
 #endif
            end if
+#ifdef WRF_OPENACC
+           ! phase 60 (device coupling): rthfrten, rqvfrten, grnhfx, grnqfx, canhfx, canqfx, grnsmk,
+           ! aod5502d_smoke and the smoke tracer were written on queue 1. Their consumers later in the step
+           ! include synchronous kernels (phy_fr_ten -> add_a2a), which NVHPC does not order against queue 1,
+           ! and host code (output). Drain queue 1 here.
+           if (Cfbm_coupling_on_device ()) then
+             !$acc wait(1)
+           end if
+#endif
          else
            call wrf_error_fatal ('num_tiles in WRF and CFBM should match')
          endif
 
-         call grid%fire_state%Handle_output (grid%cfbm_namelist)
+         ! phase 60 (stage 12): fire_output on the device path (one netCDF define, fields packed on the device and
+         ! copied once) unless WRF_CFBM_HOST or WRF_CFBM_HOST_OUTPUT is set; the host path is state_mod Handle_output.
+         if (Cfbm_output_on_device ()) then
+           call Handle_output_d (grid%fire_state, grid%cfbm_namelist)
+         else
+           call grid%fire_state%Handle_output (grid%cfbm_namelist)
+         end if
 
          ! Write matching fire state when WRF schedules a restart checkpoint.
          if (present (restart_flag)) then

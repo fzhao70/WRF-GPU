@@ -33,6 +33,8 @@ Release tags are named `wrf-gpu-v<WRF version>.<n>`, for example `wrf-gpu-v4.8.0
   layer, New Tiedtke) are committed in `phys/noahmp` and `phys/physics_mmm`.
 - `phys/MYNN-EDMF`, `phys/MYNN-SFC`, `phys/TEMPO`, `phys/GFL` and `phys/fire_behavior` are submodules and must
   not be empty. If you cloned without `--recurse-submodules`: `git submodule update --init --recursive`.
+  On branch `phase61_integration`, `phys/fire_behavior` points to the fork
+  [fzhao70/fire_behavior](https://github.com/fzhao70/fire_behavior) (branch `wrf-gpu`: upstream plus the CFBM GPU port).
 
 ## 3. Build
 
