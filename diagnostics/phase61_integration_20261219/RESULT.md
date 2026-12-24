@@ -176,3 +176,62 @@ host envelope shows here too. Cost on 4 A100: device 0.047 s/step (Morrison acti
 - Main queue jobs `8600630` (g12) and `8600631` (conus) waited > 1 h for nodes and were deleted unstarted; both ran on
   the develop queue instead (`8601688`, `8602073`), same scripts.
 - Build trees `build_off/WRF`, `build_on/WRF` (2.2 GB each) are kept for incremental rebuilds; delete when done.
+
+## 6. Merging the restart CFL fix (`899429864`) into this branch: tested tree (2026-12-23)
+
+Folder `rstfix_20261223/`; jobs at the end of `jobs.txt`. No merge commit was made while testing (the worktree stayed at
+`dfbb828b5`). The tested source is the tree `git merge-tree --write-tree origin/phase61_integration 899429864` would produce.
+
+**Tree.** Merge result tree `7b13efdb0c3fa5aa7dbf4827dc4b6a5ff9575878` (clean, merge base `1986c407a`). `git diff dfbb828b5
+7b13efdb0` = the 5 fix files only (`Registry/Registry.EM_COMMON`, `frame/module_domain_type.F`, `dyn_em/start_em.F`,
+`dyn_em/adapt_timestep_em.F`, `dyn_em/solve_em.F`; +29/-12). `git diff 899429864 7b13efdb0 -- <those 5>` is empty. The
+gitlink `phys/fire_behavior` is unchanged at `605c993d3`; MYNN-EDMF, MYNN-SFC, TEMPO and GFL are unchanged too. Source `rstfix_20261223/src`
+was written with `git read-tree 7b13efdb0` + `git checkout-index` into a temporary index. `git archive` is not usable
+because `.gitattributes` has `* export-ignore`. The 5 submodules were filled the same way from their pinned commits.
+Check: 8252 files, every blob hash and mode equal to the tree listing (`logs/expected_tree.txt`); 0 mismatches.
+
+**Builds** (`infra/build_rstfix.pbs` = `build_cfbm.pbs` with S = rstfix and rsync of `src/` in place of `sync_tree.sh`; develop
+queue, configure 86/1, `./compile -j 1`, git masked: 16 masked `submodule update` calls + 4 `log`, as in section 3):
+
+| | build_off (8669532) | build_on, `WRF_CFBM=1` (8669531) |
+|---|---|---|
+| em_real wall | 4478 s | 5110 s |
+| `bin/wrf.exe` sha256 | `e085cfe4a6cf3ca9bedf91370df4ecbd176c682459aef594b1323a4cf3011e40` | `86c5cba81241d62a61a8a24b5c83c2b9a0d5623b2fe6e0b8b69c1de5929ce6a1` |
+| `bin/real.exe` | `4e3a4d6650d13d471566de4ee796684e821b5fbf3f90a320f9eb585c9c1cd9da` | `dcf5af40bc634094cd39aa7e834eb0418b5be7d249f150ec0078af359cdf2a1c` |
+| `bin_les/wrf.exe` | `1d44b1199ffb5e64424e061c0e8aed5cc37277419ef84c1500a65e17bdbb6843` | `22bdff847cf2606e31ff079e32b816937f0ea2659ae4696868aef149f1438def` |
+| `bin_les/ideal.exe` | `945bf0009cad985a7f44cf8774105f2b9ac084e60de0d5ba7d52ace94ff490cc` | `fb743056df9d5686625383e10bd8a4578cfc2ec07caffe07ef177614f4f52fbe` |
+| accelerator regions / compile lines | 1618 / 771 (= section 3) | 1667 / 802 (= section 3); 31 CFBM objects, 557 state_mod symbols, 941 -DWRF_CFBM lines |
+| objects vs section 3 tree | `*.o` list identical (1077), libwrflib members identical (747) | identical (1108), (778) |
+
+The 4 new fields are present in both builds: `inc/state_struct.inc` (4 lines; 0 in the section 3 trees),
+`frame/module_domain_type.f90:211-214`, and `dummy_decl.inc`/`scalar_derefs.inc`. `strings wrf.exe` holds the DataNames
+`LAST_MAX_VERT_CFL`, `LAST_MAX_HORIZ_CFL`, `MAX_VERT_CFL`, `MAX_HORIZ_CFL` (0 in the section 3 binaries). There are 0
+NVFORTRAN-W/S/F lines.
+
+**Gates** (main queue, premium; outputs `rstfix_20261223/runs/`, logs `rstfix_20261223/logs/hill_job.log`, `conus_rst.log`,
+summary `rstfix_20261223/cmp/hill_summary_8670845.txt`). Cost: 8670845 1 node x 62 min + 8670846 2 nodes x 58 min = 2.96 node-h.
+
+| gate | runs | reference | result |
+|---|---|---|---|
+| G1/G2 5 km | `runs/g12_8670845` (copy of `g12_5km.pbs`): Morrison wet coast/ocean 600 s, ocean, coast, thom, kf_ocean 120 s; off and on | same references as section 4 | **PASS** 18/18 byte identical |
+| G1/G2 CONUS 1 h | `runs/conus_8670846`: morr_off/on, kfmorr_off/on | expected md5 sets `bf73ccf0d766`, `48c36563024f` | **PASS** 4/4 EXPECT PASS; QN_NONZERO yes; NFRESULT PASS |
+| G3 CFBM device + host | `runs/hill_8670845`: D1, sD1, rwD, rrD, hH (1 GPU), D4, sD4, rwD4, rrD4 (4 GPU) | per-file md5 of the section 4 runs (`runs/8600633`, `8600634`) | **PASS** 9/9 runs, every wrfout and fire_output byte identical (15/21/21/10/15/15/21/21/10 files) |
+| G4 release demo | `runs/les_8670845` | v4.8.1.1 demo | **PASS** ideal wrfinput and wrfout byte identical (off, on); on = off |
+| G5 Morrison + CFBM (device) | m10mdD, m10msD (4 GPU, moist hill) | section 4 `runs/8601258` | **PASS** 21/21 files byte identical each. The host runs and envelopes were not rerun: hH shows the host path unchanged, and the device runs are byte identical, so the section 4 G5 comparison carries over |
+| Restart CONUS, Morrison + KF-Eta (k) | `runs/rst_8670846/k_A` (0-12 h, restart file at 06 h), `k_B` (06->12 h); build_off, adaptive dt, hourly history | A: HEAD `1986c407a` continuous run (phase 58 step13 8586183); B: phase 58 fix binary T_RSTFIX2 restarted run (step16 8652315 k_B) | **PASS**: k_A 13/13 wrfout byte identical to HEAD; 07-12 h k_B vs k_A every variable bit identical; dt sequence identical (first restarted dt 33.66 = A); 12 h restart file differs only in STEPRA, CROPCAT; k_A 06 h restart file byte identical to T_RSTFIX2's; k_B 07-12 h byte identical to T_RSTFIX2's k_B |
+| Restart CONUS, Morrison (n) | `n_A`, `n_B` | A: T_A45 continuous (step11 8580207); B: step16 n_B | **PASS**, as k (first restarted dt 33.76 = A) |
+| Restart CFBM (fixed dt) | rwD -> rrD (1 GPU), rwD4 -> rrD4 (4 GPU), restart at 300 s; rrDw/rrD4w = the same restart writing again at 600 s | the uninterrupted sD1/sD4 of this job; rwD/rwD4 600 s restart files | **PASS**: 300-600 s every variable of 5 wrfout + 5 fire_output frames bit identical (both layouts); 600 s `wrfrst` all 610 variables bit identical (attributes START_DATE and alarm only); 600 s `fire_restart` byte identical; rrDw = rrD and rrD4w = rrD4 (10/10 files byte identical) |
+
+At 06:00 the A and B history frames differ only in SST and LAI. This is the known restart-start frame difference,
+the same as in phase 58 Steps 8-16. The ERRSCAN "fatal=1" line is the `ignore_iofields_warning` message (also in phase 58).
+
+**CFBM and the adaptive time step.** CFBM restarts, and the fixed-dt pair above passes. CFBM cannot run with
+`use_adaptive_time_step`. Its step is the fixed `dt` from `namelist.cfbm`, and `dyn_em/start_em.F:2280` (merged tree) checks it against WRF's dt only at
+initialisation. CFBM's clock is `itimestep * dt` (`driver/advance_mod.F90:33`), so a changing WRF dt would
+desynchronise the fire model. For that reason no adaptive-dt CFBM pair was run. With a fixed dt the fix only adds the 4 restart fields; they are 0.0 in
+the hill restart files and are carried without effect. The fire state is in CFBM's own `fire_restart_<time>.nc`,
+written at the WRF restart alarm; its 600 s file is byte identical between continuous and restarted runs.
+
+**Disk.** After the md5 lists were written (`out.md5`, `rst.md5` per arm), the CONUS restart-pair outputs (243 GB) and the 5 km
+gate outputs (33 GB) were deleted. The hill, LES and CONUS 1 h outputs are kept. Build trees `rstfix_20261223/build_{on,off}/WRF`
+(about 2.2 GB each) are kept.
