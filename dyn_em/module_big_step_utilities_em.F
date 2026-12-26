@@ -12,6 +12,7 @@
 
 
 MODULE module_big_step_utilities_em
+   USE module_scratch_keep, ONLY : scratch_keep_swap
 
    USE module_model_constants
    USE module_state_description, only: p_qg, p_qs, p_qi, gdscheme, tiedtkescheme, ntiedtkescheme, kfetascheme, mskfscheme, &
@@ -21,6 +22,7 @@ MODULE module_big_step_utilities_em
    USE module_bc, ONLY : ser_skip_exit_drain
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cv_vxgm
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cv_vxgm_keep
 
 CONTAINS
 
@@ -4630,8 +4632,7 @@ SUBROUTINE curvature ( ru, rv, rw, u, v, w, ru_tend, rv_tend, rw_tend, &
       IF (ANY(LBOUND(cv_vxgm) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(cv_vxgm) /= (/ ite, kte, jte /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(cv_vxgm)
-         DEALLOCATE(cv_vxgm)
+         CALL scratch_keep_swap(cv_vxgm, cv_vxgm_keep, (/ its-1, kts, jts-1 /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(cv_vxgm)) THEN

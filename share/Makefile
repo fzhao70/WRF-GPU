@@ -6,6 +6,7 @@ RM      =       rm -f
 
 MODULES1=                               \
         module_model_constants.o        \
+        module_scratch_keep.o           \
         module_bc_time_utilities.o      \
         module_get_file_names.o         \
         module_compute_geop.o           \

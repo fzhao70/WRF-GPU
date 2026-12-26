@@ -2,30 +2,48 @@
 !WRF:MEDIATION_LAYER:PHYSICS
 !
 MODULE module_radiation_driver
+  USE module_scratch_keep, ONLY : scratch_keep_swap
   real, private, parameter :: ALBEDO_MIN = 0.0, ALBEDO_MAX = 1.0, ANGEXP_MIN = 0.0, AOD_MIN = 0.0, &
       AERASY_MIN = -1.0, AERASY_MAX = 1.0, QVAPOR_MIN = 0.0, QCLOUD_MIN = 0.0, QSNOW_MIN = 0.0
   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_ozflg
+  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_ozflg_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_ozmixt
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_ozmixt_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_aerodt
+  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_aerodt_keep
   INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra1_flag
+  INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra1_flag_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cemiss
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cemiss_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_temp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_temp_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_save
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_save_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_save
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_save_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_save
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_save_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_cu_weight
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qc_cu_weight_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_cu_weight
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qi_cu_weight_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_cu_weight
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_qs_cu_weight_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra_cu
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_cldfra_cu_keep
 ! PHASE 46 RADFARMS: persistent coszen_loc/hrang_loc (were automatic arrays of radiation_driver)
 ! and aer_p_int_resident scratch (pressure column, interpolation index per aerosol source).
   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE, PRIVATE :: rad_coszen_loc, rad_hrang_loc
+  REAL, ALLOCATABLE, DIMENSION(:,:), SAVE, PRIVATE :: rad_coszen_loc_keep, rad_hrang_loc_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_pmid
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_pmid_keep
   INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_kupper
+  INTEGER, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rad_aer_kupper_keep
 ! PHASE 46 S2RAD: persistent aer_opt = 2 / 3 optical-property arrays for the residency path (replace
 ! the per-call ALLOCATE/DEALLOCATE of tauaer_sw/ssaaer_sw/asyaer_sw; RRTMG SW bands 1:14);
 ! gt_aod_resident tables (same literals as gt_aod's rh_arr / lookup_tabl); icloud = 3 device column size.
   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE, TARGET :: rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw
+  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rad_tauaer_sw_keep, rad_ssaaer_sw_keep, rad_asyaer_sw_keep
 ! PHASE 62 S1D: vertical extent the RRTMG LW/SW device pools and the SW staging were first sized for (-1 = not yet).
   INTEGER, SAVE, PRIVATE :: rad_rrtmg_kts = -1, rad_rrtmg_kte = -1
   INTEGER, PARAMETER, PRIVATE :: cf3_kmax = 128
@@ -1069,8 +1087,7 @@ CONTAINS
    IF (ALLOCATED(rad_ozflg)) THEN
      IF (ANY(LBOUND(rad_ozflg) /= (/ ims, 1, jms, 1 /)) .OR. &
          ANY(UBOUND(rad_ozflg) /= (/ ime, levsiz, jme, n_ozmixm /))) THEN
-       !$acc exit data delete(rad_ozflg)
-       DEALLOCATE(rad_ozflg)
+       CALL scratch_keep_swap(rad_ozflg, rad_ozflg_keep, (/ ims, 1, jms, 1 /), (/ ime, levsiz, jme, n_ozmixm /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_ozflg)) THEN
@@ -1081,8 +1098,7 @@ CONTAINS
    IF (ALLOCATED(rad_ozmixt)) THEN
      IF (ANY(LBOUND(rad_ozmixt) /= (/ ims, 1, jms /)) .OR. &
          ANY(UBOUND(rad_ozmixt) /= (/ ime, levsiz, jme /))) THEN
-       !$acc exit data delete(rad_ozmixt)
-       DEALLOCATE(rad_ozmixt)
+       CALL scratch_keep_swap(rad_ozmixt, rad_ozmixt_keep, (/ ims, 1, jms /), (/ ime, levsiz, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_ozmixt)) THEN
@@ -1093,8 +1109,7 @@ CONTAINS
    IF (ALLOCATED(rad_aerodt)) THEN
      IF (ANY(LBOUND(rad_aerodt) /= (/ ims, 1, jms, 1 /)) .OR. &
          ANY(UBOUND(rad_aerodt) /= (/ ime, alevsiz, jme, no_src_types /))) THEN
-       !$acc exit data delete(rad_aerodt)
-       DEALLOCATE(rad_aerodt)
+       CALL scratch_keep_swap(rad_aerodt, rad_aerodt_keep, (/ ims, 1, jms, 1 /), (/ ime, alevsiz, jme, no_src_types /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_aerodt)) THEN
@@ -1105,8 +1120,7 @@ CONTAINS
    IF (ALLOCATED(rad_cldfra1_flag)) THEN
      IF (ANY(LBOUND(rad_cldfra1_flag) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_cldfra1_flag) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_cldfra1_flag)
-       DEALLOCATE(rad_cldfra1_flag)
+       CALL scratch_keep_swap(rad_cldfra1_flag, rad_cldfra1_flag_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_cldfra1_flag)) THEN
@@ -1117,8 +1131,7 @@ CONTAINS
    IF (ALLOCATED(rad_cemiss)) THEN
      IF (ANY(LBOUND(rad_cemiss) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_cemiss) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_cemiss)
-       DEALLOCATE(rad_cemiss)
+       CALL scratch_keep_swap(rad_cemiss, rad_cemiss_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_cemiss)) THEN
@@ -1129,8 +1142,7 @@ CONTAINS
    IF (ALLOCATED(rad_qc_temp)) THEN
      IF (ANY(LBOUND(rad_qc_temp) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qc_temp) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qc_temp)
-       DEALLOCATE(rad_qc_temp)
+       CALL scratch_keep_swap(rad_qc_temp, rad_qc_temp_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qc_temp)) THEN
@@ -1141,8 +1153,7 @@ CONTAINS
    IF (ALLOCATED(rad_qi_save)) THEN
      IF (ANY(LBOUND(rad_qi_save) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qi_save) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qi_save)
-       DEALLOCATE(rad_qi_save)
+       CALL scratch_keep_swap(rad_qi_save, rad_qi_save_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qi_save)) THEN
@@ -1153,8 +1164,7 @@ CONTAINS
    IF (ALLOCATED(rad_qc_save)) THEN
      IF (ANY(LBOUND(rad_qc_save) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qc_save) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qc_save)
-       DEALLOCATE(rad_qc_save)
+       CALL scratch_keep_swap(rad_qc_save, rad_qc_save_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qc_save)) THEN
@@ -1165,8 +1175,7 @@ CONTAINS
    IF (ALLOCATED(rad_qs_save)) THEN
      IF (ANY(LBOUND(rad_qs_save) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qs_save) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qs_save)
-       DEALLOCATE(rad_qs_save)
+       CALL scratch_keep_swap(rad_qs_save, rad_qs_save_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qs_save)) THEN
@@ -1177,8 +1186,7 @@ CONTAINS
    IF (ALLOCATED(rad_qc_cu_weight)) THEN
      IF (ANY(LBOUND(rad_qc_cu_weight) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qc_cu_weight) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qc_cu_weight)
-       DEALLOCATE(rad_qc_cu_weight)
+       CALL scratch_keep_swap(rad_qc_cu_weight, rad_qc_cu_weight_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qc_cu_weight)) THEN
@@ -1189,8 +1197,7 @@ CONTAINS
    IF (ALLOCATED(rad_qi_cu_weight)) THEN
      IF (ANY(LBOUND(rad_qi_cu_weight) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qi_cu_weight) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qi_cu_weight)
-       DEALLOCATE(rad_qi_cu_weight)
+       CALL scratch_keep_swap(rad_qi_cu_weight, rad_qi_cu_weight_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qi_cu_weight)) THEN
@@ -1201,8 +1208,7 @@ CONTAINS
    IF (ALLOCATED(rad_qs_cu_weight)) THEN
      IF (ANY(LBOUND(rad_qs_cu_weight) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_qs_cu_weight) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_qs_cu_weight)
-       DEALLOCATE(rad_qs_cu_weight)
+       CALL scratch_keep_swap(rad_qs_cu_weight, rad_qs_cu_weight_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_qs_cu_weight)) THEN
@@ -1213,8 +1219,7 @@ CONTAINS
    IF (ALLOCATED(rad_cldfra_cu)) THEN
      IF (ANY(LBOUND(rad_cldfra_cu) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_cldfra_cu) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_cldfra_cu)
-       DEALLOCATE(rad_cldfra_cu)
+       CALL scratch_keep_swap(rad_cldfra_cu, rad_cldfra_cu_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_cldfra_cu)) THEN
@@ -1227,8 +1232,7 @@ CONTAINS
      IF (ALLOCATED(rad_coszen_loc)) THEN
        IF (ANY(LBOUND(rad_coszen_loc) /= (/ ims, jms /)) .OR. &
            ANY(UBOUND(rad_coszen_loc) /= (/ ime, jme /))) THEN
-         !$acc exit data delete(rad_coszen_loc)
-         DEALLOCATE(rad_coszen_loc)
+         CALL scratch_keep_swap(rad_coszen_loc, rad_coszen_loc_keep, (/ ims, jms /), (/ ime, jme /))
        END IF
      END IF
      IF (.NOT. ALLOCATED(rad_coszen_loc)) THEN
@@ -1239,7 +1243,7 @@ CONTAINS
      IF (ALLOCATED(rad_hrang_loc)) THEN
        IF (ANY(LBOUND(rad_hrang_loc) /= (/ ims, jms /)) .OR. &
            ANY(UBOUND(rad_hrang_loc) /= (/ ime, jme /))) THEN
-         DEALLOCATE(rad_hrang_loc)
+         CALL scratch_keep_swap(rad_hrang_loc, rad_hrang_loc_keep, (/ ims, jms /), (/ ime, jme /), .FALSE.)
        END IF
      END IF
      IF (.NOT. ALLOCATED(rad_hrang_loc)) THEN
@@ -4015,8 +4019,9 @@ CONTAINS
       IF (ALLOCATED(rad_tauaer_sw)) THEN
         IF (ANY(LBOUND(rad_tauaer_sw) /= (/ ims, kms, jms, 1 /)) .OR. &
             ANY(UBOUND(rad_tauaer_sw) /= (/ ime, kme, jme, 14 /))) THEN
-          !$acc exit data delete(rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw)
-          DEALLOCATE(rad_tauaer_sw, rad_ssaaer_sw, rad_asyaer_sw)
+          CALL scratch_keep_swap(rad_tauaer_sw, rad_tauaer_sw_keep, (/ ims, kms, jms, 1 /), (/ ime, kme, jme, 14 /))
+          CALL scratch_keep_swap(rad_ssaaer_sw, rad_ssaaer_sw_keep, (/ ims, kms, jms, 1 /), (/ ime, kme, jme, 14 /))
+          CALL scratch_keep_swap(rad_asyaer_sw, rad_asyaer_sw_keep, (/ ims, kms, jms, 1 /), (/ ime, kme, jme, 14 /))
         END IF
       END IF
       IF (.NOT. ALLOCATED(rad_tauaer_sw)) THEN
@@ -6585,8 +6590,7 @@ SUBROUTINE aer_p_int_resident(p ,pin, levsiz, aerodt, aerod, no_src, pf, totaod,
    IF (ALLOCATED(rad_aer_pmid)) THEN
      IF (ANY(LBOUND(rad_aer_pmid) /= (/ ims, kms, jms /)) .OR. &
          ANY(UBOUND(rad_aer_pmid) /= (/ ime, kme, jme /))) THEN
-       !$acc exit data delete(rad_aer_pmid)
-       DEALLOCATE(rad_aer_pmid)
+       CALL scratch_keep_swap(rad_aer_pmid, rad_aer_pmid_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_aer_pmid)) THEN
@@ -6597,8 +6601,7 @@ SUBROUTINE aer_p_int_resident(p ,pin, levsiz, aerodt, aerod, no_src, pf, totaod,
    IF (ALLOCATED(rad_aer_kupper)) THEN
      IF (ANY(LBOUND(rad_aer_kupper) /= (/ ims, jms, 1 /)) .OR. &
          ANY(UBOUND(rad_aer_kupper) /= (/ ime, jme, no_src /))) THEN
-       !$acc exit data delete(rad_aer_kupper)
-       DEALLOCATE(rad_aer_kupper)
+       CALL scratch_keep_swap(rad_aer_kupper, rad_aer_kupper_keep, (/ ims, jms, 1 /), (/ ime, jme, no_src /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(rad_aer_kupper)) THEN

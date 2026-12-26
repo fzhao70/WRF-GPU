@@ -114,17 +114,24 @@ END SUBROUTINE column
 #else
 
 MODULE module_advect_em
+  USE module_scratch_keep, ONLY : scratch_keep_swap
 
   USE module_bc
   USE module_model_constants
   USE module_wrf_error
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqx, asp_fqy, asp_fqz, asp_fqxl
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqx_keep, asp_fqy_keep, asp_fqz_keep, asp_fqxl_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqyl, asp_fqzl, asp_flux_out, asp_ph_low
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: asp_fqyl_keep, asp_fqzl_keep, asp_flux_out_keep, asp_ph_low_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: as_fqy
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: as_fqy_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: au_fqy
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: au_fqy_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: av_fqy
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: av_fqy_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_fqy
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_fqy_keep
 
 CONTAINS
 
@@ -248,8 +255,7 @@ SUBROUTINE advect_u   ( u, u_old, tendency,            &
       IF (ANY(LBOUND(au_fqy) /= (/ its, kts, jms /)) .OR. &
           ANY(UBOUND(au_fqy) /= (/ ite, kte, jme /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(au_fqy)
-         DEALLOCATE(au_fqy)
+         CALL scratch_keep_swap(au_fqy, au_fqy_keep, (/ its, kts, jms /), (/ ite, kte, jme /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(au_fqy)) THEN
@@ -1788,8 +1794,7 @@ SUBROUTINE advect_v   ( v, v_old, tendency,            &
       IF (ANY(LBOUND(av_fqy) /= (/ its, kts, jms /)) .OR. &
           ANY(UBOUND(av_fqy) /= (/ ite, kte, jme /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(av_fqy)
-         DEALLOCATE(av_fqy)
+         CALL scratch_keep_swap(av_fqy, av_fqy_keep, (/ its, kts, jms /), (/ ite, kte, jme /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(av_fqy)) THEN
@@ -3407,8 +3412,7 @@ SUBROUTINE advect_scalar   ( field, field_old, tendency,    &
      IF (ANY(LBOUND(as_fqy) /= (/ its, kts, jms /)) .OR. &
          ANY(UBOUND(as_fqy) /= (/ ite, kte, jme /))) THEN
         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-        !$acc exit data delete(as_fqy)
-        DEALLOCATE(as_fqy)
+        CALL scratch_keep_swap(as_fqy, as_fqy_keep, (/ its, kts, jms /), (/ ite, kte, jme /))
      END IF
   END IF
   IF (.NOT. ALLOCATED(as_fqy)) THEN
@@ -4858,8 +4862,7 @@ SUBROUTINE advect_w    ( w, w_old, tendency,            &
      IF (ANY(LBOUND(aw_fqy) /= (/ its, kts, jms /)) .OR. &
          ANY(UBOUND(aw_fqy) /= (/ ite, kte, jme /))) THEN
         !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-        !$acc exit data delete(aw_fqy)
-        DEALLOCATE(aw_fqy)
+        CALL scratch_keep_swap(aw_fqy, aw_fqy_keep, (/ its, kts, jms /), (/ ite, kte, jme /))
      END IF
   END IF
   IF (.NOT. ALLOCATED(aw_fqy)) THEN
@@ -6872,8 +6875,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqx) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqx) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqx)
-         DEALLOCATE(asp_fqx)
+         CALL scratch_keep_swap(asp_fqx, asp_fqx_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqx)) THEN
@@ -6885,8 +6887,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqy) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqy) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqy)
-         DEALLOCATE(asp_fqy)
+         CALL scratch_keep_swap(asp_fqy, asp_fqy_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqy)) THEN
@@ -6898,8 +6899,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqz) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqz) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqz)
-         DEALLOCATE(asp_fqz)
+         CALL scratch_keep_swap(asp_fqz, asp_fqz_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqz)) THEN
@@ -6911,8 +6911,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqxl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqxl) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqxl)
-         DEALLOCATE(asp_fqxl)
+         CALL scratch_keep_swap(asp_fqxl, asp_fqxl_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqxl)) THEN
@@ -6924,8 +6923,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqyl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqyl) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqyl)
-         DEALLOCATE(asp_fqyl)
+         CALL scratch_keep_swap(asp_fqyl, asp_fqyl_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqyl)) THEN
@@ -6937,8 +6935,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_fqzl) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_fqzl) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_fqzl)
-         DEALLOCATE(asp_fqzl)
+         CALL scratch_keep_swap(asp_fqzl, asp_fqzl_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_fqzl)) THEN
@@ -6950,8 +6947,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_flux_out) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_flux_out) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_flux_out)
-         DEALLOCATE(asp_flux_out)
+         CALL scratch_keep_swap(asp_flux_out, asp_flux_out_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_flux_out)) THEN
@@ -6963,8 +6959,7 @@ SUBROUTINE advect_scalar_pd   ( field, field_old, tendency,    &
       IF (ANY(LBOUND(asp_ph_low) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(asp_ph_low) /= (/ ite+2, kte, jte+2 /))) THEN
          !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-         !$acc exit data delete(asp_ph_low)
-         DEALLOCATE(asp_ph_low)
+         CALL scratch_keep_swap(asp_ph_low, asp_ph_low_keep, (/ its-1, kts, jts-1 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(asp_ph_low)) THEN

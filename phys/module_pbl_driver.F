@@ -2,16 +2,24 @@
 !
 
 MODULE module_pbl_driver
+  USE module_scratch_keep, ONLY : scratch_keep_swap
   real, private, parameter :: QCLOUD_MIN = 0.0
   real, private, parameter :: QVAPOR_MIN = 0.0
   real, private, parameter :: QKE_MIN = 1.e-4
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqncblten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqncblten_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnwfablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnwfablten_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnifablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnifablten_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnbcablten
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_rqnbcablten_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_v_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_v_phytmp_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_u_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_u_phytmp_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_tke_windfarm
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: pbl_tke_windfarm_keep
 
 CONTAINS
 
@@ -885,8 +893,7 @@ CONTAINS
    IF (ALLOCATED(pbl_rqncblten)) THEN
      IF (ANY(LBOUND(pbl_rqncblten) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_rqncblten) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_rqncblten)
-       DEALLOCATE(pbl_rqncblten)
+       CALL scratch_keep_swap(pbl_rqncblten, pbl_rqncblten_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_rqncblten)) THEN
@@ -897,8 +904,7 @@ CONTAINS
    IF (ALLOCATED(pbl_rqnwfablten)) THEN
      IF (ANY(LBOUND(pbl_rqnwfablten) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_rqnwfablten) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_rqnwfablten)
-       DEALLOCATE(pbl_rqnwfablten)
+       CALL scratch_keep_swap(pbl_rqnwfablten, pbl_rqnwfablten_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_rqnwfablten)) THEN
@@ -909,8 +915,7 @@ CONTAINS
    IF (ALLOCATED(pbl_rqnifablten)) THEN
      IF (ANY(LBOUND(pbl_rqnifablten) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_rqnifablten) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_rqnifablten)
-       DEALLOCATE(pbl_rqnifablten)
+       CALL scratch_keep_swap(pbl_rqnifablten, pbl_rqnifablten_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_rqnifablten)) THEN
@@ -921,8 +926,7 @@ CONTAINS
    IF (ALLOCATED(pbl_rqnbcablten)) THEN
      IF (ANY(LBOUND(pbl_rqnbcablten) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_rqnbcablten) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_rqnbcablten)
-       DEALLOCATE(pbl_rqnbcablten)
+       CALL scratch_keep_swap(pbl_rqnbcablten, pbl_rqnbcablten_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_rqnbcablten)) THEN
@@ -933,8 +937,7 @@ CONTAINS
    IF (ALLOCATED(pbl_v_phytmp)) THEN
      IF (ANY(LBOUND(pbl_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_v_phytmp) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_v_phytmp)
-       DEALLOCATE(pbl_v_phytmp)
+       CALL scratch_keep_swap(pbl_v_phytmp, pbl_v_phytmp_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_v_phytmp)) THEN
@@ -945,8 +948,7 @@ CONTAINS
    IF (ALLOCATED(pbl_u_phytmp)) THEN
      IF (ANY(LBOUND(pbl_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_u_phytmp) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_u_phytmp)
-       DEALLOCATE(pbl_u_phytmp)
+       CALL scratch_keep_swap(pbl_u_phytmp, pbl_u_phytmp_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_u_phytmp)) THEN
@@ -957,8 +959,7 @@ CONTAINS
    IF (ALLOCATED(pbl_tke_windfarm)) THEN
      IF (ANY(LBOUND(pbl_tke_windfarm) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(pbl_tke_windfarm) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(pbl_tke_windfarm)
-       DEALLOCATE(pbl_tke_windfarm)
+       CALL scratch_keep_swap(pbl_tke_windfarm, pbl_tke_windfarm_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(pbl_tke_windfarm)) THEN

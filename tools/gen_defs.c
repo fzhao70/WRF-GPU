@@ -100,7 +100,10 @@ gen_i1_decls ( char * dn )
   else                  { sprintf(fname,"%s",fn) ; }
   if ((fp = fopen( fname , "w" )) != NULL ) {
     print_warning(fp,fname) ;
+    /* I1_PERSIST_FIELDS: the including routine declares the non-4D i1 fields itself (e.g. as SAVE allocatables) */
+    fprintf(fp, "#ifndef I1_PERSIST_FIELDS\n") ;
     gen_decls ( fp , &Domain , GRIDREF , NOPOINTERDECL , I1 , MEDIATION_LAYER ) ;
+    fprintf(fp, "#endif\n") ;
 
     /* now generate tendencies for 4d vars if specified  */
     for ( p = FourD ; p != NULL ; p = p->next )

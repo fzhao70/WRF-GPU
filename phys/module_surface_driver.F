@@ -1,9 +1,12 @@
 !WRF:MEDIATION_LAYER:PHYSICS
 !
 MODULE module_surface_driver
+  USE module_scratch_keep, ONLY : scratch_keep_swap
   real, private, parameter :: QVAPOR_MIN = 0.0, SMOIS_MIN = 0.0, SMOIS_MAX = 1.0
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_v_phytmp_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: sfc_u_phytmp_keep
   PRIVATE :: noah_tile_has_seaice, noah_seaice_nonice_zero
 
 CONTAINS
@@ -1558,8 +1561,7 @@ CONTAINS
    IF (ALLOCATED(sfc_v_phytmp)) THEN
      IF (ANY(LBOUND(sfc_v_phytmp) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(sfc_v_phytmp) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(sfc_v_phytmp)
-       DEALLOCATE(sfc_v_phytmp)
+       CALL scratch_keep_swap(sfc_v_phytmp, sfc_v_phytmp_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(sfc_v_phytmp)) THEN
@@ -1570,8 +1572,7 @@ CONTAINS
    IF (ALLOCATED(sfc_u_phytmp)) THEN
      IF (ANY(LBOUND(sfc_u_phytmp) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(sfc_u_phytmp) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(sfc_u_phytmp)
-       DEALLOCATE(sfc_u_phytmp)
+       CALL scratch_keep_swap(sfc_u_phytmp, sfc_u_phytmp_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(sfc_u_phytmp)) THEN

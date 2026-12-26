@@ -2,6 +2,7 @@
 !WRF:MODEL_LAYER:BOUNDARY
 !
 MODULE module_bc_em
+   USE module_scratch_keep, ONLY : scratch_keep_swap
 
    USE module_bc, ONLY: set_physical_bc2d, set_physical_bc3d, spec_bdytend, &
                         spec_bdytend_perturb, relax_bdytend_tile, relax_bdytend, &
@@ -11,7 +12,9 @@ MODULE module_bc_em
    USE module_model_constants, ONLY: R_d, R_v, T0
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbd_rfield
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbd_rfield_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbs_rscalar
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rbs_rscalar_keep
 
 CONTAINS
 
@@ -289,8 +292,7 @@ CONTAINS
               IF (ANY(LBOUND(rbd_rfield) /= (/ its-1, kts, jts-1 /)) .OR. &
                   ANY(UBOUND(rbd_rfield) /= (/ ite+1, kte, jte+1 /))) THEN
                  !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-                 !$acc exit data delete(rbd_rfield)
-                 DEALLOCATE(rbd_rfield)
+                 CALL scratch_keep_swap(rbd_rfield, rbd_rfield_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
               END IF
            END IF
            IF (.NOT. ALLOCATED(rbd_rfield)) THEN
@@ -422,8 +424,7 @@ CONTAINS
               IF (ANY(LBOUND(rbs_rscalar) /= (/ ims, kms, jms /)) .OR. &
                   ANY(UBOUND(rbs_rscalar) /= (/ ime, kme, jme /))) THEN
                  !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-                 !$acc exit data delete(rbs_rscalar)
-                 DEALLOCATE(rbs_rscalar)
+                 CALL scratch_keep_swap(rbs_rscalar, rbs_rscalar_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
               END IF
            END IF
            IF (.NOT. ALLOCATED(rbs_rscalar)) THEN
