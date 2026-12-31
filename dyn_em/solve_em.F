@@ -84,6 +84,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
 #endif
    USE module_firebrand_spotting, ONLY : firebrand_spotting_em_driver
 
+   USE module_scratch_keep, ONLY : scratch_keep_swap, scratch_keep_fit
    IMPLICIT NONE
 
    !  Input data.
@@ -147,8 +148,7 @@ SUBROUTINE solve_em ( grid , config_flags  &
 ! end WRF-CMAQ twoway coupled model block
 
    ! Changes in tendency at this timestep
-   real ,DIMENSION(grid%sm31:grid%em31,grid%sm32:grid%em32,grid%sm33:grid%em33) :: h_tendency, &
-                                                                                   z_tendency
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: h_tendency, h_tendency_keep, z_tendency, z_tendency_keep
                                                                                    
    ! Whether advection should produce decoupled horizontal and vertical advective tendency outputs
    LOGICAL                        :: tenddec
@@ -173,22 +173,85 @@ SUBROUTINE solve_em ( grid , config_flags  &
 #define I1_PERSIST_scalar
 #define I1_PERSIST_tracer
 #define I1_PERSIST_chem
+#define I1_PERSIST_FIELDS
+#define I1_PERSIST_dfi_moist
+#define I1_PERSIST_dfi_scalar
 #include "i1_decl.inc"
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_tend
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_tend_keep
 #ifndef NO_I1_OLD
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_old
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: moist_old_keep
 #endif
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_tend
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_tend_keep
 #ifndef NO_I1_OLD
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_old
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: scalar_old_keep
 #endif
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_tend
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_tend_keep
 #ifndef NO_I1_OLD
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_old
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: tracer_old_keep
 #endif
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_tend
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_tend_keep
 #ifndef NO_I1_OLD
    REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_old
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: chem_old_keep
+#endif
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: ru_tendf, ru_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: rv_tendf, rv_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: ww1, ww1_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: wwe, wwe_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: wwi, wwi_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: wwp, wwp_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: rw_tend, rw_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: rw_tendf, rw_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: w_save, w_save_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: ph_tend, ph_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: ph_tendf, ph_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: ph_save, ph_save_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: t_tend, t_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: t_tendf, t_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: t_2save, t_2save_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: muave, muave_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: mu_save, mu_save_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: mu_tend, mu_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: mu_tendf, mu_tendf_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: mu_relax_tend, mu_relax_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: tke_tend, tke_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: advect_tend, advect_tend_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: alpha, alpha_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: a, a_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: gamma, gamma_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: c2a, c2a_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: phm, phm_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: cqu, cqu_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: cqv, cqv_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: cqw, cqw_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: pm1, pm1_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: psim, psim_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: psih, psih_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: gz1oz0, gz1oz0_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: chklowq, chklowq_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: ht_loc, ht_loc_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: th_phy, th_phy_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: pi_phy, pi_phy_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: p_phy, p_phy_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: dz8w, dz8w_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: p8w, p8w_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE :: t8w, t8w_keep
+   LOGICAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: cu_act_flag, cu_act_flag_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:), SAVE :: hol, hol_keep
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: dfi_moist_tend, dfi_moist_tend_keep
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: dfi_moist_old, dfi_moist_old_keep
+#endif
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: dfi_scalar_tend, dfi_scalar_tend_keep
+#ifndef NO_I1_OLD
+   REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE :: dfi_scalar_old, dfi_scalar_old_keep
 #endif
 ! Previous time level of tracer arrays now defined as i1 variables;
 ! the state 4d arrays now redefined as 1-time level arrays in Registry.
@@ -300,9 +363,11 @@ SUBROUTINE solve_em ( grid , config_flags  &
    IF (ALLOCATED(moist_tend)) THEN
       IF (ANY(LBOUND(moist_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
           ANY(UBOUND(moist_tend) /= (/ grid%em31, grid%em32, grid%em33, num_moist /))) THEN
-         DEALLOCATE(moist_tend)
+         CALL scratch_keep_swap(moist_tend, moist_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_moist /), .FALSE.)
 #ifndef NO_I1_OLD
-         DEALLOCATE(moist_old)
+         CALL scratch_keep_swap(moist_old, moist_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_moist /), .FALSE.)
 #endif
       END IF
    END IF
@@ -316,9 +381,11 @@ SUBROUTINE solve_em ( grid , config_flags  &
    IF (ALLOCATED(scalar_tend)) THEN
       IF (ANY(LBOUND(scalar_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
           ANY(UBOUND(scalar_tend) /= (/ grid%em31, grid%em32, grid%em33, num_scalar /))) THEN
-         DEALLOCATE(scalar_tend)
+         CALL scratch_keep_swap(scalar_tend, scalar_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_scalar /), .FALSE.)
 #ifndef NO_I1_OLD
-         DEALLOCATE(scalar_old)
+         CALL scratch_keep_swap(scalar_old, scalar_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_scalar /), .FALSE.)
 #endif
       END IF
    END IF
@@ -332,9 +399,11 @@ SUBROUTINE solve_em ( grid , config_flags  &
    IF (ALLOCATED(tracer_tend)) THEN
       IF (ANY(LBOUND(tracer_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
           ANY(UBOUND(tracer_tend) /= (/ grid%em31, grid%em32, grid%em33, num_tracer /))) THEN
-         DEALLOCATE(tracer_tend)
+         CALL scratch_keep_swap(tracer_tend, tracer_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_tracer /), .FALSE.)
 #ifndef NO_I1_OLD
-         DEALLOCATE(tracer_old)
+         CALL scratch_keep_swap(tracer_old, tracer_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_tracer /), .FALSE.)
 #endif
       END IF
    END IF
@@ -348,9 +417,11 @@ SUBROUTINE solve_em ( grid , config_flags  &
    IF (ALLOCATED(chem_tend)) THEN
       IF (ANY(LBOUND(chem_tend) /= (/ grid%sm31, grid%sm32, grid%sm33, 1 /)) .OR. &
           ANY(UBOUND(chem_tend) /= (/ grid%em31, grid%em32, grid%em33, num_chem /))) THEN
-         DEALLOCATE(chem_tend)
+         CALL scratch_keep_swap(chem_tend, chem_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_chem /), .FALSE.)
 #ifndef NO_I1_OLD
-         DEALLOCATE(chem_old)
+         CALL scratch_keep_swap(chem_old, chem_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                                (/ grid%em31, grid%em32, grid%em33, num_chem /), .FALSE.)
 #endif
       END IF
    END IF
@@ -360,6 +431,66 @@ SUBROUTINE solve_em ( grid , config_flags  &
       ALLOCATE(chem_old(grid%sm31:grid%em31, grid%sm32:grid%em32, grid%sm33:grid%em33, num_chem))
 #endif
    END IF
+   ! PHASE 62 S1E opt2: per-call arrays kept between calls (one copy per domain tile); see scratch_keep_fit
+   CALL scratch_keep_fit(ru_tendf, ru_tendf_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(rv_tendf, rv_tendf_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(ww1, ww1_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(wwe, wwe_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(wwi, wwi_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(wwp, wwp_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(rw_tend, rw_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(rw_tendf, rw_tendf_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(w_save, w_save_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(ph_tend, ph_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(ph_tendf, ph_tendf_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(ph_save, ph_save_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(t_tend, t_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(t_tendf, t_tendf_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(t_2save, t_2save_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(muave, muave_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(mu_save, mu_save_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(mu_tend, mu_tend_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(mu_tendf, mu_tendf_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(mu_relax_tend, mu_relax_tend_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(tke_tend, tke_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(advect_tend, advect_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), &
+                         (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(alpha, alpha_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(a, a_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(gamma, gamma_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(c2a, c2a_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(phm, phm_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(cqu, cqu_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(cqv, cqv_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(cqw, cqw_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(pm1, pm1_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(psim, psim_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(psih, psih_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(gz1oz0, gz1oz0_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(chklowq, chklowq_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(ht_loc, ht_loc_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(th_phy, th_phy_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(pi_phy, pi_phy_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(p_phy, p_phy_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(dz8w, dz8w_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(p8w, p8w_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(t8w, t8w_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(cu_act_flag, cu_act_flag_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(hol, hol_keep, (/ grid%sm31, grid%sm33 /), (/ grid%em31, grid%em33 /))
+   CALL scratch_keep_fit(dfi_moist_tend, dfi_moist_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                         (/ grid%em31, grid%em32, grid%em33, num_dfi_moist /))
+#ifndef NO_I1_OLD
+   CALL scratch_keep_fit(dfi_moist_old, dfi_moist_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                         (/ grid%em31, grid%em32, grid%em33, num_dfi_moist /))
+#endif
+   CALL scratch_keep_fit(dfi_scalar_tend, dfi_scalar_tend_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                         (/ grid%em31, grid%em32, grid%em33, num_dfi_scalar /))
+#ifndef NO_I1_OLD
+   CALL scratch_keep_fit(dfi_scalar_old, dfi_scalar_old_keep, (/ grid%sm31, grid%sm32, grid%sm33, 1 /), &
+                         (/ grid%em31, grid%em32, grid%em33, num_dfi_scalar /))
+#endif
+   CALL scratch_keep_fit(h_tendency, h_tendency_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
+   CALL scratch_keep_fit(z_tendency, z_tendency_keep, (/ grid%sm31, grid%sm32, grid%sm33 /), (/ grid%em31, grid%em32, grid%em33 /))
 
 #if (WRF_CMAQ == 1)
    if (firstime) then

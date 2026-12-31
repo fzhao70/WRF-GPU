@@ -184,6 +184,9 @@ IF ( grid%active_this_task ) THEN
                                 ips, ipe, jps, jpe, kps, kpe    )
 
 #include "HALO_INTERP_UP.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 
       CALL get_ijk_from_grid (  grid ,                   &
                                 cids, cide, cjds, cjde, ckds, ckde,    &

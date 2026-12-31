@@ -119,12 +119,20 @@ verification) are in [README.GPU.md](README.GPU.md#schematics-of-the-port).
 | **Lake** | **CLM lake model** | `sf_lake_physics = 1` |
 | **Nudging (FDDA)** | **Spectral nudging** | `grid_fdda = 2` |
 |  | **Analysis (grid) nudging** | `grid_fdda = 1` (not surface nudging `grid_sfdda >= 1`) |
+| **Nesting** | **Static one-way and two-way nests**: forcing interpolation, couple/uncouple, feedback and smoothing on the GPU; per-value pack/unpack stays on the CPU | `max_dom > 1`, `feedback = 0`, `1`, `smooth_option = 0`, `1`, `2` (same `e_vert` on every domain; moving nests, vertical refinement and `ndown` not ported) |
 
 Source files of each component: [README.GPU.md](README.GPU.md#where-the-ported-code-lives). Noah-MP and the MMM
 physics are in the tree (`phys/noahmp`, `phys/physics_mmm`) with their GPU versions, so there is no patch step:
 [README.GPU.md](README.GPU.md#noah-mp-and-mmm-physics-sources).
 
 WRF-Hydro runs as a separate executable, `wrf_hydro.exe`, from a `WRF_HYDRO=1` build.
+
+**Input file format for long runs.** Write `wrfbdy_d01` and the `wrflowinp_d0*` files in classic or 64-bit-offset
+netCDF, not netCDF-4 (for example `nccopy -k 64-bit-offset in out`). Rank 0 reads them serially every boundary
+interval, and with netCDF-4 (HDF5) files each read leaves about 0.1 GB of host heap on rank 0 (about 0.4 GB per day
+with 6-hourly boundaries). The data and the model output are the same in either format. This is in the serial input
+path, not in the GPU port, so it applies to single-domain and nested runs alike
+([README.GPU.md](README.GPU.md#phase-62-nesting-on-the-gpu-2026-12-18-to-12-30)).
 
 Options not in this table are not ported or validated in this fork (for example RRTM `ra_lw_physics = 1`, other cumulus
 and PBL schemes, and observation nudging `obs_nudge_opt = 1`); they run their CPU code

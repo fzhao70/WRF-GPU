@@ -11,6 +11,7 @@
 ! 12/2013, jararias: integration in the official WRFv3.6
 
 module module_ra_aerosol
+  USE module_scratch_keep, ONLY : scratch_keep_swap
 
 ! global variables
 ! PHASE 46 S2RAD (aer_opt = 2 / 3 on the radiation residency path): device tables for
@@ -141,7 +142,9 @@ module module_ra_aerosol
      0.7760,0.7600,0.8095 /), (/3,14,8/) )
 ! persistent scratch (replaces the automatic rh / aod550spc / aod550spc3d arrays and aod_profiler's z2d)
   real, allocatable, dimension(:,:,:),   save, private :: rs_rh, rs_z, rs_aod550spc
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rs_rh_keep, rs_z_keep, rs_aod550spc_keep
   real, allocatable, dimension(:,:,:,:), save, private :: rs_aod550spc3d
+  REAL, ALLOCATABLE, DIMENSION(:,:,:,:), SAVE, PRIVATE :: rs_aod550spc3d_keep
 
 contains
 
@@ -952,8 +955,7 @@ subroutine calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t3d,qv3d,aer_type,          
     ! persistent scratch
     IF (ALLOCATED(rs_rh)) THEN
       IF (ANY(LBOUND(rs_rh) /= (/ ims, kms, jms /)) .OR. ANY(UBOUND(rs_rh) /= (/ ime, kme, jme /))) THEN
-        !$acc exit data delete(rs_rh)
-        DEALLOCATE(rs_rh)
+        CALL scratch_keep_swap(rs_rh, rs_rh_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(rs_rh)) THEN
@@ -962,8 +964,7 @@ subroutine calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t3d,qv3d,aer_type,          
     END IF
     IF (ALLOCATED(rs_aod550spc)) THEN
       IF (ANY(LBOUND(rs_aod550spc) /= (/ ims, jms, 1 /)) .OR. ANY(UBOUND(rs_aod550spc) /= (/ ime, jme, N_BANDS /))) THEN
-        !$acc exit data delete(rs_aod550spc)
-        DEALLOCATE(rs_aod550spc)
+        CALL scratch_keep_swap(rs_aod550spc, rs_aod550spc_keep, (/ ims, jms, 1 /), (/ ime, jme, N_BANDS /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(rs_aod550spc)) THEN
@@ -974,8 +975,7 @@ subroutine calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t3d,qv3d,aer_type,          
       IF (ALLOCATED(rs_aod550spc3d)) THEN
         IF (ANY(LBOUND(rs_aod550spc3d) /= (/ ims, kms, jms, 1 /)) .OR. &
             ANY(UBOUND(rs_aod550spc3d) /= (/ ime, kme, jme, N_BANDS /))) THEN
-          !$acc exit data delete(rs_aod550spc3d)
-          DEALLOCATE(rs_aod550spc3d)
+          CALL scratch_keep_swap(rs_aod550spc3d, rs_aod550spc3d_keep, (/ ims, kms, jms, 1 /), (/ ime, kme, jme, N_BANDS /))
         END IF
       END IF
       IF (.NOT. ALLOCATED(rs_aod550spc3d)) THEN
@@ -985,8 +985,7 @@ subroutine calc_aerosol_rrtmg_sw_resident(ht,dz8w,p,t3d,qv3d,aer_type,          
     ELSE
       IF (ALLOCATED(rs_z)) THEN
         IF (ANY(LBOUND(rs_z) /= (/ ims, kms, jms /)) .OR. ANY(UBOUND(rs_z) /= (/ ime, kme, jme /))) THEN
-          !$acc exit data delete(rs_z)
-          DEALLOCATE(rs_z)
+          CALL scratch_keep_swap(rs_z, rs_z_keep, (/ ims, kms, jms /), (/ ime, kme, jme /))
         END IF
       END IF
       IF (.NOT. ALLOCATED(rs_z)) THEN

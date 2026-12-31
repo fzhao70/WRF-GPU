@@ -3,6 +3,7 @@
 !
 
 MODULE module_em
+   USE module_scratch_keep, ONLY : scratch_keep_swap
 
    USE module_model_constants
    
@@ -32,7 +33,9 @@ MODULE module_em
    USE module_bc, ONLY : ser_skip_exit_drain, accq_lane
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rus_tendency
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rus_tendency_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rusp_tendency
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: rusp_tendency_keep
 
 CONTAINS
 
@@ -1773,8 +1776,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
          IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
             !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-            !$acc exit data delete(rus_tendency)
-            DEALLOCATE(rus_tendency)
+            CALL scratch_keep_swap(rus_tendency, rus_tendency_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
          END IF
       END IF
       IF (.NOT. ALLOCATED(rus_tendency)) THEN
@@ -1841,8 +1843,7 @@ SUBROUTINE rk_update_scalar( scs, sce,                      &
          IF (ANY(LBOUND(rus_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rus_tendency) /= (/ ite, kte, jte /))) THEN
             !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-            !$acc exit data delete(rus_tendency)
-            DEALLOCATE(rus_tendency)
+            CALL scratch_keep_swap(rus_tendency, rus_tendency_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
          END IF
       END IF
       IF (.NOT. ALLOCATED(rus_tendency)) THEN
@@ -2024,8 +2025,7 @@ SUBROUTINE rk_update_scalar_pd( scs, sce,                      &
          IF (ANY(LBOUND(rusp_tendency) /= (/ its, kts, jts /)) .OR. &
              ANY(UBOUND(rusp_tendency) /= (/ ite, kte, jte /))) THEN
             !$acc wait(1)   ! T2: earlier deferred calls may still use the old array
-            !$acc exit data delete(rusp_tendency)
-            DEALLOCATE(rusp_tendency)
+            CALL scratch_keep_swap(rusp_tendency, rusp_tendency_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
          END IF
       END IF
       IF (.NOT. ALLOCATED(rusp_tendency)) THEN

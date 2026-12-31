@@ -161,6 +161,41 @@ not reproducible run to run. Before phase 24, KF-Eta and BMJ on that path made t
 about 3.4x slower (0.216 vs 0.063 s); before phase 28, New Tiedtke made it about 5.3x slower (0.335 vs 0.063 s). Before phase 30, the CLM lake model added 32% to the 5 km coastal step (0.0866 vs 0.0657 s); before phase 31, one
 sea-ice column sent that rank's whole Noah-MP tile to the CPU (WUS 9 km, 4 A100: 2.24 vs 0.45 s per step).
 
+### Phase 62: nesting on the GPU (2026-12-18 to 12-30)
+
+Branch `phase62_nesting` (from `5d92efebf`), `diagnostics/phase62_nesting_20261218/` (STATE.md, prof/BUDGET*.md,
+val/). Case: WUS 2013-08-01, d01 45 km 300x240, d02 9 km 651x701, ratio 5, 60 levels, Thompson, Tiedtke, RRTMG,
+YSU, Noah-MP, 4 A100 (2x2). Every stage is byte identical to the one before it (and to the base binary, except
+where the base had the halo race below); single-domain runs are byte identical to base at every stage.
+
+| commit | stage | one-way / two-way parent step (s) |
+| --- | --- | --- |
+| base `5d92efebf` | nest code all on the host | 8.38 / 9.39 |
+| `3c49a5e78` | S0: `!$acc wait` after the nest halos (the async unpacks were read early by host nest code: base two-way 1x4 had garbage U/W in the first d01 frame) | 8.38 / 9.39 |
+| `91f8bad56` | S1A: `couple_or_uncouple_em` on the device | 7.17 / 8.52 |
+| `0dd780703` | S1B: `bdy_interp1` (nest boundary interpolation) on the device | 6.12 / 7.43 |
+| `8d0f1f29c` | S1C: `p2c` forcing interpolation on the device (host `o3rad` p2c was 2.9 s) | 2.87 / 4.17 |
+| `a474c37c7` | S1D: RRTMG driver residency for `id > 1` (fatal check if `e_vert` differs) | 2.84 / 4.21 * |
+| `096bda0ab` | S1E: per-domain scratch kept across domain switches (`share/module_scratch_keep.F`, 104 resize sites; `solve_em` i1 arrays via `I1_PERSIST_FIELDS` in `tools/gen_defs.c`) | 2.49 / 3.90 * |
+| `67ae05647` | S1F: feedback `copy_fcn*`, `mark_domain` and the smoothers on the device | 2.48 / 2.97 * |
+
+Rows without * are means over 60-min gate runs that include the step with the history write; rows with * are
+means over 120-min runs excluding it (the history write adds about 0.3 s to the 60-min means). Each row's change was
+measured against the row before it in the same job. Parent step = one 45 km step plus five 9 km steps; the ideal (d01 alone + 5 x d02 alone) is 1.55 s. The rest is
+mostly the host per-value pack/unpack of the parent-child exchange (about 0.5 s, Registry-generated; not ported).
+Device byte identity came from decoding the host -O2 evaluation order and reproducing it (separately rounded
+products via `sint_mul_rounded` / `ysu_mul_rounded`); the device flushes denormals to zero, which no real field hit.
+GPU memory went down with S1E on every GPU measured (nest, CONUS 6 km, 1 km).
+
+Validation (S1F): 7-day two-way run (flat step time, GPU memory flat, finite; identical to base for 24 h), restart
+at 6 h of a 12 h run (all variables identical), quilted = unquilted, 2 nodes 2x4 and 4x2, three other physics sets
+(WSM6/KF/MYJ/Noah, WSM7/New Tiedtke/MYNN/Noah-MP, WSM5/BMJ/YSU/Noah) — all identical to base. Two WRF behaviours to
+know: (1) a run's last d02 frame differs by 1-2 ULP from the same time in a longer run (stock WRF writes the final
+frame before the parent's couple/uncouple round trip), so leave each run's last d02 frame out of identity checks;
+(2) with netCDF-4 `wrfbdy`/`wrflowinp` inputs, rank 0's host heap grows about 0.1 GB per boundary read (0.41 GB/day,
+7-day and restart tests); the same inputs in classic format keep it flat with identical output. This is the serial
+input path, unchanged by the port. Not ported: moving nests, vertical refinement, `ndown`, concurrent nesting.
+
 ### Phase 44: MYJ PBL + surface layer, MYNN PBL, HAILCAST on the GPU (2026-10-20; in production `f01e2f83`)
 
 `diagnostics/phase44_myj_hail_20261019/` (tracks `MYJ`, `MYNN`, `HAIL`; each has RESULT.md). Base = production

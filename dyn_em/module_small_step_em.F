@@ -7,13 +7,16 @@
 !---------------------------------------------------------------------------
 
 MODULE module_small_step_em
+   USE module_scratch_keep, ONLY : scratch_keep_swap
 
    USE module_configure
    USE module_model_constants
    USE module_bc, ONLY : ser_skip_exit_drain
 
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_rhs3
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: aw_rhs3_keep
    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: amt_dvdxi
+   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: amt_dvdxi_keep
 
 CONTAINS
 
@@ -1132,8 +1135,7 @@ SUBROUTINE advance_mu_t( ww, ww_1, u, u_1, v, v_1,            &
    IF (ALLOCATED(amt_dvdxi)) THEN
       IF (ANY(LBOUND(amt_dvdxi) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(amt_dvdxi) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(amt_dvdxi)
-         DEALLOCATE(amt_dvdxi)
+         CALL scratch_keep_swap(amt_dvdxi, amt_dvdxi_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(amt_dvdxi)) THEN
@@ -1431,8 +1433,7 @@ SUBROUTINE advance_w( w, rw_tend, ww, w_save, u, v,  &
    IF (ALLOCATED(aw_rhs3)) THEN
       IF (ANY(LBOUND(aw_rhs3) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(aw_rhs3) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(aw_rhs3)
-         DEALLOCATE(aw_rhs3)
+         CALL scratch_keep_swap(aw_rhs3, aw_rhs3_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(aw_rhs3)) THEN

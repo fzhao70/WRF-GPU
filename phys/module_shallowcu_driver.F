@@ -2,6 +2,7 @@
 !
 
 MODULE module_shallowcu_driver
+  USE module_scratch_keep, ONLY : scratch_keep_swap
 
   implicit none
 
@@ -9,8 +10,11 @@ MODULE module_shallowcu_driver
   real, private, parameter :: QVAPOR_MIN = 0.0
 
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_tke_scr
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_tke_scr_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_kth_scr
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_kth_scr_keep
   REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_bbls_scr
+  REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: shc_bbls_scr_keep
 
 CONTAINS
    SUBROUTINE shallowcu_driver(                                       &
@@ -472,8 +476,7 @@ CONTAINS
    IF (ALLOCATED(shc_tke_scr)) THEN
      IF (ANY(LBOUND(shc_tke_scr) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(shc_tke_scr) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(shc_tke_scr)
-       DEALLOCATE(shc_tke_scr)
+       CALL scratch_keep_swap(shc_tke_scr, shc_tke_scr_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(shc_tke_scr)) THEN
@@ -484,8 +487,7 @@ CONTAINS
    IF (ALLOCATED(shc_kth_scr)) THEN
      IF (ANY(LBOUND(shc_kth_scr) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(shc_kth_scr) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(shc_kth_scr)
-       DEALLOCATE(shc_kth_scr)
+       CALL scratch_keep_swap(shc_kth_scr, shc_kth_scr_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(shc_kth_scr)) THEN
@@ -496,8 +498,7 @@ CONTAINS
    IF (ALLOCATED(shc_bbls_scr)) THEN
      IF (ANY(LBOUND(shc_bbls_scr) /= (/ ims,kms,jms /)) .OR. &
          ANY(UBOUND(shc_bbls_scr) /= (/ ime,kme,jme /))) THEN
-       !$acc exit data delete(shc_bbls_scr)
-       DEALLOCATE(shc_bbls_scr)
+       CALL scratch_keep_swap(shc_bbls_scr, shc_bbls_scr_keep, (/ ims,kms,jms /), (/ ime,kme,jme /))
      END IF
    END IF
    IF (.NOT. ALLOCATED(shc_bbls_scr)) THEN

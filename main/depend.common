@@ -2348,6 +2348,7 @@ module_ra_rrtmg_swk.o: \
 
 
 module_ra_rrtmg_lw.o: \
+	../share/module_scratch_keep.o \
 	../frame/module_wrf_error.o \
 	../share/module_model_constants.o \
 	module_ra_clWRF_support.o 
@@ -2544,6 +2545,7 @@ module_microphysics_driver.o: \
 
 
 module_shallowcu_driver.o: \
+	../share/module_scratch_keep.o \
 	../frame/module_domain.o \
 	module_shcu_grims.o \
 	module_shcu_nscv.o \
@@ -2604,6 +2606,7 @@ module_cumulus_driver.o: \
 
 
 module_pbl_driver.o: \
+	../share/module_scratch_keep.o \
 	module_bl_gbmpbl.o \
 	module_bl_keps.o \
 	module_bl_shinhong.o \
@@ -2642,6 +2645,7 @@ module_mixactivate.o: \
 
 
 module_radiation_driver.o: \
+	../share/module_scratch_keep.o \
 	module_ra_sw.o \
 	module_ra_gsfcsw.o \
 	module_ra_rrtm.o \
@@ -2673,6 +2677,7 @@ module_radiation_driver.o: \
 
 
 module_surface_driver.o: \
+	../share/module_scratch_keep.o \
 	module_ra_gfdleta.o \
 	module_sf_noahlsm.o \
 	module_sf_sfclay.o \
@@ -2973,6 +2978,7 @@ module_ltng_iccg.o: \
 
 
 module_ra_aerosol.o: \
+	../share/module_scratch_keep.o \
 	../frame/module_wrf_error.o 
 
 

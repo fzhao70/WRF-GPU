@@ -179,6 +179,9 @@ endif
         CALL push_communicators_for_domain( grid%id )
 
 #include "HALO_INTERP_DOWN.inc"
+#ifdef WRF_OPENACC
+!$acc wait(1)
+#endif
 
         CALL pop_communicators_for_domain
 

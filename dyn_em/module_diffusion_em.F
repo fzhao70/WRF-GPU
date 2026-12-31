@@ -2,6 +2,7 @@
 ! WRF:MODEL_LAYER:PHYSICS
 
     MODULE module_diffusion_em
+    USE module_scratch_keep, ONLY : scratch_keep_swap
 
     USE module_bc, only: set_physical_bc3d, set_physical_bc2d ! XZ
     USE module_state_description, only: p_m23, p_m13, p_m22, p_m33, p_r23, p_r13, p_r12, p_m12, p_m11, &
@@ -10,24 +11,42 @@
     USE module_model_constants
 
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_H1avg, hds_H2avg, hds_H1, hds_H2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_H1avg_keep, hds_H2avg_keep, hds_H1_keep, hds_H2_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_xkxavg, hds_zx_at_m, hds_zy_at_m, hds_tmptendf
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hds_xkxavg_keep, hds_zx_at_m_keep, hds_zy_at_m_keep, hds_tmptendf_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_xkxavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_xkxavg_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_rhoavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: ct_rhoavg_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_tmp1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_tmp1_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qvs
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qvs_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qctmp
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: n2_qctmp_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_tmp1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_tmp1_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hat
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hat_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hatavg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdd_hatavg_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: smg_def2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: smg_def2_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdm_z_at_w
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: cdm_z_at_w_keep
 
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1avg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau1avg_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2avg
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_titau2avg_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zx
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zx_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zy
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: hd2_zy_keep
 
     CONTAINS
 
@@ -131,8 +150,7 @@
    IF (ALLOCATED(cdd_tmp1)) THEN
       IF (ANY(LBOUND(cdd_tmp1) /= (/ its-2, kts, jts-2 /)) .OR. &
           ANY(UBOUND(cdd_tmp1) /= (/ ite+2, kte, jte+2 /))) THEN
-         !$acc exit data delete(cdd_tmp1)
-         DEALLOCATE(cdd_tmp1)
+         CALL scratch_keep_swap(cdd_tmp1, cdd_tmp1_keep, (/ its-2, kts, jts-2 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(cdd_tmp1)) THEN
@@ -143,8 +161,7 @@
    IF (ALLOCATED(cdd_hat)) THEN
       IF (ANY(LBOUND(cdd_hat) /= (/ its-2, kts, jts-2 /)) .OR. &
           ANY(UBOUND(cdd_hat) /= (/ ite+2, kte, jte+2 /))) THEN
-         !$acc exit data delete(cdd_hat)
-         DEALLOCATE(cdd_hat)
+         CALL scratch_keep_swap(cdd_hat, cdd_hat_keep, (/ its-2, kts, jts-2 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(cdd_hat)) THEN
@@ -155,8 +172,7 @@
    IF (ALLOCATED(cdd_hatavg)) THEN
       IF (ANY(LBOUND(cdd_hatavg) /= (/ its-2, kts, jts-2 /)) .OR. &
           ANY(UBOUND(cdd_hatavg) /= (/ ite+2, kte, jte+2 /))) THEN
-         !$acc exit data delete(cdd_hatavg)
-         DEALLOCATE(cdd_hatavg)
+         CALL scratch_keep_swap(cdd_hatavg, cdd_hatavg_keep, (/ its-2, kts, jts-2 /), (/ ite+2, kte, jte+2 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(cdd_hatavg)) THEN
@@ -1677,8 +1693,7 @@ END SUBROUTINE cal_dampkm
    IF (ALLOCATED(n2_tmp1)) THEN
       IF (ANY(LBOUND(n2_tmp1) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(n2_tmp1) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(n2_tmp1)
-         DEALLOCATE(n2_tmp1)
+         CALL scratch_keep_swap(n2_tmp1, n2_tmp1_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(n2_tmp1)) THEN
@@ -1689,8 +1704,7 @@ END SUBROUTINE cal_dampkm
    IF (ALLOCATED(n2_qvs)) THEN
       IF (ANY(LBOUND(n2_qvs) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(n2_qvs) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(n2_qvs)
-         DEALLOCATE(n2_qvs)
+         CALL scratch_keep_swap(n2_qvs, n2_qvs_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(n2_qvs)) THEN
@@ -1701,8 +1715,7 @@ END SUBROUTINE cal_dampkm
    IF (ALLOCATED(n2_qctmp)) THEN
       IF (ANY(LBOUND(n2_qctmp) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(n2_qctmp) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(n2_qctmp)
-         DEALLOCATE(n2_qctmp)
+         CALL scratch_keep_swap(n2_qctmp, n2_qctmp_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(n2_qctmp)) THEN
@@ -2032,8 +2045,7 @@ SUBROUTINE smag_km( config_flags,xkmh,xkmv,xkhh,xkhv,BN2,                      &
    IF (ALLOCATED(smg_def2)) THEN
       IF (ANY(LBOUND(smg_def2) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(smg_def2) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(smg_def2)
-         DEALLOCATE(smg_def2)
+         CALL scratch_keep_swap(smg_def2, smg_def2_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(smg_def2)) THEN
@@ -2220,8 +2232,7 @@ SUBROUTINE smag2d_km( config_flags,xkmh,xkmv,xkhh,xkhv,                        &
    IF (ALLOCATED(smg_def2)) THEN
       IF (ANY(LBOUND(smg_def2) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(smg_def2) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(smg_def2)
-         DEALLOCATE(smg_def2)
+         CALL scratch_keep_swap(smg_def2, smg_def2_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(smg_def2)) THEN
@@ -3444,8 +3455,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1)) THEN
       IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1)
-         DEALLOCATE(hd2_titau1)
+         CALL scratch_keep_swap(hd2_titau1, hd2_titau1_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1)) THEN
@@ -3456,8 +3466,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2)) THEN
       IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2)
-         DEALLOCATE(hd2_titau2)
+         CALL scratch_keep_swap(hd2_titau2, hd2_titau2_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2)) THEN
@@ -3468,8 +3477,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1avg)) THEN
       IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1avg)
-         DEALLOCATE(hd2_titau1avg)
+         CALL scratch_keep_swap(hd2_titau1avg, hd2_titau1avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
@@ -3480,8 +3488,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2avg)) THEN
       IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2avg)
-         DEALLOCATE(hd2_titau2avg)
+         CALL scratch_keep_swap(hd2_titau2avg, hd2_titau2avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
@@ -3492,8 +3499,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zx)) THEN
       IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zx)
-         DEALLOCATE(hd2_zx)
+         CALL scratch_keep_swap(hd2_zx, hd2_zx_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zx)) THEN
@@ -3504,8 +3510,7 @@ SUBROUTINE horizontal_diffusion_u_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zy)) THEN
       IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zy)
-         DEALLOCATE(hd2_zy)
+         CALL scratch_keep_swap(hd2_zy, hd2_zy_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zy)) THEN
@@ -3717,8 +3722,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1)) THEN
       IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1)
-         DEALLOCATE(hd2_titau1)
+         CALL scratch_keep_swap(hd2_titau1, hd2_titau1_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1)) THEN
@@ -3729,8 +3733,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2)) THEN
       IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2)
-         DEALLOCATE(hd2_titau2)
+         CALL scratch_keep_swap(hd2_titau2, hd2_titau2_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2)) THEN
@@ -3741,8 +3744,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1avg)) THEN
       IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1avg)
-         DEALLOCATE(hd2_titau1avg)
+         CALL scratch_keep_swap(hd2_titau1avg, hd2_titau1avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
@@ -3753,8 +3755,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2avg)) THEN
       IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2avg)
-         DEALLOCATE(hd2_titau2avg)
+         CALL scratch_keep_swap(hd2_titau2avg, hd2_titau2avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
@@ -3765,8 +3766,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zx)) THEN
       IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zx)
-         DEALLOCATE(hd2_zx)
+         CALL scratch_keep_swap(hd2_zx, hd2_zx_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zx)) THEN
@@ -3777,8 +3777,7 @@ SUBROUTINE horizontal_diffusion_v_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zy)) THEN
       IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zy)
-         DEALLOCATE(hd2_zy)
+         CALL scratch_keep_swap(hd2_zy, hd2_zy_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zy)) THEN
@@ -3985,8 +3984,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1)) THEN
       IF (ANY(LBOUND(hd2_titau1) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1)
-         DEALLOCATE(hd2_titau1)
+         CALL scratch_keep_swap(hd2_titau1, hd2_titau1_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1)) THEN
@@ -3997,8 +3995,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2)) THEN
       IF (ANY(LBOUND(hd2_titau2) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2)
-         DEALLOCATE(hd2_titau2)
+         CALL scratch_keep_swap(hd2_titau2, hd2_titau2_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2)) THEN
@@ -4009,8 +4006,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau1avg)) THEN
       IF (ANY(LBOUND(hd2_titau1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau1avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau1avg)
-         DEALLOCATE(hd2_titau1avg)
+         CALL scratch_keep_swap(hd2_titau1avg, hd2_titau1avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau1avg)) THEN
@@ -4021,8 +4017,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_titau2avg)) THEN
       IF (ANY(LBOUND(hd2_titau2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_titau2avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_titau2avg)
-         DEALLOCATE(hd2_titau2avg)
+         CALL scratch_keep_swap(hd2_titau2avg, hd2_titau2avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_titau2avg)) THEN
@@ -4033,8 +4028,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zx)) THEN
       IF (ANY(LBOUND(hd2_zx) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zx) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zx)
-         DEALLOCATE(hd2_zx)
+         CALL scratch_keep_swap(hd2_zx, hd2_zx_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zx)) THEN
@@ -4045,8 +4039,7 @@ SUBROUTINE horizontal_diffusion_w_2( tendency, config_flags,              &
    IF (ALLOCATED(hd2_zy)) THEN
       IF (ANY(LBOUND(hd2_zy) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hd2_zy) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hd2_zy)
-         DEALLOCATE(hd2_zy)
+         CALL scratch_keep_swap(hd2_zy, hd2_zy_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hd2_zy)) THEN
@@ -4250,8 +4243,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_H1avg)) THEN
       IF (ANY(LBOUND(hds_H1avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_H1avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_H1avg)
-         DEALLOCATE(hds_H1avg)
+         CALL scratch_keep_swap(hds_H1avg, hds_H1avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_H1avg)) THEN
@@ -4262,8 +4254,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_H2avg)) THEN
       IF (ANY(LBOUND(hds_H2avg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_H2avg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_H2avg)
-         DEALLOCATE(hds_H2avg)
+         CALL scratch_keep_swap(hds_H2avg, hds_H2avg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_H2avg)) THEN
@@ -4274,8 +4265,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_H1)) THEN
       IF (ANY(LBOUND(hds_H1) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_H1) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_H1)
-         DEALLOCATE(hds_H1)
+         CALL scratch_keep_swap(hds_H1, hds_H1_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_H1)) THEN
@@ -4286,8 +4276,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_H2)) THEN
       IF (ANY(LBOUND(hds_H2) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_H2) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_H2)
-         DEALLOCATE(hds_H2)
+         CALL scratch_keep_swap(hds_H2, hds_H2_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_H2)) THEN
@@ -4298,8 +4287,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_xkxavg)) THEN
       IF (ANY(LBOUND(hds_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_xkxavg)
-         DEALLOCATE(hds_xkxavg)
+         CALL scratch_keep_swap(hds_xkxavg, hds_xkxavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_xkxavg)) THEN
@@ -4310,8 +4298,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_zx_at_m)) THEN
       IF (ANY(LBOUND(hds_zx_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_zx_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_zx_at_m)
-         DEALLOCATE(hds_zx_at_m)
+         CALL scratch_keep_swap(hds_zx_at_m, hds_zx_at_m_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_zx_at_m)) THEN
@@ -4322,8 +4309,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_zy_at_m)) THEN
       IF (ANY(LBOUND(hds_zy_at_m) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(hds_zy_at_m) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(hds_zy_at_m)
-         DEALLOCATE(hds_zy_at_m)
+         CALL scratch_keep_swap(hds_zy_at_m, hds_zy_at_m_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_zy_at_m)) THEN
@@ -4334,8 +4320,7 @@ SUBROUTINE horizontal_diffusion_s (tendency, config_flags,                &
    IF (ALLOCATED(hds_tmptendf)) THEN
       IF (ANY(LBOUND(hds_tmptendf) /= (/ its, kts, jts /)) .OR. &
           ANY(UBOUND(hds_tmptendf) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(hds_tmptendf)
-         DEALLOCATE(hds_tmptendf)
+         CALL scratch_keep_swap(hds_tmptendf, hds_tmptendf_keep, (/ its, kts, jts /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(hds_tmptendf)) THEN
@@ -6164,8 +6149,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_xkxavg)) THEN
       IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_xkxavg)
-         DEALLOCATE(ct_xkxavg)
+         CALL scratch_keep_swap(ct_xkxavg, ct_xkxavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
@@ -6176,8 +6160,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_rhoavg)) THEN
       IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_rhoavg)
-         DEALLOCATE(ct_rhoavg)
+         CALL scratch_keep_swap(ct_rhoavg, ct_rhoavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
@@ -6341,8 +6324,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_xkxavg)) THEN
       IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_xkxavg)
-         DEALLOCATE(ct_xkxavg)
+         CALL scratch_keep_swap(ct_xkxavg, ct_xkxavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
@@ -6353,8 +6335,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_rhoavg)) THEN
       IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_rhoavg)
-         DEALLOCATE(ct_rhoavg)
+         CALL scratch_keep_swap(ct_rhoavg, ct_rhoavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
@@ -6523,8 +6504,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_xkxavg)) THEN
       IF (ANY(LBOUND(ct_xkxavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_xkxavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_xkxavg)
-         DEALLOCATE(ct_xkxavg)
+         CALL scratch_keep_swap(ct_xkxavg, ct_xkxavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_xkxavg)) THEN
@@ -6535,8 +6515,7 @@ END SUBROUTINE nonlocal_flux
    IF (ALLOCATED(ct_rhoavg)) THEN
       IF (ANY(LBOUND(ct_rhoavg) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(ct_rhoavg) /= (/ ite+1, kte, jte+1 /))) THEN
-         !$acc exit data delete(ct_rhoavg)
-         DEALLOCATE(ct_rhoavg)
+         CALL scratch_keep_swap(ct_rhoavg, ct_rhoavg_keep, (/ its-1, kts, jts-1 /), (/ ite+1, kte, jte+1 /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(ct_rhoavg)) THEN
@@ -7735,8 +7714,7 @@ END SUBROUTINE phy_bc
    IF (ALLOCATED(cdm_z_at_w)) THEN
       IF (ANY(LBOUND(cdm_z_at_w) /= (/ its-1, kts, jts-1 /)) .OR. &
           ANY(UBOUND(cdm_z_at_w) /= (/ ite, kte, jte /))) THEN
-         !$acc exit data delete(cdm_z_at_w)
-         DEALLOCATE(cdm_z_at_w)
+         CALL scratch_keep_swap(cdm_z_at_w, cdm_z_at_w_keep, (/ its-1, kts, jts-1 /), (/ ite, kte, jte /))
       END IF
    END IF
    IF (.NOT. ALLOCATED(cdm_z_at_w)) THEN

@@ -13854,6 +13854,7 @@ contains
 
 !------------------------------------------------------------------
 MODULE module_ra_rrtmg_lw
+USE module_scratch_keep, ONLY : scratch_keep_swap
 
 use module_model_constants, only : cp
 use module_wrf_error
@@ -13922,10 +13923,15 @@ use mcica_subcol_gen_lw, only: mcica_subcol_lw
     real, PARAMETER :: deltap = 4.  ! Pressure interval for buffer layer in mb
     
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cldfmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cldfmcl_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_clwpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_clwpmcl_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_ciwpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_ciwpmcl_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cswpmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_cswpmcl_keep
     REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_taucmcl
+    REAL, ALLOCATABLE, DIMENSION(:,:,:), SAVE, PRIVATE :: lwr_taucmcl_keep
 
 ! H100 TUNING (2026-10-17): the two LW batch caps used in RRTMG_LWRAD are run-time settings, read
 ! once in rrtmg_lwinit from the environment variables of the same names. The defaults are the
@@ -14394,8 +14400,8 @@ CONTAINS
     IF (ALLOCATED(lwr_cldfmcl)) THEN
       IF (ANY(LBOUND(lwr_cldfmcl) /= (/ 1, 1, kts /)) .OR. &
           ANY(UBOUND(lwr_cldfmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
-        !$acc exit data delete(lwr_cldfmcl)
-        DEALLOCATE(lwr_cldfmcl)
+        CALL scratch_keep_swap(lwr_cldfmcl, lwr_cldfmcl_keep, (/ 1, 1, kts /), &
+                               (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(lwr_cldfmcl)) THEN
@@ -14406,8 +14412,8 @@ CONTAINS
     IF (ALLOCATED(lwr_clwpmcl)) THEN
       IF (ANY(LBOUND(lwr_clwpmcl) /= (/ 1, 1, kts /)) .OR. &
           ANY(UBOUND(lwr_clwpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
-        !$acc exit data delete(lwr_clwpmcl)
-        DEALLOCATE(lwr_clwpmcl)
+        CALL scratch_keep_swap(lwr_clwpmcl, lwr_clwpmcl_keep, (/ 1, 1, kts /), &
+                               (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(lwr_clwpmcl)) THEN
@@ -14418,8 +14424,8 @@ CONTAINS
     IF (ALLOCATED(lwr_ciwpmcl)) THEN
       IF (ANY(LBOUND(lwr_ciwpmcl) /= (/ 1, 1, kts /)) .OR. &
           ANY(UBOUND(lwr_ciwpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
-        !$acc exit data delete(lwr_ciwpmcl)
-        DEALLOCATE(lwr_ciwpmcl)
+        CALL scratch_keep_swap(lwr_ciwpmcl, lwr_ciwpmcl_keep, (/ 1, 1, kts /), &
+                               (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(lwr_ciwpmcl)) THEN
@@ -14430,8 +14436,8 @@ CONTAINS
     IF (ALLOCATED(lwr_cswpmcl)) THEN
       IF (ANY(LBOUND(lwr_cswpmcl) /= (/ 1, 1, kts /)) .OR. &
           ANY(UBOUND(lwr_cswpmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
-        !$acc exit data delete(lwr_cswpmcl)
-        DEALLOCATE(lwr_cswpmcl)
+        CALL scratch_keep_swap(lwr_cswpmcl, lwr_cswpmcl_keep, (/ 1, 1, kts /), &
+                               (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(lwr_cswpmcl)) THEN
@@ -14442,8 +14448,8 @@ CONTAINS
     IF (ALLOCATED(lwr_taucmcl)) THEN
       IF (ANY(LBOUND(lwr_taucmcl) /= (/ 1, 1, kts /)) .OR. &
           ANY(UBOUND(lwr_taucmcl) /= (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))) THEN
-        !$acc exit data delete(lwr_taucmcl)
-        DEALLOCATE(lwr_taucmcl)
+        CALL scratch_keep_swap(lwr_taucmcl, lwr_taucmcl_keep, (/ 1, 1, kts /), &
+                               (/ ngptlw, max(ite-its+1, RRTMG_LW_COLMAX), nlayers /))
       END IF
     END IF
     IF (.NOT. ALLOCATED(lwr_taucmcl)) THEN

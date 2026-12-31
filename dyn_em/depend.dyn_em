@@ -18,15 +18,18 @@ interp_domain_em.o: ../frame/module_domain.o \
 		../frame/module_configure.o 
 
 module_advect_em.o: ../share/module_bc.o \
+		../share/module_scratch_keep.o \
 		../share/module_model_constants.o \
 		../frame/module_wrf_error.o
 
 module_bc_em.o: ../share/module_bc.o \
+		../share/module_scratch_keep.o \
 		../share/module_model_constants.o \
 		../frame/module_configure.o \
 		../frame/module_wrf_error.o
 
 module_big_step_utilities_em.o: \
+		../share/module_scratch_keep.o \
 		../share/module_llxy.o	\
 		../frame/module_domain.o \
 		../frame/module_configure.o  \
@@ -36,6 +39,7 @@ module_big_step_utilities_em.o: \
 module_damping_em.o: ../frame/module_wrf_error.o
 
 module_diffusion_em.o:  module_big_step_utilities_em.o \
+		../share/module_scratch_keep.o \
 		../frame/module_configure.o  \
 		../frame/module_state_description.o \
 		../share/module_model_constants.o \
@@ -43,6 +47,7 @@ module_diffusion_em.o:  module_big_step_utilities_em.o \
 		../frame/module_wrf_error.o
 
 module_em.o:    module_big_step_utilities_em.o module_advect_em.o \
+		../share/module_scratch_keep.o \
 		module_damping_em.o \
 		../frame/module_state_description.o \
 		../share/module_model_constants.o 
@@ -63,6 +68,7 @@ module_sfs_driver.o:  \
 		../share/module_bc.o
 
 module_small_step_em.o: \
+		../share/module_scratch_keep.o \
 		../frame/module_configure.o  \
 		../share/module_model_constants.o 
 
@@ -256,6 +262,7 @@ start_em.o:     module_bc_em.o \
 		$(CF)
 
 solve_em.o:     module_small_step_em.o \
+		../share/module_scratch_keep.o \
 		module_em.o            \
 		module_solvedebug_em.o \
                 module_bc_em.o         \

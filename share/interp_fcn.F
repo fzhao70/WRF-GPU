@@ -17,6 +17,110 @@ CONTAINS
 #endif
    END SUBROUTINE interp_info_init
 END MODULE module_interp_info
+#ifdef WRF_OPENACC
+MODULE module_bdy_interp_acc
+   IMPLICIT NONE
+CONTAINS
+   REAL FUNCTION sintb_pass(ym2, ym1, y0, yp1, yp2, a)
+!$acc routine seq
+     IMPLICIT NONE
+     REAL, VALUE, INTENT(IN) :: ym2, ym1, y0, yp1, yp2, a
+     REAL, PARAMETER :: one12 = 1./12., one24 = 1./24., ep = 1.E-10
+     REAL, EXTERNAL :: sint_mul_rounded
+!$acc routine(sint_mul_rounded) seq
+     REAL :: s, smax, sminneg, a2, a3, a4, c1, c2n, c3n, c4
+     REAL :: fl0, fl1, w, mxm, mn, sp, sm, dp, dm, i1, i2, i3, i4
+     REAL :: f0, f1, pp0, pn0, pp1, pn1, ov, un, rov, run, g0, g1
+
+     s       = SIGN(1., a)
+     smax    = AMAX1(0., s)
+     sminneg = -AMIN1(0., s)
+     a2  = a*a
+     a3  = a*a2
+     a4  = a*a3
+     c1  = a*one12
+     c2n = a2*(-one24)
+     c3n = a3*(-one12)
+     c4  = a4*one24
+     fl0 = (ym1*smax + y0*sminneg)*a          ! DONOR(Y(-1),Y(0),A)
+     fl1 = (y0*smax + yp1*sminneg)*a          ! DONOR(Y(0),Y(1),A)
+     w   = y0 - (fl1 - fl0)
+     mxm = AMAX1(ym1, y0, yp1, w)
+     mn  = AMIN1(ym1, y0, yp1, w)
+     ! F(0) = TR4(Y(-2),Y(-1),Y(0),Y(1),A)
+     sp = y0 + ym1
+     sm = yp1 + ym2
+     dp = y0 - ym1
+     dm = yp1 - ym2
+     i1 = 7.*sp - sm
+     i2 = 15.*dp - dm
+     i3 = sp - sm
+     i4 = 3.*dp - dm
+     f0 = (c4*i4 + (c3n*i3 + (c1*i1 + sint_mul_rounded(c2n, i2)))) - fl0
+     ! F(1) = TR4(Y(-1),Y(0),Y(1),Y(2),A)
+     sp = yp1 + y0
+     sm = yp2 + ym1
+     dp = yp1 - y0
+     dm = yp2 - ym1
+     i1 = 7.*sp - sm
+     i2 = 15.*dp - dm
+     i3 = sp - sm
+     i4 = 3.*dp - dm
+     f1 = (c4*i4 + (c3n*i3 + (c1*i1 + sint_mul_rounded(c2n, i2)))) - fl1
+     pp0 = AMAX1(0., f0)
+     pn0 = AMIN1(0., f0)
+     pp1 = AMAX1(0., f1)
+     pn1 = AMIN1(0., f1)
+     ov  = (mxm - w)/((pp0 - pn1) + ep)
+     un  = (w - mn)/((pp1 - pn0) + ep)
+     rov = AMIN1(1., ov)
+     run = AMIN1(1., un)
+     g0  = pn0*run + sint_mul_rounded(pp0, rov)
+     g1  = pn1*rov + sint_mul_rounded(pp1, run)
+     sintb_pass = w - (g1 - g0)
+   END FUNCTION sintb_pass
+
+   REAL FUNCTION sintb_point(cfld, cims, cime, ckms, ckme, cjms, cjme, k, ii, jj, iim, nf, xstag, ystag)
+!$acc routine seq
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, k, ii, jj, iim, nf
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL, INTENT(IN) :: cfld(cims:cime, ckms:ckme, cjms:cjme)
+     INTEGER :: rr, jm1, im1
+     REAL :: rioff, rjoff, xig, xjg, zm2, zm1, z0, zp1, zp2
+
+     rr = NINT(SQRT(FLOAT(nf)))
+     rioff = 0. ; rjoff = 0.
+     IF (xstag .AND. (MOD(rr,2) .EQ. 0)) rioff = 1.
+     IF (ystag .AND. (MOD(rr,2) .EQ. 0)) rjoff = 1.
+     jm1 = MOD(iim-1, rr)          ! = J-1 of SINTB XIG(J+(I-1)*rr)
+     im1 = (iim-1)/rr              ! = I-1
+     xig = (FLOAT(rr)-1.-rioff)/FLOAT(2*rr) - FLOAT(jm1)*1./FLOAT(rr)
+     xjg = (FLOAT(rr)-1.-rjoff)/FLOAT(2*rr) - FLOAT(im1)*1./FLOAT(rr)
+     zm2 = sintb_pass(cfld(ii-2,k,jj-2), cfld(ii-1,k,jj-2), cfld(ii,k,jj-2), cfld(ii+1,k,jj-2), cfld(ii+2,k,jj-2), xig)
+     zm1 = sintb_pass(cfld(ii-2,k,jj-1), cfld(ii-1,k,jj-1), cfld(ii,k,jj-1), cfld(ii+1,k,jj-1), cfld(ii+2,k,jj-1), xig)
+     z0  = sintb_pass(cfld(ii-2,k,jj), cfld(ii-1,k,jj), cfld(ii,k,jj), cfld(ii+1,k,jj), cfld(ii+2,k,jj), xig)
+     zp1 = sintb_pass(cfld(ii-2,k,jj+1), cfld(ii-1,k,jj+1), cfld(ii,k,jj+1), cfld(ii+1,k,jj+1), cfld(ii+2,k,jj+1), xig)
+     zp2 = sintb_pass(cfld(ii-2,k,jj+2), cfld(ii-1,k,jj+2), cfld(ii,k,jj+2), cfld(ii+1,k,jj+2), cfld(ii+2,k,jj+2), xig)
+     sintb_point = sintb_pass(zm2, zm1, z0, zp1, zp2, xjg)
+   END FUNCTION sintb_point
+END MODULE module_bdy_interp_acc
+#endif
+#ifdef WRF_OPENACC
+MODULE module_feedback_smooth_acc
+   IMPLICIT NONE
+   REAL, ALLOCATABLE, SAVE :: sm_tmp(:)
+CONTAINS
+   SUBROUTINE sm_tmp_fit ( n )
+     INTEGER, INTENT(IN) :: n
+     IF ( ALLOCATED(sm_tmp) ) THEN
+       IF ( SIZE(sm_tmp) .GE. n ) RETURN
+       DEALLOCATE(sm_tmp)
+     ENDIF
+     ALLOCATE(sm_tmp(MAX(n,1)))
+   END SUBROUTINE sm_tmp_fit
+END MODULE module_feedback_smooth_acc
+#endif
 
 !WRF:MEDIATION_LAYER:INTERPOLATIONFUNCTION
 !
@@ -991,6 +1095,102 @@ END MODULE module_interp_info
    !$OMP END PARALLEL DO
 
    END SUBROUTINE interp_fcn_sint
+#ifdef WRF_OPENACC
+   SUBROUTINE interp_fcn_sint_acc ( cfld,                                 &  ! CD field
+                           cids, cide, ckds, ckde, cjds, cjde,   &
+                           cims, cime, ckms, ckme, cjms, cjme,   &
+                           cits, cite, ckts, ckte, cjts, cjte,   &
+                           nfld,                                 &  ! ND field
+                           nids, nide, nkds, nkde, njds, njde,   &
+                           nims, nime, nkms, nkme, njms, njme,   &
+                           nits, nite, nkts, nkte, njts, njte,   &
+                           shw,                                  &  ! stencil half width for interp
+                           imask,                                &  ! interpolation mask
+                           xstag, ystag,                         &  ! staggering of field
+                           ipos, jpos,                           &  ! Position of lower left of nest in CD
+                           nri, nrj                             )   ! nest ratios
+     USE module_bdy_interp_acc, ONLY : sintb_point
+
+     IMPLICIT NONE
+
+     INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
+                            cims, cime, ckms, ckme, cjms, cjme,   &
+                            cits, cite, ckts, ckte, cjts, cjte,   &
+                            nids, nide, nkds, nkde, njds, njde,   &
+                            nims, nime, nkms, nkme, njms, njme,   &
+                            nits, nite, nkts, nkte, njts, njte,   &
+                            shw,                                  &
+                            ipos, jpos,                           &
+                            nri, nrj
+     LOGICAL, INTENT(IN) :: xstag, ystag
+
+     REAL, DIMENSION ( cims:cime, ckms:ckme, cjms:cjme ) :: cfld
+     REAL, DIMENSION ( nims:nime, nkms:nkme, njms:njme ) :: nfld
+     INTEGER, DIMENSION ( nims:nime, njms:njme ) :: imask
+
+     INTEGER k, ni, nj, ci, cj, ip, jp, ioff, joff, nioff, njoff, nrio2, nrjo2, nfx, ni0, nj0, njs, nje, nis, nie
+     LOGICAL icm
+     REAL v
+
+     ioff = 0 ; joff = 0 ; nioff = 0 ; njoff = 0
+     IF ( xstag ) THEN
+       ioff = (nri-1)/2
+       nioff = nri
+     ENDIF
+     IF ( ystag ) THEN
+       joff = (nrj-1)/2
+       njoff = nrj
+     ENDIF
+     nrio2 = nri/2 ; nrjo2 = nrj/2 ; nfx = nri * nrj
+     njs = njts ; nje = njte+joff ; nis = nits ; nie = nite+ioff
+
+     ! One thread per output point of the original loop, with unique writes.
+     ! psca(ci,cj,nf) = sintb_point where the original icmask(ci,cj) is true and
+     ! (ci,cj) is in the SINT range cits-1..cite+1 x cjts-1..cjte+1;
+     ! otherwise use the unmodified copy cfld(ci,k,cj). Wait(1) before the host continues.
+!$acc parallel loop gang vector collapse(3) async(1) private(k,ni,nj,ci,cj,ip,jp,ni0,nj0,icm,v)
+     DO k = ckts, ckte
+     DO nj = njs, nje
+     DO ni = nis, nie
+        cj = jpos + (nj-1) / nrj
+        jp = mod ( nj-1 , nrj )
+        ci = ipos + (ni-1) / nri
+        ip = mod ( ni-1 , nri )
+        IF ( ( ni-ioff .ge. nits ) .and. ( nj-joff .ge. njts ) ) THEN
+          IF ( imask ( ni, nj ) .eq. 1 .or. imask ( ni-ioff, nj-joff ) .eq. 1 ) THEN
+            ! original icmask(ci,cj) (interp_fcn_sint first loop, i=ci, j=cj)
+            icm = .FALSE.
+            ni0 = (ci-ipos) * nri + ( nrio2 + 1 )
+            nj0 = (cj-jpos) * nrj + ( nrjo2 + 1 )
+            IF ( ni0 .ge. nits-nioff-nrio2 .and. ni0 .le. nite+nioff+nrio2 .and. &
+                 nj0 .ge. njts-njoff-nrjo2 .and. nj0 .le. njte+njoff+nrjo2 ) THEN
+              IF ( ni0.ge.nims.and.ni0.le.nime.and.nj0.ge.njms.and.nj0.le.njme ) THEN
+                IF ( imask(ni0,nj0) .eq. 1 ) icm = .TRUE.
+              ENDIF
+              IF ( ni0-nioff.ge.nims.and.ni0.le.nime.and.nj0-njoff.ge.njms.and.nj0.le.njme ) THEN
+                IF ( ni0 .ge. nits-nioff .and. nj0 .ge. njts-njoff ) THEN
+                  IF ( imask(ni0-nioff,nj0-njoff) .eq. 1 ) icm = .TRUE.
+                ENDIF
+              ENDIF
+            ENDIF
+            ! SINT range (its..ite = cits-1..cite+1, jts..jte = cjts-1..cjte+1)
+            ! and the icmask loop range cims..cime x cjms..cjme.
+            IF ( ci .lt. cits-1 .or. ci .gt. cite+1 .or. cj .lt. cjts-1 .or. cj .gt. cjte+1 ) icm = .FALSE.
+            IF ( ci .lt. cims .or. ci .gt. cime .or. cj .lt. cjms .or. cj .gt. cjme ) icm = .FALSE.
+            IF ( icm ) THEN
+              v = sintb_point( cfld, cims, cime, ckms, ckme, cjms, cjme, k, ci, cj, ip+1+jp*nri, nfx, xstag, ystag )
+            ELSE
+              v = cfld(ci,k,cj)
+            ENDIF
+            nfld( ni-ioff, k, nj-joff ) = v
+          ENDIF
+        ENDIF
+     ENDDO
+     ENDDO
+     ENDDO
+!$acc wait(1)
+   END SUBROUTINE interp_fcn_sint_acc
+#endif
 
 !=========================================================================
 
@@ -1433,6 +1633,9 @@ END MODULE module_interp_info
      INTEGER :: istag,jstag, ipoints,jpoints,ijpoints
      INTEGER , PARAMETER :: passes = 2
      INTEGER spec_zone
+#ifdef WRF_OPENACC
+     REAL :: w_nn, w_i, w_j
+#endif
 
      !  Loop over the coarse grid in the area of the fine mesh.  Do not
      !  process the coarse grid values that are along the lateral BC
@@ -1459,6 +1662,14 @@ END MODULE module_interp_info
      istag = 1 ; jstag = 1
      IF ( xstag ) istag = 0
      IF ( ystag ) jstag = 0
+#ifdef WRF_OPENACC
+     w_nn = 1./REAL(nri*nrj)
+     w_i  = 1./REAL(nri    )
+     w_j  = 1./REAL(    nrj)
+     CALL copy_fcn_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone, w_nn, w_i, w_j )
+#else
 
      IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
 
@@ -1737,9 +1948,148 @@ END MODULE module_interp_info
         END IF
      END IF
 
+#endif
      RETURN
 
    END SUBROUTINE copy_fcn
+#ifdef WRF_OPENACC
+     SUBROUTINE copy_fcn_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone, w_nn, w_i, w_j )
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                            istag, jstag, ipos, jpos, nri, nrj, spec_zone
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+     REAL, INTENT(IN) :: nfld(nims:nime,nkms:nkme,njms:njme)
+     INTEGER :: ci, ck, cj, ni, nk, nj, ipoints, jpoints
+     REAL, INTENT(IN) :: w_nn, w_i, w_j
+     REAL :: s
+     INTEGER :: ijpoints
+
+     IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
+        IF      ( ( .NOT. xstag ) .AND. ( .NOT. ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + nrj/2 + 1
+                    nk = ck
+                    ni = (ci-ipos)*nri + nri/2 + 1
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = 1 , nri * nrj
+                       ipoints = MOD((ijpoints-1),nri) + 1 - nri/2 - 1
+                       jpoints = (ijpoints-1)/nri + 1 - nrj/2 - 1
+                       s = s + w_nn * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 ENDDO
+              ENDDO
+           ENDDO
+        ELSE IF ( (       xstag ) .AND. ( .NOT. ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + nrj/2 + 1
+                    nk = ck
+                    ni = (ci-ipos)*nri + 1
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = (nri+1)/2 , (nri+1)/2 + nri*(nri-1) , nri
+                       ipoints = MOD((ijpoints-1),nri) + 1 - nri/2 - 1
+                       jpoints = (ijpoints-1)/nri + 1 - nrj/2 - 1
+                       s = s + w_i * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 ENDDO
+              ENDDO
+           ENDDO
+        ELSE IF ( ( .NOT. xstag ) .AND. (       ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + 1
+                    nk = ck
+                    ni = (ci-ipos)*nri + nri/2 + 1
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = ( nrj*nrj +1 )/2 - nrj/2 , ( nrj*nrj +1 )/2 - nrj/2 + nrj-1
+                       ipoints = MOD((ijpoints-1),nri) + 1 - nri/2 - 1
+                       jpoints = (ijpoints-1)/nri + 1 - nrj/2 - 1
+                       s = s + w_j * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 ENDDO
+              ENDDO
+           ENDDO
+        END IF
+     ELSE IF ( MOD(nrj,2) .EQ. 0) THEN
+        IF ( ( .NOT. xstag ) .AND. ( .NOT. ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + jstag
+                    nk = ck
+                    ni = (ci-ipos)*nri + istag
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = 1 , nri * nrj
+                       ipoints = MOD((ijpoints-1),nri)
+                       jpoints = (ijpoints-1)/nri
+                       s = s + w_nn * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 END DO
+              END DO
+           END DO
+        ELSE IF ( (       xstag ) .AND. ( .NOT. ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + 1
+                    nk = ck
+                    ni = (ci-ipos)*nri + 1
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = 1 , nri*nrj , nri
+                       ipoints = MOD((ijpoints-1),nri)
+                       jpoints = (ijpoints-1)/nri
+                       s = s + w_i * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 ENDDO
+              ENDDO
+           ENDDO
+        ELSE IF ( ( .NOT. xstag ) .AND. (       ystag ) ) THEN
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints,ijpoints,s)
+           DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+              DO ck = ckts, ckte
+                 DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                    nj = (cj-jpos)*nrj + 1
+                    nk = ck
+                    ni = (ci-ipos)*nri + 1
+                    s = 0.
+!$acc loop seq
+                    DO ijpoints = 1 , nri
+                       ipoints = MOD((ijpoints-1),nri)
+                       jpoints = (ijpoints-1)/nri
+                       s = s + w_i * nfld( ni+ipoints , nk , nj+jpoints )
+                    END DO
+                    cfld( ci, ck, cj ) = s
+                 ENDDO
+              ENDDO
+           ENDDO
+        END IF
+     END IF
+!$acc wait(1)
+   END SUBROUTINE copy_fcn_acc
+#endif
 
 !==================================
 ! this is the 1pt function used in feedback.
@@ -1789,6 +2139,11 @@ END MODULE module_interp_info
      istag = 1 ; jstag = 1
      IF ( xstag ) istag = 0
      IF ( ystag ) jstag = 0
+#ifdef WRF_OPENACC
+     CALL copy_fcnm_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone )
+#else
 
      IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
 
@@ -1819,9 +2174,53 @@ END MODULE module_interp_info
 
      END IF
 
+#endif
      RETURN
 
    END SUBROUTINE copy_fcnm
+#ifdef WRF_OPENACC
+     SUBROUTINE copy_fcnm_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone )
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                            istag, jstag, ipos, jpos, nri, nrj, spec_zone
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+     REAL, INTENT(IN) :: nfld(nims:nime,nkms:nkme,njms:njme)
+     INTEGER :: ci, ck, cj, ni, nk, nj, ipoints, jpoints
+
+     IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints)
+        DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+           DO ck = ckts, ckte
+              DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                 nj = (cj-jpos)*nrj + jstag + 1
+                 nk = ck
+                 ni = (ci-ipos)*nri + istag + 1
+                 cfld( ci, ck, cj ) =  nfld( ni  , nk , nj  )
+              ENDDO
+           ENDDO
+        ENDDO
+     ELSE  ! even refinement ratio, pick nearest neighbor on SW corner
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints)
+        DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+           DO ck = ckts, ckte
+              DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                 nj = (cj-jpos)*nrj + 1
+                 nk = ck
+                 ni = (ci-ipos)*nri + 1
+                 ipoints = nri/2 -1
+                 jpoints = nrj/2 -1
+                 cfld( ci, ck, cj ) =  nfld( ni+ipoints , nk , nj+jpoints )
+              END DO
+           END DO
+        END DO
+     END IF
+!$acc wait(1)
+   END SUBROUTINE copy_fcnm_acc
+#endif
 
 !==================================
 ! this is the 1pt function used in feedback for integers
@@ -1871,6 +2270,11 @@ END MODULE module_interp_info
      istag = 1 ; jstag = 1
      IF ( xstag ) istag = 0
      IF ( ystag ) jstag = 0
+#ifdef WRF_OPENACC
+     CALL copy_fcni_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone )
+#else
 
      IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
 
@@ -1901,9 +2305,53 @@ END MODULE module_interp_info
 
      END IF
 
+#endif
      RETURN
 
    END SUBROUTINE copy_fcni
+#ifdef WRF_OPENACC
+     SUBROUTINE copy_fcni_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                         nfld, nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                         xstag, ystag, istag, jstag, ipos, jpos, nri, nrj, spec_zone )
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nims, nime, nkms, nkme, njms, njme, nids, nide, njds, njde, &
+                            istag, jstag, ipos, jpos, nri, nrj, spec_zone
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     INTEGER, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+     INTEGER, INTENT(IN) :: nfld(nims:nime,nkms:nkme,njms:njme)
+     INTEGER :: ci, ck, cj, ni, nk, nj, ipoints, jpoints
+
+     IF( MOD(nrj,2) .NE. 0) THEN  ! odd refinement ratio
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints)
+        DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+           DO ck = ckts, ckte
+              DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                 nj = (cj-jpos)*nrj + jstag + 1
+                 nk = ck
+                 ni = (ci-ipos)*nri + istag + 1
+                 cfld( ci, ck, cj ) =  nfld( ni  , nk , nj  )
+              ENDDO
+           ENDDO
+        ENDDO
+     ELSE  ! even refinement ratio
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj,ni,nj,nk,ipoints,jpoints)
+        DO cj = MAX(jpos+spec_zone,cjts),MIN(jpos+(njde-njds)/nrj-jstag-spec_zone,cjte)
+           DO ck = ckts, ckte
+              DO ci = MAX(ipos+spec_zone,cits),MIN(ipos+(nide-nids)/nri-istag-spec_zone,cite)
+                 nj = (cj-jpos)*nrj + 1
+                 nk = ck
+                 ni = (ci-ipos)*nri + 1
+                 ipoints = nri/2 -1
+                 jpoints = nrj/2 -1
+                 cfld( ci, ck, cj ) =  nfld( ni+ipoints , nk , nj+jpoints )
+              END DO
+           END DO
+        END DO
+     END IF
+!$acc wait(1)
+   END SUBROUTINE copy_fcni_acc
+#endif
 
 !==================================
 
@@ -2171,6 +2619,9 @@ END MODULE module_interp_info
                     nri, nrj                              &  ! nest ratios
                     )   
      USE module_configure
+#ifdef WRF_OPENACC
+     USE module_interp_info
+#endif
      IMPLICIT NONE
 
      INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
@@ -2189,6 +2640,25 @@ END MODULE module_interp_info
      REAL, DIMENSION ( nims:nime, nkms:nkme, njms:njme ) :: nfld
      INTEGER, DIMENSION ( nims:nime, njms:njme ) :: imask
 
+#ifdef WRF_OPENACC
+     IF ( interp_method_type .EQ. NOT_DEFINED_YET ) THEN
+        interp_method_type = SINT
+     END IF
+     IF ( MOD(interp_method_type,10) .EQ. SINT ) THEN
+     CALL  interp_fcn_sint_acc  (cfld,                             &  ! CD field
+                        cids, cide, ckds, ckde, cjds, cjde,   &
+                        cims, cime, ckms, ckme, cjms, cjme,   &
+                        cits, cite, ckts, ckte, cjts, cjte,   &
+                        nfld,                             &  ! ND field
+                        nids, nide, nkds, nkde, njds, njde,   &
+                        nims, nime, nkms, nkme, njms, njme,   &
+                        nits, nite, nkts, nkte, njts, njte,   &
+                        shw,                                  &  ! stencil half width for interp
+                        imask,                                &  ! interpolation mask
+                        xstag, ystag,                         &  ! staggering of field
+                        ipos, jpos,                           &  ! Position of lower left of nest in CD
+                        nri, nrj                             )   ! nest ratios
+     ELSE
      CALL  interp_fcn  (cfld,                             &  ! CD field
                         cids, cide, ckds, ckde, cjds, cjde,   &
                         cims, cime, ckms, ckme, cjms, cjme,   &
@@ -2202,6 +2672,22 @@ END MODULE module_interp_info
                         xstag, ystag,                         &  ! staggering of field
                         ipos, jpos,                           &  ! Position of lower left of nest in CD
                         nri, nrj                             )   ! nest ratios
+     END IF
+#else
+     CALL  interp_fcn  (cfld,                             &  ! CD field
+                        cids, cide, ckds, ckde, cjds, cjde,   &
+                        cims, cime, ckms, ckme, cjms, cjme,   &
+                        cits, cite, ckts, ckte, cjts, cjte,   &
+                        nfld,                             &  ! ND field
+                        nids, nide, nkds, nkde, njds, njde,   &
+                        nims, nime, nkms, nkme, njms, njme,   &
+                        nits, nite, nkts, nkte, njts, njte,   &
+                        shw,                                  &  ! stencil half width for interp
+                        imask,                                &  ! interpolation mask
+                        xstag, ystag,                         &  ! staggering of field
+                        ipos, jpos,                           &  ! Position of lower left of nest in CD
+                        nri, nrj                             )   ! nest ratios
+#endif
 
    END SUBROUTINE p2c
 
@@ -2482,9 +2968,11 @@ END MODULE module_interp_info
      INTEGER nfx, ior
      PARAMETER (ior=2)
      INTEGER nf
+#ifndef WRF_OPENACC
      REAL psca1(cims:cime,cjms:cjme,nri*nrj)
      REAL psca(cims:cime,cjms:cjme,nri*nrj)
      LOGICAL icmask( cims:cime, cjms:cjme )
+#endif
      INTEGER i,j,k
      INTEGER shw
      INTEGER spec_zone 
@@ -2518,6 +3006,13 @@ END MODULE module_interp_info
 
      nfx = nri * nrj
 
+#ifdef WRF_OPENACC
+     CALL bdy_interp1_acc( cfld, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,               &
+                           nfld, nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme,   &
+                           nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,              &
+                           xstag, ystag, ipos, jpos, nri, nrj, nfx, rdt,                        &
+                           bdy_xs, bdy_xe, bdy_ys, bdy_ye, bdy_txs, bdy_txe, bdy_tys, bdy_tye )
+#else
    !$OMP PARALLEL DO   &
    !$OMP PRIVATE ( i,j,k,ni,nj,ni1,nj1,ci,cj,ip,jp,nk,ck,nf,icmask,psca,psca1 )
      DO k = ckts, ckte
@@ -2620,10 +3115,103 @@ END MODULE module_interp_info
         ENDDO
      ENDDO
    !$OMP END PARALLEL DO
+#endif
                   
      RETURN
 
    END SUBROUTINE bdy_interp1
+#ifdef WRF_OPENACC
+   SUBROUTINE bdy_interp1_acc( cfld, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,         &
+                               nfld, nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme, &
+                               nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,            &
+                               xstag, ystag, ipos, jpos, nri, nrj, nfx, rdt,                      &
+                               bdy_xs, bdy_xe, bdy_ys, bdy_ye, bdy_txs, bdy_txe, bdy_tys, bdy_tye )
+     USE module_bdy_interp_acc, ONLY : sintb_point
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, ckts, ckte,                &
+                            nids, nide, njds, njde, nims, nime, nkms, nkme, njms, njme,   &
+                            nits, nite, njts, njte, spec_bdy_width, sz, ioff, joff,       &
+                            ipos, jpos, nri, nrj, nfx
+     LOGICAL, INTENT(IN) :: xstag, ystag
+     REAL*8, INTENT(IN) :: rdt
+     REAL, INTENT(IN) :: cfld(cims:cime, ckms:ckme, cjms:cjme)
+     REAL, INTENT(IN) :: nfld(nims:nime, nkms:nkme, njms:njme)
+     REAL, INTENT(INOUT) :: bdy_xs(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_txs(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_xe(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_txe(njms:njme,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_ys(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_tys(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_ye(nims:nime,nkms:nkme,spec_bdy_width)
+     REAL, INTENT(INOUT) :: bdy_tye(nims:nime,nkms:nkme,spec_bdy_width)
+     INTEGER :: k, nj1, ni1, ci, cj, ip, jp, ni, nj, nj1s, nj1e, ni1s, ni1e
+     LOGICAL :: inw, ins, ine, inn
+     REAL :: v, fn
+
+     nj1s = MAX(njds,njts-1) ; nj1e = MIN(njde+joff,njte+joff+1)
+     ni1s = MAX(nids,nits-1) ; ni1e = MIN(nide+ioff,nite+ioff+1)
+     ! One thread per (k,nj1,ni1) of the original loop; sintb_point recomputes psca(ci,cj,ip+1+jp*nri).
+     ! Every output element is written by exactly one thread; wait(1) precedes the next host p2c / bdy_interp.
+!$acc parallel loop gang vector collapse(3) async(1) private(k,nj1,ni1,ci,cj,ip,jp,ni,nj,inw,ins,ine,inn,v,fn)
+     DO k = ckts, ckte
+     DO nj1 = nj1s, nj1e
+     DO ni1 = ni1s, ni1e
+        cj = jpos + (nj1-1) / nrj
+        jp = mod ( nj1-1 , nrj )
+        ci = ipos + (ni1-1) / nri
+        ip = mod ( ni1-1 , nri )
+        ni = ni1-ioff
+        nj = nj1-joff
+        IF ( ( ni .GE. nids ) .AND. ( nj .GE. njds ) ) THEN
+          inw = ( ni .ge. nids .and. ni .lt. nids + sz )
+          ins = ( nj .ge. njds .and. nj .lt. njds + sz )
+          IF ( xstag ) THEN
+            ine = ( ni .ge. nide - sz + 1 .AND. ni .le. nide )
+          ELSE
+            ine = ( ni .ge. nide - sz .AND. ni .le. nide-1 )
+          ENDIF
+          IF ( ystag ) THEN
+            inn = ( nj .ge. njde - sz + 1 .AND. nj .le. njde )
+          ELSE
+            inn = ( nj .ge. njde - sz .AND. nj .le. njde-1 )
+          ENDIF
+          IF ( inw .OR. ins .OR. ine .OR. inn ) THEN
+            v  = sintb_point( cfld, cims, cime, ckms, ckme, cjms, cjme, k, ci, cj, ip+1+jp*nri, nfx, xstag, ystag )
+            fn = nfld(ni,k,nj)
+            IF ( inw ) THEN
+              bdy_txs( nj,k,ni ) = rdt*(v-fn)
+              bdy_xs( nj,k,ni ) = fn
+            ENDIF
+            IF ( ins ) THEN
+              bdy_tys( ni,k,nj ) = rdt*(v-fn)
+              bdy_ys( ni,k,nj ) = fn
+            ENDIF
+            IF ( ine ) THEN
+              IF ( xstag ) THEN
+                bdy_txe( nj,k,nide-ni+1 ) = rdt*(v-fn)
+                bdy_xe( nj,k,nide-ni+1 ) = fn
+              ELSE
+                bdy_txe( nj,k,nide-ni ) = rdt*(v-fn)
+                bdy_xe( nj,k,nide-ni ) = fn
+              ENDIF
+            ENDIF
+            IF ( inn ) THEN
+              IF ( ystag ) THEN
+                bdy_tye( ni,k,njde-nj+1 ) = rdt*(v-fn)
+                bdy_ye( ni,k,njde-nj+1 ) = fn
+              ELSE
+                bdy_tye( ni,k,njde-nj ) = rdt*(v-fn)
+                bdy_ye( ni,k,njde-nj ) = fn
+              ENDIF
+            ENDIF
+          ENDIF
+        ENDIF
+     ENDDO
+     ENDDO
+     ENDDO
+!$acc wait(1)
+   END SUBROUTINE bdy_interp1_acc
+#endif
 
 !==================================
 
@@ -3834,6 +4422,19 @@ END MODULE module_interp_info
       IF      ( smooth_option == 0 ) THEN
 ! no op
       ELSE IF ( smooth_option == 1 ) THEN
+#ifdef WRF_OPENACC
+         CALL sm121_acc ( cfld , &
+                      cids, cide, ckds, ckde, cjds, cjde,   &
+                      cims, cime, ckms, ckme, cjms, cjme,   &
+                      cits, cite, ckts, ckte, cjts, cjte,   &
+                      xstag, ystag,                         &  ! staggering of field
+                      nids, nide, nkds, nkde, njds, njde,   &
+                      nims, nime, nkms, nkme, njms, njme,   &
+                      nits, nite, nkts, nkte, njts, njte,   &
+                      nri, nrj,                             &  
+                      ipos, jpos                            &  ! Position of lower left of nest in 
+                      )
+#else
          CALL sm121 ( cfld , &
                       cids, cide, ckds, ckde, cjds, cjde,   &
                       cims, cime, ckms, ckme, cjms, cjme,   &
@@ -3845,7 +4446,21 @@ END MODULE module_interp_info
                       nri, nrj,                             &  
                       ipos, jpos                            &  ! Position of lower left of nest in 
                       )
+#endif
       ELSE IF ( smooth_option == 2 ) THEN
+#ifdef WRF_OPENACC
+         CALL smdsm_acc ( cfld , &
+                      cids, cide, ckds, ckde, cjds, cjde,   &
+                      cims, cime, ckms, ckme, cjms, cjme,   &
+                      cits, cite, ckts, ckte, cjts, cjte,   &
+                      xstag, ystag,                         &  ! staggering of field
+                      nids, nide, nkds, nkde, njds, njde,   &
+                      nims, nime, nkms, nkme, njms, njme,   &
+                      nits, nite, nkts, nkte, njts, njte,   &
+                      nri, nrj,                             &  
+                      ipos, jpos                            &  ! Position of lower left of nest in 
+                      )
+#else
          CALL smdsm ( cfld , &
                       cids, cide, ckds, ckde, cjds, cjde,   &
                       cims, cime, ckms, ckme, cjms, cjme,   &
@@ -3857,6 +4472,7 @@ END MODULE module_interp_info
                       nri, nrj,                             &  
                       ipos, jpos                            &  ! Position of lower left of nest in 
                       )
+#endif
       END IF
 
    END SUBROUTINE smoother 
@@ -4012,6 +4628,163 @@ END MODULE module_interp_info
       END DO smoothing_passes
    
    END SUBROUTINE smdsm
+#ifdef WRF_OPENACC
+   SUBROUTINE sm121_acc ( cfld , &
+                      cids, cide, ckds, ckde, cjds, cjde,   &
+                      cims, cime, ckms, ckme, cjms, cjme,   &
+                      cits, cite, ckts, ckte, cjts, cjte,   &
+                      xstag, ystag,                         &  ! staggering of field
+                      nids, nide, nkds, nkde, njds, njde,   &
+                      nims, nime, nkms, nkme, njms, njme,   &
+                      nits, nite, nkts, nkte, njts, njte,   &
+                      nri, nrj,                             &  
+                      ipos, jpos                            &  ! Position of lower left of nest in 
+                      )
+   
+      USE module_feedback_smooth_acc
+      IMPLICIT NONE
+   
+      INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
+                             cims, cime, ckms, ckme, cjms, cjme,   &
+                             cits, cite, ckts, ckte, cjts, cjte,   &
+                             nids, nide, nkds, nkde, njds, njde,   &
+                             nims, nime, nkms, nkme, njms, njme,   &
+                             nits, nite, nkts, nkte, njts, njte,   &
+                             nri, nrj,                             &  
+                             ipos, jpos
+      LOGICAL, INTENT(IN) :: xstag, ystag
+   
+      REAL, DIMENSION ( cims:cime, ckms:ckme, cjms:cjme ) :: cfld
+      INTEGER :: istag, jstag, ilo, ihi, jlo, jhi
+
+      istag = 1 ; jstag = 1
+      IF ( xstag ) istag = 0
+      IF ( ystag ) jstag = 0
+      ilo = MAX(ipos+2,cits-2) ; ihi = MIN(ipos+(nide-nids)/nri-2-istag,cite+2)
+      jlo = MAX(jpos+2,cjts-2) ; jhi = MIN(jpos+(njde-njds)/nrj-2-jstag,cjte+2)
+      IF ( ilo .GT. ihi .OR. jlo .GT. jhi .OR. ckts .GT. ckte ) RETURN
+      CALL sm_tmp_fit ( (cime-cims+1)*(ckte-ckts+1)*(cjme-cjms+1) )
+      CALL sm121_acc_pass ( cfld, sm_tmp, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi )
+!$acc wait(1)
+   END SUBROUTINE sm121_acc
+
+   SUBROUTINE smdsm_acc ( cfld , &
+                      cids, cide, ckds, ckde, cjds, cjde,   &
+                      cims, cime, ckms, ckme, cjms, cjme,   &
+                      cits, cite, ckts, ckte, cjts, cjte,   &
+                      xstag, ystag,                         &  ! staggering of field
+                      nids, nide, nkds, nkde, njds, njde,   &
+                      nims, nime, nkms, nkme, njms, njme,   &
+                      nits, nite, nkts, nkte, njts, njte,   &
+                      nri, nrj,                             &  
+                      ipos, jpos                            &  ! Position of lower left of nest in 
+                      )
+   
+      USE module_feedback_smooth_acc
+      IMPLICIT NONE
+   
+      INTEGER, INTENT(IN) :: cids, cide, ckds, ckde, cjds, cjde,   &
+                             cims, cime, ckms, ckme, cjms, cjme,   &
+                             cits, cite, ckts, ckte, cjts, cjte,   &
+                             nids, nide, nkds, nkde, njds, njde,   &
+                             nims, nime, nkms, nkme, njms, njme,   &
+                             nits, nite, nkts, nkte, njts, njte,   &
+                             nri, nrj,                             &  
+                             ipos, jpos
+      LOGICAL, INTENT(IN) :: xstag, ystag
+   
+      REAL, DIMENSION ( cims:cime, ckms:ckme, cjms:cjme ) :: cfld
+      INTEGER :: istag, jstag, ilo, ihi, jlo, jhi
+      REAL :: xn1, xn2
+
+      istag = 1 ; jstag = 1
+      IF ( xstag ) istag = 0
+      IF ( ystag ) jstag = 0
+      ilo = MAX(ipos+2,cits-2) ; ihi = MIN(ipos+(nide-nids)/nri-2-istag,cite+2)
+      jlo = MAX(jpos+2,cjts-2) ; jhi = MIN(jpos+(njde-njds)/nrj-2-jstag,cjte+2)
+      IF ( ilo .GT. ihi .OR. jlo .GT. jhi .OR. ckts .GT. ckte ) RETURN
+      CALL sm_tmp_fit ( (cime-cims+1)*(ckte-ckts+1)*(cjme-cjms+1) )
+      xn1 = 0.50 ; xn2 = -0.52
+      CALL smdsm_acc_pass ( cfld, sm_tmp, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi, xn1 )
+      CALL smdsm_acc_pass ( cfld, sm_tmp, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi, xn2 )
+!$acc wait(1)
+   END SUBROUTINE smdsm_acc
+
+   SUBROUTINE sm121_acc_pass ( cfld, tmp, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi
+      REAL, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+      REAL, INTENT(INOUT) :: tmp(cims:cime,ckts:ckte,cjms:cjme)
+      INTEGER :: i, j, k
+      REAL :: a, b, c
+
+!$acc parallel loop gang vector collapse(3) async(1) private(i,j,k)
+      DO k = ckts, ckte
+         DO j = jlo, jhi
+            DO i = ilo, ihi
+               tmp(i,k,j) = 0.25 * ( cfld(i,k,j+1) + 2.*cfld(i,k,j) + cfld(i,k,j-1) )
+            END DO
+         END DO
+      END DO
+!$acc parallel loop gang vector collapse(3) async(1) private(i,j,k,a,b,c)
+      DO k = ckts, ckte
+         DO j = jlo, jhi
+            DO i = ilo, ihi
+               c = tmp(i,k,j)
+               IF ( i+1 .LE. ihi ) THEN
+                  a = tmp(i+1,k,j)
+               ELSE
+                  a = cfld(i+1,k,j)
+               ENDIF
+               IF ( i-1 .GE. ilo ) THEN
+                  b = tmp(i-1,k,j)
+               ELSE
+                  b = cfld(i-1,k,j)
+               ENDIF
+               cfld(i,k,j) =  0.25 * ( a + 2.*c + b )
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE sm121_acc_pass
+
+   SUBROUTINE smdsm_acc_pass ( cfld, tmp, cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi, xn )
+      IMPLICIT NONE
+      INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, ckts, ckte, ilo, ihi, jlo, jhi
+      REAL, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+      REAL, INTENT(INOUT) :: tmp(cims:cime,ckts:ckte,cjms:cjme)
+      INTEGER :: i, j, k
+      REAL :: a, b, c
+      REAL, INTENT(IN) :: xn
+
+!$acc parallel loop gang vector collapse(3) async(1) private(i,j,k)
+      DO k = ckts, ckte
+         DO j = jlo, jhi
+            DO i = ilo, ihi
+               tmp(i,k,j) = cfld(i,k,j) + xn * ((cfld(i,k,j+1) + cfld(i,k,j-1)) * 0.5-cfld(i,k,j))
+            END DO
+         END DO
+      END DO
+!$acc parallel loop gang vector collapse(3) async(1) private(i,j,k,a,b,c)
+      DO k = ckts, ckte
+         DO j = jlo, jhi
+            DO i = ilo, ihi
+               c = tmp(i,k,j)
+               IF ( i+1 .LE. ihi ) THEN
+                  a = tmp(i+1,k,j)
+               ELSE
+                  a = cfld(i+1,k,j)
+               ENDIF
+               IF ( i-1 .GE. ilo ) THEN
+                  b = tmp(i-1,k,j)
+               ELSE
+                  b = cfld(i-1,k,j)
+               ENDIF
+               cfld(i,k,j) = c + xn * ((a + b) * 0.5-c)
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE smdsm_acc_pass
+#endif
 
 !==================================
 ! this is used to modify a field over the nest so we can see where the nest is
@@ -4058,6 +4831,10 @@ END MODULE module_interp_info
      istag = 1 ; jstag = 1
      IF ( xstag ) istag = 0
      IF ( ystag ) jstag = 0
+#ifdef WRF_OPENACC
+     CALL mark_domain_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nids, nide, njds, njde, istag, jstag, ipos, jpos, nri, nrj )
+#else
 
      DO cj = MAX(jpos+1,cjts),MIN(jpos+(njde-njds)/nrj-jstag-1,cjte)
         nj = (cj-jpos)*nrj + jstag + 1
@@ -4070,7 +4847,28 @@ END MODULE module_interp_info
         ENDDO
      ENDDO
 
+#endif
    END SUBROUTINE mark_domain
+#ifdef WRF_OPENACC
+     SUBROUTINE mark_domain_acc ( cfld, cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nids, nide, njds, njde, istag, jstag, ipos, jpos, nri, nrj )
+     IMPLICIT NONE
+     INTEGER, INTENT(IN) :: cims, cime, ckms, ckme, cjms, cjme, cits, cite, ckts, ckte, cjts, cjte, &
+                            nids, nide, njds, njde, istag, jstag, ipos, jpos, nri, nrj
+     REAL, INTENT(INOUT) :: cfld(cims:cime,ckms:ckme,cjms:cjme)
+     INTEGER :: ci, ck, cj
+
+!$acc parallel loop gang vector collapse(3) async(1) private(ci,ck,cj)
+     DO cj = MAX(jpos+1,cjts),MIN(jpos+(njde-njds)/nrj-jstag-1,cjte)
+        DO ck = ckts, ckte
+           DO ci = MAX(ipos+1,cits),MIN(ipos+(nide-nids)/nri-istag-1,cite)
+              cfld( ci, ck, cj ) =  9021000.
+           END DO
+        END DO
+     END DO
+!$acc wait(1)
+   END SUBROUTINE mark_domain_acc
+#endif
 
    SUBROUTINE interp_mask_field ( enable,                  &  ! says whether to allow interpolation or just the bcasts
                                        cfld,                     &  ! CD field
